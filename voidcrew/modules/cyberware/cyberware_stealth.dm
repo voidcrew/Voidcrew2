@@ -60,6 +60,7 @@ GLOBAL_LIST_INIT(cyberware_camo_piercing_types, typecacheof(list(
 	/mob/living/basic/boss,
 	/mob/living/basic/lich,
 	/mob/living/basic/hoarfrost_matriarch,
+	/mob/living/basic/mycelial_sovereign,
 	/mob/living/basic/bounty_lair_boss,
 	/mob/living/basic/outpost_experiment/horror,
 	/mob/living/basic/alien/queen/large/derelict,

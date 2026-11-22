@@ -33,4 +33,5 @@
 
 // Weather & spore immunity traits for Mycelial Abyss
 #define TRAIT_SPORE_SQUALL_IMMUNE "spore_squall_immune"
+#define TRAIT_SOVEREIGN_BLOOM_IMMUNE "sovereign_bloom_immune"
 #define MYCELIAL_POULTICE_TRAIT "mycelial_poultice"

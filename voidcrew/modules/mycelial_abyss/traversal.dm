@@ -76,6 +76,9 @@
 /obj/structure/mycelial_updraft_chimney/proc/try_lift(mob/living/rider)
 	if(QDELETED(rider) || rider.stat != CONSCIOUS || rider.anchored)
 		return FALSE
+	// Keep apex bosses and oversized mobs off natural vertical vents
+	if(rider.mob_size >= MOB_SIZE_LARGE)
+		return FALSE
 	if(!COOLDOWN_FINISHED(src, launch_cooldown))
 		return FALSE
 	var/turf/our_turf = get_turf(src)
@@ -97,6 +100,8 @@
 	for(var/check_dir in GLOB.cardinals)
 		var/turf/candidate = get_step(above_shaft, check_dir)
 		if(!isopenturf(candidate) || isopenspaceturf(candidate) || istype(candidate, /turf/open/water))
+			continue
+		if(istype(get_area(candidate), /area/shuttle))
 			continue
 		if(candidate.density)
 			continue

@@ -150,6 +150,7 @@
 	var/river_bridge_count = 0
 	var/chasm_bridge_count = 0
 	var/sanctum_reachable = FALSE
+	var/list/placed_landmarks
 
 /datum/worldgen_v2/mycelial_abyss/proc/horiz_mode(zero_idx, width)
 	if(width <= 1)
@@ -1305,8 +1306,8 @@
 		if(t && isopenturf(t) && !isopenspaceturf(t))
 			new /obj/structure/mycelial_updraft_chimney(t)
 
-	// --- INTERACTIVE ANIMATED FLORA & 64x64 GIANT CANOPY TREES ---
-	populate_flora_stack(ox, oy, z1_val, z2_val, z3_val, size, throttled)
+	// --- INTERACTIVE ANIMATED FLORA, MICRO-POI LANDMARKS & 64x64 GIANT CANOPY TREES ---
+	populate_flora_stack(ox, oy, z1_val, z2_val, z3_val, size, zone_band, throttled)
 
 	// --- PER-LAYER ECOLOGICAL FAUNA REGISTRATION (SSplanet_mobs) ---
 	register_fauna_spawns(ox, oy, z1_val, z2_val, z3_val, size, zone_band)
@@ -1360,7 +1361,7 @@
 
 /// Deterministic ecology dressing pass: Tap-Roots on every Z1 vein hub, spaced 64x64 Canopy Trees on Z3
 /// (strictly clear of the south docking berth, water, and ramps), plus interactive flora across all 3 tiers.
-/datum/worldgen_v2/mycelial_abyss/proc/populate_flora_stack(ox, oy, z1_val, z2_val, z3_val, size, throttled = TRUE)
+/datum/worldgen_v2/mycelial_abyss/proc/populate_flora_stack(ox, oy, z1_val, z2_val, z3_val, size, zone_band = ZONE_GREEN, throttled = TRUE)
 	var/datum/wg2_rng/rng = new(plan_seed + 909)
 	var/total = size * size
 
@@ -1391,6 +1392,9 @@
 		if(tile && isopenturf(tile) && !istype(tile, /turf/open/water))
 			new /obj/structure/flora/mycelial/tap_root(tile)
 			reserved_z1[idx] = TRUE
+
+	// 1B) Bespoke Multi-Z Micro-POI Landmarks & Z1 Sanctum Guardian (reserves 3x3 pads before flora scatter)
+	placed_landmarks = populate_landmarks_stack(ox, oy, z1_val, z2_val, z3_val, size, zone_band, reserved_z1, reserved_z2, reserved_z3)
 
 	// 2) Z3 Giant Canopy Mushroom Trees + Lantern Tendrils + Gloom-Lichen Tufts (clear of south dock berth!)
 	var/list/tree_indices = list()

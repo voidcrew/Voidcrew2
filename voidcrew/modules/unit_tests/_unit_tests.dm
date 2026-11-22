@@ -190,6 +190,7 @@
 #include "voidcrew_multiz_planets.dm"
 #include "voidcrew_mycelial_fauna.dm"
 #include "voidcrew_mycelial_flora.dm"
+#include "voidcrew_mycelial_sovereign.dm"
 #include "voidcrew_nanite_research.dm"
 #include "voidcrew_nanite_sync.dm"
 #include "voidcrew_nova_guns.dm"

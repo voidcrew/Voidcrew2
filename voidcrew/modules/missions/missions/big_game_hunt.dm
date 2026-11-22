@@ -112,6 +112,14 @@
 			"ground" = "dead highways",
 			"health" = 450,
 		),
+		/datum/overmap/planet/mycelial_abyss = list(
+			"beast" = /mob/living/basic/mycelial_sovereign,
+			"guards" = list(/mob/living/basic/mycelial/root_stalker, /mob/living/basic/mycelial/blight_spitter),
+			"names" = list("the Pale Crown", "Hollowgill", "Mother Mycelium", "the Deep Bloom", "Old Velvet"),
+			"trophy" = "crystalline gill-crown",
+			"ground" = "abyssal vaults",
+			"health" = 0,
+		),
 	)
 
 	/// /datum/overmap/planet typepath this hunt is themed on

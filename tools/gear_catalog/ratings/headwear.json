@@ -2140,6 +2140,7 @@
   "/obj/item/clothing/head/hooded/chaplain_hood/divine_archer": "no route",
   "/obj/item/clothing/head/hooded/cloakhood": "abstract",
   "/obj/item/clothing/head/hooded/cloakhood/rimeward": "no route",
+  "/obj/item/clothing/head/hooded/cloakhood/sporeward": "no route",
   "/obj/item/clothing/head/hooded/cult_hoodie/cult_shield": "no route",
   "/obj/item/clothing/head/hooded/cult_hoodie/eldritch": "no route",
   "/obj/item/clothing/head/hooded/cult_hoodie/hardened": "no route",

@@ -1827,6 +1827,7 @@
   "/obj/item/claymore/highlander/robot": "uncreatable",
   "/obj/item/claymore/weak/ceremonial": "no route",
   "/obj/item/crusher_trophy": "abstract",
+  "/obj/item/crusher_trophy/mycelial_crest": "literal only",
   "/obj/item/crusher_trophy/raptor_feather": "literal only",
   "/obj/item/crusher_trophy/rime_fang": "literal only",
   "/obj/item/dualsaber": "no route",
