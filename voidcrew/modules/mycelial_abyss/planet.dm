@@ -17,8 +17,8 @@
 	area_type = /area/overmap_encounter/planetoid/mycelial_terraces
 	baseturf = /turf/open/openspace/mycelial
 	atmosphere = MYCELIAL_ABYSS_ATMOS
-	light_color = "#324452"
-	light_alpha = 52
+	light_color = "#3A5462"
+	light_alpha = 82
 	static_lighting = TRUE
 	ambient_lighting = FALSE
 
@@ -36,8 +36,8 @@
 	area_type = /area/overmap_encounter/planetoid/mycelial_canopy
 	baseturf = /turf/open/openspace/mycelial
 	atmosphere = MYCELIAL_ABYSS_ATMOS
-	weather_type = /datum/weather/rain_storm
-	weather_trait = ZTRAIT_RAINSTORM
+	weather_type = /datum/weather/spore_squall
+	weather_trait = ZTRAIT_SPORE_SQUALL
 	light_color = "#6E98A8"
 	light_alpha = 185
 	gravity = 1

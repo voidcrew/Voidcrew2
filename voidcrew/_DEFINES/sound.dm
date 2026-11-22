@@ -125,3 +125,17 @@
 	'sound/ambience/misc/ambiodd.ogg', \
 	'voidcrew/sound/ambience/planet_jungle.ogg', 'voidcrew/sound/ambience/planet_jungle_2.ogg', \
 	'voidcrew/sound/ambience/planet_jungle_3.ogg')
+#define PLANET_MYCELIAL_CANOPY_AMBIENCE list( \
+	'voidcrew/sound/mycelial_abyss/ambience_canopy_1.ogg', \
+	'voidcrew/sound/mycelial_abyss/ambience_canopy_2.ogg', \
+	'sound/ambience/misc/ambiodd.ogg', \
+	'sound/ambience/misc/ambimystery.ogg')
+#define PLANET_MYCELIAL_TERRACES_AMBIENCE list( \
+	'voidcrew/sound/mycelial_abyss/ambience_terraces_1.ogg', \
+	'sound/ambience/lavaland/ambicave.ogg', \
+	'sound/ambience/misc/ambimystery.ogg')
+#define PLANET_MYCELIAL_ABYSS_AMBIENCE list( \
+	'voidcrew/sound/mycelial_abyss/ambience_abyss_1.ogg', \
+	'voidcrew/sound/mycelial_abyss/ambience_abyss_2.ogg', \
+	'sound/ambience/lavaland/ambicave.ogg', \
+	'sound/ambience/misc/ambiodd.ogg')

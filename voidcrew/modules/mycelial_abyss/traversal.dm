@@ -31,7 +31,7 @@
 	if(levels > 1)
 		return
 	flick("cushion_cap_bounce", src)
-	playsound(src, 'sound/effects/blob/blobattack.ogg', 55, TRUE)
+	playsound(src, 'voidcrew/sound/mycelial_abyss/cushion_bounce.ogg', 65, TRUE)
 	for(var/atom/movable/fallen as anything in falling_movables)
 		if(isliving(fallen))
 			var/mob/living/bouncer = fallen
@@ -88,7 +88,7 @@
 	if(!landing)
 		return FALSE
 	COOLDOWN_START(src, launch_cooldown, 2 SECONDS)
-	playsound(src, 'sound/effects/bamf.ogg', 50, TRUE)
+	playsound(src, 'voidcrew/sound/mycelial_abyss/updraft_lift.ogg', 60, TRUE)
 	rider.forceMove(landing)
 	rider.balloon_alert(rider, "lifted by updraft")
 	return TRUE

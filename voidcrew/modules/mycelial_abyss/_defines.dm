@@ -30,3 +30,7 @@
 #define WG2_WF_PLUNGE 3
 #define WG2_WF_WALL_ENTRY 4
 #define WG2_WF_BRINK_MIST 5
+
+// Weather & spore immunity traits for Mycelial Abyss
+#define TRAIT_SPORE_SQUALL_IMMUNE "spore_squall_immune"
+#define MYCELIAL_POULTICE_TRAIT "mycelial_poultice"

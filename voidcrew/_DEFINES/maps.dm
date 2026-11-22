@@ -24,5 +24,6 @@
 /// radiation storms join that planet's random weather rotation. Applied in
 /// /obj/structure/overmap/planet/proc/apply_planet_level_traits().
 #define ZTRAIT_RADSTORM "Weather_Radstorm"
+#define ZTRAIT_SPORE_SQUALL "Weather_SporeSquall"
 
 #define QUADRANT_MAP_SIZE 127

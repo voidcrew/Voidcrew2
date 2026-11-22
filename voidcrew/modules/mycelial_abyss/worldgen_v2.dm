@@ -1305,6 +1305,9 @@
 		if(t && isopenturf(t) && !isopenspaceturf(t))
 			new /obj/structure/mycelial_updraft_chimney(t)
 
+	// --- INTERACTIVE ANIMATED FLORA & 64x64 GIANT CANOPY TREES ---
+	populate_flora_stack(ox, oy, z1_val, z2_val, z3_val, size, throttled)
+
 	// Queue smoothing cleanly across all 3 realized footprints
 	for(var/stack_idx in 1 to PLANET_STACK_DEPTH)
 		var/datum/map_footprint/lfp = primary_fp.footprint_for_depth(stack_idx)
@@ -1351,3 +1354,148 @@
 		if(ec != WG2_OPEN && ec != water_id && ec != WG2_Z2_BRIDGE_WATER && ec != WG2_Z2_BRIDGE_OPEN)
 			var/obj/effect/overlay/mycelial_cliff/c = new(tile)
 			c.icon_state = "[prefix]_cliff_e"
+
+/// Deterministic ecology dressing pass: Tap-Roots on every Z1 vein hub, spaced 64x64 Canopy Trees on Z3
+/// (strictly clear of the south docking berth, water, and ramps), plus interactive flora across all 3 tiers.
+/datum/worldgen_v2/mycelial_abyss/proc/populate_flora_stack(ox, oy, z1_val, z2_val, z3_val, size, throttled = TRUE)
+	var/datum/wg2_rng/rng = new(plan_seed + 909)
+	var/total = size * size
+
+	// Build fast traversal & bridge-approach exclusion masks so flora never blocks stairs, drops, or bridges.
+	var/list/reserved_z1 = new /list(total)
+	var/list/reserved_z2 = new /list(total)
+	var/list/reserved_z3 = new /list(total)
+	for(var/idx in ramps_21)
+		reserved_z1[idx] = TRUE
+		if(idx + size <= total) reserved_z1[idx + size] = TRUE
+		if(idx - size >= 1) reserved_z1[idx - size] = TRUE
+	for(var/idx in updrafts_z1)
+		reserved_z1[idx] = TRUE
+	for(var/idx in ramps_32)
+		reserved_z2[idx] = TRUE
+		if(idx + size <= total) reserved_z3[idx + size] = TRUE
+		if(idx - size >= 1) reserved_z2[idx - size] = TRUE
+	for(var/idx in cushions_z2)
+		reserved_z2[idx] = TRUE
+	for(var/idx in updrafts_z2)
+		reserved_z2[idx] = TRUE
+
+	// 1) Z1 Tap-Roots on every planned vein hub (guaranteed finite wild Heart-Mycelium + Light Wave anchors!)
+	for(var/idx in tap_roots_z1)
+		var/tx = ((idx - 1) % size) + 1
+		var/ty = round((idx - 1) / size) + 1
+		var/turf/tile = locate(ox + tx - 1, oy + ty - 1, z1_val)
+		if(tile && isopenturf(tile) && !istype(tile, /turf/open/water))
+			new /obj/structure/flora/mycelial/tap_root(tile)
+			reserved_z1[idx] = TRUE
+
+	// 2) Z3 Giant Canopy Mushroom Trees + Lantern Tendrils + Gloom-Lichen Tufts (clear of south dock berth!)
+	var/list/tree_indices = list()
+	var/z3_lanterns = 0
+	var/z3_lichen = 0
+	for(var/ly in (dock_top_y + 5) to (size - 6))
+		var/row = (ly - 1) * size
+		for(var/lx in 7 to (size - 7))
+			var/idx = row + lx
+			if(reserved_z3[idx] || wf_z3_kind[idx])
+				continue
+			var/cell = z3_grid[idx]
+			if(cell != WG2_Z3_MOSS && cell != WG2_Z3_LOAM)
+				continue
+			var/roll = rng.next_float()
+			// Giant Canopy Trees: only on dry interior plateaus with solid 4-neighbors & >= 5 tile spacing
+			if(roll < 0.045 && length(tree_indices) < 42)
+				if(z3_grid[idx + size] != WG2_OPEN && z3_grid[idx - size] != WG2_OPEN && z3_grid[idx + 1] != WG2_OPEN && z3_grid[idx - 1] != WG2_OPEN)
+					if(z3_grid[idx + size] != WG2_Z3_WATER && z3_grid[idx - size] != WG2_Z3_WATER && far_from_all(lx, ly, tree_indices, size, 5))
+						var/turf/t = locate(ox + lx - 1, oy + ly - 1, z3_val)
+						if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+							var/variant = ((lx * 3 + ly * 5 + plan_seed) % 3) + 1
+							new /obj/structure/flora/tree/mycelial_canopy(t, variant)
+							tree_indices += idx
+							continue
+			if(roll >= 0.045 && roll < 0.068 && z3_lanterns < 32 && cell == WG2_Z3_MOSS)
+				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z3_val)
+				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+					new /obj/structure/flora/mycelial/lantern_tendril(t)
+					z3_lanterns++
+			else if(roll >= 0.068 && roll < 0.095 && z3_lichen < 36 && cell == WG2_Z3_MOSS)
+				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z3_val)
+				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+					new /obj/structure/flora/mycelial/gloom_lichen_tuft(t)
+					z3_lichen++
+		if(throttled && (ly % 16) == 0)
+			SSovermap.worldgen_yield(TRUE)
+
+	// 3) Z2 Root Terraces interactive flora (Lantern Tendrils, Gloom-Lichen, spaced Blister-Pods & Snap-Pitchers)
+	var/z2_lanterns = 0
+	var/z2_lichen = 0
+	var/z2_blisters = 0
+	var/z2_pitchers = 0
+	var/list/hazard_z2 = list()
+	for(var/ly in 7 to (size - 7))
+		var/row = (ly - 1) * size
+		for(var/lx in 7 to (size - 7))
+			var/idx = row + lx
+			if(reserved_z2[idx] || no_bridge_z2[idx] || wf_z2_kind[idx])
+				continue
+			var/cell = z2_grid[idx]
+			if(cell != WG2_Z2_HUMUS && cell != WG2_Z2_LICHEN)
+				continue
+			// Keep bridge approaches clear of hazards
+			if(z2_grid[idx + 1] == WG2_Z2_BRIDGE_WATER || z2_grid[idx - 1] == WG2_Z2_BRIDGE_WATER || z2_grid[idx + size] == WG2_Z2_BRIDGE_WATER || z2_grid[idx - size] == WG2_Z2_BRIDGE_WATER)
+				continue
+			if(z2_grid[idx + 1] == WG2_Z2_BRIDGE_OPEN || z2_grid[idx - 1] == WG2_Z2_BRIDGE_OPEN)
+				continue
+			var/roll = rng.next_float()
+			if(roll < 0.022 && z2_lanterns < 28)
+				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z2_val)
+				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+					new /obj/structure/flora/mycelial/lantern_tendril(t)
+					z2_lanterns++
+			else if(roll >= 0.022 && roll < 0.048 && z2_lichen < 32 && cell == WG2_Z2_LICHEN)
+				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z2_val)
+				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+					new /obj/structure/flora/mycelial/gloom_lichen_tuft(t)
+					z2_lichen++
+			else if(roll >= 0.048 && roll < 0.062 && z2_blisters < 16 && far_from_all(lx, ly, hazard_z2, size, 6))
+				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z2_val)
+				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+					new /obj/structure/flora/mycelial/blister_pod(t)
+					hazard_z2 += idx
+					z2_blisters++
+			else if(roll >= 0.062 && roll < 0.074 && z2_pitchers < 14 && cell == WG2_Z2_LICHEN && far_from_all(lx, ly, hazard_z2, size, 6))
+				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z2_val)
+				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+					new /obj/structure/flora/mycelial/snap_pitcher(t)
+					hazard_z2 += idx
+					z2_pitchers++
+		if(throttled && (ly % 16) == 0)
+			SSovermap.worldgen_yield(TRUE)
+
+	// 4) Z1 Abyss outer flora (Lantern Tendrils + spaced Blister-Pods; strictly outside Sovereign Sanctum!)
+	var/z1_lanterns = 0
+	var/z1_blisters = 0
+	var/list/hazard_z1 = list()
+	for(var/ly in 7 to (size - 7))
+		var/row = (ly - 1) * size
+		for(var/lx in 7 to (size - 7))
+			var/idx = row + lx
+			if(reserved_z1[idx] || wf_z1_kind[idx] || z1_vein[idx])
+				continue
+			var/cell = z1_grid[idx]
+			if(cell != WG2_Z1_BASALT && cell != WG2_Z1_CARPET)
+				continue
+			var/roll = rng.next_float()
+			if(roll < 0.016 && z1_lanterns < 20)
+				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z1_val)
+				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+					new /obj/structure/flora/mycelial/lantern_tendril(t)
+					z1_lanterns++
+			else if(roll >= 0.016 && roll < 0.030 && z1_blisters < 16 && cell == WG2_Z1_CARPET && far_from_all(lx, ly, hazard_z1, size, 7))
+				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z1_val)
+				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+					new /obj/structure/flora/mycelial/blister_pod(t)
+					hazard_z1 += idx
+					z1_blisters++
+		if(throttled && (ly % 16) == 0)
+			SSovermap.worldgen_yield(TRUE)

@@ -116,6 +116,7 @@
 	// The outposts' own ledger entries, repriced in New()
 	buyback_types = list(
 		/datum/shop_buyback/general/spice_pods,
+		/datum/shop_buyback/general/heart_mycelium,
 		/datum/shop_buyback/general/pearl_clam,
 		/datum/shop_buyback/general/bear_pelt,
 		/datum/shop_buyback/outfitter/glacial_core,

@@ -2,7 +2,7 @@
 /area/overmap_encounter/planetoid/mycelial_canopy
 	name = "\improper Mycelial Canopy Shelf"
 	sound_environment = SOUND_ENVIRONMENT_FOREST
-	ambientsounds = PLANET_JUNGLE_AMBIENCE
+	ambientsounds = PLANET_MYCELIAL_CANOPY_AMBIENCE
 	planet_type = /datum/planet/multiz/mycelial_abyss
 	outdoors = TRUE
 	static_lighting = FALSE
@@ -14,7 +14,7 @@
 /area/overmap_encounter/planetoid/mycelial_terraces
 	name = "\improper Root Terraces"
 	sound_environment = SOUND_ENVIRONMENT_CAVE
-	ambientsounds = SPOOKY
+	ambientsounds = PLANET_MYCELIAL_TERRACES_AMBIENCE
 	planet_type = /datum/planet/multiz/mycelial_abyss
 	outdoors = FALSE
 	static_lighting = TRUE
@@ -26,7 +26,7 @@
 /area/overmap_encounter/planetoid/mycelial_abyss
 	name = "\improper Mycelial Abyss"
 	sound_environment = SOUND_ENVIRONMENT_CAVE
-	ambientsounds = SPOOKY
+	ambientsounds = PLANET_MYCELIAL_ABYSS_AMBIENCE
 	planet_type = /datum/planet/multiz/mycelial_abyss
 	outdoors = FALSE
 	static_lighting = TRUE
@@ -39,7 +39,7 @@
 	name = "\improper Sovereign Sanctum"
 	area_flags = HIDDEN_AREA | NOTELEPORT | CAVES_ALLOWED | FLORA_ALLOWED | MOB_SPAWN_ALLOWED
 	sound_environment = SOUND_ENVIRONMENT_AUDITORIUM
-	ambientsounds = SPOOKY
+	ambientsounds = PLANET_MYCELIAL_ABYSS_AMBIENCE
 	planet_type = /datum/planet/multiz/mycelial_abyss
 	outdoors = FALSE
 	static_lighting = TRUE
