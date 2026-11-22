@@ -204,12 +204,13 @@
 	sanctum_reachable = FALSE
 
 	// =========================================================================
-	// PASS 1: Coupled 3D Macro-Geology
+	// PASS 1: Coupled 3D Macro-Geology + Multi-Biome Regions (9 Sub-Biomes!)
 	// =========================================================================
 	var/list/canopy_f = build_warped_fbm(size, seed + 1, 24, 9, throttled)
 	var/list/terrace_f = build_warped_fbm(size, seed + 2, 22, 8, throttled)
 	var/list/cavern_f = build_warped_fbm(size, seed + 3, 20, 7.5, throttled)
 	var/list/moisture_f = build_warped_fbm(size, seed + 4, 18, 6, throttled)
+	var/list/biome_f = build_warped_fbm(size, seed + 5, 26, 8, throttled)
 
 	var/list/z3_solid = new /list(total)
 	var/list/z2_open = new /list(total)
@@ -259,7 +260,7 @@
 			if(ly <= 4 || ly >= size - 3 || lx <= 4 || lx >= size - 3)
 				z1_open[idx] = FALSE
 
-			// Paint Z3 Canopy Shelf (organic rounded plateau stone around the safe south landing zone)
+			// Paint Z3 Canopy Shelf (3 distinct surface biomes: Slate Highlands, Emerald Forest, Amber Spore-Meadow)
 			if(!z3_solid[idx])
 				z3_grid[idx] = WG2_OPEN
 			else
@@ -269,17 +270,21 @@
 				var/pad_dist = sqrt(sqrt(d4)) + (moisture_f[idx] - 0.5) * 0.42 + (canopy_f[idx] - 0.5) * 0.25
 				if(pad_dist < 0.88 && moisture_f[idx] < 0.62)
 					z3_grid[idx] = WG2_Z3_STONE
-				else if(moisture_f[idx] > 0.50)
+				else if(ly > dock_top_y + 2 && biome_f[idx] > 0.58 && moisture_f[idx] <= 0.58)
+					z3_grid[idx] = WG2_Z3_AMBER
+				else if(moisture_f[idx] > 0.48)
 					z3_grid[idx] = WG2_Z3_MOSS
 				else
 					z3_grid[idx] = WG2_Z3_LOAM
 
-			// Paint Z2 Root Terraces
+			// Paint Z2 Root Terraces (3 distinct mid-layer biomes: Lantern-Grove, Amber Fen, Crystal Terrace Canyon)
 			if(z2_open[idx])
 				z2_grid[idx] = WG2_OPEN
 			else if((z2_elev[idx] > 0.72 && z3_solid[idx]) || edge_d < 4)
 				z2_grid[idx] = WG2_Z2_WALL
-			else if(moisture_f[idx] > 0.52)
+			else if(biome_f[idx] > 0.59 && moisture_f[idx] <= 0.54)
+				z2_grid[idx] = WG2_Z2_CRYSTAL
+			else if(moisture_f[idx] > 0.50)
 				z2_grid[idx] = WG2_Z2_LICHEN
 			else
 				z2_grid[idx] = WG2_Z2_HUMUS
@@ -321,7 +326,7 @@
 			var/idx = row + lx
 			var/c0 = z3_grid[idx]
 			var/c1 = z3_grid[idx + 1]
-			if((c0 != WG2_Z3_LOAM && c0 != WG2_Z3_MOSS) || (c1 != WG2_Z3_LOAM && c1 != WG2_Z3_MOSS))
+			if((c0 != WG2_Z3_LOAM && c0 != WG2_Z3_MOSS && c0 != WG2_Z3_AMBER) || (c1 != WG2_Z3_LOAM && c1 != WG2_Z3_MOSS && c1 != WG2_Z3_AMBER))
 				continue
 			if(z3_grid[idx - 1] == WG2_OPEN || z3_grid[idx + 2] == WG2_OPEN)
 				continue
@@ -395,7 +400,7 @@
 			if(chasm_bridge_count >= 5)
 				break
 			var/c_start = z2_grid[row + lx]
-			if((c_start != WG2_Z2_HUMUS && c_start != WG2_Z2_LICHEN) || z2_grid[row + lx + 1] != WG2_OPEN)
+			if((c_start != WG2_Z2_HUMUS && c_start != WG2_Z2_LICHEN && c_start != WG2_Z2_CRYSTAL) || z2_grid[row + lx + 1] != WG2_OPEN)
 				continue
 			var/span = 0
 			while(lx + 1 + span < size - 12 && z2_grid[row + lx + 1 + span] == WG2_OPEN && span < 8)
@@ -404,12 +409,12 @@
 				continue
 			var/end_x = lx + 1 + span
 			var/c_end = z2_grid[row + end_x]
-			if(c_end != WG2_Z2_HUMUS && c_end != WG2_Z2_LICHEN)
+			if(c_end != WG2_Z2_HUMUS && c_end != WG2_Z2_LICHEN && c_end != WG2_Z2_CRYSTAL)
 				continue
 			// Require 2-tile deep solid approaches on both ends
 			var/c_pre = z2_grid[row + lx - 1]
 			var/c_post = z2_grid[row + end_x + 1]
-			if((c_pre != WG2_Z2_HUMUS && c_pre != WG2_Z2_LICHEN) || (c_post != WG2_Z2_HUMUS && c_post != WG2_Z2_LICHEN))
+			if((c_pre != WG2_Z2_HUMUS && c_pre != WG2_Z2_LICHEN && c_pre != WG2_Z2_CRYSTAL) || (c_post != WG2_Z2_HUMUS && c_post != WG2_Z2_LICHEN && c_post != WG2_Z2_CRYSTAL))
 				continue
 			// Strictly clear of waterfall exclusion boxes & curtains
 			var/blocked = FALSE
@@ -490,34 +495,52 @@
 	// PASS 5: GUARANTEED VERTICAL TRAVERSAL & 3D BIDIRECTIONAL BFS PROOF
 	// =========================================================================
 	// 5A: Z3 <-> Z2 Root Ramps (dir=NORTH climbs from Z2(lx,ly) UP onto Z3(lx,ly+1))
-	for(var/ly in (dock_top_y + 4) to (size - 14))
-		if(length(ramps_32) >= 5)
-			break
-		var/row = (ly - 1) * size
-		for(var/lx in 10 to (size - 10))
+	// Prefer existing Z2 cliff walls directly north (idx+size) so ramps visibly climb a cliff face;
+	// fallback anchors a 1-tile terrace cliff buttress behind the stair if safe.
+	for(var/pass_mode in list(1, 2))
+		for(var/ly in (dock_top_y + 4) to (size - 14))
 			if(length(ramps_32) >= 5)
 				break
-			var/idx = row + lx
-			if(is_z3_walk(z3_grid[idx + size]) && z3_grid[idx] == WG2_OPEN && is_z2_walk(z2_grid[idx]) && is_z2_walk(z2_grid[idx - size]))
-				if(wf_z3_kind[idx] || wf_z2_kind[idx])
-					continue
-				if(far_from_all(lx, ly, ramps_32, size, 20))
-					ramps_32 += idx
+			var/row = (ly - 1) * size
+			for(var/lx in 10 to (size - 10))
+				if(length(ramps_32) >= 5)
+					break
+				var/idx = row + lx
+				if(is_z3_walk(z3_grid[idx + size]) && z3_grid[idx] == WG2_OPEN && is_z2_walk(z2_grid[idx]) && is_z2_walk(z2_grid[idx - size]))
+					if(wf_z3_kind[idx] || wf_z2_kind[idx] || no_bridge_z2[idx])
+						continue
+					var/north_z2 = z2_grid[idx + size]
+					if(pass_mode == 1 && north_z2 != WG2_Z2_WALL)
+						continue
+					if(pass_mode == 2 && (north_z2 == WG2_Z2_BRIDGE_WATER || north_z2 == WG2_Z2_BRIDGE_OPEN || north_z2 == WG2_Z2_WATER || wf_z2_kind[idx + size]))
+						continue
+					if(far_from_all(lx, ly, ramps_32, size, 20))
+						if(pass_mode == 2 && north_z2 != WG2_Z2_WALL)
+							z2_grid[idx + size] = WG2_Z2_WALL
+						ramps_32 += idx
 
 	// 5B: Z2 <-> Z1 Root Ramps (dir=NORTH climbs from Z1(lx,ly) UP onto Z2(lx,ly+1))
-	for(var/ly in 14 to (size - 12))
-		if(length(ramps_21) >= 5)
-			break
-		var/row = (ly - 1) * size
-		for(var/lx in 10 to (size - 10))
+	for(var/pass_mode in list(1, 2))
+		for(var/ly in 14 to (size - 12))
 			if(length(ramps_21) >= 5)
 				break
-			var/idx = row + lx
-			if(is_z2_walk(z2_grid[idx + size]) && z2_grid[idx] == WG2_OPEN && is_z1_walk(z1_grid[idx]) && is_z1_walk(z1_grid[idx - size]))
-				if(wf_z2_kind[idx] || wf_z1_kind[idx])
-					continue
-				if(far_from_all(lx, ly, ramps_21, size, 18))
-					ramps_21 += idx
+			var/row = (ly - 1) * size
+			for(var/lx in 10 to (size - 10))
+				if(length(ramps_21) >= 5)
+					break
+				var/idx = row + lx
+				if(is_z2_walk(z2_grid[idx + size]) && z2_grid[idx] == WG2_OPEN && is_z1_walk(z1_grid[idx]) && is_z1_walk(z1_grid[idx - size]))
+					if(wf_z2_kind[idx] || wf_z1_kind[idx])
+						continue
+					var/north_z1 = z1_grid[idx + size]
+					if(pass_mode == 1 && north_z1 != WG2_Z1_WALL)
+						continue
+					if(pass_mode == 2 && (north_z1 == WG2_Z1_SANCTUM || north_z1 == WG2_Z1_WATER || wf_z1_kind[idx + size]))
+						continue
+					if(far_from_all(lx, ly, ramps_21, size, 18))
+						if(pass_mode == 2 && north_z1 != WG2_Z1_WALL)
+							z1_grid[idx + size] = WG2_Z1_WALL
+						ramps_21 += idx
 
 	// 5C: Cushion-Cap Safe Drop Pads on Z2 directly below scenic Z3 cliff edges
 	for(var/ly in (dock_top_y + 4) to (size - 14))
@@ -558,7 +581,7 @@
 				var/idx = row + lx
 				if(!is_z1_walk(z1_grid[idx]))
 					continue
-				if(z2_grid[idx] != WG2_Z2_HUMUS && z2_grid[idx] != WG2_Z2_LICHEN)
+				if(z2_grid[idx] != WG2_Z2_HUMUS && z2_grid[idx] != WG2_Z2_LICHEN && z2_grid[idx] != WG2_Z2_CRYSTAL)
 					continue
 				if(no_bridge_z2[idx] || wf_z2_kind[idx])
 					continue
@@ -588,6 +611,23 @@
 				if(is_z3_walk(z3_grid[idx + size]) || is_z3_walk(z3_grid[idx - size]) || is_z3_walk(z3_grid[idx + 1]) || is_z3_walk(z3_grid[idx - 1]))
 					if(far_from_all(lx, ly, updrafts_z2 + ramps_32, size, 20))
 						updrafts_z2 += idx
+
+	// 5D-CLEANUP: Strict Bridge Integrity Guard — strip any orphan/stray bridge tile sitting on dry land!
+	for(var/ly in 2 to (size - 1))
+		var/row = (ly - 1) * size
+		for(var/lx in 2 to (size - 1))
+			var/idx = row + lx
+			var/cell = z2_grid[idx]
+			if(cell == WG2_Z2_BRIDGE_WATER)
+				var/has_water = (z2_grid[idx - 1] == WG2_Z2_WATER || z2_grid[idx + 1] == WG2_Z2_WATER)
+				var/has_span = (z2_grid[idx + size] == WG2_Z2_BRIDGE_WATER || z2_grid[idx - size] == WG2_Z2_BRIDGE_WATER)
+				if(!has_water || !has_span)
+					z2_grid[idx] = WG2_Z2_LICHEN
+			else if(cell == WG2_Z2_BRIDGE_OPEN)
+				var/has_chasm = (z2_grid[idx + size] == WG2_OPEN || z2_grid[idx - size] == WG2_OPEN)
+				var/has_span = (z2_grid[idx - 1] == WG2_Z2_BRIDGE_OPEN || z2_grid[idx + 1] == WG2_Z2_BRIDGE_OPEN)
+				if(!has_chasm || !has_span)
+					z2_grid[idx] = WG2_Z2_LICHEN
 
 	// 5E: Full 3D Bidirectional BFS from Z3 Dock Center (auto-connect Sanctum if Z1 was pocketed!)
 	var/list/vis = run_3d_reachability_bfs(size, throttled)
@@ -861,7 +901,7 @@
 		if(!no_bridge_z2[b_top] && !no_bridge_z2[b_bot] && bridge_x != drop_x && bridge_x != drop_x + 1)
 			var/north_bank = z2_grid[riv_y_top * size + bridge_x]
 			var/south_bank = z2_grid[(riv_y_bot - 2) * size + bridge_x]
-			if((north_bank == WG2_Z2_HUMUS || north_bank == WG2_Z2_LICHEN) && (south_bank == WG2_Z2_HUMUS || south_bank == WG2_Z2_LICHEN))
+			if((north_bank == WG2_Z2_HUMUS || north_bank == WG2_Z2_LICHEN || north_bank == WG2_Z2_CRYSTAL) && (south_bank == WG2_Z2_HUMUS || south_bank == WG2_Z2_LICHEN || south_bank == WG2_Z2_CRYSTAL))
 				z2_grid[b_top] = WG2_Z2_BRIDGE_WATER
 				z2_grid[b_bot] = WG2_Z2_BRIDGE_WATER
 				river_bridge_count++
@@ -1095,10 +1135,27 @@
 					stray_z3_water++
 
 	var/bad_bridges = 0
+	var/orphan_bridges = 0
+	var/amber_meadow_tiles = 0
+	var/crystal_terrace_tiles = 0
 	var/total = size * size
 	for(var/i in 1 to total)
+		if(z3_grid[i] == WG2_Z3_AMBER)
+			amber_meadow_tiles++
+		if(z2_grid[i] == WG2_Z2_CRYSTAL)
+			crystal_terrace_tiles++
 		if((z2_grid[i] == WG2_Z2_BRIDGE_WATER || z2_grid[i] == WG2_Z2_BRIDGE_OPEN) && no_bridge_z2[i])
 			bad_bridges++
+	for(var/ly in 2 to size - 1)
+		var/row = (ly - 1) * size
+		for(var/lx in 2 to size - 1)
+			var/idx = row + lx
+			if(z2_grid[idx] == WG2_Z2_BRIDGE_WATER)
+				if(!(z2_grid[idx - 1] == WG2_Z2_WATER || z2_grid[idx + 1] == WG2_Z2_WATER))
+					orphan_bridges++
+			else if(z2_grid[idx] == WG2_Z2_BRIDGE_OPEN)
+				if(!(z2_grid[idx + size] == WG2_OPEN || z2_grid[idx - size] == WG2_OPEN))
+					orphan_bridges++
 
 	var/vein_2x2 = 0
 	for(var/ly in 1 to size - 1)
@@ -1121,6 +1178,9 @@
 		"dock_holes" = dock_holes,
 		"stray_z3_water" = stray_z3_water,
 		"bad_bridges" = bad_bridges,
+		"orphan_bridges" = orphan_bridges,
+		"amber_meadow_tiles" = amber_meadow_tiles,
+		"crystal_terrace_tiles" = crystal_terrace_tiles,
 		"vein_2x2" = vein_2x2,
 	)
 
@@ -1227,6 +1287,8 @@
 					turf_path = /turf/open/openspace/mycelial
 				if(WG2_Z2_LICHEN)
 					turf_path = /turf/open/misc/mycelial/gloom_lichen
+				if(WG2_Z2_CRYSTAL)
+					turf_path = /turf/open/misc/mycelial/crystal_terrace
 				if(WG2_Z2_WATER)
 					turf_path = /turf/open/water/mycelial
 				if(WG2_Z2_WALL)
@@ -1256,6 +1318,8 @@
 					turf_path = /turf/open/openspace/mycelial
 				if(WG2_Z3_MOSS)
 					turf_path = /turf/open/misc/mycelial/canopy_moss
+				if(WG2_Z3_AMBER)
+					turf_path = /turf/open/misc/mycelial/amber_meadow
 				if(WG2_Z3_STONE)
 					turf_path = /turf/open/misc/mycelial/canopy_stone
 				if(WG2_Z3_WATER)
@@ -1396,49 +1460,102 @@
 	// 1B) Bespoke Multi-Z Micro-POI Landmarks & Z1 Sanctum Guardian (reserves 3x3 pads before flora scatter)
 	placed_landmarks = populate_landmarks_stack(ox, oy, z1_val, z2_val, z3_val, size, zone_band, reserved_z1, reserved_z2, reserved_z3)
 
-	// 2) Z3 Giant Canopy Mushroom Trees + Lantern Tendrils + Gloom-Lichen Tufts (clear of south dock berth!)
+	// 2) Z3 Canopy Biomes: Emerald Fungal Forest (MOSS), Amber Spore-Meadow (AMBER), Slate Highlands (LOAM/STONE)
+	// Rich biome coverage (~18-26% non-blocking foliage/decals matching jungle/beach/snow feel!) clear of south dock!
 	var/list/tree_indices = list()
+	var/list/hazard_z3 = list()
 	var/z3_lanterns = 0
 	var/z3_lichen = 0
-	for(var/ly in (dock_top_y + 5) to (size - 6))
+	var/z3_blisters = 0
+	var/z3_spores = 0
+	for(var/ly in (dock_top_y + 4) to (size - 6))
 		var/row = (ly - 1) * size
 		for(var/lx in 7 to (size - 7))
 			var/idx = row + lx
 			if(reserved_z3[idx] || wf_z3_kind[idx])
 				continue
 			var/cell = z3_grid[idx]
-			if(cell != WG2_Z3_MOSS && cell != WG2_Z3_LOAM)
+			if(cell == WG2_OPEN || cell == WG2_Z3_WATER)
 				continue
 			var/roll = rng.next_float()
-			// Giant Canopy Trees: only on dry interior plateaus with solid 4-neighbors & >= 5 tile spacing
-			if(roll < 0.045 && length(tree_indices) < 42)
-				if(z3_grid[idx + size] != WG2_OPEN && z3_grid[idx - size] != WG2_OPEN && z3_grid[idx + 1] != WG2_OPEN && z3_grid[idx - 1] != WG2_OPEN)
-					if(z3_grid[idx + size] != WG2_Z3_WATER && z3_grid[idx - size] != WG2_Z3_WATER && far_from_all(lx, ly, tree_indices, size, 5))
-						var/turf/t = locate(ox + lx - 1, oy + ly - 1, z3_val)
-						if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+			var/turf/t = locate(ox + lx - 1, oy + ly - 1, z3_val)
+			if(!t || !isopenturf(t) || (locate(/obj/structure) in t))
+				continue
+
+			// Ambient floating canopy spores drifting gently across biomes
+			if(roll > 0.986 && z3_spores < 110)
+				if(cell == WG2_Z3_AMBER)
+					new /obj/effect/overlay/mycelial_ambient_spores/gold(t)
+				else
+					new /obj/effect/overlay/mycelial_ambient_spores/teal(t)
+				z3_spores++
+
+			if(cell == WG2_Z3_MOSS)
+				// EMERALD FUNGAL FOREST: dense 64x64 Canopy Trees, spore ferns, toadstool rings, lanterns, lichen
+				if(roll < 0.085 && length(tree_indices) < 150)
+					if(z3_grid[idx + size] != WG2_OPEN && z3_grid[idx - size] != WG2_OPEN && z3_grid[idx + 1] != WG2_OPEN && z3_grid[idx - 1] != WG2_OPEN)
+						if(z3_grid[idx + size] != WG2_Z3_WATER && z3_grid[idx - size] != WG2_Z3_WATER && far_from_all(lx, ly, tree_indices, size, 4))
 							var/variant = ((lx * 3 + ly * 5 + plan_seed) % 3) + 1
 							new /obj/structure/flora/tree/mycelial_canopy(t, variant)
 							tree_indices += idx
 							continue
-			if(roll >= 0.045 && roll < 0.068 && z3_lanterns < 32 && cell == WG2_Z3_MOSS)
-				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z3_val)
-				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+				if(roll < 0.112 && z3_lanterns < 64)
 					new /obj/structure/flora/mycelial/lantern_tendril(t)
 					z3_lanterns++
-			else if(roll >= 0.068 && roll < 0.095 && z3_lichen < 36 && cell == WG2_Z3_MOSS)
-				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z3_val)
-				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+				else if(roll < 0.145 && z3_lichen < 68)
 					new /obj/structure/flora/mycelial/gloom_lichen_tuft(t)
 					z3_lichen++
+				else if(roll < 0.245)
+					new /obj/structure/flora/mycelial_decor/spore_ferns(t)
+				else if(roll < 0.285)
+					new /obj/structure/flora/mycelial_decor/toadstool_ring(t)
+				else if(roll < 0.305)
+					new /obj/structure/flora/mycelial_decor/fallen_log(t)
+				else if(roll < 0.318)
+					new /obj/structure/flora/mycelial_decor/mossy_boulder(t)
+			else if(cell == WG2_Z3_AMBER)
+				// AMBER SPORE-MEADOW: golden spore-reeds, glowing dew-caps, spaced blister-pods, sparse golden trees
+				if(roll < 0.020 && length(tree_indices) < 150)
+					if(z3_grid[idx + size] != WG2_OPEN && z3_grid[idx - size] != WG2_OPEN && far_from_all(lx, ly, tree_indices, size, 6))
+						new /obj/structure/flora/tree/mycelial_canopy(t, 2)
+						tree_indices += idx
+						continue
+				if(roll < 0.165)
+					new /obj/structure/flora/mycelial_decor/amber_reeds(t)
+				else if(roll < 0.205)
+					new /obj/structure/flora/mycelial_decor/dew_caps(t)
+				else if(roll < 0.220 && z3_blisters < 18 && far_from_all(lx, ly, hazard_z3, size, 7))
+					new /obj/structure/flora/mycelial/blister_pod(t)
+					hazard_z3 += idx
+					z3_blisters++
+				else if(roll < 0.250)
+					new /obj/structure/flora/mycelial_decor/toadstool_ring(t)
+			else
+				// SLATE HIGHLANDS & MIST OVERLOOKS (LOAM/STONE)
+				if(roll < 0.055)
+					new /obj/structure/flora/mycelial_decor/spore_ferns(t)
+				else if(roll < 0.088)
+					new /obj/structure/flora/mycelial_decor/toadstool_ring(t)
+				else if(roll < 0.112)
+					new /obj/structure/flora/mycelial_decor/mossy_boulder(t)
+				else if(roll < 0.130)
+					new /obj/structure/flora/mycelial_decor/fallen_log(t)
+				else if(roll < 0.145 && z3_lanterns < 64)
+					new /obj/structure/flora/mycelial/lantern_tendril(t)
+					z3_lanterns++
 		if(throttled && (ly % 16) == 0)
 			SSovermap.worldgen_yield(TRUE)
 
-	// 3) Z2 Root Terraces interactive flora (Lantern Tendrils, Gloom-Lichen, spaced Blister-Pods & Snap-Pitchers)
+	// 3) Z2 Root Terraces (3 Distinct Lit Biomes: Lantern-Grove, Amber Fen, Crystal Terrace Canyon)
+	// Heavily enriched with spaced glowing bioluminescent flora, crystals, puddles, and drifting spores!
 	var/z2_lanterns = 0
 	var/z2_lichen = 0
 	var/z2_blisters = 0
 	var/z2_pitchers = 0
+	var/z2_lights = 0
+	var/z2_spores = 0
 	var/list/hazard_z2 = list()
+	var/list/lights_z2 = list()
 	for(var/ly in 7 to (size - 7))
 		var/row = (ly - 1) * size
 		for(var/lx in 7 to (size - 7))
@@ -1446,43 +1563,103 @@
 			if(reserved_z2[idx] || no_bridge_z2[idx] || wf_z2_kind[idx])
 				continue
 			var/cell = z2_grid[idx]
-			if(cell != WG2_Z2_HUMUS && cell != WG2_Z2_LICHEN)
+			if(cell != WG2_Z2_HUMUS && cell != WG2_Z2_LICHEN && cell != WG2_Z2_CRYSTAL)
 				continue
-			// Keep bridge approaches clear of hazards
+			// Keep bridge approaches clear of hazards & dense boulders
 			if(z2_grid[idx + 1] == WG2_Z2_BRIDGE_WATER || z2_grid[idx - 1] == WG2_Z2_BRIDGE_WATER || z2_grid[idx + size] == WG2_Z2_BRIDGE_WATER || z2_grid[idx - size] == WG2_Z2_BRIDGE_WATER)
 				continue
 			if(z2_grid[idx + 1] == WG2_Z2_BRIDGE_OPEN || z2_grid[idx - 1] == WG2_Z2_BRIDGE_OPEN)
 				continue
 			var/roll = rng.next_float()
-			if(roll < 0.022 && z2_lanterns < 28)
-				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z2_val)
-				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+			var/turf/t = locate(ox + lx - 1, oy + ly - 1, z2_val)
+			if(!t || !isopenturf(t) || (locate(/obj/structure) in t))
+				continue
+
+			// Drifting Z2 ambient bioluminescent spores
+			if(roll > 0.985 && z2_spores < 100)
+				if(cell == WG2_Z2_HUMUS)
+					new /obj/effect/overlay/mycelial_ambient_spores/gold(t)
+				else
+					new /obj/effect/overlay/mycelial_ambient_spores/teal(t)
+				z2_spores++
+
+			if(cell == WG2_Z2_LICHEN)
+				// LUMINOUS LANTERN-GROVE: cyan glowshrooms, glowing root mounds, lantern tendrils, ferns
+				if(roll < 0.040 && z2_lights < 145 && far_from_all(lx, ly, lights_z2, size, 5))
+					new /obj/structure/flora/mycelial_decor/cyan_glowshrooms(t)
+					lights_z2 += idx
+					z2_lights++
+				else if(roll < 0.068 && z2_lights < 145 && far_from_all(lx, ly, lights_z2, size, 5))
+					new /obj/structure/flora/mycelial_decor/glow_vine_mound(t)
+					lights_z2 += idx
+					z2_lights++
+				else if(roll < 0.095 && z2_lanterns < 56)
 					new /obj/structure/flora/mycelial/lantern_tendril(t)
 					z2_lanterns++
-			else if(roll >= 0.022 && roll < 0.048 && z2_lichen < 32 && cell == WG2_Z2_LICHEN)
-				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z2_val)
-				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+				else if(roll < 0.125 && z2_lichen < 52)
 					new /obj/structure/flora/mycelial/gloom_lichen_tuft(t)
 					z2_lichen++
-			else if(roll >= 0.048 && roll < 0.062 && z2_blisters < 16 && far_from_all(lx, ly, hazard_z2, size, 6))
-				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z2_val)
-				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
-					new /obj/structure/flora/mycelial/blister_pod(t)
-					hazard_z2 += idx
-					z2_blisters++
-			else if(roll >= 0.062 && roll < 0.074 && z2_pitchers < 14 && cell == WG2_Z2_LICHEN && far_from_all(lx, ly, hazard_z2, size, 6))
-				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z2_val)
-				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+				else if(roll < 0.140 && z2_pitchers < 18 && far_from_all(lx, ly, hazard_z2, size, 6))
 					new /obj/structure/flora/mycelial/snap_pitcher(t)
 					hazard_z2 += idx
 					z2_pitchers++
+				else if(roll < 0.220)
+					new /obj/structure/flora/mycelial_decor/spore_ferns(t)
+				else if(roll < 0.255)
+					new /obj/structure/flora/mycelial_decor/toadstool_ring(t)
+				else if(roll < 0.280)
+					new /obj/structure/flora/mycelial_decor/root_gnarl(t)
+			else if(cell == WG2_Z2_CRYSTAL)
+				// CRYSTALLINE ROOT-ARCH CANYON: lavender-cyan crystal spires, glowshrooms, geodes, puddles
+				if(roll < 0.048 && z2_lights < 145 && far_from_all(lx, ly, lights_z2, size, 5))
+					new /obj/structure/flora/mycelial_decor/crystal_spire(t)
+					lights_z2 += idx
+					z2_lights++
+				else if(roll < 0.075 && z2_lights < 145 && far_from_all(lx, ly, lights_z2, size, 5))
+					new /obj/structure/flora/mycelial_decor/cyan_glowshrooms(t)
+					lights_z2 += idx
+					z2_lights++
+				else if(roll < 0.130)
+					new /obj/structure/flora/mycelial_decor/spore_puddle(t)
+				else if(roll < 0.165)
+					new /obj/structure/flora/mycelial_decor/mossy_boulder(t)
+				else if(roll < 0.195)
+					new /obj/structure/flora/mycelial_decor/abyss_rubble(t)
+			else
+				// CARNIVOROUS AMBER FEN (HUMUS): warm amber lantern-caps, spore puddles, pitchers, blisters, root gnarls
+				if(roll < 0.045 && z2_lights < 145 && far_from_all(lx, ly, lights_z2, size, 5))
+					new /obj/structure/flora/mycelial_decor/amber_lantern_caps(t)
+					lights_z2 += idx
+					z2_lights++
+				else if(roll < 0.070 && z2_lanterns < 56)
+					new /obj/structure/flora/mycelial/lantern_tendril(t)
+					z2_lanterns++
+				else if(roll < 0.088 && z2_blisters < 22 && far_from_all(lx, ly, hazard_z2, size, 6))
+					new /obj/structure/flora/mycelial/blister_pod(t)
+					hazard_z2 += idx
+					z2_blisters++
+				else if(roll < 0.102 && z2_pitchers < 18 && far_from_all(lx, ly, hazard_z2, size, 6))
+					new /obj/structure/flora/mycelial/snap_pitcher(t)
+					hazard_z2 += idx
+					z2_pitchers++
+				else if(roll < 0.160)
+					new /obj/structure/flora/mycelial_decor/spore_puddle(t)
+				else if(roll < 0.215)
+					new /obj/structure/flora/mycelial_decor/root_gnarl(t)
+				else if(roll < 0.245)
+					new /obj/structure/flora/mycelial_decor/amber_reeds(t)
+				else if(roll < 0.265)
+					new /obj/structure/flora/mycelial_decor/fallen_log(t)
 		if(throttled && (ly % 16) == 0)
 			SSovermap.worldgen_yield(TRUE)
 
-	// 4) Z1 Abyss outer flora (Lantern Tendrils + spaced Blister-Pods; strictly outside Sovereign Sanctum!)
+	// 4) Z1 Mycelial Abyss Biomes (Violet Spore-Cathedral, Obsidian Hollows, Gilded Sanctum Approaches)
 	var/z1_lanterns = 0
 	var/z1_blisters = 0
+	var/z1_lights = 0
+	var/z1_spores = 0
 	var/list/hazard_z1 = list()
+	var/list/lights_z1 = list()
 	for(var/ly in 7 to (size - 7))
 		var/row = (ly - 1) * size
 		for(var/lx in 7 to (size - 7))
@@ -1493,17 +1670,49 @@
 			if(cell != WG2_Z1_BASALT && cell != WG2_Z1_CARPET)
 				continue
 			var/roll = rng.next_float()
-			if(roll < 0.016 && z1_lanterns < 20)
-				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z1_val)
-				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
-					new /obj/structure/flora/mycelial/lantern_tendril(t)
-					z1_lanterns++
-			else if(roll >= 0.016 && roll < 0.030 && z1_blisters < 16 && cell == WG2_Z1_CARPET && far_from_all(lx, ly, hazard_z1, size, 7))
-				var/turf/t = locate(ox + lx - 1, oy + ly - 1, z1_val)
-				if(t && isopenturf(t) && !(locate(/obj/structure) in t))
+			var/turf/t = locate(ox + lx - 1, oy + ly - 1, z1_val)
+			if(!t || !isopenturf(t) || (locate(/obj/structure) in t))
+				continue
+
+			var/near_sanctum = (dist_2d(lx, ly, sanctum_cx, sanctum_cy) <= 17)
+			if(roll > 0.984 && z1_spores < 90)
+				if(near_sanctum)
+					new /obj/effect/overlay/mycelial_ambient_spores/gold(t)
+				else
+					new /obj/effect/overlay/mycelial_ambient_spores/violet(t)
+				z1_spores++
+
+			if(near_sanctum && roll < 0.085)
+				new /obj/structure/flora/mycelial_decor/sanctum_ruin_tiles(t)
+				continue
+
+			if(cell == WG2_Z1_CARPET)
+				// VIOLET SPORE-CATHEDRAL
+				if(roll < 0.036 && z1_lights < 85 && far_from_all(lx, ly, lights_z1, size, 6))
+					new /obj/structure/flora/mycelial_decor/violet_coral(t)
+					lights_z1 += idx
+					z1_lights++
+				else if(roll < 0.055 && z1_blisters < 20 && far_from_all(lx, ly, hazard_z1, size, 7))
 					new /obj/structure/flora/mycelial/blister_pod(t)
 					hazard_z1 += idx
 					z1_blisters++
+				else if(roll < 0.130)
+					new /obj/structure/flora/mycelial_decor/toadstool_ring(t)
+				else if(roll < 0.175)
+					new /obj/structure/flora/mycelial_decor/spore_puddle(t)
+			else
+				// CRYSTALLINE OBSIDIAN HOLLOWS
+				if(roll < 0.030 && z1_lights < 85 && far_from_all(lx, ly, lights_z1, size, 6))
+					new /obj/structure/flora/mycelial_decor/obsidian_geode(t)
+					lights_z1 += idx
+					z1_lights++
+				else if(roll < 0.048 && z1_lanterns < 32)
+					new /obj/structure/flora/mycelial/lantern_tendril(t)
+					z1_lanterns++
+				else if(roll < 0.125)
+					new /obj/structure/flora/mycelial_decor/abyss_rubble(t)
+				else if(roll < 0.155)
+					new /obj/structure/flora/mycelial_decor/root_gnarl(t)
 		if(throttled && (ly % 16) == 0)
 			SSovermap.worldgen_yield(TRUE)
 
@@ -1518,22 +1727,22 @@
 	for(var/ly in (dock_top_y + 7) to (size - 7) step 4)
 		var/row = (ly - 1) * size
 		for(var/lx in 8 to (size - 8) step 4)
-			if(z3_pts >= 40)
+			if(z3_pts >= 48)
 				break
 			var/cell = z3_grid[row + lx]
-			if(cell != WG2_Z3_MOSS && cell != WG2_Z3_LOAM)
+			if(cell != WG2_Z3_MOSS && cell != WG2_Z3_LOAM && cell != WG2_Z3_AMBER)
 				continue
 			var/roll = rng.next_float()
-			if(roll > 0.35)
+			if(roll > 0.40)
 				continue
 			var/turf/t = locate(ox + lx - 1, oy + ly - 1, z3_val)
 			if(!t || t.density || isopenspaceturf(t))
 				continue
 			var/pick_r = rng.next_float()
 			var/mob_type = /mob/living/basic/mycelial/spore_moth
-			if(pick_r < 0.15 + hostile_bias)
+			if(cell != WG2_Z3_AMBER && pick_r < 0.15 + hostile_bias)
 				mob_type = /mob/living/basic/mycelial/blight_spitter
-			else if(pick_r < 0.50 + hostile_bias)
+			else if(pick_r < 0.48 + hostile_bias)
 				mob_type = /mob/living/basic/mycelial/root_stalker
 			SSplanet_mobs.register_spawn_turf(t, mob_type)
 			z3_pts++
@@ -1543,10 +1752,10 @@
 	for(var/ly in 8 to (size - 8) step 4)
 		var/row = (ly - 1) * size
 		for(var/lx in 8 to (size - 8) step 4)
-			if(z2_pts >= 40)
+			if(z2_pts >= 48)
 				break
 			var/cell = z2_grid[row + lx]
-			if(cell != WG2_Z2_HUMUS && cell != WG2_Z2_LICHEN)
+			if(cell != WG2_Z2_HUMUS && cell != WG2_Z2_LICHEN && cell != WG2_Z2_CRYSTAL)
 				continue
 			var/roll = rng.next_float()
 			if(roll > 0.35)

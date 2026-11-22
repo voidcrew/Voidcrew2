@@ -19,8 +19,8 @@
 	outdoors = FALSE
 	static_lighting = TRUE
 	ambient_lighting = FALSE
-	base_lighting_color = "#3A5462"
-	base_lighting_alpha = 82
+	base_lighting_color = "#426270"
+	base_lighting_alpha = 96
 
 /// Z1 Mycelial Abyss — deep bioluminescent caverns woven with pulsing spore veins (static lit).
 /area/overmap_encounter/planetoid/mycelial_abyss

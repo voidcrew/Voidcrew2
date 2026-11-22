@@ -6,12 +6,19 @@
 /// Inherits full two-way ascension, pulled-cargo carry, and safe step-down from /obj/structure/stairs.
 /obj/structure/stairs/mycelial_root_ramp
 	name = "root ramp"
-	desc = "Thick fungal roots braided into a steep natural stairway."
+	desc = "Thick fungal roots braided into a steep natural stairway lit by amber spore-buds."
 	icon = 'voidcrew/icons/obj/mycelial_abyss/traversal.dmi'
 	icon_state = "root_ramp"
 	dir = NORTH
 	force_open_above = FALSE
+	light_range = 3
+	light_power = 0.75
+	light_color = "#FFB864"
 	resistance_flags = INDESTRUCTIBLE | LAVA_PROOF | FIRE_PROOF | UNACIDABLE | ACID_PROOF
+
+/obj/structure/stairs/mycelial_root_ramp/Initialize(mapload)
+	. = ..()
+	add_overlay(emissive_appearance(icon, icon_state, offset_spokesman = src, alpha = 95, effect_type = EMISSIVE_NO_BLOOM))
 
 /// Giant springy mint-emerald fungal cap positioned beneath cliff drops.
 /// Absorbs single-layer z-falls cleanly without injury or stun.

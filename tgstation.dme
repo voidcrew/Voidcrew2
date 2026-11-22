@@ -7543,6 +7543,7 @@
 #include "voidcrew\modules\mob_spawn\ghost_roles\skeleton_roles.dm"
 #include "voidcrew\modules\mycelial_abyss\_defines.dm"
 #include "voidcrew\modules\mycelial_abyss\areas.dm"
+#include "voidcrew\modules\mycelial_abyss\biome_props.dm"
 #include "voidcrew\modules\mycelial_abyss\fauna.dm"
 #include "voidcrew\modules\mycelial_abyss\fauna_ai.dm"
 #include "voidcrew\modules\mycelial_abyss\fauna_loot.dm"

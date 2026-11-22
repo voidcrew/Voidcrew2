@@ -82,25 +82,25 @@
 	var/list/placed_landmarks = list()
 
 	// 1) Z3 Overgrown Survey Lookout (north of dock strip, overlooking chasm)
-	var/turf/z3_lookout = find_clean_landmark_pad(z3_grid, reserved_z3, wf_z3_kind, null, ox, oy, z3_val, size, dock_top_y + 8, size - 10, list(WG2_Z3_MOSS, WG2_Z3_LOAM, WG2_Z3_STONE), list())
+	var/turf/z3_lookout = find_clean_landmark_pad(z3_grid, reserved_z3, wf_z3_kind, null, ox, oy, z3_val, size, dock_top_y + 8, size - 10, list(WG2_Z3_MOSS, WG2_Z3_LOAM, WG2_Z3_STONE, WG2_Z3_AMBER), list())
 	if(z3_lookout)
 		stamp_survey_lookout(z3_lookout, zone_band)
 		placed_landmarks += "z3_survey_lookout"
 
 	// 2) Z3 Mycologist's Drying Camp (spaced >= 20 tiles from Lookout)
-	var/turf/z3_camp = find_clean_landmark_pad(z3_grid, reserved_z3, wf_z3_kind, null, ox, oy, z3_val, size, dock_top_y + 10, size - 10, list(WG2_Z3_MOSS, WG2_Z3_LOAM), z3_lookout ? list(z3_lookout) : list())
+	var/turf/z3_camp = find_clean_landmark_pad(z3_grid, reserved_z3, wf_z3_kind, null, ox, oy, z3_val, size, dock_top_y + 10, size - 10, list(WG2_Z3_MOSS, WG2_Z3_LOAM, WG2_Z3_AMBER), z3_lookout ? list(z3_lookout) : list())
 	if(z3_camp)
 		stamp_drying_camp(z3_camp)
 		placed_landmarks += "z3_drying_camp"
 
 	// 3) Z2 Rope-Bridge Waystation
-	var/turf/z2_station = find_clean_landmark_pad(z2_grid, reserved_z2, wf_z2_kind, no_bridge_z2, ox, oy, z2_val, size, 12, size - 12, list(WG2_Z2_HUMUS, WG2_Z2_LICHEN), list())
+	var/turf/z2_station = find_clean_landmark_pad(z2_grid, reserved_z2, wf_z2_kind, no_bridge_z2, ox, oy, z2_val, size, 12, size - 12, list(WG2_Z2_HUMUS, WG2_Z2_LICHEN, WG2_Z2_CRYSTAL), list())
 	if(z2_station)
 		stamp_bridge_waystation(z2_station)
 		placed_landmarks += "z2_bridge_waystation"
 
 	// 4) Z2 Pitcher-Tamer's Blind (spaced >= 20 tiles from Waystation)
-	var/turf/z2_blind = find_clean_landmark_pad(z2_grid, reserved_z2, wf_z2_kind, no_bridge_z2, ox, oy, z2_val, size, 12, size - 12, list(WG2_Z2_LICHEN, WG2_Z2_HUMUS), z2_station ? list(z2_station) : list())
+	var/turf/z2_blind = find_clean_landmark_pad(z2_grid, reserved_z2, wf_z2_kind, no_bridge_z2, ox, oy, z2_val, size, 12, size - 12, list(WG2_Z2_LICHEN, WG2_Z2_HUMUS, WG2_Z2_CRYSTAL), z2_station ? list(z2_station) : list())
 	if(z2_blind)
 		stamp_pitcher_blind(z2_blind, zone_band)
 		placed_landmarks += "z2_pitcher_blind"

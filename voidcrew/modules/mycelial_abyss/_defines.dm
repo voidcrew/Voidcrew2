@@ -9,6 +9,7 @@
 #define WG2_Z3_MOSS 2
 #define WG2_Z3_STONE 3
 #define WG2_Z3_WATER 4
+#define WG2_Z3_AMBER 5
 
 #define WG2_Z2_HUMUS 10
 #define WG2_Z2_LICHEN 11
@@ -16,6 +17,7 @@
 #define WG2_Z2_WALL 13
 #define WG2_Z2_BRIDGE_WATER 14
 #define WG2_Z2_BRIDGE_OPEN 15
+#define WG2_Z2_CRYSTAL 16
 
 #define WG2_Z1_BASALT 20
 #define WG2_Z1_CARPET 21

@@ -17,8 +17,8 @@
 	area_type = /area/overmap_encounter/planetoid/mycelial_terraces
 	baseturf = /turf/open/openspace/mycelial
 	atmosphere = MYCELIAL_ABYSS_ATMOS
-	light_color = "#3A5462"
-	light_alpha = 82
+	light_color = "#426270"
+	light_alpha = 96
 	static_lighting = TRUE
 	ambient_lighting = FALSE
 

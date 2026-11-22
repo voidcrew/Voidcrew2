@@ -153,8 +153,10 @@ DEFINE_BITFIELD(smoothing_junction, list(
 #define SMOOTH_GROUP_MYCELIAL_CARPET S_TURF(72)
 #define SMOOTH_GROUP_MYCELIAL_ABYSS_WALL S_TURF(73)
 #define SMOOTH_GROUP_MYCELIAL_VEIN S_TURF(74)
+#define SMOOTH_GROUP_MYCELIAL_AMBER_MEADOW S_TURF(75)
+#define SMOOTH_GROUP_MYCELIAL_CRYSTAL_TERRACE S_TURF(76)
 
-#define MAX_S_TURF 74 //Always match this value with the one above it.
+#define MAX_S_TURF 76 //Always match this value with the one above it.
 // VOIDCREW EDIT ADDITION END
 
 #define S_OBJ(num) ("-" + #num + ",")

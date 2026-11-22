@@ -30,8 +30,30 @@
 
 /turf/open/water/mycelial/Initialize(mapload)
 	. = ..()
+	// Register one canonical immerse element BEFORE switching to 2x2 quadrant icon_states
+	// (mirrors /turf/open/water/hot_spring so walking across quadrants never leaks vis_contents overlays!).
+	if(!immerse_added)
+		AddElement(/datum/element/immerse, icon, "spore_water", immerse_overlay, immerse_overlay_color, alpha = immerse_overlay_alpha)
+		immerse_added = TRUE
 	// 2x2 tile quadrant periodicity eliminates visible 32x32 caustic grid repetition.
 	icon_state = "spore_water_[x % 2]_[y % 2]"
+
+/turf/open/water/mycelial/make_immersed(atom/movable/triggering_atom)
+	if(immerse_added || is_type_in_typecache(triggering_atom, GLOB.immerse_ignored_movable))
+		return FALSE
+	AddElement(/datum/element/immerse, icon, "spore_water", immerse_overlay, immerse_overlay_color, alpha = immerse_overlay_alpha)
+	immerse_added = TRUE
+	return TRUE
+
+/turf/open/water/mycelial/Exited(atom/movable/gone, direction)
+	. = ..()
+	// Extra safety net for z-level falls or rapid transitions off spore water onto dry land
+	if(QDELETED(gone) || istype(gone.loc, /turf/open/water))
+		return
+	for(var/atom/movable/immerse_overlay/stale in gone.vis_contents)
+		gone.vis_contents -= stale
+		if(HAS_TRAIT(gone, TRAIT_UNIQUE_IMMERSE) && !QDELETED(stale))
+			qdel(stale)
 
 /// Plunging one z-level down a waterfall into spore water breaks the fall cleanly.
 /turf/open/water/mycelial/intercept_zImpact(list/falling_movables, levels = 1)
@@ -97,7 +119,7 @@
 	baseturfs = /turf/open/openspace/mycelial
 	layer = CULT_OVERLAY_LAYER
 	smoothing_groups = SMOOTH_GROUP_TURF_OPEN + SMOOTH_GROUP_MYCELIAL_LOAM
-	canSmoothWith = SMOOTH_GROUP_CLOSED_TURFS + SMOOTH_GROUP_MYCELIAL_LOAM + SMOOTH_GROUP_MYCELIAL_STONE + SMOOTH_GROUP_MYCELIAL_MOSS
+	canSmoothWith = SMOOTH_GROUP_CLOSED_TURFS + SMOOTH_GROUP_MYCELIAL_LOAM + SMOOTH_GROUP_MYCELIAL_STONE + SMOOTH_GROUP_MYCELIAL_MOSS + SMOOTH_GROUP_MYCELIAL_AMBER_MEADOW
 
 /turf/open/misc/mycelial/canopy_stone
 	name = "plateau stone"
@@ -112,7 +134,7 @@
 	clawfootstep = FOOTSTEP_SAND
 	layer = MID_TURF_LAYER
 	smoothing_groups = SMOOTH_GROUP_TURF_OPEN + SMOOTH_GROUP_MYCELIAL_STONE
-	canSmoothWith = SMOOTH_GROUP_CLOSED_TURFS + SMOOTH_GROUP_MYCELIAL_STONE + SMOOTH_GROUP_MYCELIAL_MOSS
+	canSmoothWith = SMOOTH_GROUP_CLOSED_TURFS + SMOOTH_GROUP_MYCELIAL_STONE + SMOOTH_GROUP_MYCELIAL_MOSS + SMOOTH_GROUP_MYCELIAL_AMBER_MEADOW
 
 /turf/open/misc/mycelial/canopy_moss
 	name = "canopy moss"
@@ -125,6 +147,18 @@
 	layer = HIGH_TURF_LAYER
 	smoothing_groups = SMOOTH_GROUP_TURF_OPEN + SMOOTH_GROUP_MYCELIAL_MOSS
 	canSmoothWith = SMOOTH_GROUP_CLOSED_TURFS + SMOOTH_GROUP_MYCELIAL_MOSS
+
+/turf/open/misc/mycelial/amber_meadow
+	name = "amber spore-meadow"
+	desc = "Warm golden-ochre moss dusted with drifting canopy pollen."
+	icon = 'voidcrew/icons/turf/mycelial_abyss/amber_meadow.dmi'
+	smooth_icon = 'voidcrew/icons/turf/mycelial_abyss/amber_meadow.dmi'
+	icon_state = "amber_meadow"
+	base_icon_state = "amber_meadow"
+	baseturfs = /turf/open/misc/mycelial/canopy_loam
+	layer = HIGH_TURF_LAYER
+	smoothing_groups = SMOOTH_GROUP_TURF_OPEN + SMOOTH_GROUP_MYCELIAL_AMBER_MEADOW
+	canSmoothWith = SMOOTH_GROUP_CLOSED_TURFS + SMOOTH_GROUP_MYCELIAL_AMBER_MEADOW
 
 // =============================================================================
 // Z2 ROOT TERRACES TURFS & AUTOMATIC DIRT-OVER-BRIDGE LAYERING
@@ -140,7 +174,22 @@
 	baseturfs = /turf/open/openspace/mycelial
 	layer = MID_TURF_LAYER
 	smoothing_groups = SMOOTH_GROUP_TURF_OPEN + SMOOTH_GROUP_MYCELIAL_HUMUS
-	canSmoothWith = SMOOTH_GROUP_CLOSED_TURFS + SMOOTH_GROUP_MYCELIAL_HUMUS + SMOOTH_GROUP_MYCELIAL_LICHEN
+	canSmoothWith = SMOOTH_GROUP_CLOSED_TURFS + SMOOTH_GROUP_MYCELIAL_HUMUS + SMOOTH_GROUP_MYCELIAL_LICHEN + SMOOTH_GROUP_MYCELIAL_CRYSTAL_TERRACE
+
+/turf/open/misc/mycelial/crystal_terrace
+	name = "crystalline terrace slate"
+	desc = "Cool terraced stone veined with glowing cyan and lavender mineral seams."
+	icon = 'voidcrew/icons/turf/mycelial_abyss/crystal_terrace.dmi'
+	smooth_icon = 'voidcrew/icons/turf/mycelial_abyss/crystal_terrace.dmi'
+	icon_state = "crystal_terrace"
+	base_icon_state = "crystal_terrace"
+	baseturfs = /turf/open/openspace/mycelial
+	footstep = FOOTSTEP_SAND
+	barefootstep = FOOTSTEP_SAND
+	clawfootstep = FOOTSTEP_SAND
+	layer = MID_TURF_LAYER
+	smoothing_groups = SMOOTH_GROUP_TURF_OPEN + SMOOTH_GROUP_MYCELIAL_CRYSTAL_TERRACE
+	canSmoothWith = SMOOTH_GROUP_CLOSED_TURFS + SMOOTH_GROUP_MYCELIAL_CRYSTAL_TERRACE + SMOOTH_GROUP_MYCELIAL_LICHEN
 
 /turf/open/misc/mycelial/gloom_lichen
 	name = "gloom lichen"
@@ -170,7 +219,7 @@
 	smoothing_flags = SMOOTH_BITMASK
 	layer = TURF_PLATING_DECAL_LAYER
 	smoothing_groups = SMOOTH_GROUP_TURF_OPEN + SMOOTH_GROUP_MYCELIAL_BRIDGE
-	canSmoothWith = SMOOTH_GROUP_CLOSED_TURFS + SMOOTH_GROUP_MYCELIAL_HUMUS + SMOOTH_GROUP_MYCELIAL_LICHEN + SMOOTH_GROUP_MYCELIAL_BRIDGE
+	canSmoothWith = SMOOTH_GROUP_CLOSED_TURFS + SMOOTH_GROUP_MYCELIAL_HUMUS + SMOOTH_GROUP_MYCELIAL_LICHEN + SMOOTH_GROUP_MYCELIAL_CRYSTAL_TERRACE + SMOOTH_GROUP_MYCELIAL_BRIDGE
 
 /// River-crossing root bridge with live flowing spore water visible underneath the planks.
 /turf/open/misc/mycelial/root_bridge/water
@@ -325,8 +374,35 @@
 	light_color = "#68E8A8"
 
 // =============================================================================
-// VISUAL FEATURE OVERLAYS (Waterfalls, Chasm Cliffs, Single-Tile Mycelial Veins)
+// VISUAL FEATURE OVERLAYS (Waterfalls + Audio + Silhouettes, Cliffs, Veins)
 // =============================================================================
+
+/// Spatial rushing waterfall soundloop anchored on waterfall plunge pools.
+/datum/looping_sound/mycelial_waterfall
+	mid_sounds = list('voidcrew/sound/mycelial_abyss/waterfall_loop.ogg')
+	mid_length = 4 SECONDS
+	volume = 36
+	extra_range = 7
+	falloff_exponent = 3
+	falloff_distance = 2
+	vary = TRUE
+
+/// Real-time translucent dark-teal silhouette drawn over an opaque waterfall sheet
+/// whenever a living mob steps behind the falling water.
+/obj/effect/abstract/waterfall_silhouette
+	name = ""
+	anchored = TRUE
+	mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+	plane = GAME_PLANE
+	layer = ABOVE_ALL_MOB_LAYER + 0.1
+	appearance_flags = KEEP_TOGETHER | RESET_COLOR | RESET_ALPHA
+	color = list(
+		0, 0, 0, 0,
+		0, 0, 0, 0,
+		0, 0, 0, 0,
+		0, 0, 0, 0.50,
+		0.05, 0.22, 0.30, 0,
+	)
 
 /obj/effect/overlay/mycelial_waterfall
 	name = "waterfall"
@@ -335,12 +411,18 @@
 	icon_state = "waterfall_curtain-single"
 	anchored = TRUE
 	mouse_opacity = MOUSE_OPACITY_TRANSPARENT
-	// Unified GAME_PLANE below OBJ/MOB keeps wall_entry + curtain + plunge on one render plate
-	// so ambient-occlusion drop shadow never draws a horizontal cut line between wall and water.
+	// Unified GAME_PLANE above mobs keeps wall_entry + curtain + plunge on one render plate
+	// with zero AO drop-shadow cut AND puts walking characters behind the opaque falling water.
 	plane = GAME_PLANE
-	layer = BELOW_OBJ_LAYER
-	/// Soft no-bloom bioluminescent emissive alpha calibrated to bridge Z3 -> Z2 -> Z1 lighting cleanly.
-	var/emissive_alpha = 195
+	layer = ABOVE_ALL_MOB_LAYER
+	/// Soft no-bloom bioluminescent emissive alpha calibrated to match Z3 -> Z2 -> Z1 luminance smoothly.
+	var/emissive_alpha = 148
+	/// Tracks active mob -> /obj/effect/abstract/waterfall_silhouette mirrors when standing behind us.
+	var/list/silhouettes
+
+/obj/effect/overlay/mycelial_waterfall/Destroy()
+	clear_all_silhouettes()
+	return ..()
 
 /obj/effect/overlay/mycelial_waterfall/proc/set_waterfall_state(new_state)
 	icon_state = new_state
@@ -354,42 +436,109 @@
 			effect_type = EMISSIVE_NO_BLOOM,
 		))
 
+/obj/effect/overlay/mycelial_waterfall/proc/enable_silhouettes()
+	var/static/list/loc_connections = list(
+		COMSIG_ATOM_ENTERED = PROC_REF(on_mob_entered),
+		COMSIG_ATOM_EXITED = PROC_REF(on_mob_exited),
+	)
+	AddElement(/datum/element/connect_loc, loc_connections)
+	for(var/mob/living/standing in loc)
+		attach_silhouette(standing)
+
+/obj/effect/overlay/mycelial_waterfall/proc/on_mob_entered(datum/source, atom/movable/arrived)
+	SIGNAL_HANDLER
+	if(isliving(arrived))
+		attach_silhouette(arrived)
+
+/obj/effect/overlay/mycelial_waterfall/proc/on_mob_exited(datum/source, atom/movable/gone)
+	SIGNAL_HANDLER
+	if(isliving(gone))
+		detach_silhouette(gone)
+
+/obj/effect/overlay/mycelial_waterfall/proc/attach_silhouette(mob/living/target)
+	if(QDELETED(target) || LAZYACCESS(silhouettes, target))
+		return
+	if(!target.render_target)
+		target.render_target = ref(target)
+	var/obj/effect/abstract/waterfall_silhouette/sil = new(loc)
+	sil.render_source = target.render_target
+	LAZYSET(silhouettes, target, sil)
+	RegisterSignal(target, COMSIG_QDELETING, PROC_REF(on_target_qdel), override = TRUE)
+
+/obj/effect/overlay/mycelial_waterfall/proc/on_target_qdel(mob/living/target)
+	SIGNAL_HANDLER
+	detach_silhouette(target)
+
+/obj/effect/overlay/mycelial_waterfall/proc/detach_silhouette(mob/living/target)
+	var/obj/effect/abstract/waterfall_silhouette/sil = LAZYACCESS(silhouettes, target)
+	if(!sil)
+		return
+	LAZYREMOVE(silhouettes, target)
+	UnregisterSignal(target, COMSIG_QDELETING)
+	if(!QDELETED(sil))
+		qdel(sil)
+
+/obj/effect/overlay/mycelial_waterfall/proc/clear_all_silhouettes()
+	if(!length(silhouettes))
+		return
+	for(var/mob/living/target as anything in silhouettes)
+		detach_silhouette(target)
+
 /obj/effect/overlay/mycelial_waterfall/lip
 	name = "waterfall spillway"
 	icon_state = "waterfall_lip-single"
 	// Sits on FLOOR_PLANE below overhanging turf banks so moss/loam frame the spillway naturally.
 	plane = FLOOR_PLANE
 	layer = LOW_FLOOR_LAYER
-	emissive_alpha = 135
+	emissive_alpha = 165
 
 /obj/effect/overlay/mycelial_waterfall/brink_mist
 	name = "waterfall mist"
 	icon_state = "waterfall_brink_mist-single"
-	// Sits on upper openspace alongside chasm cliffs to frame the chute without doubling the lower curtain.
+	// Feathered curved crest spill-apron on upper openspace bridging Z3->Z2 cleanly.
 	plane = FLOOR_PLANE
 	layer = ABOVE_OPEN_TURF_LAYER
-	emissive_alpha = 115
+	emissive_alpha = 165
 
 /obj/effect/overlay/mycelial_waterfall/wall_entry
 	name = "waterfall spout"
 	icon_state = "waterfall_wall_entry-single"
-	emissive_alpha = 195
+	emissive_alpha = 148
 
 /obj/effect/overlay/mycelial_waterfall/curtain
 	name = "falling water"
 	icon_state = "waterfall_curtain-single"
-	emissive_alpha = 200
+	emissive_alpha = 148
 	light_range = 3
 	light_power = 0.85
 	light_color = "#5CE4F5"
 
+/obj/effect/overlay/mycelial_waterfall/curtain/Initialize(mapload)
+	. = ..()
+	enable_silhouettes()
+
 /obj/effect/overlay/mycelial_waterfall/plunge
 	name = "waterfall plunge"
 	icon_state = "waterfall_plunge-single"
-	emissive_alpha = 215
+	emissive_alpha = 170
 	light_range = 4
 	light_power = 1.05
 	light_color = "#7CF6FF"
+	var/datum/looping_sound/mycelial_waterfall/soundloop
+
+/obj/effect/overlay/mycelial_waterfall/plunge/Initialize(mapload)
+	. = ..()
+	enable_silhouettes()
+
+/obj/effect/overlay/mycelial_waterfall/plunge/set_waterfall_state(new_state)
+	. = ..()
+	// Start one spatial audio emitter per waterfall cascade (on single/left plunge tile only)
+	if(!soundloop && (findtext(new_state, "-left") || findtext(new_state, "-single")))
+		soundloop = new(src, start_immediately = TRUE)
+
+/obj/effect/overlay/mycelial_waterfall/plunge/Destroy()
+	QDEL_NULL(soundloop)
+	return ..()
 
 /// 3/4 vertical chasm cliff wall overlay applied onto openspace tiles bordering dry land.
 /obj/effect/overlay/mycelial_cliff

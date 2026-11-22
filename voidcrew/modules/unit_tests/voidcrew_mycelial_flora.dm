@@ -80,3 +80,34 @@
 	var/list/squall_overlays = squall.generate_overlay_cache()
 	TEST_ASSERT(length(squall_overlays) > 0, "Spore Squall must generate custom spore_squall.dmi overlays")
 	squall.stage = END_STAGE
+
+	// 8. Spore water immerse overlay must clean up cleanly after walking across all 4 2x2 quadrants to dry land
+	var/turf/w00 = locate(origin.x + 1, origin.y + 2, origin.z)
+	var/turf/w10 = locate(origin.x + 2, origin.y + 2, origin.z)
+	var/turf/w11 = locate(origin.x + 2, origin.y + 3, origin.z)
+	var/turf/w01 = locate(origin.x + 1, origin.y + 3, origin.z)
+	var/turf/dry = locate(origin.x + 3, origin.y + 3, origin.z)
+	w00.ChangeTurf(/turf/open/water/mycelial)
+	w10.ChangeTurf(/turf/open/water/mycelial)
+	w11.ChangeTurf(/turf/open/water/mycelial)
+	w01.ChangeTurf(/turf/open/water/mycelial)
+	var/mob/living/carbon/human/wader = allocate(/mob/living/carbon/human/consistent, dry)
+	wader.forceMove(w00)
+	wader.forceMove(w10)
+	wader.forceMove(w11)
+	wader.forceMove(w01)
+	wader.forceMove(dry)
+	TEST_ASSERT(!HAS_TRAIT(wader, TRAIT_IMMERSED), "Leaving spore water must clear TRAIT_IMMERSED")
+	var/stale_immerse = 0
+	for(var/atom/movable/immerse_overlay/ov in wader.vis_contents)
+		stale_immerse++
+	TEST_ASSERT_EQUAL(stale_immerse, 0, "Leaving spore water must not leave stuck immerse overlays in vis_contents")
+
+	// 9. Waterfall looping sound & live character silhouette behind falling water
+	var/obj/effect/overlay/mycelial_waterfall/plunge/wf = allocate(/obj/effect/overlay/mycelial_waterfall/plunge, w00)
+	wf.set_waterfall_state("waterfall_plunge-left")
+	TEST_ASSERT_NOTNULL(wf.soundloop, "Waterfall plunge must start spatial looping waterfall audio")
+	wader.forceMove(w00)
+	TEST_ASSERT(length(wf.silhouettes) == 1, "Mob standing behind waterfall must gain a live silhouette mirror")
+	wader.forceMove(dry)
+	TEST_ASSERT(!length(wf.silhouettes), "Mob stepping out from behind waterfall must clean up its silhouette mirror")
