@@ -10,7 +10,7 @@
 	TEST_ASSERT(!ispath(/mob/living/basic/mycelial_sovereign, /mob/living/basic/boss), "Mycelial Sovereign must not subtype /mob/living/basic/boss")
 	TEST_ASSERT(!ispath(/mob/living/basic/mycelial_sovereign, /mob/living/simple_animal/hostile/megafauna), "Mycelial Sovereign must not subtype megafauna")
 	TEST_ASSERT(npc_zone_boss_type(/mob/living/basic/mycelial_sovereign), "Mycelial Sovereign must classify as boss for zone profiles")
-	TEST_ASSERT(is_type_in_typecache(/mob/living/basic/mycelial_sovereign, GLOB.cyberware_camo_piercing_types), "Mycelial Sovereign must pierce optical camo")
+	TEST_ASSERT(GLOB.cyberware_camo_piercing_types[/mob/living/basic/mycelial_sovereign], "Mycelial Sovereign must pierce optical camo")
 
 	// 2. Boss zone scaling check (1.0 / 1.15 / 1.30 health across Green / Yellow / Red)
 	var/datum/npc_spawn_context/red_ctx = allocate(/datum/npc_spawn_context, src, 3)
@@ -75,6 +75,7 @@
 
 	// 6. Big Game Hunt table registers Mycelial Abyss -> Mycelial Sovereign
 	var/datum/mission/big_game_hunt/hunt = allocate(/datum/mission/big_game_hunt)
+	TEST_ASSERT_NOTNULL(hunt, "Big Game Hunt mission datum should allocate")
 	var/list/row = hunt.hunt_tables[/datum/overmap/planet/mycelial_abyss]
 	TEST_ASSERT_NOTNULL(row, "Big Game Hunt must include a row for /datum/overmap/planet/mycelial_abyss")
 	TEST_ASSERT_EQUAL(row["beast"], /mob/living/basic/mycelial_sovereign, "Mycelial Big Game Hunt must target Mycelial Sovereign")
