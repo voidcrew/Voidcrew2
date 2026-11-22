@@ -654,7 +654,8 @@
 				if(safe)
 					z3_grid[prow + px] = WG2_Z3_WATER
 
-	// Connect spillway throat (lx..lx+1, ly..ly+1) & place Z3 lip/curtain
+	// Connect spillway throat (lx..lx+1, ly..ly+1) & place Z3 lip + soft upper brink mist
+	// (lower Z2 carries the sole full falling column so 0.965x multiz parallax never double-renders curtains!)
 	for(var/i in 0 to (wf_w - 1))
 		var/x_i = lx + i
 		var/m = horiz_mode(i, wf_w)
@@ -662,7 +663,7 @@
 		z3_grid[(ly - 1) * size + x_i] = WG2_Z3_WATER
 		wf_z3_kind[(ly - 1) * size + x_i] = WG2_WF_LIP
 		wf_z3_mode[(ly - 1) * size + x_i] = m
-		wf_z3_kind[(ly - 2) * size + x_i] = WG2_WF_CURTAIN
+		wf_z3_kind[(ly - 2) * size + x_i] = WG2_WF_BRINK_MIST
 		wf_z3_mode[(ly - 2) * size + x_i] = m
 
 	// Flanking moss banks & mist-fed canopy moss halo around lagoon
@@ -752,13 +753,13 @@
 		var/rx = rx_start + side_dir * step_i
 		if(rx < 10 || rx >= size - 9)
 			break
-		// Solid walkable north & south anchor banks for bridge!
+		// Solid walkable lush lichen anchor banks for bridge (no harsh dark dirt squares in mossy banks!)
 		var/n_idx = riv_y_top * size + rx
 		var/s_idx = (riv_y_bot - 2) * size + rx
 		if(z2_grid[n_idx] == WG2_OPEN || z2_grid[n_idx] == WG2_Z2_WALL)
-			z2_grid[n_idx] = WG2_Z2_HUMUS
+			z2_grid[n_idx] = WG2_Z2_LICHEN
 		if(z2_grid[s_idx] == WG2_OPEN || z2_grid[s_idx] == WG2_Z2_WALL)
-			z2_grid[s_idx] = WG2_Z2_HUMUS
+			z2_grid[s_idx] = WG2_Z2_LICHEN
 		z2_grid[(riv_y_top - 1) * size + rx] = WG2_Z2_WATER
 		z2_grid[(riv_y_bot - 1) * size + rx] = WG2_Z2_WATER
 
@@ -773,8 +774,8 @@
 			z2_grid[(drop_y - 1) * size + dx_i] = WG2_Z2_WATER
 			wf_z2_kind[(drop_y - 1) * size + dx_i] = WG2_WF_LIP
 			wf_z2_mode[(drop_y - 1) * size + dx_i] = m
-		z2_grid[(drop_y - 1) * size + drop_x - 1] = WG2_Z2_HUMUS
-		z2_grid[(drop_y - 1) * size + drop_x + 2] = WG2_Z2_HUMUS
+		z2_grid[(drop_y - 1) * size + drop_x - 1] = WG2_Z2_LICHEN
+		z2_grid[(drop_y - 1) * size + drop_x + 2] = WG2_Z2_LICHEN
 
 		// Carve clean Z2 openspace chasm SOUTH (drop_y-2..drop_y-1, drop_x-2..drop_x+3)
 		for(var/cy in (drop_y - 2) to (drop_y - 1))
@@ -788,11 +789,30 @@
 				var/sidx = srow + sx
 				if(z2_grid[sidx] == WG2_Z2_WATER && !(sy == drop_y && (sx == drop_x || sx == drop_x + 1)))
 					if(z2_grid[sidx + size] == WG2_OPEN || z2_grid[sidx - size] == WG2_OPEN || z2_grid[sidx + 1] == WG2_OPEN || z2_grid[sidx - 1] == WG2_OPEN)
-						z2_grid[sidx] = WG2_Z2_HUMUS
+						z2_grid[sidx] = WG2_Z2_LICHEN
 
 		for(var/i in 0 to 1)
-			wf_z2_kind[(drop_y - 2) * size + drop_x + i] = WG2_WF_CURTAIN
+			wf_z2_kind[(drop_y - 2) * size + drop_x + i] = WG2_WF_BRINK_MIST
 			wf_z2_mode[(drop_y - 2) * size + drop_x + i] = horiz_mode(i, 2)
+
+		// If Z3 openspace reveals part of this Z2->Z1 waterfall lip, open BOTH columns symmetrically on Z3
+		// (outside the dock safe zone) so Z3 never half-clips a single column of the Z2->Z1 fall.
+		var/z3_sees_drop = (z3_grid[(drop_y - 1) * size + drop_x] == WG2_OPEN || z3_grid[(drop_y - 1) * size + drop_x + 1] == WG2_OPEN)
+		if(z3_sees_drop && drop_y - 3 > dock_top_y + 2)
+			for(var/oy in (drop_y - 2) to drop_y)
+				var/orow = (oy - 1) * size
+				for(var/ox in drop_x to (drop_x + 1))
+					var/oidx = orow + ox
+					if(z3_grid[oidx] != WG2_Z3_WATER && !wf_z3_kind[oidx])
+						z3_grid[oidx] = WG2_OPEN
+			// Seal any stray Z3 water exposed by symmetric Z3 skylight opening
+			for(var/oy in (drop_y - 3) to (drop_y + 1))
+				var/orow = (oy - 1) * size
+				for(var/ox in (drop_x - 1) to (drop_x + 2))
+					var/oidx = orow + ox
+					if(z3_grid[oidx] == WG2_Z3_WATER && !wf_z3_kind[oidx])
+						if(z3_grid[oidx + size] == WG2_OPEN || z3_grid[oidx - size] == WG2_OPEN || z3_grid[oidx + 1] == WG2_OPEN || z3_grid[oidx - 1] == WG2_OPEN)
+							z3_grid[oidx] = WG2_Z3_LOAM
 
 		// Directly underneath on Z1: organic obsidian cliff massif NORTH (drop_y..drop_y+4) + glowing Z1 plunge pool SOUTH!
 		for(var/wy in drop_y to min(size - 4, drop_y + 4))
@@ -1116,16 +1136,19 @@
 	switch(kind)
 		if(WG2_WF_LIP)
 			wf = new /obj/effect/overlay/mycelial_waterfall/lip(tile)
-			wf.icon_state = "waterfall_lip-[mode]"
+			wf.set_waterfall_state("waterfall_lip-[mode]")
 		if(WG2_WF_CURTAIN)
 			wf = new /obj/effect/overlay/mycelial_waterfall/curtain(tile)
-			wf.icon_state = "waterfall_curtain-[mode]"
+			wf.set_waterfall_state("waterfall_curtain-[mode]")
 		if(WG2_WF_PLUNGE)
 			wf = new /obj/effect/overlay/mycelial_waterfall/plunge(tile)
-			wf.icon_state = "waterfall_plunge-[mode]"
+			wf.set_waterfall_state("waterfall_plunge-[mode]")
 		if(WG2_WF_WALL_ENTRY)
 			wf = new /obj/effect/overlay/mycelial_waterfall/wall_entry(tile)
-			wf.icon_state = "waterfall_wall_entry-[mode]"
+			wf.set_waterfall_state("waterfall_wall_entry-[mode]")
+		if(WG2_WF_BRINK_MIST)
+			wf = new /obj/effect/overlay/mycelial_waterfall/brink_mist(tile)
+			wf.set_waterfall_state("waterfall_brink_mist-[mode]")
 
 /// Realizes the planned 3-tier world strictly BOTTOM-UP (Z1 -> Z2 -> Z3) so openspace
 /// turf_z_transparency binds cleanly to finished lower layers in one pass.

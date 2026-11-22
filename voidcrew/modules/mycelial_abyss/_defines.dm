@@ -29,3 +29,4 @@
 #define WG2_WF_CURTAIN 2
 #define WG2_WF_PLUNGE 3
 #define WG2_WF_WALL_ENTRY 4
+#define WG2_WF_BRINK_MIST 5

@@ -25,7 +25,7 @@
 	immerse_overlay_alpha = 165
 	immerse_overlay = "immerse"
 	light_range = 2
-	light_power = 0.65
+	light_power = 0.4
 	light_color = "#4ED8E0"
 
 /turf/open/water/mycelial/Initialize(mapload)
@@ -335,36 +335,61 @@
 	icon_state = "waterfall_curtain-single"
 	anchored = TRUE
 	mouse_opacity = MOUSE_OPACITY_TRANSPARENT
-	plane = FLOOR_PLANE
-	layer = ABOVE_OPEN_TURF_LAYER
+	// Unified GAME_PLANE below OBJ/MOB keeps wall_entry + curtain + plunge on one render plate
+	// so ambient-occlusion drop shadow never draws a horizontal cut line between wall and water.
+	plane = GAME_PLANE
+	layer = BELOW_OBJ_LAYER
+	/// Soft no-bloom bioluminescent emissive alpha calibrated to bridge Z3 -> Z2 -> Z1 lighting cleanly.
+	var/emissive_alpha = 195
+
+/obj/effect/overlay/mycelial_waterfall/proc/set_waterfall_state(new_state)
+	icon_state = new_state
+	overlays.Cut()
+	if(emissive_alpha > 0)
+		add_overlay(emissive_appearance(
+			icon,
+			icon_state,
+			offset_spokesman = src,
+			alpha = emissive_alpha,
+			effect_type = EMISSIVE_NO_BLOOM,
+		))
 
 /obj/effect/overlay/mycelial_waterfall/lip
 	name = "waterfall spillway"
 	icon_state = "waterfall_lip-single"
-	// Sits below overhanging turf banks (CULT_OVERLAY_LAYER..HIGH_TURF_LAYER) so dirt/moss frame the lip cleanly.
+	// Sits on FLOOR_PLANE below overhanging turf banks so moss/loam frame the spillway naturally.
+	plane = FLOOR_PLANE
 	layer = LOW_FLOOR_LAYER
+	emissive_alpha = 135
 
-/obj/effect/overlay/mycelial_waterfall/curtain
-	name = "falling water"
-	icon_state = "waterfall_curtain-single"
+/obj/effect/overlay/mycelial_waterfall/brink_mist
+	name = "waterfall mist"
+	icon_state = "waterfall_brink_mist-single"
+	// Sits on upper openspace alongside chasm cliffs to frame the chute without doubling the lower curtain.
+	plane = FLOOR_PLANE
 	layer = ABOVE_OPEN_TURF_LAYER
-	light_range = 2
-	light_power = 0.6
-	light_color = "#68ECFF"
-
-/obj/effect/overlay/mycelial_waterfall/plunge
-	name = "waterfall plunge"
-	icon_state = "waterfall_plunge-single"
-	layer = ABOVE_OPEN_TURF_LAYER
-	light_range = 3
-	light_power = 0.9
-	light_color = "#7CF6FF"
+	emissive_alpha = 115
 
 /obj/effect/overlay/mycelial_waterfall/wall_entry
 	name = "waterfall spout"
 	icon_state = "waterfall_wall_entry-single"
-	plane = GAME_PLANE
-	layer = ABOVE_NORMAL_TURF_LAYER
+	emissive_alpha = 195
+
+/obj/effect/overlay/mycelial_waterfall/curtain
+	name = "falling water"
+	icon_state = "waterfall_curtain-single"
+	emissive_alpha = 200
+	light_range = 3
+	light_power = 0.85
+	light_color = "#5CE4F5"
+
+/obj/effect/overlay/mycelial_waterfall/plunge
+	name = "waterfall plunge"
+	icon_state = "waterfall_plunge-single"
+	emissive_alpha = 215
+	light_range = 4
+	light_power = 1.05
+	light_color = "#7CF6FF"
 
 /// 3/4 vertical chasm cliff wall overlay applied onto openspace tiles bordering dry land.
 /obj/effect/overlay/mycelial_cliff
