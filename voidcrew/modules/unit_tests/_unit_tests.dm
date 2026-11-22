@@ -188,6 +188,7 @@
 #include "voidcrew_mission_spawn_cover.dm"
 #include "voidcrew_missions.dm"
 #include "voidcrew_multiz_planets.dm"
+#include "voidcrew_mycelial_fauna.dm"
 #include "voidcrew_mycelial_flora.dm"
 #include "voidcrew_nanite_research.dm"
 #include "voidcrew_nanite_sync.dm"

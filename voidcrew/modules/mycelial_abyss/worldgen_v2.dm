@@ -1308,6 +1308,9 @@
 	// --- INTERACTIVE ANIMATED FLORA & 64x64 GIANT CANOPY TREES ---
 	populate_flora_stack(ox, oy, z1_val, z2_val, z3_val, size, throttled)
 
+	// --- PER-LAYER ECOLOGICAL FAUNA REGISTRATION (SSplanet_mobs) ---
+	register_fauna_spawns(ox, oy, z1_val, z2_val, z3_val, size, zone_band)
+
 	// Queue smoothing cleanly across all 3 realized footprints
 	for(var/stack_idx in 1 to PLANET_STACK_DEPTH)
 		var/datum/map_footprint/lfp = primary_fp.footprint_for_depth(stack_idx)
@@ -1499,3 +1502,84 @@
 					z1_blisters++
 		if(throttled && (ly % 16) == 0)
 			SSovermap.worldgen_yield(TRUE)
+
+/// Registers curated fauna spawn turfs across Z3, Z2, and Z1 into each layer's SSplanet_mobs tracker.
+/// Keeps south docking shelf and the Z1 Sovereign Sanctum free of ambient spawns.
+/datum/worldgen_v2/mycelial_abyss/proc/register_fauna_spawns(ox, oy, z1_val, z2_val, z3_val, size, zone_band = ZONE_GREEN)
+	var/datum/wg2_rng/rng = new(plan_seed + 1313)
+	var/hostile_bias = (zone_band == ZONE_RED) ? 0.20 : ((zone_band == ZONE_YELLOW) ? 0.10 : 0)
+
+	// Z3 Canopy Shelf (ly > dock_top_y + 6): Spore-Moths, Root-Stalkers, sparse Blight-Spitters
+	var/z3_pts = 0
+	for(var/ly in (dock_top_y + 7) to (size - 7) step 4)
+		var/row = (ly - 1) * size
+		for(var/lx in 8 to (size - 8) step 4)
+			if(z3_pts >= 40)
+				break
+			var/cell = z3_grid[row + lx]
+			if(cell != WG2_Z3_MOSS && cell != WG2_Z3_LOAM)
+				continue
+			var/roll = rng.next_float()
+			if(roll > 0.35)
+				continue
+			var/turf/t = locate(ox + lx - 1, oy + ly - 1, z3_val)
+			if(!t || t.density || isopenspaceturf(t))
+				continue
+			var/pick_r = rng.next_float()
+			var/mob_type = /mob/living/basic/mycelial/spore_moth
+			if(pick_r < 0.15 + hostile_bias)
+				mob_type = /mob/living/basic/mycelial/blight_spitter
+			else if(pick_r < 0.50 + hostile_bias)
+				mob_type = /mob/living/basic/mycelial/root_stalker
+			SSplanet_mobs.register_spawn_turf(t, mob_type)
+			z3_pts++
+
+	// Z2 Root Terraces: Lantern-Beetles, Root-Stalkers, airborne Blight-Spitters
+	var/z2_pts = 0
+	for(var/ly in 8 to (size - 8) step 4)
+		var/row = (ly - 1) * size
+		for(var/lx in 8 to (size - 8) step 4)
+			if(z2_pts >= 40)
+				break
+			var/cell = z2_grid[row + lx]
+			if(cell != WG2_Z2_HUMUS && cell != WG2_Z2_LICHEN)
+				continue
+			var/roll = rng.next_float()
+			if(roll > 0.35)
+				continue
+			var/turf/t = locate(ox + lx - 1, oy + ly - 1, z2_val)
+			if(!t || t.density || isopenspaceturf(t))
+				continue
+			var/pick_r = rng.next_float()
+			var/mob_type = /mob/living/basic/mycelial/lantern_beetle
+			if(pick_r < 0.35 + hostile_bias * 0.5)
+				mob_type = /mob/living/basic/mycelial/blight_spitter
+			else if(pick_r < 0.70 + hostile_bias * 0.5)
+				mob_type = /mob/living/basic/mycelial/root_stalker
+			SSplanet_mobs.register_spawn_turf(t, mob_type)
+			z2_pts++
+
+	// Z1 Mycelial Abyss (strictly outside Sovereign Sanctum): Abyssal Weavers, Blight-Spitters, Root-Stalkers
+	var/z1_pts = 0
+	for(var/ly in 8 to (size - 8) step 4)
+		var/row = (ly - 1) * size
+		for(var/lx in 8 to (size - 8) step 4)
+			if(z1_pts >= 38)
+				break
+			var/cell = z1_grid[row + lx]
+			if(cell != WG2_Z1_BASALT && cell != WG2_Z1_CARPET)
+				continue
+			var/roll = rng.next_float()
+			if(roll > 0.35)
+				continue
+			var/turf/t = locate(ox + lx - 1, oy + ly - 1, z1_val)
+			if(!t || t.density)
+				continue
+			var/pick_r = rng.next_float()
+			var/mob_type = /mob/living/basic/mycelial/abyssal_weaver
+			if(pick_r < 0.15)
+				mob_type = /mob/living/basic/mycelial/root_stalker
+			else if(pick_r < 0.45)
+				mob_type = /mob/living/basic/mycelial/blight_spitter
+			SSplanet_mobs.register_spawn_turf(t, mob_type)
+			z1_pts++
