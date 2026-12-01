@@ -391,6 +391,10 @@ GLOBAL_LIST_EMPTY(overmap_planets)
 	var/list/turfs = list()
 	for(var/turf/T in contents)
 		turfs += T
+	// VOIDCREW EDIT ADDITION START - optional RustDream terrain for a claimed planet footprint.
+	if(rd_build_planet_terrain(turfs))
+		return
+	// VOIDCREW EDIT ADDITION END
 	map_generator.generate_terrain(turfs, planet_type, FALSE, TRUE)
 
 /area/overmap_encounter/planetoid/RunTerrainPopulation()

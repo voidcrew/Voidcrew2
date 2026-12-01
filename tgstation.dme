@@ -7800,6 +7800,7 @@
 #include "voidcrew\modules\research\edits\science_program.dm"
 #include "voidcrew\modules\roundend\roundend_ship_report.dm"
 #include "voidcrew\modules\rustdream\bridge.dm"
+#include "voidcrew\modules\rustdream\planet_build.dm"
 #include "voidcrew\modules\rustdream\planet_export.dm"
 #include "voidcrew\modules\rustdream\template_dump.dm"
 #include "voidcrew\modules\rustdream_bench\bench.dm"

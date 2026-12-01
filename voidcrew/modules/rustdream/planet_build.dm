@@ -1,0 +1,289 @@
+/// The engine replaces a complete stripe before DM gets control back. Bound the work
+/// between queue yields, and never sleep between releasing lights and finalising a stripe.
+#define RD_TERRAIN_ROWS 2
+
+/area/overmap_encounter/planetoid/proc/rd_build_planet_terrain(list/turfs)
+	var/job
+	var/installed = FALSE
+	try
+		if(!rd_has("planet") || !rd_has("job") || SSatoms.initialized != INITIALIZATION_INNEW_REGULAR || !length(turfs))
+			return FALSE
+		var/datum/planet/definition = planet_type
+		var/datum/map_generator/planet_generator/generator = map_generator
+		if(!istype(definition) || !istype(generator) || generator.type != definition.terrain_generator)
+			return FALSE
+		if(length(definition.cave_biomes) && !(area_flags & CAVES_ALLOWED))
+			return FALSE
+		var/datum/map_footprint/site = map_footprint_containing_turf(turfs[1])
+		var/obj/structure/overmap/planet/owner = site?.owner
+		if(!istype(owner) || owner.footprint != site || length(turfs) != site.get_width() * site.get_height())
+			return FALSE
+		// A mapped area may span levels or have holes. The native API takes a solid rectangle.
+		for(var/turf/tile as anything in turfs)
+			if(!site.contains_turf(tile) || !isspaceturf(tile))
+				return FALSE
+		var/handle = definition.rd_type_handle()
+		if(!handle)
+			return FALSE
+		var/list/params = list("seed" = rand(1, 16777215), "width" = site.get_width(), "height" = site.get_height(),
+			"band" = clamp(owner.get_effective_zone_band() - ZONE_GREEN, 0, 2), "deadline" = null)
+#ifdef RUSTDREAM_BENCH
+		var/wait_start = rustg_time_milliseconds("bench_build")
+#endif
+		job = RD_CALL("rd_planet_submit")(handle, params)
+		if(job && rd_job_wait(job) == RD_JOB_DONE)
+#ifdef RUSTDREAM_BENCH
+			var/wait_ms = rustg_time_milliseconds("bench_build") - wait_start
+#endif
+			installed = rd_install_terrain(job, site, generator.throttled)
+#ifdef RUSTDREAM_BENCH
+			if(installed)
+				WRITE_LOG(GLOB.worldgen_log, "RD_TERRAIN_WAIT ms=[wait_ms] seed=[params["seed"]]")
+#endif
+	catch(var/exception/error)
+		log_mapping("RustDream terrain on [type] fell back to DM: [error]")
+	if(job)
+		try
+			RD_CALL("rd_job_free")(job)
+		catch(var/exception/free_error)
+			log_mapping("RustDream could not release terrain job [job]: [free_error]")
+	return installed
+
+/area/overmap_encounter/planetoid/proc/rd_install_terrain(job, datum/map_footprint/site, throttled)
+	var/area/overmap_encounter/planetoid/cave/cave
+	var/list/original_types = list()
+	var/list/info = RD_CALL("rd_planet_info")(job)
+	var/list/bindings = list()
+	for(var/key in info["biomes"])
+		bindings[key] = SSmapping.biomes[key]
+	if(info["cave_tiles"])
+		cave = new
+		cave.planet_type = planet_type
+		cave.prepare_planet_definition()
+		cave.map_generator = map_generator
+	var/list/options = list("surface" = src, "cave" = cave || src, "biomes" = bindings, "biome_var" = "generating_biome")
+	var/width = site.get_width()
+	var/height = site.get_height()
+#ifdef RUSTDREAM_BENCH
+	var/apply_ms = 0
+	var/finalise_ms = 0
+	var/prepare_ms = 0
+#endif
+	var/list/stripe
+	var/list/saved
+	try
+		for(var/row = 0; row < height; row += RD_TERRAIN_ROWS)
+			var/count = min(RD_TERRAIN_ROWS, height - row)
+#ifdef RUSTDREAM_BENCH
+			var/start = rustg_time_milliseconds("bench_build")
+#endif
+			stripe = block(locate(site.low_x, site.low_y + row, site.z_value), locate(site.high_x, site.low_y + row + count - 1, site.z_value))
+			saved = list()
+			for(var/turf/tile as anything in stripe)
+				original_types[tile] = tile.type
+				var/datum/lighting_object/old_object = tile.lighting_object
+				if(isspaceturf(tile) && tile.light_on)
+					GLOB.starlight -= tile
+				if(SSlighting.initialized)
+					tile.release_light_for_raw_swap()
+				saved[tile] = list(tile.lighting_corner_NE, tile.lighting_corner_SE, tile.lighting_corner_SW, tile.lighting_corner_NW,
+					tile.dynamic_lumcount, tile.turf_flags & (RESERVATION_TURF | UNUSED_RESERVATION_TURF | NO_RUINS), old_object)
+#ifdef RUSTDREAM_BENCH
+			var/prepared = rustg_time_milliseconds("bench_build")
+			prepare_ms += prepared - start
+#endif
+			if(RD_CALL("rd_planet_apply")(job, site.z_value, site.low_x, site.low_y, options, row, count) != width * count)
+				throw EXCEPTION("Incomplete native terrain stripe at row [row]")
+#ifdef RUSTDREAM_BENCH
+			var/applied = rustg_time_milliseconds("bench_build")
+			apply_ms += applied - prepared
+#endif
+			// Relink the whole stripe before an ore initializer or a new lighting object
+			// can mint corners on a neighbour whose fields were cleared in the same call.
+			for(var/turf/tile as anything in stripe)
+				var/list/state = saved[tile]
+				tile.adopt_lighting_from_raw_swap(state[1], state[2], state[3], state[4], state[5])
+			for(var/turf/tile as anything in stripe)
+				var/list/state = saved[tile]
+				rd_finalise_terrain_tile(tile, original_types[tile], state[6], state[7], cave)
+#ifdef RUSTDREAM_BENCH
+			finalise_ms += rustg_time_milliseconds("bench_build") - applied
+#endif
+			if(row + count < height)
+				SSovermap.worldgen_yield(throttled)
+	catch(var/exception/error)
+		// Apply may throw after it changes classes. Put the claimed space back in
+		// its surface area before the caller regenerates the original list in DM.
+		for(var/turf/tile as anything in original_types)
+			var/list/state = saved?[tile]
+			if(tile.loc == cave && cave)
+				tile.change_area(cave, src)
+			if(tile.type != original_types[tile])
+				tile.ChangeTurf(original_types[tile], flags = CHANGETURF_IGNORE_AIR)
+			else if(isspaceturf(tile) && tile.light_on)
+				GLOB.starlight |= tile
+				tile.update_light()
+			if(state)
+				tile.turf_flags |= state[6]
+			SSovermap.worldgen_yield(throttled)
+		if(cave)
+			qdel(cave)
+		throw error
+	cave?.reg_in_areas_in_z()
+#ifdef RUSTDREAM_BENCH
+	WRITE_LOG(GLOB.worldgen_log, "RD_TERRAIN_INSTALL tiles=[length(original_types)] prepare_ms=[prepare_ms] apply_ms=[apply_ms] finalise_ms=[finalise_ms]")
+#endif
+	return TRUE
+
+/area/overmap_encounter/planetoid/proc/rd_finalise_terrain_tile(turf/tile, old_type, flags, datum/lighting_object/old_object, area/cave)
+	// Random mineral walls can ChangeTurf inside Initialize, clearing the binding
+	// the engine just installed. The DM generator assigns the biome after placement.
+	var/datum/biome/biome = tile.generating_biome
+	var/is_cave = cave && tile.loc == cave
+	var/slow_path = is_cave || initial(tile.light_range) || static_lighting || !ambient_lighting || !base_lighting_alpha
+	SSatoms.InitAtom(tile, FALSE, list(FALSE))
+	tile.generating_biome = biome
+	tile.turf_flags |= flags & (is_cave ? (RESERVATION_TURF | UNUSED_RESERVATION_TURF | NO_RUINS) : (RESERVATION_TURF | UNUSED_RESERVATION_TURF))
+	tile.assemble_baseturfs(initial(tile.baseturfs) || tile.type)
+	if(slow_path && SSlighting.initialized)
+		tile.AfterChange(CHANGETURF_IGNORE_AIR, old_type)
+		tile.recalculate_directional_opacity()
+		if(tile.flags_1 & INITIALIZED_1)
+			QUEUE_SMOOTH_NEIGHBORS(tile)
+			QUEUE_SMOOTH(tile)
+		if(ispath(old_type, /turf/open/space))
+			for(var/turf/open/space/neighbor in RANGE_TURFS(1, tile))
+				neighbor.enable_starlight()
+	else if(SSair.initialized)
+		CALCULATE_ADJACENT_TURFS(tile, NORMAL_TURF)
+	if(is_cave)
+		// Native apply has already moved contents. Maintain the same DM-side
+		// indexes, notifications and lighting transfer as /turf/change_area.
+		LISTASSERTLEN(turfs_to_uncontain_by_zlevel, tile.z, list())
+		LISTASSERTLEN(cave.turfs_by_zlevel, tile.z, list())
+		turfs_to_uncontain_by_zlevel[tile.z] += tile
+		cave.turfs_by_zlevel[tile.z] += tile
+		SEND_SIGNAL(tile, COMSIG_TURF_AREA_CHANGED, src)
+		SEND_SIGNAL(cave, COMSIG_AREA_TURF_ADDED, tile, src)
+		SEND_SIGNAL(src, COMSIG_AREA_TURF_REMOVED, tile, cave)
+		tile.on_change_area(src, cave)
+	if(SSlighting.initialized)
+		var/area/ground = tile.loc
+		if(!tile.space_lit && !tile.lighting_object && (ground.static_lighting || (ground.ambient_lighting && !tile.skips_lighting_object())))
+			tile.lighting_build_overlay()
+		tile.update_ambient_bleed_after_change(old_type, old_object)
+
+#undef RD_TERRAIN_ROWS
+
+#ifdef UNIT_TESTS
+/datum/unit_test/rustdream_planet_build/Run()
+	if(!rd_has("planet"))
+		if(world.GetConfig("env", "RUSTDREAM_TEST_PLANET") == "1")
+			TEST_FAIL("The terrain parity run requires the native planet bridge.")
+		return
+	var/area/overmap_encounter/planetoid/beach/surface = allocate(/area/overmap_encounter/planetoid/beach)
+	surface.prepare_planet_definition()
+	var/datum/map_generator/planet_generator/generator = allocate(/datum/map_generator/planet_generator)
+	surface.map_generator = generator
+	var/datum/map_footprint/site = allocate(/datum/map_footprint)
+	var/turf/a = locate(run_loc_floor_bottom_left.x + 1, run_loc_floor_bottom_left.y + 1, run_loc_floor_bottom_left.z)
+	var/turf/b = locate(a.x + 5, a.y, a.z)
+	site.low_x = b.x
+	site.high_x = b.x
+	site.low_y = b.y
+	site.high_y = b.y
+	site.z_value = b.z
+	var/list/pads = block(locate(a.x-1,a.y-1,a.z), locate(a.x+1,a.y+1,a.z)) + block(locate(b.x-1,b.y-1,b.z), locate(b.x+1,b.y+1,b.z))
+	var/list/previous = list()
+	for(var/turf/tile as anything in pads)
+		previous[tile] = list(tile.loc, tile.type, tile.baseturfs, tile.turf_flags)
+		tile.change_area(tile.loc, surface)
+		tile.ChangeTurf(/turf/open/misc/asteroid/sand/beach, flags = CHANGETURF_IGNORE_AIR)
+	for(var/turf_type in list(/turf/open/misc/asteroid/sand/beach, /turf/closed/mineral, /turf/open/misc/asteroid/sand/beach/lit))
+		var/is_cave = ispath(turf_type, /turf/closed)
+		var/biome_key = is_cave ? /datum/biome/cave : /datum/biome/beach
+		var/datum/planet/planet = surface.planet_type
+		var/list/spec = planet.rd_spec()
+		var/list/weights = list()
+		weights[turf_type] = 1
+		spec["biomes"] = list(list("key" = biome_key, "open" = weights, "closed" = is_cave ? weights : list()))
+		spec[is_cave ? "overworld" : "caves"] = list()
+		for(var/list/band as anything in spec[is_cave ? "caves" : "overworld"])
+			for(var/i in 1 to length(band))
+				band[i] = biome_key
+		var/handle = RD_CALL("rd_planet_define")(spec)
+		var/job = RD_CALL("rd_planet_submit")(handle, list("seed" = 313, "width" = 1, "height" = 1, "band" = 0, "deadline" = null))
+		if(!job || rd_job_wait(job) != RD_JOB_DONE)
+			TEST_FAIL("Could not generate single-class [turf_type] job.")
+			if(job)
+				RD_CALL("rd_job_free")(job)
+			continue
+		for(var/turf/tile as anything in list(a, b))
+			tile.ChangeTurf(/turf/open/space/basic, flags = CHANGETURF_IGNORE_AIR)
+			tile.turf_flags |= RESERVATION_TURF
+		surface.rd_install_terrain(job, site, FALSE)
+		RD_CALL("rd_job_free")(job)
+		var/area/target = b.loc
+		a = generator.place_biome_turf(a, turf_type, is_cave)
+		if(is_cave)
+			a.change_area(surface, target)
+		a.generating_biome = SSmapping.biomes[biome_key]
+		var/list/mismatches = list()
+		for(var/key in a.vars)
+			// vars is the view we are enumerating. Compare its keys independently,
+			// including fields present only on B.
+			if(!(key in b.vars) || (key != "x" && key != "y" && key != "vars" && !equal_value(a.vars[key], b.vars[key], a, b)))
+				mismatches += "[key] ([a.vars[key]] / [b.vars[key]])"
+		for(var/key in b.vars)
+			if(!(key in a.vars))
+				mismatches += "[key] only on the native tile"
+		if(length(mismatches))
+			TEST_FAIL("[turf_type] parity: [jointext(mismatches, ", ")]")
+		else
+			TEST_NOTICE(src, "[turf_type]: compared [length(a.vars)] turf fields.")
+		if(is_cave)
+			a.change_area(target, surface)
+			b.change_area(target, surface)
+			qdel(target)
+	for(var/turf/tile as anything in pads)
+		var/list/state = previous[tile]
+		tile.change_area(surface, state[1])
+		tile.ChangeTurf(state[2], state[3], CHANGETURF_IGNORE_AIR)
+		tile.turf_flags = state[4]
+
+/// Each tile owns distinct light datums. Compare their attachment and state in
+/// tile-relative coordinates. Unrecognised reference differences fail the test.
+/datum/unit_test/rustdream_planet_build/proc/equal_value(left, right, turf/a, turf/b)
+	if(left == right)
+		return TRUE
+	if(islist(left) && islist(right))
+		var/list/lhs = left
+		var/list/rhs = right
+		if(length(lhs) != length(rhs))
+			return FALSE
+		for(var/i in 1 to length(lhs))
+			var/lkey = lhs[i]
+			var/rkey = rhs[i]
+			if(!equal_value(lkey, rkey, a, b))
+				return FALSE
+			if(!isnum(lkey) && !isnull(lkey) && !equal_value(lhs[lkey], rhs[rkey], a, b))
+				return FALSE
+		return TRUE
+	if(istype(left, /datum/lighting_corner) && istype(right, /datum/lighting_corner))
+		var/datum/lighting_corner/lhs = left
+		var/datum/lighting_corner/rhs = right
+		return lhs.x - a.x == rhs.x - b.x && lhs.y - a.y == rhs.y - b.y && lhs.z == rhs.z && lhs.cache_r == rhs.cache_r && lhs.cache_g == rhs.cache_g && lhs.cache_b == rhs.cache_b
+	if(istype(left, /datum/lighting_object) && istype(right, /datum/lighting_object))
+		var/datum/lighting_object/lhs = left
+		var/datum/lighting_object/rhs = right
+		return lhs.affected_turf == a && rhs.affected_turf == b && lhs.needs_update == rhs.needs_update && lhs.current_underlay.appearance == rhs.current_underlay.appearance
+	if(istype(left, /datum/light_source) && istype(right, /datum/light_source))
+		var/datum/light_source/lhs = left
+		var/datum/light_source/rhs = right
+		return lhs.source_atom == a && rhs.source_atom == b && lhs.light_range == rhs.light_range && lhs.light_color == rhs.light_color && lhs.light_power == rhs.light_power
+	if(istype(left, /matrix) && istype(right, /matrix))
+		var/matrix/lhs = left
+		var/matrix/rhs = right
+		return lhs.a == rhs.a && lhs.b == rhs.b && lhs.c == rhs.c && lhs.d == rhs.d && lhs.e == rhs.e && lhs.f == rhs.f
+	return FALSE
+#endif
