@@ -428,6 +428,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	var/list/turf_types = list()
 	var/list/area_types = list()
+	var/list/ore_walls_by_type = list()
+	var/list/ore_amount_by_type = list()
+	var/list/special_mineral_turfs = list()
 	var/lighting_objects = 0
 	var/turf_lights = 0
 	var/movables = 0
@@ -436,6 +439,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/with_biome = 0
 	var/river_turfs = 0
 	var/genturf_remaining = 0
+	var/mineral_walls = 0
+	var/mineral_walls_with_ore = 0
 
 	for(var/turf/tile as anything in block_turfs)
 		var/tkey = "[tile.type]"
@@ -453,6 +458,17 @@ SUBSYSTEM_DEF(rustdream_bench)
 			river_turfs++
 		if(istype(tile, /turf/open/genturf))
 			genturf_remaining++
+		if(ismineralturf(tile))
+			var/turf/closed/mineral/mineral_tile = tile
+			mineral_walls++
+			if(mineral_tile.mineralType)
+				mineral_walls_with_ore++
+				var/okey = "[mineral_tile.mineralType]"
+				ore_walls_by_type[okey] = (ore_walls_by_type[okey] || 0) + 1
+				ore_amount_by_type[okey] = (ore_amount_by_type[okey] || 0) + mineral_tile.mineralAmt
+			else if(!istype(mineral_tile, /turf/closed/mineral/random))
+				var/skey = "[mineral_tile.type]"
+				special_mineral_turfs[skey] = (special_mineral_turfs[skey] || 0) + 1
 		for(var/atom/movable/thing as anything in tile.contents)
 			if(thing == tile.lighting_object)
 				continue
@@ -464,6 +480,11 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	result["turf_types"] = turf_types
 	result["area_types"] = area_types
+	result["mineral_walls"] = mineral_walls
+	result["mineral_walls_with_ore"] = mineral_walls_with_ore
+	result["ore_walls_by_type"] = ore_walls_by_type
+	result["ore_amount_by_type"] = ore_amount_by_type
+	result["special_mineral_turfs"] = special_mineral_turfs
 	result["lighting_objects"] = lighting_objects
 	result["turf_lights"] = turf_lights
 	result["movables"] = movables

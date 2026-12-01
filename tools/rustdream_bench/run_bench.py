@@ -887,6 +887,7 @@ def main() -> int:
     ap.add_argument("--zone-band", type=int, default=2)
     ap.add_argument("--base-seed", type=int, default=42000)
     ap.add_argument("--port-base", type=int, default=26410)
+    ap.add_argument("--port-max", type=int, default=0, help="Inclusive upper bound for port rotation (default: port-base + 39).")
     ap.add_argument("--owner", default="bench")
     ap.add_argument("--max-rss-mib", type=int, default=6144)
     ap.add_argument("--run-timeout-sec", type=int, default=1800)
@@ -923,8 +924,9 @@ def main() -> int:
         raise FileNotFoundError(f"--skip-compile passed but {dmb_path} does not exist")
 
     port_cursor = args.port_base
-    if not (26400 <= port_cursor <= 26440):
-        raise ValueError(f"--port-base {port_cursor} must leave room within 26400-26449")
+    port_max = args.port_max if args.port_max > 0 else min(args.port_base + 39, 65535)
+    if not (1024 <= port_cursor <= 65535) or not (port_cursor <= port_max <= 65535):
+        raise ValueError(f"invalid port range {port_cursor}-{port_max}")
 
     overall_rc = 0
 
@@ -938,7 +940,7 @@ def main() -> int:
         nonlocal port_cursor
         port = port_cursor
         port_cursor += 1
-        if port > 26449:
+        if port > port_max:
             port_cursor = args.port_base
             port = port_cursor
             port_cursor += 1
