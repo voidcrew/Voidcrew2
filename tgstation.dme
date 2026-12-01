@@ -6743,6 +6743,7 @@
 #include "voidcrew\_DEFINES\planet_defines.dm"
 #include "voidcrew\_DEFINES\player_outposts.dm"
 #include "voidcrew\_DEFINES\rig_bay.dm"
+#include "voidcrew\_DEFINES\rustdream.dm"
 #include "voidcrew\_DEFINES\ship_combat.dm"
 #include "voidcrew\_DEFINES\ship_construction.dm"
 #include "voidcrew\_DEFINES\ship_defines.dm"
@@ -7798,6 +7799,7 @@
 #include "voidcrew\modules\research\edits\operating.dm"
 #include "voidcrew\modules\research\edits\science_program.dm"
 #include "voidcrew\modules\roundend\roundend_ship_report.dm"
+#include "voidcrew\modules\rustdream\bridge.dm"
 #include "voidcrew\modules\ship_combat\_console_ambience.dm"
 #include "voidcrew\modules\ship_combat\_realtime_sound.dm"
 #include "voidcrew\modules\ship_combat\_ship_effects.dm"
@@ -8021,6 +8023,7 @@
 #include "voidcrew\modules\transporter\transporter_transponder.dm"
 #include "voidcrew\modules\ui_harness\ui_harness.dm"
 #if defined(UNIT_TESTS) || defined(SPACEMAN_DMM)
+#include "voidcrew\modules\unit_tests\rustdream_bridge.dm"
 #endif
 #include "voidcrew\modules\vehicles\atv.dm"
 #include "voidcrew\modules\vending\_vending.dm"
