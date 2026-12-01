@@ -49,6 +49,9 @@ GLOBAL_PROTECT(worldgen_event_seq)
 	probe.start_rtod = REALTIMEOFDAY
 	probe.start_tdil = SStime_track ? SStime_track.time_dilation_current : 0
 	WRITE_LOG(GLOB.worldgen_log, "BEGIN wt=[world.time] id=[probe.id][parent_id ? " parent=[parent_id]" : ""] type=[event_type] label=\"[label]\" tdil=[round(probe.start_tdil, 0.1)] cpu=[world.cpu]")
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.on_worldgen_begin(probe)
+#endif
 	return probe
 
 /**
@@ -65,4 +68,7 @@ GLOBAL_PROTECT(worldgen_event_seq)
 	var/duration = (REALTIMEOFDAY - probe.start_rtod) / 10
 	var/tdil = SStime_track ? SStime_track.time_dilation_current : 0
 	WRITE_LOG(GLOB.worldgen_log, "END wt=[world.time] id=[probe.id] type=[probe.event_type] dur=[round(duration, 0.01)]s tdil=[round(tdil, 0.1)] cpu=[world.cpu] mtick=[MAPTICK_LAST_INTERNAL_TICK_USAGE][note ? " note=\"[note]\"" : ""] label=\"[probe.label]\"")
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.on_worldgen_end(probe, note)
+#endif
 	qdel(probe)

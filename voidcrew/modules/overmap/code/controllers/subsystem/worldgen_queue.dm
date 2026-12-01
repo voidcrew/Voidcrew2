@@ -287,6 +287,9 @@
 	worldgen_throttled = SSticker?.HasRoundStarted()
 	worldgen_slice_limit = TICK_USAGE + WORLDGEN_TICK_BUDGET
 	worldgen_since_yield = 0
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.on_worldgen_slice_start()
+#endif
 
 	if(warned_waiter)
 		if(notify_ship && !QDELETED(notify_ship))
@@ -323,7 +326,14 @@
  */
 /datum/controller/subsystem/overmap/proc/worldgen_yield(throttled = TRUE, min_iterations = WORLDGEN_MIN_ITERATIONS_PER_TICK)
 	if(!throttled || !worldgen_throttled || !worldgen_owner)
+#ifdef RUSTDREAM_BENCH
+		if(TICK_CHECK)
+			SSrustdream_bench?.on_worldgen_slice_yield()
+			stoplag()
+			SSrustdream_bench?.on_worldgen_slice_start()
+#else
 		CHECK_TICK
+#endif
 		return
 
 	// Forward-progress floor, checked BEFORE the tick tests below - on a loaded server
@@ -339,8 +349,14 @@
 		return
 
 	worldgen_since_yield = 0
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.on_worldgen_slice_yield()
+#endif
 	sleep(world.tick_lag)
 	worldgen_slice_limit = TICK_USAGE + WORLDGEN_TICK_BUDGET
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.on_worldgen_slice_start()
+#endif
 
 /// Releases a claim taken by worldgen_claim(). Safe to call when the watchdog already
 /// force-released underneath us; it will not steal the queue from whoever holds it now.
@@ -355,6 +371,9 @@
 	if(worldgen_depth > 0)
 		return
 	worldgen_jobs_run++
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.on_worldgen_slice_yield()
+#endif
 	worldgen_clear()
 
 /// Drops the active claim without touching the waiting list. The next waiter's poll

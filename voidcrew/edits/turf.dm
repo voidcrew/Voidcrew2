@@ -237,6 +237,10 @@
 
 	if(!GLOB.use_preloader && path == type && !(flags & CHANGETURF_FORCEOP) && (baseturfs == new_baseturfs)) // Don't no-op if the map loader requires it to be reconstructed, or if this is a new set of baseturfs
 		return src
+#ifdef RUSTDREAM_BENCH
+	if(GLOB.rustdream_bench_counting)
+		GLOB.rustdream_bench_changeturfs++
+#endif
 	if(flags & CHANGETURF_SKIP)
 		// VOIDCREW EDIT: CHANGETURF_SKIP is documented "used for uninitialized turfs NOTHING
 		// ELSE", and on an uninitialized turf the call below costs two null checks. It is not

@@ -63,6 +63,14 @@
  *
  */
 /atom/New(loc, ...)
+	// VOIDCREW EDIT ADDITION START - rustdream_bench atom/turf creation counter (compiled only with -DRUSTDREAM_BENCH)
+	#ifdef RUSTDREAM_BENCH
+	if(GLOB.rustdream_bench_counting)
+		GLOB.rustdream_bench_atoms_created++
+		if(isturf(src))
+			GLOB.rustdream_bench_turfs_new++
+	#endif
+	// VOIDCREW EDIT ADDITION END
 	//atom creation method that preloads variables at creation
 	if(GLOB.use_preloader && src.type == GLOB._preloader_path)//in case the instantiated atom is creating other atoms in New()
 		world.preloader_load(src)

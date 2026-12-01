@@ -119,6 +119,9 @@
 	var/height_seed = rand(0, 50000)
 	var/humidity_seed = rand(0, 50000)
 	var/heat_seed = rand(0, 50000)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.on_terrain_seeds(height_seed, humidity_seed, heat_seed)
+#endif
 
 	var/string_gen = rustg_cnoise_generate("[initial_closed_chance]", "[smoothing_iterations]", "[birth_limit]", "[death_limit]", "[world.maxx]", "[world.maxy]") //Generate the raw CA data
 
@@ -352,6 +355,10 @@
 			// skips ChangeTurf has to call it itself or every such boundary becomes a
 			// one-tile step from full daylight to black.
 			fast_turf.update_ambient_bleed_after_change(old_type, old_lighting_object)
+#ifdef RUSTDREAM_BENCH
+			if(GLOB.rustdream_bench_counting)
+				GLOB.rustdream_bench_raw_swaps++
+#endif
 			return fast_turf
 
 	var/turf/new_turf = gen_turf.ChangeTurf(turf_type, flags = CHANGETURF_IGNORE_AIR)

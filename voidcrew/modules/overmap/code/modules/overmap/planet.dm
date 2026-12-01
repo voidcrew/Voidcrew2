@@ -248,7 +248,13 @@
 		// Deliberately inside the worldgen claim. Releasing first would let the next
 		// build start pouring its own light sources onto the same level, and this wait
 		// would never see the bottom of it.
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.on_lighting_settle_begin()
+		var/bench_settle_ok = SSovermap.wait_for_lighting_settle(cap = 90 SECONDS, wait_footprint = footprint)
+		SSrustdream_bench?.on_lighting_settle_end(bench_settle_ok)
+#else
 		SSovermap.wait_for_lighting_settle(cap = 90 SECONDS, wait_footprint = footprint)
+#endif
 		SSovermap.worldgen_release(src)
 	else
 		// Flat encounters split in two. Empty space, crashed ships and weak signals are
