@@ -1,0 +1,826 @@
+/**
+ * # RustDream planet-loading baseline benchmark harness
+ *
+ * Compiled ONLY when RUSTDREAM_BENCH is defined (never in normal builds).
+ * Boots headlessly, holds or starts the round according to job config, builds
+ * each planet type through the real landing-ship load_level() / unload_level()
+ * path, records stage wall timings, per-tick server load and worldgen slice
+ * share, tile/atom/ChangeTurf counts, turf-type distributions, memory-sampler
+ * handshakes, world/subsystem init timings, and pure-DM micro-timings, then
+ * shuts the world down cleanly.
+ */
+#ifdef RUSTDREAM_BENCH
+
+/// Enabled only during active build or teardown measurements to count atom/turf ops.
+GLOBAL_VAR_INIT(rustdream_bench_counting, FALSE)
+GLOBAL_VAR_INIT(rustdream_bench_atoms_created, 0)
+GLOBAL_VAR_INIT(rustdream_bench_turfs_new, 0)
+GLOBAL_VAR_INIT(rustdream_bench_changeturfs, 0)
+GLOBAL_VAR_INIT(rustdream_bench_raw_swaps, 0)
+GLOBAL_VAR_INIT(rustdream_bench_ticks, 0)
+
+/world/Tick()
+	GLOB.rustdream_bench_ticks++
+	SSrustdream_bench?.on_world_tick()
+
+SUBSYSTEM_DEF(rustdream_bench)
+	name = "RustDream Benchmark"
+	flags = SS_NO_FIRE
+	init_stage = INITSTAGE_MAX
+
+	/// Job configuration loaded from data/rustdream_bench_job.json
+	var/run_id = "default"
+	var/mode = "unthrottled"
+	var/list/planets = list("lava", "ice", "beach", "jungle", "wasteland")
+	var/reps = 3
+	var/do_warmup = TRUE
+	var/zone_band = ZONE_YELLOW
+	var/base_seed = 42000
+	var/out_dir = "data/rustdream_bench_out/default"
+	var/mem_req_path = "data/rustdream_bench_out/default/mem_req.txt"
+	var/mem_ack_path = "data/rustdream_bench_out/default/mem_ack.txt"
+	var/profile_capture_flag = ""
+	var/profile_terrain_target = ""
+	var/profile_procs_mode = FALSE
+	var/profile_procs_pre_sleep_ds = 120
+	var/run_microbench = TRUE
+
+	/// Memory handshake monotonic counter
+	var/mem_req_seq = 0
+
+	/// Active measurement state
+	var/measuring_active = FALSE
+	var/tick_monitor_active = FALSE
+	var/current_stage = "idle"
+	var/list/open_probes = list()
+	var/list/stage_records = list()
+	var/lighting_settle_start_ms = 0
+	var/lighting_settle_end_ms = 0
+	var/lighting_settle_ms = 0
+	var/lighting_settle_ok = null
+	var/last_height_seed = null
+	var/last_humidity_seed = null
+	var/last_heat_seed = null
+
+	/// Per-tick and per-slice accounting for active build/teardown
+	var/list/tick_samples = list()
+	var/list/slice_samples = list()
+	var/slice_active = FALSE
+	var/slice_start_tu = 0
+	var/cur_tick_build_tu = 0
+	var/cur_tick_build_ms = 0
+	var/cur_tick_yields = 0
+
+	/// Profiling state for dedicated single-terrain-stage profile runs
+	var/profiling_this_build = FALSE
+	var/profile_terrain_started_wt = 0
+	var/profile_terrain_ended_wt = 0
+	var/profile_terrain_started_tick = 0
+	var/profile_terrain_ended_tick = 0
+	var/profile_terrain_dur_ms = 0
+	var/profile_terrain_changeturfs = 0
+	var/profile_terrain_raw_swaps = 0
+	var/profile_terrain_atoms = 0
+	var/profile_procs_done = FALSE
+
+	/// Cached map of planet key -> overmap contact typepath
+	var/static/list/planet_key_to_type = list(
+		"lava" = /obj/structure/overmap/planet/lava,
+		"ice" = /obj/structure/overmap/planet/ice,
+		"beach" = /obj/structure/overmap/planet/beach,
+		"jungle" = /obj/structure/overmap/planet/jungle,
+		"wasteland" = /obj/structure/overmap/planet/wasteland,
+	)
+
+/datum/controller/subsystem/rustdream_bench/Initialize()
+	// Prevent headless world suspension, toast popups, and premature roundend/reboot.
+	Master.sleep_offline_after_initializations = FALSE
+	CONFIG_SET(flag/toast_notification_on_init, FALSE)
+	SSticker.delay_end = TRUE
+	SSticker.roundend_check_paused = TRUE
+
+	load_job_config()
+
+	if(mode == "throttled")
+		SSticker.start_immediately = TRUE
+	else
+		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
+		// (real pre-roundstart unthrottled worldgen path).
+		SSticker.timeLeft = -1
+
+	INVOKE_ASYNC(src, PROC_REF(run_benchmark))
+	return SS_INIT_SUCCESS
+
+/datum/controller/subsystem/rustdream_bench/proc/load_job_config()
+	var/job_path = "data/rustdream_bench_job.json"
+	if(!rustg_file_exists(job_path))
+		log_world("rustdream_bench: no [job_path], using defaults")
+		return
+	var/raw = rustg_file_read(job_path)
+	if(!raw)
+		return
+	var/list/cfg = json_decode(raw)
+	if(!islist(cfg))
+		return
+	if(cfg["run_id"])
+		run_id = "[cfg["run_id"]]"
+	if(cfg["mode"])
+		mode = "[cfg["mode"]]"
+	if(islist(cfg["planets"]) && length(cfg["planets"]))
+		planets = cfg["planets"]
+	if(!isnull(cfg["reps"]))
+		reps = text2num("[cfg["reps"]]")
+	if(!isnull(cfg["warmup"]))
+		do_warmup = !!cfg["warmup"]
+	if(!isnull(cfg["zone_band"]))
+		zone_band = text2num("[cfg["zone_band"]]")
+	if(!isnull(cfg["base_seed"]))
+		base_seed = text2num("[cfg["base_seed"]]")
+	if(cfg["out_dir"])
+		out_dir = "[cfg["out_dir"]]"
+	if(cfg["mem_req_path"])
+		mem_req_path = "[cfg["mem_req_path"]]"
+	else
+		mem_req_path = "[out_dir]/mem_req.txt"
+	if(cfg["mem_ack_path"])
+		mem_ack_path = "[cfg["mem_ack_path"]]"
+	else
+		mem_ack_path = "[out_dir]/mem_ack.txt"
+	if(cfg["profile_capture_flag"])
+		profile_capture_flag = "[cfg["profile_capture_flag"]]"
+	if(cfg["profile_terrain_target"])
+		profile_terrain_target = "[cfg["profile_terrain_target"]]"
+	if(!isnull(cfg["profile_procs_mode"]))
+		profile_procs_mode = !!cfg["profile_procs_mode"]
+	if(!isnull(cfg["profile_procs_pre_sleep_ds"]))
+		profile_procs_pre_sleep_ds = text2num("[cfg["profile_procs_pre_sleep_ds"]]")
+	if(!isnull(cfg["run_microbench"]))
+		run_microbench = !!cfg["run_microbench"]
+
+/datum/controller/subsystem/rustdream_bench/proc/request_memory_sample(tag, planet_key = "", rep = 0)
+	mem_req_seq++
+	var/list/payload = list(
+		"seq" = mem_req_seq,
+		"tag" = tag,
+		"planet" = planet_key,
+		"rep" = rep,
+		"wt" = world.time,
+	)
+	rustg_file_write(json_encode(payload), mem_req_path)
+	var/expected = "[mem_req_seq]"
+	for(var/i in 1 to 40)
+		sleep(world.tick_lag)
+		if(rustg_file_exists(mem_ack_path))
+			var/ack = trim(rustg_file_read(mem_ack_path))
+			if(ack == expected)
+				return TRUE
+	return FALSE
+
+/datum/controller/subsystem/rustdream_bench/proc/reset_counters()
+	GLOB.rustdream_bench_atoms_created = 0
+	GLOB.rustdream_bench_turfs_new = 0
+	GLOB.rustdream_bench_changeturfs = 0
+	GLOB.rustdream_bench_raw_swaps = 0
+
+/datum/controller/subsystem/rustdream_bench/proc/begin_measurement(initial_stage)
+	open_probes = list()
+	stage_records = list()
+	tick_samples = list()
+	slice_samples = list()
+	lighting_settle_start_ms = 0
+	lighting_settle_end_ms = 0
+	lighting_settle_ms = 0
+	lighting_settle_ok = null
+	last_height_seed = null
+	last_humidity_seed = null
+	last_heat_seed = null
+	slice_active = FALSE
+	slice_start_tu = 0
+	cur_tick_build_tu = 0
+	cur_tick_build_ms = 0
+	cur_tick_yields = 0
+	current_stage = initial_stage
+	reset_counters()
+	rustg_time_reset("bench_build")
+	rustg_time_reset("bench_tick_wall")
+	measuring_active = TRUE
+	GLOB.rustdream_bench_counting = TRUE
+	tick_monitor_active = TRUE
+
+/datum/controller/subsystem/rustdream_bench/proc/end_measurement()
+	var/total_ms = rustg_time_milliseconds("bench_build")
+	tick_monitor_active = FALSE
+	GLOB.rustdream_bench_counting = FALSE
+	measuring_active = FALSE
+	slice_active = FALSE
+	current_stage = "idle"
+	return total_ms
+
+/datum/controller/subsystem/rustdream_bench/proc/on_world_tick()
+	if(!tick_monitor_active)
+		return
+	var/wall_ms = rustg_time_milliseconds("bench_tick_wall")
+	rustg_time_reset("bench_tick_wall")
+	var/tu = world.tick_usage
+	var/cpu = world.cpu
+	var/build_tu = cur_tick_build_tu
+	var/build_ms = cur_tick_build_ms
+	var/yields = cur_tick_yields
+	cur_tick_build_tu = 0
+	cur_tick_build_ms = 0
+	cur_tick_yields = 0
+	// If a tick boundary passed while slice_active was set (e.g. build slept in CHECK_TICK
+	// or wait_for_lighting_settle rather than worldgen_yield), drop stale slice state.
+	slice_active = FALSE
+	tick_samples += list(list(
+		"wt" = world.time,
+		"tu" = round(tu, 0.01),
+		"wall_ms" = round(wall_ms, 0.01),
+		"cpu" = round(cpu, 0.01),
+		"build_tu" = round(build_tu, 0.01),
+		"build_ms" = round(build_ms, 0.01),
+		"yields" = yields,
+		"stage" = current_stage,
+	))
+
+/datum/controller/subsystem/rustdream_bench/proc/on_worldgen_slice_start()
+	if(!measuring_active)
+		return
+	slice_active = TRUE
+	slice_start_tu = world.tick_usage
+	rustg_time_reset("bench_slice")
+
+/datum/controller/subsystem/rustdream_bench/proc/on_worldgen_slice_yield()
+	if(!measuring_active || !slice_active)
+		return
+	var/dt_ms = rustg_time_milliseconds("bench_slice")
+	var/dt_tu = max(0, world.tick_usage - slice_start_tu)
+	cur_tick_build_tu += dt_tu
+	cur_tick_build_ms += dt_ms
+	cur_tick_yields++
+	slice_samples += list(list(
+		"wt" = world.time,
+		"stage" = current_stage,
+		"tu" = round(dt_tu, 0.01),
+		"ms" = round(dt_ms, 0.01),
+		"end_tu" = round(world.tick_usage, 0.01),
+	))
+	slice_active = FALSE
+
+/datum/controller/subsystem/rustdream_bench/proc/on_terrain_seeds(height_seed, humidity_seed, heat_seed)
+	if(!measuring_active)
+		return
+	last_height_seed = height_seed
+	last_humidity_seed = humidity_seed
+	last_heat_seed = heat_seed
+
+/datum/controller/subsystem/rustdream_bench/proc/on_lighting_settle_begin()
+	if(!measuring_active)
+		return
+	current_stage = "lighting_settle"
+	lighting_settle_start_ms = rustg_time_milliseconds("bench_build")
+
+/datum/controller/subsystem/rustdream_bench/proc/on_lighting_settle_end(ok)
+	if(!measuring_active)
+		return
+	lighting_settle_end_ms = rustg_time_milliseconds("bench_build")
+	lighting_settle_ms = lighting_settle_end_ms - lighting_settle_start_ms
+	lighting_settle_ok = !!ok
+	current_stage = "post_settle"
+
+/datum/controller/subsystem/rustdream_bench/proc/on_worldgen_begin(datum/worldgen_probe/probe)
+	if(!measuring_active || !probe)
+		return
+	var/is_profile_terrain = profiling_this_build && probe.event_type == "stage" && probe.label == "terrain"
+	if(is_profile_terrain)
+		if(profile_capture_flag)
+			rustg_file_write("1", profile_capture_flag)
+			// Allow RustDream's 250ms capture poller to start cleanly before terrain begins.
+			sleep(4)
+		else if(profile_procs_mode)
+			// Allow RUSTYOND_PROFILE_EVERY periodic dump to drain prior init/warmup stats.
+			sleep(profile_procs_pre_sleep_ds)
+		profile_terrain_started_wt = world.time
+		profile_terrain_started_tick = GLOB.rustdream_bench_ticks
+
+	var/now_ms = rustg_time_milliseconds("bench_build")
+	if(probe.event_type == "stage")
+		current_stage = probe.label
+	else if(probe.event_type == "planet-build")
+		current_stage = "pre_terrain"
+	else if(probe.event_type == "planet-teardown" || probe.event_type == "teardown")
+		current_stage = "teardown"
+
+	open_probes["[probe.id]"] = list(
+		"type" = probe.event_type,
+		"label" = probe.label,
+		"start_ms" = now_ms,
+		"start_atoms" = GLOB.rustdream_bench_atoms_created,
+		"start_turfs_new" = GLOB.rustdream_bench_turfs_new,
+		"start_changeturfs" = GLOB.rustdream_bench_changeturfs,
+		"start_raw_swaps" = GLOB.rustdream_bench_raw_swaps,
+	)
+
+/datum/controller/subsystem/rustdream_bench/proc/on_worldgen_end(datum/worldgen_probe/probe, note = "")
+	if(!measuring_active || !probe)
+		return
+	var/key = "[probe.id]"
+	var/list/entry = open_probes[key]
+	if(!entry)
+		return
+	var/now_ms = rustg_time_milliseconds("bench_build")
+	var/dur_ms = now_ms - entry["start_ms"]
+	var/d_atoms = GLOB.rustdream_bench_atoms_created - entry["start_atoms"]
+	var/d_turfs = GLOB.rustdream_bench_turfs_new - entry["start_turfs_new"]
+	var/d_ct = GLOB.rustdream_bench_changeturfs - entry["start_changeturfs"]
+	var/d_raw = GLOB.rustdream_bench_raw_swaps - entry["start_raw_swaps"]
+
+	stage_records += list(list(
+		"id" = probe.id,
+		"type" = entry["type"],
+		"label" = entry["label"],
+		"start_ms" = round(entry["start_ms"], 0.01),
+		"end_ms" = round(now_ms, 0.01),
+		"dur_ms" = round(dur_ms, 0.01),
+		"note" = note,
+		"atoms_created" = d_atoms,
+		"turfs_new" = d_turfs,
+		"changeturfs" = d_ct,
+		"raw_swaps" = d_raw,
+	))
+	open_probes -= key
+
+	if(probe.event_type == "stage")
+		if(probe.label == "terrain")
+			current_stage = "post_terrain"
+		else if(probe.label == "ruins")
+			current_stage = "ruin_post"
+		else if(probe.label == "rivers")
+			current_stage = "post_rivers"
+		else if(probe.label == "populate")
+			current_stage = "post_populate"
+
+	var/is_profile_terrain = profiling_this_build && probe.event_type == "stage" && probe.label == "terrain"
+	if(is_profile_terrain)
+		profile_terrain_ended_wt = world.time
+		profile_terrain_ended_tick = GLOB.rustdream_bench_ticks
+		profile_terrain_dur_ms = dur_ms
+		profile_terrain_changeturfs = d_ct
+		profile_terrain_raw_swaps = d_raw
+		profile_terrain_atoms = d_atoms
+		if(profile_capture_flag)
+			fdel(profile_capture_flag)
+			// Allow RustDream's 250ms capture poller to detect removal and write the report.
+			sleep(6)
+		else if(profile_procs_mode)
+			profile_procs_done = TRUE
+			write_profile_procs_meta()
+			// End immediately so the final vm.dump_proc_profile() contains only terrain.
+			shutdown()
+
+/datum/controller/subsystem/rustdream_bench/proc/write_profile_procs_meta()
+	var/list/meta = list(
+		"run_id" = run_id,
+		"mode" = mode,
+		"planet" = profile_terrain_target,
+		"terrain_start_wt" = profile_terrain_started_wt,
+		"terrain_end_wt" = profile_terrain_ended_wt,
+		"terrain_start_tick" = profile_terrain_started_tick,
+		"terrain_end_tick" = profile_terrain_ended_tick,
+		"tick_lag" = world.tick_lag,
+		"terrain_dur_ms" = round(profile_terrain_dur_ms, 0.01),
+		"terrain_changeturfs" = profile_terrain_changeturfs,
+		"terrain_raw_swaps" = profile_terrain_raw_swaps,
+		"terrain_atoms_created" = profile_terrain_atoms,
+		"height_seed" = last_height_seed,
+		"humidity_seed" = last_humidity_seed,
+		"heat_seed" = last_heat_seed,
+		"log_directory" = GLOB.log_directory,
+	)
+	rustg_file_write(json_encode(meta), "[out_dir]/profile_procs_meta.json")
+	rustg_file_write("done", "[out_dir]/done.txt")
+
+/datum/controller/subsystem/rustdream_bench/proc/find_or_spawn_planet(planet_key)
+	var/wanted_type = planet_key_to_type[planet_key]
+	if(!wanted_type)
+		return null
+	for(var/obj/structure/overmap/planet/candidate as anything in GLOB.overmap_planets)
+		if(QDELETED(candidate))
+			continue
+		if(candidate.type == wanted_type && !candidate.loaded && !candidate.loading && !candidate.unloading && !candidate.mapzone)
+			return candidate
+	var/turf/spot = SSovermap.get_unused_overmap_square()
+	if(!spot)
+		return null
+	var/obj/structure/overmap/planet/created = new wanted_type(spot)
+	created.zone_band = zone_band
+	created.apply_planet_identity()
+	return created
+
+/datum/controller/subsystem/rustdream_bench/proc/audit_footprint(datum/map_footprint/fp)
+	var/list/result = list()
+	if(!fp)
+		return result
+	var/list/turf/block_turfs = fp.get_block()
+	result["footprint_rect"] = list(fp.low_x, fp.low_y, fp.high_x, fp.high_y, fp.z_value)
+	result["slot_index"] = fp.slot_index
+	result["tile_count"] = length(block_turfs)
+
+	var/list/turf_types = list()
+	var/list/area_types = list()
+	var/lighting_objects = 0
+	var/turf_lights = 0
+	var/movables = 0
+	var/mobs = 0
+	var/objs = 0
+	var/with_biome = 0
+	var/river_turfs = 0
+	var/genturf_remaining = 0
+
+	for(var/turf/tile as anything in block_turfs)
+		var/tkey = "[tile.type]"
+		turf_types[tkey] = (turf_types[tkey] || 0) + 1
+		var/area/tile_area = tile.loc
+		var/akey = tile_area ? "[tile_area.type]" : "null"
+		area_types[akey] = (area_types[akey] || 0) + 1
+		if(tile.lighting_object)
+			lighting_objects++
+		if(tile.light)
+			turf_lights++
+		if(tile.generating_biome)
+			with_biome++
+		if(tile.planet_river)
+			river_turfs++
+		if(istype(tile, /turf/open/genturf))
+			genturf_remaining++
+		for(var/atom/movable/thing as anything in tile.contents)
+			if(thing == tile.lighting_object)
+				continue
+			movables++
+			if(ismob(thing))
+				mobs++
+			else if(isobj(thing))
+				objs++
+
+	result["turf_types"] = turf_types
+	result["area_types"] = area_types
+	result["lighting_objects"] = lighting_objects
+	result["turf_lights"] = turf_lights
+	result["movables"] = movables
+	result["mobs"] = mobs
+	result["objs"] = objs
+	result["turfs_with_biome"] = with_biome
+	result["river_turfs"] = river_turfs
+	result["genturf_remaining"] = genturf_remaining
+	return result
+
+/datum/controller/subsystem/rustdream_bench/proc/summarize_ticks(list/samples)
+	var/count = length(samples)
+	var/tick_lag_ms = world.tick_lag * 100
+	if(!count)
+		return list("count" = 0, "tick_lag_ms" = tick_lag_ms)
+	var/sum_tu = 0
+	var/max_tu = 0
+	var/sum_wall = 0
+	var/max_wall = 0
+	var/sum_build_tu = 0
+	var/max_build_tu = 0
+	var/sum_build_ms = 0
+	var/max_build_ms = 0
+	var/active_build_ticks = 0
+	var/overrun_ticks = 0
+	var/worst_stage = ""
+	var/worst_wall_stage = ""
+
+	for(var/list/sample as anything in samples)
+		var/tu = sample["tu"]
+		var/w = sample["wall_ms"]
+		var/btu = sample["build_tu"]
+		var/bms = sample["build_ms"]
+		sum_tu += tu
+		if(tu > max_tu)
+			max_tu = tu
+			worst_stage = sample["stage"]
+		sum_wall += w
+		if(w > max_wall)
+			max_wall = w
+			worst_wall_stage = sample["stage"]
+		if(sample["yields"] > 0 || btu > 0 || bms > 0)
+			active_build_ticks++
+			sum_build_tu += btu
+			sum_build_ms += bms
+			if(btu > max_build_tu)
+				max_build_tu = btu
+			if(bms > max_build_ms)
+				max_build_ms = bms
+		if(tu > 100)
+			overrun_ticks++
+
+	return list(
+		"count" = count,
+		"tick_lag_ms" = tick_lag_ms,
+		"mean_tu" = round(sum_tu / count, 0.01),
+		"max_tu" = round(max_tu, 0.01),
+		"worst_tu_stage" = worst_stage,
+		"mean_wall_ms" = round(sum_wall / count, 0.01),
+		"max_wall_ms" = round(max_wall, 0.01),
+		"worst_wall_stage" = worst_wall_stage,
+		"overrun_ticks" = overrun_ticks,
+		"active_build_ticks" = active_build_ticks,
+		"mean_build_tu" = active_build_ticks ? round(sum_build_tu / active_build_ticks, 0.01) : 0,
+		"max_build_tu" = round(max_build_tu, 0.01),
+		"mean_build_ms" = active_build_ticks ? round(sum_build_ms / active_build_ticks, 0.01) : 0,
+		"max_build_ms" = round(max_build_ms, 0.01),
+		"mean_build_share_pct" = active_build_ticks ? round((sum_build_ms / active_build_ticks) / tick_lag_ms * 100, 0.01) : 0,
+		"max_build_share_pct" = round(max_build_ms / tick_lag_ms * 100, 0.01),
+	)
+
+/datum/controller/subsystem/rustdream_bench/proc/run_one_planet(planet_key, rep, is_warmup = FALSE, seed = 42000, profile_this = FALSE)
+	var/obj/structure/overmap/planet/target = find_or_spawn_planet(planet_key)
+	if(!target)
+		log_world("rustdream_bench: FAILED to find/spawn planet '[planet_key]'")
+		return list("planet" = planet_key, "rep" = rep, "warmup" = is_warmup, "error" = "no planet contact")
+
+	target.zone_band = zone_band
+	target.preserve_level = FALSE
+	target.cancel_despawn_timer()
+
+	var/tag_prefix = is_warmup ? "warmup" : "build"
+	request_memory_sample("[tag_prefix]_pre_build", planet_key, rep)
+
+	var/pre_maxz = world.maxz
+	var/pre_runtimes = GLOB.total_runtimes
+	profiling_this_build = profile_this
+
+	begin_measurement("load_start")
+	rand_seed(seed)
+	var/load_result = target.load_level()
+	var/total_load_ms = end_measurement()
+
+	profiling_this_build = FALSE
+	if(profile_procs_done)
+		return list("planet" = planet_key, "rep" = rep, "profile_procs_done" = TRUE)
+
+	var/post_maxz = world.maxz
+	var/build_runtimes = GLOB.total_runtimes - pre_runtimes
+	var/list/build_stages = stage_records.Copy()
+	var/list/build_ticks = tick_samples.Copy()
+	var/list/build_slices = slice_samples.Copy()
+	var/build_atoms = GLOB.rustdream_bench_atoms_created
+	var/build_turfs_new = GLOB.rustdream_bench_turfs_new
+	var/build_changeturfs = GLOB.rustdream_bench_changeturfs
+	var/build_raw_swaps = GLOB.rustdream_bench_raw_swaps
+	var/settle_ms = lighting_settle_ms
+	var/settle_ok = lighting_settle_ok
+	var/h_seed = last_height_seed
+	var/hum_seed = last_humidity_seed
+	var/heat_s = last_heat_seed
+
+	target.cancel_despawn_timer()
+	request_memory_sample("[tag_prefix]_post_build", planet_key, rep)
+
+	var/list/audit = audit_footprint(target.footprint)
+
+	// Teardown (unload_level)
+	var/pre_td_runtimes = GLOB.total_runtimes
+	begin_measurement("teardown")
+	var/unload_ok = target.unload_level()
+	var/total_teardown_ms = end_measurement()
+	var/td_runtimes = GLOB.total_runtimes - pre_td_runtimes
+	var/list/td_stages = stage_records.Copy()
+	var/list/td_ticks = tick_samples.Copy()
+	var/td_changeturfs = GLOB.rustdream_bench_changeturfs
+	var/td_atoms = GLOB.rustdream_bench_atoms_created
+
+	request_memory_sample("[tag_prefix]_post_teardown", planet_key, rep)
+	// Allow SSgarbage a sweep to process queued deletions before the post-GC sample.
+	sleep(3 SECONDS)
+	request_memory_sample("[tag_prefix]_post_teardown_gc", planet_key, rep)
+
+	var/list/record = list(
+		"run_id" = run_id,
+		"mode" = mode,
+		"planet" = planet_key,
+		"rep" = rep,
+		"warmup" = is_warmup,
+		"seed" = seed,
+		"zone_band" = zone_band,
+		"height_seed" = h_seed,
+		"humidity_seed" = hum_seed,
+		"heat_seed" = heat_s,
+		"z_minted" = (post_maxz > pre_maxz),
+		"maxz_after" = post_maxz,
+		"load_result" = load_result,
+		"loaded_ok" = !load_result && !isnull(audit["tile_count"]),
+		"total_load_ms" = round(total_load_ms, 0.01),
+		"lighting_settle_ms" = round(settle_ms, 0.01),
+		"lighting_settle_ok" = settle_ok,
+		"build_atoms_created" = build_atoms,
+		"build_turfs_new" = build_turfs_new,
+		"build_changeturfs" = build_changeturfs,
+		"build_raw_swaps" = build_raw_swaps,
+		"build_runtimes" = build_runtimes,
+		"build_stages" = build_stages,
+		"build_tick_summary" = summarize_ticks(build_ticks),
+		"build_ticks" = build_ticks,
+		"build_slice_count" = length(build_slices),
+		"footprint" = audit,
+		"unload_ok" = !!unload_ok,
+		"total_teardown_ms" = round(total_teardown_ms, 0.01),
+		"teardown_changeturfs" = td_changeturfs,
+		"teardown_atoms_created" = td_atoms,
+		"teardown_runtimes" = td_runtimes,
+		"teardown_stages" = td_stages,
+		"teardown_tick_summary" = summarize_ticks(td_ticks),
+		"worldgen_throttled_mode" = SSticker.HasRoundStarted(),
+	)
+
+	rustg_file_append("[json_encode(record)]\n", "[out_dir]/builds.ndjson")
+	log_world("rustdream_bench: [planet_key] rep=[rep] warmup=[is_warmup] load=[round(total_load_ms, 0.1)]ms settle=[round(settle_ms, 0.1)]ms unload=[round(total_teardown_ms, 0.1)]ms ct=[build_changeturfs] raw=[build_raw_swaps] atoms=[build_atoms] runtimes=[build_runtimes]/[td_runtimes]")
+	return record
+
+/datum/controller/subsystem/rustdream_bench/proc/run_dm_microbenchmarks()
+	var/list/results = list()
+
+	// 1. Bilinear noise field sampling (5 x 123x123 = 75,645 calls, pure DM math + proc calls)
+	var/datum/noise_field/field = new
+	field.min_x = 1
+	field.min_y = 1
+	field.grid_w = 34
+	field.grid_h = 34
+	var/list/vals = new /list(34 * 34)
+	for(var/i in 1 to 34 * 34)
+		vals[i] = ((i * 73) % 1000) / 1000
+	field.values = vals
+	rustg_time_reset("bench_micro")
+	var/acc = 0
+	for(var/pass in 1 to 5)
+		for(var/y in 1 to 123)
+			for(var/x in 1 to 123)
+				acc += field.sample(x, y)
+	results["dm_noise_bilinear_75k_ms"] = round(rustg_time_milliseconds("bench_micro"), 0.01)
+	results["dm_noise_bilinear_checksum"] = round(acc, 0.01)
+	qdel(field)
+
+	// 2. pickweight() 50,000 iterations (pure DM assoc list walk + RNG)
+	var/list/weights = list("a" = 30, "b" = 25, "c" = 20, "d" = 15, "e" = 7, "f" = 3)
+	rand_seed(12345)
+	rustg_time_reset("bench_micro")
+	var/hits_a = 0
+	for(var/i in 1 to 50000)
+		if(pickweight(weights) == "a")
+			hits_a++
+	results["dm_pickweight_50k_ms"] = round(rustg_time_milliseconds("bench_micro"), 0.01)
+	results["dm_pickweight_hits_a"] = hits_a
+
+	// 3. range(7, turf) spatial query over 500 dense static CentCom turfs on z=1
+	var/list/turf/sample_turfs = block(locate(161, 41, 1), locate(185, 60, 1))
+	rustg_time_reset("bench_micro")
+	var/seen_objs = 0
+	for(var/turf/T as anything in sample_turfs)
+		for(var/obj/O in range(7, T))
+			seen_objs++
+	results["dm_range7_500turfs_ms"] = round(rustg_time_milliseconds("bench_micro"), 0.01)
+	results["dm_range7_seen_objs"] = seen_objs
+
+	// 4. Associative list insert + lookup + delete churn (10,000 keys)
+	rustg_time_reset("bench_micro")
+	var/list/map = list()
+	for(var/i in 1 to 10000)
+		map["k_[i]"] = i
+	var/sum_v = 0
+	for(var/i in 1 to 10000)
+		sum_v += map["k_[i]"]
+	for(var/i in 1 to 10000)
+		map -= "k_[i]"
+	results["dm_assoc_churn_10k_ms"] = round(rustg_time_milliseconds("bench_micro"), 0.01)
+	results["dm_assoc_churn_sum"] = sum_v
+
+	return results
+
+/datum/controller/subsystem/rustdream_bench/proc/collect_subsystem_init_times()
+	var/list/out = list()
+	var/datum/feedback_variable/fv = SSblackbox?.feedback_list?["subsystem_initialize"]
+	if(fv && islist(fv.json) && islist(fv.json["data"]))
+		var/list/data = fv.json["data"]
+		for(var/k in data)
+			out[k] = data[k]
+	return out
+
+/datum/controller/subsystem/rustdream_bench/proc/wait_for_post_init_quiet(max_wait_sec = 25)
+	var/quiet_windows = 0
+	for(var/sec in 1 to max_wait_sec)
+		begin_measurement("post_init_settle")
+		GLOB.rustdream_bench_counting = FALSE
+		sleep(1 SECONDS)
+		end_measurement()
+		var/list/s = summarize_ticks(tick_samples)
+		if(s["mean_tu"] < 25 && s["max_tu"] < 50)
+			quiet_windows++
+			if(quiet_windows >= 2)
+				return sec
+		else
+			quiet_windows = 0
+	return max_wait_sec
+
+/datum/controller/subsystem/rustdream_bench/proc/run_benchmark()
+	log_world("rustdream_bench: run_id=[run_id] mode=[mode] waiting for MC init")
+	UNTIL(Master.init_stage_completed >= INITSTAGE_MAX && SSticker.current_state >= GAME_STATE_PREGAME)
+	SSticker.delay_end = TRUE
+	SSticker.roundend_check_paused = TRUE
+	if(mode != "throttled")
+		SSticker.timeLeft = -1
+
+	var/init_world_time = world.time
+	var/init_runtimes = GLOB.total_runtimes
+	var/list/ss_init_ms = collect_subsystem_init_times()
+	var/ss_init_total_ms = 0
+	for(var/k in ss_init_ms)
+		ss_init_total_ms += ss_init_ms[k]
+
+	request_memory_sample("post_init", "", 0)
+
+	if(mode == "throttled")
+		SSticker.start_immediately = TRUE
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		SSticker.delay_end = TRUE
+		SSticker.roundend_check_paused = TRUE
+		log_world("rustdream_bench: round started (GAME_STATE_PLAYING), waiting for post-init quiet")
+		sleep(5 SECONDS)
+	else
+		SSticker.timeLeft = -1
+		log_world("rustdream_bench: pregame held (unthrottled), waiting for post-init quiet")
+		sleep(5 SECONDS)
+
+	var/settled_sec = wait_for_post_init_quiet(25)
+	log_world("rustdream_bench: post-init quiet reached after [settled_sec + 5]s")
+	request_memory_sample("post_settle_ready", "", 0)
+
+	// Measure 5 seconds of idle server ticks for baseline tick load.
+	var/list/idle_tick_summary = list()
+	if(!profile_capture_flag && !profile_procs_mode)
+		begin_measurement("idle_baseline")
+		GLOB.rustdream_bench_counting = FALSE
+		sleep(5 SECONDS)
+		end_measurement()
+		idle_tick_summary = summarize_ticks(tick_samples)
+
+	// Fresh builds.ndjson for this run.
+	fdel("[out_dir]/builds.ndjson")
+
+	// Optional warm-up build+teardown to mint the recycled planet z-level so every
+	// measured planet type runs in identical steady-state slot-1 conditions (and we
+	// still record the cold z-level mint cost separately in builds.ndjson).
+	if(do_warmup)
+		var/warmup_planet = length(planets) ? planets[1] : "lava"
+		run_one_planet(warmup_planet, 0, is_warmup = TRUE, seed = base_seed, profile_this = FALSE)
+
+	// Dedicated single-terrain-stage profile run?
+	if(profile_capture_flag || profile_procs_mode)
+		var/target_planet = profile_terrain_target || (length(planets) ? planets[1] : "lava")
+		run_one_planet(target_planet, 1, is_warmup = FALSE, seed = base_seed + 101, profile_this = TRUE)
+		if(profile_procs_done)
+			return
+	else
+		var/p_idx = 0
+		for(var/planet_key in planets)
+			p_idx++
+			for(var/rep in 1 to reps)
+				var/seed = base_seed + p_idx * 100 + rep
+				run_one_planet(planet_key, rep, is_warmup = FALSE, seed = seed, profile_this = FALSE)
+
+	var/list/micro = list()
+	if(run_microbench && !profile_capture_flag && !profile_procs_mode)
+		micro = run_dm_microbenchmarks()
+
+	var/list/summary = list(
+		"run_id" = run_id,
+		"mode" = mode,
+		"byond_version" = world.byond_version,
+		"byond_build" = world.byond_build,
+		"world_fps" = world.fps,
+		"world_tick_lag" = world.tick_lag,
+		"log_directory" = GLOB.log_directory,
+		"init_world_time" = init_world_time,
+		"init_runtimes" = init_runtimes,
+		"total_runtimes_end" = GLOB.total_runtimes,
+		"subsystem_init_total_ms" = round(ss_init_total_ms, 0.01),
+		"subsystem_init_ms" = ss_init_ms,
+		"idle_tick_summary" = idle_tick_summary,
+		"microbenchmarks" = micro,
+		"profile_terrain_started_wt" = profile_terrain_started_wt,
+		"profile_terrain_ended_wt" = profile_terrain_ended_wt,
+		"profile_terrain_dur_ms" = round(profile_terrain_dur_ms, 0.01),
+		"profile_terrain_changeturfs" = profile_terrain_changeturfs,
+		"profile_terrain_raw_swaps" = profile_terrain_raw_swaps,
+		"profile_terrain_atoms" = profile_terrain_atoms,
+	)
+	rustg_file_write(json_encode(summary), "[out_dir]/summary.json")
+
+	request_memory_sample("pre_shutdown", "", 0)
+	rustg_file_write("done", "[out_dir]/done.txt")
+	log_world("rustdream_bench: COMPLETE, requesting shutdown")
+	sleep(2)
+	shutdown()
+
+#endif
