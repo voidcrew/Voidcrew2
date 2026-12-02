@@ -7804,6 +7804,7 @@
 #include "voidcrew\modules\rustdream\planet_build.dm"
 #include "voidcrew\modules\rustdream\planet_export.dm"
 #include "voidcrew\modules\rustdream\planet_plan.dm"
+#include "voidcrew\modules\rustdream\planet_stack.dm"
 #include "voidcrew\modules\rustdream\planet_teardown.dm"
 #include "voidcrew\modules\rustdream\ruins.dm"
 #include "voidcrew\modules\rustdream\template_dump.dm"

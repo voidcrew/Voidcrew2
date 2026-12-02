@@ -25,11 +25,16 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/area/overmap_encounter/planetoid/cave/cave
 
 /datum/rd_planet_plan/Destroy()
+	finish_stack_smoothing()
 	if(job)
 		RD_CALL("rd_job_free")(job)
 		job = null
 	courses = null
 	template_corpses = null
+	stack_receipts = null
+	stack_owned_areas_by_depth = null
+	stack_all_owned_areas = null
+	stack_ruin_turfs = null
 	site = null
 	surface = null
 	cave = null
@@ -42,6 +47,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/rd_built = FALSE
 
 /obj/structure/overmap/planet/proc/rd_prepare_plan()
+	if(get_planet_levels() > 1)
+		return rd_stack_prepare_plan()
 	if(!is_terrain_planet() || !rd_has("planet", 2) || !rd_has("job"))
 		return
 	var/datum/planet/recipe = initial(planet.planet_template)

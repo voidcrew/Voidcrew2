@@ -212,15 +212,25 @@
 	var/datum/worldgen_probe/load_probe = worldgen_begin("planet-load", "[display_name || name]")
 
 	if(is_terrain_planet())
-		// Detach a ready worker plan before the slot is claimed. A declined job
-		// still follows the original queued build.
-		rd_build = rd_acquire_plan(waiting_ship)
-		// Terrain generation is the heaviest job there is - see worldgen_queue.dm.
-		if(!rd_build && !SSovermap.worldgen_claim(src, "planet build ([display_name || name])", user, queue_timeout, waiting_ship))
-			loading = FALSE
-			worldgen_end(load_probe, "queue-timeout")
-			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
-			return "Survey queue is backed up, try again shortly."
+		// WP-45: stacked multi-level planets run through the WP-44 stack build path.
+		var/is_stack_planet = get_planet_levels() > 1
+		if(is_stack_planet)
+			rd_build = rd_stack_acquire_plan(waiting_ship)
+			if(!rd_build)
+				loading = FALSE
+				worldgen_end(load_probe, "no-stack-plan")
+				SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
+				return "Multi-level planetary survey unavailable right now."
+		else
+			// Detach a ready worker plan before the slot is claimed. A declined job
+			// still follows the original queued build.
+			rd_build = rd_acquire_plan(waiting_ship)
+			// Terrain generation is the heaviest job there is - see worldgen_queue.dm.
+			if(!rd_build && !SSovermap.worldgen_claim(src, "planet build ([display_name || name])", user, queue_timeout, waiting_ship))
+				loading = FALSE
+				worldgen_end(load_probe, "queue-timeout")
+				SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
+				return "Survey queue is backed up, try again shortly."
 
 		// Generation is throttled to a slice of each tick, so this is the better part of
 		// a minute - say what is going on. The helm is NOT held anymore (the ship keeps
@@ -231,15 +241,19 @@
 		else if(user)
 			to_chat(user, span_notice(survey_message))
 		var/build_ticket = SSovermap.worldgen_active_ticket
-		var/build_result = build_planet(load_probe)
+		var/build_result = is_stack_planet ? build_planet_stack(load_probe) : build_planet(load_probe)
 		if(rd_build)
 			if(!build_result && footprint)
 				if(planet_key)
 					SSplanet_mobs.unregister_planet(planet_key)
 					planet_key = null
 				remove_docks()
-				remove_mapzone()
+				if(is_stack_planet)
+					rd_stack_teardown()
+				else
+					remove_mapzone()
 			rd_built = build_result == TRUE
+			rd_stack_native_ground = is_stack_planet && (build_result == TRUE)
 			QDEL_NULL(rd_build)
 		if(build_result == PLANET_BUILD_CANCELLED)
 			// The watchdog already notified waiters if it took this claim away.
@@ -656,12 +670,19 @@
 		first_tenant = length(level.footprints) <= 1
 
 	if(first_tenant)
+		// WP-45: stacked z-levels keep permanent vertical links across recycles.
+		var/preserved_up = level.traits[ZTRAIT_UP]
+		var/preserved_down = level.traits[ZTRAIT_DOWN]
 		for(var/old_trait in level.traits)
 			var/list/trait_levels = SSmapping.z_trait_levels[old_trait]
 			if(trait_levels)
 				trait_levels -= level.z_value
 
 		level.traits = new_traits.Copy()
+		if(preserved_up)
+			level.traits[ZTRAIT_UP] = preserved_up
+		if(preserved_down)
+			level.traits[ZTRAIT_DOWN] = preserved_down
 
 		for(var/new_trait in level.traits)
 			var/list/trait_levels = SSmapping.z_trait_levels[new_trait]
@@ -1490,7 +1511,9 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		planet_key = null
 
 	remove_docks()
-	if(rd_built && footprint)
+	if(rd_stack_native_ground && footprint)
+		rd_stack_teardown()
+	else if(rd_built && footprint)
 		rd_teardown()
 	else
 		remove_mapzone(throttled = queue_teardown)
@@ -1507,6 +1530,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	if(new_home)
 		forceMove(new_home)
 
+	rd_stack_native_ground = FALSE
 	rd_built = FALSE
 	loaded = FALSE
 	visited = FALSE

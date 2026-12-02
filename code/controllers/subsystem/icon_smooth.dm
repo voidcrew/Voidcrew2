@@ -27,6 +27,15 @@ SUBSYSTEM_DEF(icon_smooth)
 		smooth_queue_cache.len--
 		if(QDELETED(smoothing_atom) || !(smoothing_atom.smoothing_flags & SMOOTH_QUEUED))
 			continue
+		// VOIDCREW EDIT ADDITION START - WP-45 / WP-37B STAND-IN: committed neighbours await Initialize in slices.
+		if(length(GLOB.rd_stack_initializing_planets))
+			var/datum/rd_planet_plan/stack_hold = rd_stack_pending_smoothing(smoothing_atom)
+			if(stack_hold)
+				LAZYADD(deferred_by_source[stack_hold], smoothing_atom)
+				if(MC_TICK_CHECK)
+					return
+				continue
+		// VOIDCREW EDIT ADDITION END
 		if(smoothing_atom.flags_1 & INITIALIZED_1)
 			smoothing_atom.smooth_icon()
 		else
