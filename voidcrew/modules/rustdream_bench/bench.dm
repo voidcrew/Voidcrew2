@@ -946,6 +946,20 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(SSrustdream_bench.mode != "shared_unload")
 		return ..()
 	SSrustdream_bench.shared_record["injected_after_commit"] = !!rd_build?.committed_areas
+	// A failed map stamp can leave a placed jukebox whose Initialize never
+	// assigned its music player. Reproduce the real rollback occupant.
+	var/source = REF(src)
+	var/obj/machinery/jukebox/partial
+	SSatoms.map_loader_begin(source)
+	try
+		partial = new(locate(footprint.low_x, footprint.low_y, footprint.z_value))
+	catch(var/exception/error)
+		SSatoms.map_loader_stop(source)
+		throw error
+	SSatoms.map_loader_stop(source)
+	SSrustdream_bench.shared_record["partial_jukebox"] = !!partial && !partial.music_player
+	if(!SSrustdream_bench.shared_record["partial_jukebox"])
+		SSrustdream_bench.shared_errors += "The failed stamp missed its uninitialized jukebox"
 	SSrustdream_bench.shared_begin_release(src)
 	return FALSE
 
