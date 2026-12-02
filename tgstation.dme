@@ -7804,6 +7804,7 @@
 #include "voidcrew\modules\rustdream\planet_export.dm"
 #include "voidcrew\modules\rustdream\template_dump.dm"
 #include "voidcrew\modules\rustdream_bench\bench.dm"
+#include "voidcrew\modules\rustdream_bench\distributions.dm"
 #include "voidcrew\modules\ship_combat\_console_ambience.dm"
 #include "voidcrew\modules\ship_combat\_realtime_sound.dm"
 #include "voidcrew\modules\ship_combat\_ship_effects.dm"

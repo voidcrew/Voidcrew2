@@ -1,0 +1,119 @@
+// Compiled with the existing headless benchmark. Each line is one independent build.
+#ifdef RUSTDREAM_BENCH
+
+/datum/controller/subsystem/rustdream_bench/proc/distribution_site(kind, turf/site, spawn_type)
+	if(isnull(distribution_sites))
+		return
+	var/list/sites = distribution_sites[kind]
+	sites += list(list(site.x, site.y, "[spawn_type]"))
+
+/datum/controller/subsystem/rustdream_bench/proc/distribution_plan(datum/planet/definition, size, seed)
+	var/handle = definition.rd_type_handle(2)
+	if(!handle)
+		throw EXCEPTION("Could not define v2 for [definition.type]")
+	var/job = RD_CALL("rd_planet_submit")(handle, list("width" = size, "height" = size, "seed" = seed, "band" = zone_band - ZONE_GREEN, "deadline" = null))
+	if(!job)
+		throw EXCEPTION("Could not submit [definition.type] [size] seed [seed]")
+	var/list/record
+	try
+		if(rd_job_wait(job) != RD_JOB_DONE)
+			throw EXCEPTION("Generation failed for [definition.type] [size] seed [seed]")
+		var/list/info = RD_CALL("rd_planet_info")(job)
+		if(info["width"] != size || info["height"] != size || info["levels"] != 1 || isnull(info["objects"]))
+			throw EXCEPTION("Invalid v2 info for [definition.type]")
+		record = list("gen_ms" = info["gen_ms"], "hash" = info["hash"])
+		if(size == 123)
+			record["dump"] = RD_CALL("rd_planet_dump")(job)
+			var/list/sites = list()
+			for(var/kind in list("objects", "mobs", "spawners", "megafauna", "anomalies"))
+				var/list/points = list()
+				while(TRUE)
+					var/list/batch = RD_CALL("rd_planet_take")(job, kind, 256)
+					if(!length(batch))
+						break
+					for(var/list/entry as anything in batch)
+						if(length(entry) != 4 || entry[3] != 1 || !ispath(entry[4]))
+							throw EXCEPTION("Invalid [kind] entry for [definition.type]")
+						points += list(list(entry[1], entry[2], "[entry[4]]"))
+				sites[kind] = points
+			record["sites"] = sites
+	catch(var/exception/problem)
+		RD_CALL("rd_job_free")(job)
+		throw problem
+	RD_CALL("rd_job_free")(job)
+	return record
+
+/datum/controller/subsystem/rustdream_bench/proc/distribution_live(planet_key, seed)
+	var/obj/structure/overmap/planet/target = find_or_spawn_planet(planet_key)
+	if(!target)
+		throw EXCEPTION("Missing [planet_key] contact")
+	target.zone_band = zone_band
+	target.preserve_level = FALSE
+	target.cancel_despawn_timer()
+	distribution_sites = list("flora" = list(), "features" = list(), "mobs" = list(), "spawners" = list(), "megafauna" = list(), "anomalies" = list())
+	distribution_installs = 0
+	distribution_terrain_seed = null
+	var/runtimes_before = GLOB.total_runtimes
+	// A fresh RustDream world otherwise starts its VM RNG at the same default.
+	// WP-09 draws its terrain seed and the subsequent game code makes its own rolls.
+	rand_seed(seed)
+	var/load_result = target.load_level()
+	if(load_result || !target.footprint || distribution_installs != 1)
+		throw EXCEPTION("[planet_key] load result [load_result], native terrain installs [distribution_installs]")
+	var/datum/map_footprint/fp = target.footprint
+	if(fp.get_width() != 123 || fp.get_height() != 123)
+		throw EXCEPTION("Unexpected footprint for [planet_key]")
+	var/list/audit = audit_footprint(fp)
+	var/list/record = list("turf" = audit["turf_types"], "ore" = audit["ore_walls_by_type"],
+		"special" = audit["special_mineral_turfs"], "river" = audit["river_turfs"],
+		"sites" = distribution_sites, "native_installs" = distribution_installs,
+		"build_runtimes" = GLOB.total_runtimes - runtimes_before, "terrain_seed" = distribution_terrain_seed)
+	distribution_sites = null
+	target.cancel_despawn_timer()
+	if(!target.unload_level())
+		throw EXCEPTION("Could not unload [planet_key]")
+	return record
+
+/datum/controller/subsystem/rustdream_bench/proc/run_planet_distributions()
+	var/list/definitions = list("lava" = /datum/planet/lava, "ice" = /datum/planet/snow, "beach" = /datum/planet/beach, "jungle" = /datum/planet/jungle, "wasteland" = /datum/planet/wasteland)
+	try
+		if(!rd_has("job") || !rd_has("planet"))
+			throw EXCEPTION("The native terrain and job bridges must be active")
+		var/list/request = json_decode(rustg_file_read("data/rustdream_bench_job.json"))
+		for(var/list/trial as anything in request["trials"])
+			var/key = trial["planet"]
+			var/size = trial["size"]
+			var/seed = trial["seed"]
+			var/rep = trial["rep"]
+			var/list/record
+			if(mode == "compare_dm")
+				record = distribution_live(key, seed)
+			else
+				var/def_type = definitions[key]
+				var/datum/planet/definition = new def_type
+				record = distribution_plan(definition, size, seed)
+				if(size == 123)
+					var/list/sets = list("flora" = list(), "features" = list())
+					var/list/recipe = definition.rd_spec()
+					for(var/list/biome_row as anything in recipe["biomes"])
+						var/datum/biome/biome = SSmapping.biomes[biome_row["key"]]
+						for(var/t in biome.flora_spawn_list)
+							sets["flora"] |= "[t]"
+						for(var/t in biome.feature_spawn_list)
+							sets["features"] |= "[t]"
+					record["object_tables"] = sets
+				qdel(definition)
+			record["mode"] = mode
+			record["planet"] = key
+			record["size"] = size
+			record["rep"] = rep
+			record["band"] = zone_band
+			record["seed"] = seed
+			rustg_file_append("[json_encode(record)]\n", "[out_dir]/samples.ndjson")
+			log_world("rustdream distributions: [mode] [key] [size] rep [rep] completed")
+		rustg_file_write("done", "[out_dir]/done.txt")
+	catch(var/exception/problem)
+		rustg_file_write("[problem]", "[out_dir]/error.txt")
+	shutdown()
+
+#endif
