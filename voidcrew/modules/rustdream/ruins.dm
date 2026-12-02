@@ -104,6 +104,20 @@
 			return TRUE
 	return FALSE
 
+/// A previous ruin's inhabitants can wander into a later reserved rectangle.
+/// Only clear ground after its placement has been accepted.
+/datum/map_template/ruin/proc/clear_ruin_footprint(list/affected_turfs, datum/rd_planet_plan/rd_budget)
+	var/static/list/clear_below_typecache = typecacheof(list(
+		/obj/structure/spawner,
+		/mob/living/simple_animal,
+		/obj/structure/flora
+	))
+	for(var/turf/T as anything in affected_turfs)
+		rd_budget?.check_budget() // VOIDCREW EDIT: budget the clear before stamping.
+		for(var/atom/thing as anything in T)
+			if(clear_below_typecache[thing.type])
+				qdel(thing)
+
 /// Worker rows contain the lower-left offset, level and template type. Only check the
 /// envelope here. The worker has already checked occupancy and reserved the rectangle.
 /datum/rd_planet_plan/proc/stamp_ruins(obj/structure/overmap/planet/owner)
@@ -129,6 +143,8 @@
 				log_mapping("Invalid worker ruin [placed + 1] on [owner]: [json_encode(row)]")
 				return FALSE
 			var/turf/corner = locate(origin.x + row[1], origin.y + row[2], origin.z)
+			var/list/affected_turfs = ruin.get_affected_turfs(corner)
+			ruin.clear_ruin_footprint(affected_turfs, src)
 			var/list/bounds
 			if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
 				bounds = ruin.rd_load_planned(job, placed + 1, origin, row)
@@ -138,7 +154,7 @@
 				log_mapping("Failed planned ruin [ruin.mappath] at ([corner.x],[corner.y],[corner.z]).")
 				return FALSE
 			ruin.loaded++
-			for(var/turf/tile as anything in ruin.get_affected_turfs(corner))
+			for(var/turf/tile as anything in affected_turfs)
 				tile.turf_flags |= NO_RUINS
 				check_budget()
 			var/turf/center = locate(corner.x + round(ruin.width / 2), corner.y + round(ruin.height / 2), corner.z)

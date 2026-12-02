@@ -84,16 +84,7 @@
 		testing("Ruin \"[name]\" placed at ([central_turf.x], [central_turf.y], [central_turf.z])")
 
 		if(clear_below)
-			var/static/list/clear_below_typecache = typecacheof(list(
-				/obj/structure/spawner,
-				/mob/living/simple_animal,
-				/obj/structure/flora
-			))
-			for(var/turf/T as anything in affected_turfs)
-				rd_budget?.check_budget() // VOIDCREW EDIT: budget the clear before stamping.
-				for(var/atom/thing as anything in T)
-					if(clear_below_typecache[thing.type])
-						qdel(thing)
+			clear_ruin_footprint(affected_turfs, rd_budget) // VOIDCREW EDIT: share successful placement cleanup.
 
 		load(central_turf,centered = TRUE)
 		loaded++

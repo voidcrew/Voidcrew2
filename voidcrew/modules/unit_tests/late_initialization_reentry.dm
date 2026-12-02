@@ -53,6 +53,28 @@
 	SSatoms.InitializeAtoms(list())
 	TEST_ASSERT_EQUAL(pending.late_calls, 1, "The pending machine did not initialize when its loader resumed")
 
+/// A yielded ruin must neither drain a different loader's pending callback nor
+/// append its own movables to the other loader's creation receipt.
+/datum/unit_test/late_initialization_reentry/ruin/Run()
+	saved_late_loaders = SSatoms.late_loaders
+	SSatoms.late_loaders = list()
+	SSatoms.set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
+	var/obj/machinery/late_initialization_probe/other = allocate(/obj/machinery/late_initialization_probe)
+	SSatoms.clear_tracked_initalize(mapload_source)
+	SSatoms.map_loader_begin(mapload_source)
+	var/obj/machinery/late_initialization_probe/local_machine = allocate(/obj/machinery/late_initialization_probe)
+	SSatoms.map_loader_stop(mapload_source)
+	var/list/created = list()
+	var/datum/rd_planet_plan/budget = allocate(/datum/rd_planet_plan)
+	SSatoms.InitializeAtoms(list(local_machine), created, budget)
+	TEST_ASSERT_EQUAL(other.late_calls, 0, "The ruin drained an unrelated late callback")
+	TEST_ASSERT_EQUAL(local_machine.late_calls, 1, "The ruin did not finish its late callback once")
+	TEST_ASSERT(local_machine in created, "The ruin lost its creation receipt")
+	TEST_ASSERT(!(other in created), "The creation receipt contains an unrelated atom")
+	TEST_ASSERT_EQUAL(length(SSatoms.rd_init_batches), 0, "The completed ruin retained its batch")
+	SSatoms.InitializeAtoms(list())
+	TEST_ASSERT_EQUAL(other.late_calls, 1, "The unrelated callback disappeared")
+
 /obj/machinery/late_initialization_probe
 	var/late_calls = 0
 

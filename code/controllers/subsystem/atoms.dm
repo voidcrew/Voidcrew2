@@ -133,7 +133,7 @@ SUBSYSTEM_DEF(atoms)
 				while(Master.map_loading)
 				set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
 				A = atoms[I]
-			if(!QDELETED(A) && !(A.flags_1 & INITIALIZED_1))
+			if((!rd_budget || !QDELETED(A)) && !(A.flags_1 & INITIALIZED_1))
 				// Unrolled CHECK_TICK setup to let us enable/disable mapload based off source
 				if(!rd_budget && TICK_CHECK)
 					clear_tracked_initalize(mapload_source)

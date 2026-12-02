@@ -360,6 +360,18 @@ GLOBAL_VAR(rd_parent_mineral)
 #endif
 
 #ifdef UNIT_TESTS
+/// Witness the actual parsed-map critical section on the gas-station fixture.
+/datum/rd_planet_plan/ruin_reader_test
+	var/reader_slices = 0
+	var/took_map_loading = FALSE
+
+/datum/rd_planet_plan/ruin_reader_test/budget_due(units = 1)
+	. = ..()
+	if(Master.rd_ruin_reader?.rd_budget == src)
+		took_map_loading ||= Master.map_loading
+		if(.)
+			reader_slices++
+
 /datum/unit_test/rd_planet_pair
 	priority = TEST_LONGER
 	var/pending = 2
@@ -384,15 +396,17 @@ GLOBAL_VAR(rd_parent_mineral)
 		return FALSE
 	var/datum/map_footprint/fp = owner.footprint
 	var/turf/center = locate(fp.low_x + 30, fp.low_y + 30, fp.z_value)
-	owner.rd_build = new
+	var/datum/rd_planet_plan/ruin_reader_test/budget = new
+	owner.rd_build = budget
 	owner.rd_build.site = fp
 	owner.rd_build.deadline = world.time + 10 SECONDS
 	planet_ruin_area_instancing_begin(fp.z_value)
 	var/placed = station.load(center, centered = TRUE)
+	var/reader_yielded = budget.reader_slices && !budget.took_map_loading && !Master.rd_ruin_reader
 	planet_ruin_area_instancing_end(fp.z_value)
 	QDEL_NULL(owner.rd_build)
 	SSovermap.worldgen_release(owner)
-	if(!placed)
+	if(!placed || !reader_yielded)
 		return FALSE
 	var/connected = 0
 	for(var/turf/tile as anything in station.get_affected_turfs(center, TRUE))
