@@ -1012,7 +1012,14 @@ GLOBAL_LIST_EMPTY(map_model_default)
 
 /datum/parsed_map/proc/create_atom(path, crds)
 	set waitfor = FALSE
+#ifdef RUSTDREAM_BENCH
+	var/rd_start_tick = world.time
+	var/rd_start_usage = TICK_USAGE_REAL
+#endif
 	. = new path (crds)
+#ifdef RUSTDREAM_BENCH
+	rd_budget?.profile_eager_step("New", path, rd_start_tick, rd_start_usage)
+#endif
 
 //find the position of the next delimiter,skipping whatever is comprised between opening_escape and closing_escape
 //returns 0 if reached the last delimiter

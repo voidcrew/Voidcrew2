@@ -360,6 +360,16 @@ GLOBAL_VAR(rd_parent_mineral)
 		if(tile.lighting_object?.needs_update)
 			tile.lighting_object.update()
 
+#ifdef RUSTDREAM_BENCH
+/// One synchronous call, measured only if control returned in its starting tick.
+/datum/rd_planet_plan/proc/profile_eager_step(step, class, start_tick, start_usage)
+	if(start_tick != world.time)
+		return
+	var/elapsed = TICK_USAGE_TO_MS(start_usage)
+	if(elapsed >= world.tick_lag * 50)
+		log_world("rd-eager-step wt=[world.time] step=[step] type=[class] ms=[round(elapsed, 0.1)]")
+#endif
+
 #ifdef UNIT_TESTS
 /datum/unit_test/rd_planet_pair
 	priority = TEST_LONGER

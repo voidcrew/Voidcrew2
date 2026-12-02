@@ -69,7 +69,14 @@ SUBSYSTEM_DEF(atoms)
 			if(QDELETED(A))
 				continue
 			rd_budget?.check_budget() // VOIDCREW EDIT: budget planet ruin late initialization.
+#ifdef RUSTDREAM_BENCH
+			var/rd_start_tick = world.time
+			var/rd_start_usage = TICK_USAGE_REAL
+#endif
 			A.LateInitialize()
+#ifdef RUSTDREAM_BENCH
+			rd_budget?.profile_eager_step("LateInitialize", A?.type, rd_start_tick, rd_start_usage)
+#endif
 		// VOIDCREW EDIT: Give nested live template loads separate late-initialization queues.
 		testing("Late initialized [length(current_late_loaders)] atoms")
 
@@ -117,7 +124,14 @@ SUBSYSTEM_DEF(atoms)
 					if(mapload_source)
 						set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
 				PROFILE_INIT_ATOM_BEGIN()
+#ifdef RUSTDREAM_BENCH
+				var/rd_start_tick = world.time
+				var/rd_start_usage = TICK_USAGE_REAL
+#endif
 				InitAtom(A, TRUE, mapload_arg)
+#ifdef RUSTDREAM_BENCH
+				rd_budget?.profile_eager_step("Initialize", A?.type, rd_start_tick, rd_start_usage)
+#endif
 				PROFILE_INIT_ATOM_END(A)
 	else
 		#ifdef TESTING
