@@ -288,8 +288,8 @@ GLOBAL_LIST_EMPTY(light_debugged_atoms)
 /// Hides all the lights around a source temporarially, for the sake of figuring out how bad a light bleeds
 /// (Except for turf lights, because they're a part of the "scene" and rarely modified)
 /proc/isolate_light(atom/source, delay = 7 SECONDS)
-	var/list/atom/sources = list()
 	// VOIDCREW EDIT START: the native editor computes shared lit vertices on demand.
+	var/list/atom/sources = list()
 	if(SSlighting.rd_native)
 		sources = rd_editor_overlapping_lights(source)
 	else
