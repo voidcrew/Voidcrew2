@@ -1088,11 +1088,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		tile.set_light(l_range = RUIN_DAYLIGHT_RANGE, l_power = daylight_power, l_color = daylight_color, l_on = TRUE)
 
 /// Apply this planet definition's rivers within its own footprint, including its cave pockets.
-/obj/structure/overmap/planet/proc/spawn_planet_rivers_for(datum/space_level/surface_level, planet_type, area/surface_area_type)
+/obj/structure/overmap/planet/proc/spawn_planet_rivers_for(datum/space_level/surface_level, planet_type, area/surface_area_type, throttled = TRUE)
 	var/list/river_bounds = get_terrain_bounds(surface_level)
 	if(!river_bounds)
 		return
-	return generate_planet_rivers(planet_type, surface_level.z_value, list(surface_area_type, /area/overmap_encounter/planetoid/cave), river_bounds)
+	return generate_planet_rivers(planet_type, surface_level.z_value, list(surface_area_type, /area/overmap_encounter/planetoid/cave), river_bounds, throttled)
 
 /**
   * Creates docking ports for an existing mapzone that doesn't have them.

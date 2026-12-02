@@ -197,7 +197,7 @@
 
 	if(istype(target, /obj/structure/overmap/planet))
 		var/obj/structure/overmap/planet/planet = target
-		if(!planet.mapzone)
+		if(planet.loading || planet.unloading || !planet.mapzone)
 			return FALSE
 		// The planet's slot on its level, which is what "the planet below" means once a
 		// level holds more than one of them. A site with no footprint (nothing has dealt
@@ -208,6 +208,15 @@
 			if(level.z_value == tile.z)
 				return TRUE
 		return FALSE
+
+	if(istype(target, /obj/structure/overmap/space_ruin))
+		var/obj/structure/overmap/space_ruin/ruin = target
+		if(ruin.loading)
+			return FALSE
+	else if(istype(target, /obj/structure/overmap/event/meteor))
+		var/obj/structure/overmap/event/meteor/field = target
+		if(field.loading || field.unloading)
+			return FALSE
 
 	// Sites on the slot lattice answer with a rectangle; the remaining reservation tenants
 	// answer with their block. Both are the same question - "is this turf the target's".
@@ -309,7 +318,7 @@
  */
 /obj/machinery/computer/transporter/proc/get_random_site()
 	var/obj/structure/overmap/planet/planet = get_orbited_object()
-	if(!istype(planet) || !planet.mapzone)
+	if(!istype(planet) || planet.loading || planet.unloading || !planet.mapzone)
 		return null
 
 	// This planet's slot on its level. Everything below is scoped to it: the level is
@@ -474,7 +483,7 @@
 	if(istype(target, /obj/structure/overmap/planet))
 		var/obj/structure/overmap/planet/planet = target
 		planet.load_level(queue_timeout = WORLDGEN_QUEUE_NO_WAIT)
-		if(!planet.mapzone)
+		if(planet.loading || planet.unloading || !planet.mapzone)
 			return null
 		if(planet.reserve_dock)
 			return get_turf(planet.reserve_dock)
@@ -490,14 +499,14 @@
 	if(istype(target, /obj/structure/overmap/space_ruin))
 		var/obj/structure/overmap/space_ruin/ruin = target
 		ruin.load_level(queue_timeout = WORLDGEN_QUEUE_NO_WAIT)
-		if(!ruin.mapzone)
+		if(ruin.loading || !ruin.mapzone)
 			return null
 		return ruin.reserve_dock ? get_turf(ruin.reserve_dock) : ruin.footprint?.get_center_turf()
 
 	if(istype(target, /obj/structure/overmap/event/meteor))
 		var/obj/structure/overmap/event/meteor/field = target
 		field.load_level(queue_timeout = WORLDGEN_QUEUE_NO_WAIT)
-		if(!field.mapzone)
+		if(field.loading || field.unloading || !field.mapzone)
 			return null
 		return field.reserve_dock ? get_turf(field.reserve_dock) : field.footprint?.get_center_turf()
 

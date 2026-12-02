@@ -36,6 +36,11 @@
 /proc/place_river_turf(turf/target, turf/turf_type, new_baseturfs)
 	if(isnull(target) || isnull(turf_type))
 		return null
+	if(target.type == turf_type && target.planet_river && (isnull(new_baseturfs) || target.baseturfs == new_baseturfs))
+		if(SSlighting.initialized && islava(target))
+			var/turf/open/lava/existing_lava = target
+			existing_lava.refresh_light()
+		return target
 	var/datum/biome/original_biome = target.generating_biome
 	if(!SSlighting.initialized)
 		var/turf/raw_turf = new turf_type(target)
@@ -52,6 +57,27 @@
 	placed.planet_river = TRUE
 	return placed
 
+/// TRUE when `checked_area` matches any type entry in `whitelist_areas`.
+/proc/river_area_whitelisted(area/checked_area, list/whitelist_areas)
+	if(!checked_area)
+		return FALSE
+	for(var/whitelist_area in whitelist_areas)
+		if(istype(checked_area, whitelist_area))
+			return TRUE
+	return FALSE
+
+/// TRUE when a river spread step may still legally replace `candidate`.
+/proc/river_can_spread_to(turf/candidate, list/whitelisted_areas, list/bounds, datum/planet_rivers/settings)
+	if(!candidate || (candidate.density && !ismineralturf(candidate)) || isindestructiblefloor(candidate))
+		return FALSE
+	if(bounds && !TURF_IN_RIVER_BOUNDS(candidate, bounds))
+		return FALSE
+	if(!river_area_whitelisted(get_area(candidate), whitelisted_areas))
+		return FALSE
+	if((candidate.turf_flags & NO_LAVA_GEN) || (settings && !settings.allows(candidate)))
+		return FALSE
+	return TRUE
+
 /**
  * Carves a handful of randomly pathing rivers of turf_type across a planet surface.
  *
@@ -63,13 +89,14 @@
  * is the same type - so a river reaching the footprint edge would carve straight into the
  * neighbour's ground.
  */
-/proc/spawn_planet_rivers(target_z, nodes, turf_type, list/whitelist_areas, min_x = RANDOM_LOWER_X, min_y = RANDOM_LOWER_Y, max_x = RANDOM_UPPER_X, max_y = RANDOM_UPPER_Y, list/bounds = null, datum/planet_rivers/settings)
+/proc/spawn_planet_rivers(target_z, nodes, turf_type, list/whitelist_areas, min_x = RANDOM_LOWER_X, min_y = RANDOM_LOWER_Y, max_x = RANDOM_UPPER_X, max_y = RANDOM_UPPER_Y, list/bounds = null, datum/planet_rivers/settings, throttled = TRUE)
 	if(!isnull(bounds) && length(bounds) != 4)
 		return FALSE
 	if(settings && settings.validation_error())
 		return FALSE
 	if(!ispath(turf_type, /turf/open) || nodes < 2 || nodes > 12 || !locate(min_x, min_y, target_z) || max_x <= min_x || max_y <= min_y)
 		return FALSE
+	var/has_settings = !isnull(settings)
 	var/spread_chance = settings ? settings.spread_chance : 25
 	var/spread_loss = settings ? settings.spread_loss : 11
 	var/detour_chance = settings ? settings.detour_chance : 20
@@ -80,38 +107,58 @@
 	var/turf/corner = locate(min_x, min_y, target_z)
 	var/list/possible_locs = CORNER_BLOCK(corner, width, height)
 	while(num_spawned < nodes && possible_locs.len)
+		if(SSovermap)
+			SSovermap.worldgen_yield(throttled)
+		else
+			CHECK_TICK
+		if(has_settings && QDELETED(settings))
+			break
 		var/turf/T = pick(possible_locs)
-		var/area/A = get_area(T)
-		var/valid_area = FALSE
-		for(var/whitelist_area in whitelist_areas)
-			if(istype(A, whitelist_area))
-				valid_area = TRUE
-				break
-		if(!valid_area || (T.turf_flags & NO_LAVA_GEN) || (settings && !settings.allows(T)))
+		if(!river_area_whitelisted(get_area(T), whitelist_areas) || (T.turf_flags & NO_LAVA_GEN) || (settings && !settings.allows(T)))
 			possible_locs -= T
 		else
 			river_nodes += new /obj/effect/landmark/river_waypoint(T)
 			num_spawned++
-		valid_area = FALSE
-	if(length(river_nodes) < 2)
-		for(var/waypoint in river_nodes)
-			qdel(waypoint)
+	if(length(river_nodes) < 2 || (has_settings && QDELETED(settings)))
+		for(var/obj/effect/landmark/river_waypoint/waypoint as anything in river_nodes)
+			if(!QDELETED(waypoint))
+				qdel(waypoint)
 		return FALSE
 	//make some randomly pathing rivers
 	for(var/obj/effect/landmark/river_waypoint/waypoints as anything in river_nodes)
-		if (waypoints.z != target_z || waypoints.connected)
+		if(has_settings && QDELETED(settings))
+			break
+		if(QDELETED(waypoints) || waypoints.z != target_z || waypoints.connected)
 			continue
 		waypoints.connected = TRUE
 		// Raw swap only while nothing is initialized - see place_river_turf()
 		var/turf/cur_turf = get_turf(waypoints)
-		cur_turf = place_river_turf(cur_turf, turf_type)
-		var/turf/target_turf = get_turf(pick(river_nodes - waypoints))
+		if(!cur_turf || (bounds && !TURF_IN_RIVER_BOUNDS(cur_turf, bounds)) || !river_area_whitelisted(get_area(cur_turf), whitelist_areas) || (cur_turf.turf_flags & NO_LAVA_GEN) || (settings && !settings.allows(cur_turf)))
+			continue
+		var/list/valid_targets = list()
+		for(var/obj/effect/landmark/river_waypoint/candidate_node as anything in river_nodes)
+			if(candidate_node == waypoints || QDELETED(candidate_node) || candidate_node.z != target_z)
+				continue
+			valid_targets += candidate_node
+		if(!length(valid_targets))
+			break
+		var/turf/target_turf = get_turf(pick(valid_targets))
 		if(!target_turf)
 			break
+		cur_turf = place_river_turf(cur_turf, turf_type)
+		if(!cur_turf)
+			continue
 		var/detouring = FALSE
 		var/cur_dir = get_dir(cur_turf, target_turf)
 		var/remaining_steps = world.maxx * world.maxy
 		while(cur_turf && cur_turf != target_turf && remaining_steps-- > 0)
+			// Throttled yield, not CHECK_TICK - see worldgen_yield() in worldgen_queue.dm
+			if(SSovermap)
+				SSovermap.worldgen_yield(throttled, min_iterations = 8)
+			else
+				CHECK_TICK
+			if(has_settings && QDELETED(settings))
+				break
 
 			if(detouring) //randomly snake around a bit
 				if(prob(20))
@@ -139,13 +186,7 @@
 			cur_turf = stepped_turf
 			if(!cur_turf)
 				break
-			var/area/new_area = get_area(cur_turf)
-			var/valid_area = FALSE
-			for(var/whitelist_area in whitelist_areas)
-				if(istype(new_area, whitelist_area))
-					valid_area = TRUE
-					break
-			if(!cur_turf || !valid_area || (cur_turf.turf_flags & NO_LAVA_GEN) || (settings && !settings.allows(cur_turf))) //Rivers will skip ruins
+			if(!river_area_whitelisted(get_area(cur_turf), whitelist_areas) || (cur_turf.turf_flags & NO_LAVA_GEN) || (settings && !settings.allows(cur_turf))) //Rivers will skip ruins
 				detouring = FALSE
 				cur_dir = get_dir(cur_turf, target_turf)
 				var/turf/skipped_turf = get_step(cur_turf, cur_dir)
@@ -156,10 +197,13 @@
 			else
 				// Raw swap only while nothing is initialized - see place_river_turf()
 				var/turf/river_turf = place_river_turf(cur_turf, turf_type)
-				river_turf.SpreadAcrossPlanet(spread_chance, spread_loss, whitelist_areas, bounds, settings)
+				if(river_turf)
+					river_turf.SpreadAcrossPlanet(spread_chance, spread_loss, whitelist_areas, bounds, settings, throttled)
 
-	for(var/waypoints_spawned in river_nodes)
-		qdel(waypoints_spawned)
+	for(var/obj/effect/landmark/river_waypoint/waypoints_spawned as anything in river_nodes)
+		if(!QDELETED(waypoints_spawned))
+			qdel(waypoints_spawned)
+	return !(has_settings && QDELETED(settings))
 
 
 /**
@@ -170,27 +214,19 @@
  * know about footprints, so without this the last ring of a river's spread writes over
  * the co-tenant next door.
  */
-/turf/proc/SpreadAcrossPlanet(probability = 30, prob_loss = 25, list/whitelisted_areas, list/bounds = null, datum/planet_rivers/settings)
+/turf/proc/SpreadAcrossPlanet(probability = 30, prob_loss = 25, list/whitelisted_areas, list/bounds = null, datum/planet_rivers/settings, throttled = TRUE)
 	if(probability <= 0)
 		return
 	if(length(bounds) < 4)
 		bounds = null
+	var/river_turf_type = type
+	var/river_baseturfs = baseturfs
+	var/has_settings = !isnull(settings)
 	var/list/cardinal_turfs = list()
 	var/list/diagonal_turfs = list()
 	var/logged_turf_type
 	for(var/turf/canidate as anything in RANGE_TURFS(1, src) - src)
-		if(!canidate || (canidate.density && !ismineralturf(canidate)) || isindestructiblefloor(canidate))
-			continue
-
-		if(bounds && !TURF_IN_RIVER_BOUNDS(canidate, bounds))
-			continue
-
-		var/area/new_area = get_area(canidate)
-		var/area_found = FALSE
-		for(var/whitelisted_area in whitelisted_areas)
-			if(istype(new_area, whitelisted_area))
-				area_found = TRUE
-		if((!area_found) || (canidate.turf_flags & NO_LAVA_GEN) || (settings && !settings.allows(canidate)))
+		if(!river_can_spread_to(canidate, whitelisted_areas, bounds, settings))
 			continue
 
 		if(!logged_turf_type && ismineralturf(canidate))
@@ -207,12 +243,28 @@
 	// comment stopped being true the moment planets started generating mid-round; see the
 	// proc's doc comment for what the raw swap leaks when the ground is already lit.
 	for(var/turf/cardinal_canidate as anything in cardinal_turfs) //cardinal turfs are always changed but don't always spread
-		if(!istype(cardinal_canidate, logged_turf_type) && place_river_turf(cardinal_canidate, type, baseturfs) && prob(probability))
-			cardinal_canidate.SpreadAcrossPlanet(probability - prob_loss, prob_loss, whitelisted_areas, bounds, settings)
+		if(SSovermap)
+			SSovermap.worldgen_yield(throttled, min_iterations = 8)
+		else
+			CHECK_TICK
+		if(type != river_turf_type || (has_settings && QDELETED(settings)))
+			return
+		if(!river_can_spread_to(cardinal_canidate, whitelisted_areas, bounds, settings))
+			continue
+		if(!istype(cardinal_canidate, logged_turf_type) && place_river_turf(cardinal_canidate, river_turf_type, river_baseturfs) && prob(probability))
+			cardinal_canidate.SpreadAcrossPlanet(probability - prob_loss, prob_loss, whitelisted_areas, bounds, settings, throttled)
 
 	for(var/turf/diagonal_canidate as anything in diagonal_turfs) //diagonal turfs only sometimes change, but will always spread if changed
-		if(!istype(diagonal_canidate, logged_turf_type) && prob(probability) && place_river_turf(diagonal_canidate, type, baseturfs))
-			diagonal_canidate.SpreadAcrossPlanet(probability - prob_loss, prob_loss, whitelisted_areas, bounds, settings)
+		if(SSovermap)
+			SSovermap.worldgen_yield(throttled, min_iterations = 8)
+		else
+			CHECK_TICK
+		if(type != river_turf_type || (has_settings && QDELETED(settings)))
+			return
+		if(!river_can_spread_to(diagonal_canidate, whitelisted_areas, bounds, settings))
+			continue
+		if(!istype(diagonal_canidate, logged_turf_type) && prob(probability) && place_river_turf(diagonal_canidate, river_turf_type, river_baseturfs))
+			diagonal_canidate.SpreadAcrossPlanet(probability - prob_loss, prob_loss, whitelisted_areas, bounds, settings, throttled)
 		else if(ismineralturf(diagonal_canidate))
 			var/turf/closed/mineral/diagonal_mineral = diagonal_canidate
 			place_river_turf(diagonal_mineral, diagonal_mineral.turf_type)

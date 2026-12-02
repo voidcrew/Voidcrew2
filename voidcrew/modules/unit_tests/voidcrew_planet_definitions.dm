@@ -70,10 +70,45 @@
 	inside = place_river_turf(inside, /turf/open/floor/plating)
 	TEST_ASSERT_EQUAL(inside.generating_biome, biome, "River placement lost its biome ownership")
 	TEST_ASSERT(settings.allows(inside), "Replaced tile lost its biome eligibility")
+	var/turf/repeated = place_river_turf(inside, /turf/open/floor/plating)
+	TEST_ASSERT_EQUAL(repeated, inside, "Repeating river placement on an existing river turf did not reuse it")
+	TEST_ASSERT(repeated.planet_river, "Repeated river placement lost its river marker")
+	TEST_ASSERT_EQUAL(repeated.generating_biome, biome, "Repeated river placement lost its biome ownership")
 	settings.biomes = list(/datum/biome/cave)
 	TEST_ASSERT(!settings.allows(inside), "Different biome passed an exact filter")
 	settings.spread_loss = 0
 	TEST_ASSERT(settings.validation_error(), "Unbounded spread was accepted")
+
+	// A planet whose build is yielding mid-stage already has mapzone/footprint assigned;
+	// orbital consoles and drop pods must still refuse it until loading clears.
+	var/obj/structure/overmap/planet/mid_build = allocate(/obj/structure/overmap/planet)
+	var/datum/map_zone/mid_zone = allocate(/datum/map_zone)
+	var/datum/space_level/test_level = SSmapping.get_level(first.z)
+	mid_zone.z_levels = list(test_level)
+	var/datum/map_footprint/mid_fp = allocate(/datum/map_footprint)
+	mid_fp.z_value = first.z
+	mid_fp.set_rect(first.x, first.y, 4, 4)
+	mid_build.mapzone = mid_zone
+	mid_build.footprint = mid_fp
+	var/obj/structure/closet/supplypod/drop_pod/pod = allocate(/obj/structure/closet/supplypod/drop_pod, first)
+	var/obj/machinery/computer/transporter/console = allocate(/obj/machinery/computer/transporter, first)
+	var/obj/structure/overmap/ship/orbiter = allocate(/obj/structure/overmap/ship)
+	orbiter.close_overmap_objects = list(mid_build)
+	console.linked_ship = orbiter
+	mid_build.loading = TRUE
+	TEST_ASSERT_NULL(pod.get_planet_z(mid_build), "Drop pod targeted a planet that is still loading")
+	TEST_ASSERT(!console.turf_in_range(inside), "Transporter accepted a turf on a planet that is still loading")
+	TEST_ASSERT_NULL(console.get_random_site(), "Transporter picked a random site on a planet that is still loading")
+	mid_build.loading = FALSE
+	mid_build.unloading = TRUE
+	TEST_ASSERT_NULL(pod.get_planet_z(mid_build), "Drop pod targeted a planet that is unloading")
+	TEST_ASSERT(!console.turf_in_range(inside), "Transporter accepted a turf on a planet that is unloading")
+	mid_build.unloading = FALSE
+	TEST_ASSERT_EQUAL(pod.get_planet_z(mid_build), first.z, "Drop pod refused a settled planet")
+	TEST_ASSERT(console.turf_in_range(inside), "Transporter refused a turf on a settled planet")
+	console.linked_ship = null
+	mid_build.mapzone = null
+	mid_build.footprint = null
 
 /datum/unit_test/voidcrew_planet_ruin_settings/Run()
 	var/datum/planet_ruins/settings = allocate(/datum/planet_ruins/lava)

@@ -422,7 +422,7 @@
 	return
 
 /obj/structure/closet/supplypod/drop_pod/proc/get_planet_z(obj/structure/overmap/planet/current_planet)
-	if(!current_planet || !current_planet.mapzone || !(length(current_planet.mapzone.z_levels)))
+	if(!current_planet || current_planet.loading || current_planet.unloading || !current_planet.mapzone || !(length(current_planet.mapzone.z_levels)))
 		return null
 	var/planet_z_level = current_planet.mapzone.z_levels[1].z_value
 
@@ -651,6 +651,9 @@
 	if(!eyeturf)
 		return SHUTTLE_DOCKER_BLOCKED
 	if(!eyeturf.z || SSmapping.level_has_any_trait(eyeturf.z, locked_traits))
+		return SHUTTLE_DOCKER_BLOCKED
+
+	if(!get_planet_z(get_current_planet()))
 		return SHUTTLE_DOCKER_BLOCKED
 
 	// The camera eye ignores density, so the cordon between two tenants does not stop it

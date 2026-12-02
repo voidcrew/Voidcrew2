@@ -44,7 +44,7 @@
 		return TRUE
 	return target.generating_biome && (target.generating_biome.type in biomes)
 
-/datum/planet_rivers/proc/generate(target_z, list/whitelist_areas, list/bounds)
+/datum/planet_rivers/proc/generate(target_z, list/whitelist_areas, list/bounds, throttled = TRUE)
 	if(!enabled)
 		return FALSE
 	var/error = validation_error()
@@ -59,14 +59,14 @@
 				return FALSE
 		if(bounds[1] < 1 || bounds[2] < 1 || bounds[3] > world.maxx || bounds[4] > world.maxy || bounds[3] <= bounds[1] || bounds[4] <= bounds[2])
 			return FALSE
-		spawn_planet_rivers(target_z, node_count, turf_type, whitelist_areas, bounds[1], bounds[2], bounds[3], bounds[4], bounds = bounds, settings = src)
+		spawn_planet_rivers(target_z, node_count, turf_type, whitelist_areas, bounds[1], bounds[2], bounds[3], bounds[4], bounds = bounds, settings = src, throttled = throttled)
 	else
 		// Roundstart templates retain their existing central node placement region.
-		spawn_planet_rivers(target_z, node_count, turf_type, whitelist_areas, settings = src)
+		spawn_planet_rivers(target_z, node_count, turf_type, whitelist_areas, settings = src, throttled = throttled)
 	return TRUE
 
 /// Shared by roundstart and dynamic planet construction. Ruin categories never select rivers.
-/proc/generate_planet_rivers(planet_type, target_z, list/whitelist_areas, list/bounds)
+/proc/generate_planet_rivers(planet_type, target_z, list/whitelist_areas, list/bounds, throttled = TRUE)
 	if(!ispath(planet_type, /datum/planet))
 		return FALSE
 	var/datum/planet/definition = new planet_type
@@ -75,7 +75,7 @@
 	if(!ispath(settings_type, /datum/planet_rivers))
 		return FALSE
 	var/datum/planet_rivers/settings = new settings_type
-	var/generated = settings.generate(target_z, whitelist_areas, bounds)
+	var/generated = settings.generate(target_z, whitelist_areas, bounds, throttled)
 	qdel(settings)
 	return generated
 

@@ -435,8 +435,8 @@
 		var/planet_z = record["z"]
 		qdel(planet_info)
 		// Existing roundstart templates have two levels. Both previously received rivers.
-		generate_planet_rivers(planet_type, planet_z, whitelist_areas)
-		generate_planet_rivers(planet_type, planet_z - 1, whitelist_areas)
+		generate_planet_rivers(planet_type, planet_z, whitelist_areas, throttled = FALSE)
+		generate_planet_rivers(planet_type, planet_z - 1, whitelist_areas, throttled = FALSE)
 
 /datum/controller/subsystem/mapping/proc/load_ship_templates()
 	SHOULD_CALL_PARENT(TRUE)

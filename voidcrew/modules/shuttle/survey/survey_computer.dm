@@ -1172,8 +1172,11 @@
 		// to hold the worldgen queue, so if something else is mid-build we say so and let
 		// the player try again rather than freezing the console until it finishes.
 		planet.load_level(queue_timeout = WORLDGEN_QUEUE_NO_WAIT)
-		if(!planet.mapzone)
-			to_chat(user, span_warning("Survey systems are busy resolving another location. Try again in a moment."))
+		if(planet.loading || planet.unloading || !planet.mapzone)
+			if(user)
+				to_chat(user, span_warning("Survey systems are busy resolving another location. Try again in a moment."))
+			remove_old_ports()
+			docking_location = null
 			return
 		// Use the reserve dock location for camera placement
 		if(planet.reserve_dock)
@@ -1194,7 +1197,7 @@
 		// branch above: ruin loads queue now, and a camera refresh is no reason to hold
 		// this console open behind somebody else's survey - take the queue only if free.
 		ruin.load_level(queue_timeout = WORLDGEN_QUEUE_NO_WAIT)
-		if(!ruin.mapzone)
+		if(ruin.loading || !ruin.mapzone)
 			if(user)
 				to_chat(user, span_warning("Survey systems are busy resolving another location. Try again in a moment."))
 			remove_old_ports()
@@ -1209,7 +1212,7 @@
 		var/obj/structure/overmap/event/meteor/field = o
 		// Ensure the field's map slot and docking ports exist - same no-wait rule as above
 		field.load_level(queue_timeout = WORLDGEN_QUEUE_NO_WAIT)
-		if(!field.mapzone)
+		if(field.loading || field.unloading || !field.mapzone)
 			if(user)
 				to_chat(user, span_warning("Survey systems are busy resolving another location. Try again in a moment."))
 			remove_old_ports()
