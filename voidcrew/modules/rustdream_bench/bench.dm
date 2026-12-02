@@ -48,6 +48,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/list/distribution_sites
 	var/distribution_installs = 0
 	var/distribution_terrain_seed
+	var/obj/structure/overmap/planet/distribution_contact
+	var/list/distribution_stages
 
 	/// Memory handshake monotonic counter
 	var/mem_req_seq = 0
@@ -293,6 +295,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	current_stage = "post_settle"
 
 /datum/controller/subsystem/rustdream_bench/proc/on_worldgen_begin(datum/worldgen_probe/probe)
+	if(distribution_contact && probe?.event_type == "stage" && (probe.label in list("ruins", "rivers", "populate")))
+		distribution_stages[probe.label] = distribution_counts(distribution_contact.footprint)
 	if(!measuring_active || !probe)
 		return
 	var/is_profile_terrain = profiling_this_build && probe.event_type == "stage" && probe.label == "terrain"

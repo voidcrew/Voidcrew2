@@ -2,10 +2,28 @@
 #ifdef RUSTDREAM_BENCH
 
 /datum/controller/subsystem/rustdream_bench/proc/distribution_site(kind, turf/site, spawn_type)
-	if(isnull(distribution_sites))
+	if(isnull(distribution_sites) || !distribution_contact?.footprint?.contains_turf(site))
 		return
 	var/list/sites = distribution_sites[kind]
 	sites += list(list(site.x, site.y, "[spawn_type]"))
+
+/// Snapshot the same cells just before each subsequent materialized stage. Ruins,
+/// rivers and object initializers can each consume rock and change final turf classes.
+/datum/controller/subsystem/rustdream_bench/proc/distribution_counts(datum/map_footprint/fp)
+	var/list/turfs = list()
+	var/list/ore = list()
+	var/rivers = 0
+	for(var/turf/tile as anything in fp.get_block())
+		var/path = "[tile.type]"
+		turfs[path] = (turfs[path] || 0) + 1
+		if(ismineralturf(tile))
+			var/turf/closed/mineral/rock = tile
+			if(rock.mineralType)
+				var/ore_path = "[rock.mineralType]"
+				ore[ore_path] = (ore[ore_path] || 0) + 1
+		if(tile.planet_river)
+			rivers++
+	return list("turf" = turfs, "ore" = ore, "river" = rivers)
 
 /datum/controller/subsystem/rustdream_bench/proc/distribution_plan(datum/planet/definition, size, seed)
 	var/handle = definition.rd_type_handle(2)
@@ -53,11 +71,14 @@
 	distribution_sites = list("flora" = list(), "features" = list(), "mobs" = list(), "spawners" = list(), "megafauna" = list(), "anomalies" = list())
 	distribution_installs = 0
 	distribution_terrain_seed = null
+	distribution_contact = target
+	distribution_stages = list()
 	var/runtimes_before = GLOB.total_runtimes
 	// A fresh RustDream world otherwise starts its VM RNG at the same default.
 	// WP-09 draws its terrain seed and the subsequent game code makes its own rolls.
 	rand_seed(seed)
 	var/load_result = target.load_level()
+	distribution_contact = null
 	if(load_result || !target.footprint || distribution_installs != 1)
 		return list("error" = "[planet_key] load result [load_result], native terrain installs [distribution_installs]")
 	var/datum/map_footprint/fp = target.footprint
@@ -82,11 +103,29 @@
 			var/path = "[tile.type]"
 			ruin_turfs[path] = (ruin_turfs[path] || 0) + 1
 	record["ruin_turfs"] = ruin_turfs
+	record["before_stage"] = distribution_stages
+	distribution_stages = null
 	distribution_sites = null
 	target.cancel_despawn_timer()
 	if(!target.unload_level())
 		return list("error" = "Could not unload [planet_key]")
 	return record
+
+/// Diagnostic only. Reuse the actual native terrain seed to separate differences in the
+/// initial class mix from later ruin, ore, river and population effects.
+/datum/controller/subsystem/rustdream_bench/proc/distribution_seed_dump(datum/planet/definition, version, seed)
+	var/handle = definition.rd_type_handle(version)
+	var/job = RD_CALL("rd_planet_submit")(handle, list("width" = 123, "height" = 123, "seed" = seed, "band" = zone_band - ZONE_GREEN, "deadline" = null))
+	if(!job)
+		return null
+	var/summary
+	try
+		if(rd_job_wait(job) == RD_JOB_DONE)
+			summary = RD_CALL("rd_planet_dump")(job)
+	catch(var/exception/problem)
+		log_world("rustdream distributions: paired v[version] dump failed: [problem]")
+	RD_CALL("rd_job_free")(job)
+	return summary
 
 /datum/controller/subsystem/rustdream_bench/proc/run_planet_distributions()
 	var/list/definitions = list("lava" = /datum/planet/lava, "ice" = /datum/planet/snow, "beach" = /datum/planet/beach, "jungle" = /datum/planet/jungle, "wasteland" = /datum/planet/wasteland)
@@ -101,12 +140,15 @@
 		var/seed = trial["seed"]
 		var/rep = trial["rep"]
 		var/list/record
+		var/def_type = definitions[key]
+		var/datum/planet/definition = new def_type
 		if(mode == "compare_dm")
 			// A catch around load_level would intercept ordinary nested ruin Initialize runtimes.
 			record = distribution_live(key, seed)
+			if(islist(record) && !record["error"])
+				record["terrain_dump"] = distribution_seed_dump(definition, 1, record["terrain_seed"])
+				record["paired_dump"] = distribution_seed_dump(definition, 2, record["terrain_seed"])
 		else
-			var/def_type = definitions[key]
-			var/datum/planet/definition = new def_type
 			try
 				record = distribution_plan(definition, size, seed)
 			catch(var/exception/problem)
@@ -121,7 +163,7 @@
 					for(var/t in biome.feature_spawn_list)
 						sets["features"] |= "[t]"
 				record["object_tables"] = sets
-			qdel(definition)
+		qdel(definition)
 		if(!islist(record) || record["error"])
 			rustg_file_write(record?["error"] || "Missing result for [key] trial [rep]", "[out_dir]/error.txt")
 			shutdown()
