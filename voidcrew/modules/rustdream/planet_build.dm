@@ -297,8 +297,8 @@
 	var/slice_start = start
 #endif
 	var/list/rows = list()
-	var/list/reviewed = rd_local_image_classes()
-	var/list/simple_air = rd_simple_air_classes()
+	var/list/reviewed = SSrd_planet_tiles.eager_image_classes
+	var/list/simple_air = SSrd_planet_tiles.horizontal_air_classes
 	var/unstacked = !GET_LOWEST_STACK_OFFSET(z_level) && !GET_Z_PLANE_OFFSET(z_level) && length(SSmapping.z_level_to_stack[z_level]) <= 1
 	var/atmosphere = surface.planet_environment?.atmosphere
 	GLOB.rd_initializing_planets += src
