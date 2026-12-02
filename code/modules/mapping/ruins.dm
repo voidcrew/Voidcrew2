@@ -23,7 +23,9 @@
 		return place_on_isolated_level(z)
 	// VOIDCREW EDIT START: optional placement rect
 	var/list/sample_bounds
+	var/datum/rd_planet_plan/rd_budget // VOIDCREW EDIT: only the queued, footprint-scoped planet load.
 	if(length(bounds) >= 4)
+		rd_budget = rd_template_budget(locate(bounds[1], bounds[2], z))
 		sample_bounds = ruin_placement_sample_rect(width, height, bounds)
 		if(isnull(sample_bounds))
 			return // Does not fit in the rect at all, with or without luck.
@@ -36,7 +38,7 @@
 		// worldgen_queue.dm. Each sample scans a full ruin footprint, and a mid-round
 		// planet build can burn thousands of rejected samples back to back; with no
 		// yield that runs whole seconds outside MC accounting and freezes the world.
-		SSovermap.worldgen_yield()
+		SSovermap.worldgen_yield(rd_budget || TRUE)
 		var/width_border = TRANSITIONEDGE + SPACERUIN_MAP_EDGE_PAD + round(width / 2)
 		var/height_border = TRANSITIONEDGE + SPACERUIN_MAP_EDGE_PAD + round(height / 2)
 		// VOIDCREW EDIT: sample from the placement rect when one was given, from the whole z otherwise
@@ -54,6 +56,7 @@
 		var/list/affected_areas = list()
 
 		for(var/turf/check in affected_turfs)
+			rd_budget?.check_budget() // VOIDCREW EDIT: include rejected ruin sizes in the eager budget.
 			// Use assoc lists to move this out, it's easier that way
 			if(check.turf_flags & NO_RUINS)
 				valid = FALSE // set to false before we check
@@ -87,6 +90,7 @@
 				/obj/structure/flora
 			))
 			for(var/turf/T as anything in affected_turfs)
+				rd_budget?.check_budget() // VOIDCREW EDIT: budget the clear before stamping.
 				for(var/atom/thing as anything in T)
 					if(clear_below_typecache[thing.type])
 						qdel(thing)
@@ -95,6 +99,7 @@
 		loaded++
 
 		for(var/turf/T in affected_turfs)
+			rd_budget?.check_budget() // VOIDCREW EDIT: budget the final yard reservation.
 			T.turf_flags |= NO_RUINS
 
 		new /obj/effect/landmark/ruin(central_turf, src)

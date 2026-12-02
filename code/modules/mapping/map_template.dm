@@ -178,7 +178,7 @@
 
 	// Accept cached maps, but don't save them automatically - we don't want
 	// ruins clogging up memory for the whole round.
-	var/datum/parsed_map/parsed = cached_map || new(file(mappath))
+	var/datum/parsed_map/parsed = cached_map || new /datum/parsed_map(file(mappath), rd_parse_budget = rd_budget) // VOIDCREW EDIT: budget runtime planet parsing.
 	cached_map = keep_cached_map ? parsed : null
 
 	var/list/turf_blacklist = list()
