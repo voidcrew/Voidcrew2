@@ -520,6 +520,7 @@
 			rd_build.install(surface_area, footprint)
 		catch(var/exception/error)
 			GLOB.rd_installing_mineral = null
+			GLOB.rd_baked_lava = null
 			log_mapping("Planet [name] terrain install aborted: [error]")
 			worldgen_end(stage_probe, "failed")
 			worldgen_end(build_probe, "failed")

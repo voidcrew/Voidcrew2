@@ -270,6 +270,18 @@
 			anomaly_rewritten_count++
 			continue
 
+		if(test_planet.rd_native_ground && !in_ruin_rect && (is_gen_surface || is_gen_cave) && tile.generating_biome && rd_local_image_classes()[tile.type])
+			TEST_ASSERT(tile.flags_1 & INITIALIZED_1, "Missing terrain initialization at ([tile.x],[tile.y])")
+			TEST_ASSERT_EQUAL(tile.baseturfs, rd_image_baseturfs(tile.type), "Terrain baseturf stack differs on [tile.type].")
+			if(ismineralturf(tile) && !(tile.smoothing_flags & SMOOTH_QUEUED))
+				TEST_ASSERT_EQUAL(tile.directional_opacity, ALL_CARDINALS, "Mineral [tile.type] has incomplete directional opacity.")
+				TEST_ASSERT_EQUAL(tile.icon_state, "[tile.base_icon_state]-[tile.smoothing_junction]", "Mineral [tile.type] has a stale smoothed appearance.")
+
+		if(test_planet.rd_native_ground && tile.type == /turf/open/lava/smooth/lava_land_surface/planetary && tile.planet_river && !(tile.smoothing_flags & SMOOTH_QUEUED))
+			var/turf/open/lava/river_tile = tile
+			TEST_ASSERT_EQUAL(river_tile.mask_state, river_tile.icon_state, "Lava mask differs from its rendered junction.")
+			TEST_ASSERT_EQUAL(river_tile.icon_state, "[river_tile.base_icon_state]-[river_tile.smoothing_junction]", "Lava image differs from its worker junction.")
+
 		// Invariant: palette check on generated surface and cave areas.
 		if(is_gen_surface)
 			if(tile.planet_river)
@@ -358,7 +370,7 @@
 				var/reverse = !!LAZYACCESS(neighbor.atmos_adjacent_turfs, sample_tile)
 				if(forward && reverse)
 					adj_open_edges++
-				else if(forward != reverse)
+				else if(forward != reverse || (test_planet.rd_built && isopenturf(sample_tile) && isopenturf(neighbor) && !length(sample_tile.contents) && !length(neighbor.contents) && sample_tile.generating_biome && neighbor.generating_biome && rd_simple_air_classes()[sample_tile.type] && rd_simple_air_classes()[neighbor.type] && !sample_tile.blocks_air && !neighbor.blocks_air))
 					adj_violations++
 					if(length(adj_samples) < 5)
 						adj_samples += "([sx],[sy])->([neighbor.x],[neighbor.y]) fwd=[forward] rev=[reverse] types=[sample_tile.type]/[neighbor.type]"

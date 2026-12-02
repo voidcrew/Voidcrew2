@@ -46,6 +46,11 @@
 
 /turf/closed/mineral/Initialize(mapload)
 	. = ..()
+	// VOIDCREW EDIT ADDITION START - share the wall mask with reviewed planet terrain images.
+	rd_add_wall_overlay()
+
+/turf/closed/mineral/proc/rd_add_wall_overlay()
+	// VOIDCREW EDIT ADDITION END
 	// Mineral turfs are big, so they need to be on the game plane at a high layer
 	// But they're also turfs, so we need to cut them out from the light mask plane
 	// So we draw them as if they were on the game plane, and then overlay a copy onto

@@ -257,18 +257,50 @@
 			break
 #ifdef RUSTDREAM_BENCH
 	var/start = rustg_time_milliseconds("bench_build")
+	var/local_images = 0
+	var/direct_air = 0
 	var/active_ms = 0
 	var/slice_start = start
 #endif
+	var/list/rows = list()
+	var/list/reviewed = rd_local_image_classes()
+	var/list/simple_air = rd_simple_air_classes()
+	var/unstacked = !GET_LOWEST_STACK_OFFSET(z_level) && !GET_Z_PLANE_OFFSET(z_level) && length(SSmapping.z_level_to_stack[z_level]) <= 1
+	var/atmosphere = surface.planet_environment?.atmosphere
 	GLOB.rd_initializing_planets += src
 	for(var/turf/tile as anything in eager)
-		GLOB.rd_installing_mineral = tile
-		SSatoms.InitAtom(tile, FALSE, list(FALSE))
-		GLOB.rd_installing_mineral = null
-		// Initialize assembles baseturfs and queues this tile's smoothing.
-		// Eager open endpoints connect both sides as their neighbours acquire air.
+		var/interior = unstacked && tile.x > site.low_x && tile.x < site.high_x && tile.y > site.low_y && tile.y < site.high_y
+		var/datum/rd_local_turf_image/row
+		// The worker's border mask cannot describe a neighboring tenant. A turf
+		// already queued by a live change must also smooth against live neighbors.
+		if(interior && reviewed[tile.type] && !(tile.smoothing_flags & SMOOTH_QUEUED) && !length(tile.contents) && !tile._listen_lookup && !tile.requires_activation)
+			row = rows[tile.type]
+			if(!row)
+				row = new(tile.type, atmosphere)
+				rows[tile.type] = row
+		if(row && (!isopenturf(tile) || row.air))
+			row.install(tile)
+#ifdef RUSTDREAM_BENCH
+			local_images++
+#endif
+		else
+			var/baked_lava = interior && tile.type == /turf/open/lava/smooth/lava_land_surface/planetary && !(tile.smoothing_flags & SMOOTH_QUEUED)
+			if(baked_lava)
+				GLOB.rd_baked_lava = tile
+			GLOB.rd_installing_mineral = tile
+			SSatoms.InitAtom(tile, FALSE, list(FALSE))
+			GLOB.rd_installing_mineral = null
+			if(baked_lava)
+				if(!(tile.smoothing_flags & SMOOTH_QUEUED))
+					tile.smooth_icon()
+				GLOB.rd_baked_lava = null
 		if(isopenturf(tile) && SSair.initialized)
-			CALCULATE_ADJACENT_TURFS(tile, NORMAL_TURF)
+			if(!interior || !rd_connect_planet_air(tile, simple_air))
+				CALCULATE_ADJACENT_TURFS(tile, NORMAL_TURF)
+#ifdef RUSTDREAM_BENCH
+			else
+				direct_air++
+#endif
 		var/area/ground = tile.loc
 		if(SSlighting.initialized && !tile.space_lit && !tile.lighting_object && (ground.static_lighting || (ground.ambient_lighting && !tile.skips_lighting_object())))
 			if(planned_light && tile.x > site.low_x && tile.x < site.high_x && tile.y > site.low_y && tile.y < site.high_y && (ground == surface || ground == cave))
@@ -291,7 +323,7 @@
 #ifdef RUSTDREAM_BENCH
 	var/end = rustg_time_milliseconds("bench_build")
 	active_ms += end - slice_start
-	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_COMMIT tiles=[receipt["tiles"]] eager=[length(eager)] convert_ms=[receipt["convert_ms"]] install_ms=[receipt["ms"]] eager_wall_ms=[end-start] eager_active_ms=[active_ms]")
+	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_COMMIT tiles=[receipt["tiles"]] eager=[length(eager)] local_images=[local_images] init_atom=[length(eager)-local_images] direct_air=[direct_air] convert_ms=[receipt["convert_ms"]] install_ms=[receipt["ms"]] eager_wall_ms=[end-start] eager_active_ms=[active_ms]")
 #endif
 
 #undef RD_TERRAIN_ROWS

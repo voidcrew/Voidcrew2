@@ -61,3 +61,117 @@
 		RD_CALL("rd_image_define")(path, row)
 	gases[gas] = TRUE
 #endif
+
+/// The v2 native registry accepts fourteen exact open classes. For simple eager
+/// terrain the same immutable values can be installed on the live turf in DM.
+/// A key here certifies its complete Initialize chain on vacant unstacked ground.
+/proc/rd_local_image_classes()
+	var/static/list/classes = list(
+		/turf/open/misc/asteroid/planetary_basalt/lava_land_surface = TRUE,
+		/turf/open/misc/asteroid/basalt = TRUE,
+		/turf/open/misc/asteroid/basalt/lava_land_surface = TRUE,
+		/turf/open/misc/asteroid/snow/breathable = TRUE,
+		/turf/open/misc/asteroid/snow/icemoon/breathable = TRUE,
+		/turf/open/misc/dirt/snow = TRUE,
+		/turf/closed/mineral/random/volcanic/voidcrew = TRUE,
+		/turf/closed/mineral/random/high_chance/volcanic/voidcrew = TRUE,
+		/turf/closed/mineral/random/snow = TRUE,
+	)
+	return classes
+
+/datum/rd_local_turf_image
+	var/baseturfs
+	var/list/groups
+	var/list/smooth_with
+	var/datum/gas_mixture/immutable/planetary/shared_turf/air
+	var/gas
+	var/list/icon_tickets
+	var/basalt_light
+
+/datum/rd_local_turf_image/New(turf/path, atmosphere)
+	baseturfs = rd_image_baseturfs(path)
+	if(initial(path.smoothing_groups))
+		SET_SMOOTHING_GROUPS(initial(path.smoothing_groups), groups)
+	if(initial(path.canSmoothWith))
+		SET_SMOOTHING_GROUPS(initial(path.canSmoothWith), smooth_with)
+	if(ispath(path, /turf/open))
+		gas = atmosphere || initial(path.initial_gas_mix)
+		air = GLOB.planetary_shared_turf_air[gas]
+		var/turf/parent = path.parent_type
+		if(!SSair.planetary[gas] || (initial(path.temperature) != initial(parent.temperature) && initial(path.temperature) != air?.temperature))
+			air = null
+		icon_tickets = rd_icon_variants(path)
+		basalt_light = ispath(path, /turf/open/misc/asteroid/basalt)
+
+/// Preserve the sparse ore columns and the worker junction. The closed classes
+/// above all use plain bitmask smoothing and the same wall-plane overlay.
+/datum/rd_local_turf_image/proc/install(turf/tile)
+	tile.baseturfs = baseturfs
+	tile.smoothing_groups = groups
+	tile.canSmoothWith = smooth_with
+	tile.flags_1 |= INITIALIZED_1
+	if(ismineralturf(tile))
+		var/turf/closed/mineral/rock = tile
+		rock.directional_opacity = ALL_CARDINALS
+		rock.rd_add_wall_overlay()
+		rock.flags_1 |= HTML_USE_INITAL_ICON_1
+		rock.set_smoothed_icon_state(rock.smoothing_junction)
+	else
+		var/turf/open/ground = tile
+		ground.initial_gas_mix = gas
+		ground.planetary_atmos = TRUE
+		ground.air = air
+		if(length(icon_tickets))
+			var/list/ticket = pick(icon_tickets)
+			ground.icon_state = ticket[2]
+		if(basalt_light)
+			var/turf/open/misc/asteroid/basalt/basalt = ground
+			basalt.set_basalt_light()
+	// InitAtom broadcasts these even for an empty turf.
+	SEND_SIGNAL(tile, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZE)
+	SEND_GLOBAL_SIGNAL(COMSIG_GLOB_ATOM_AFTER_POST_INIT, tile)
+	var/area/home = tile.loc
+	SEND_SIGNAL(home, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON, tile, FALSE)
+
+/// Only these exact open classes use the ordinary horizontal air passability
+/// implementation here. Lava and ice still run their own gameplay initializers.
+/proc/rd_simple_air_classes()
+	var/static/list/classes
+	if(!classes)
+		classes = rd_local_image_classes().Copy()
+		for(var/path in rd_reviewed_turfs())
+			classes[path] = TRUE
+		classes[/turf/open/lava/smooth/lava_land_surface/planetary] = TRUE
+		classes[/turf/open/lava/plasma/planetary] = TRUE
+		classes[/turf/open/misc/ice] = TRUE
+	return classes
+
+/// Join a fresh eager endpoint to its initialized neighbors. A later eager
+/// endpoint creates the reverse edge when its shared gas becomes available.
+/// The perimeter, vertical links, atmos listeners, machinery and different
+/// mixtures retain the ordinary two-sided air rebuild.
+/proc/rd_connect_planet_air(turf/open/ground, list/simple_air)
+	if(!simple_air[ground.type] || !ground.has_shared_planet_air() || ground.blocks_air || length(ground.contents) || ground._listen_lookup?[COMSIG_TURF_CALCULATED_ADJACENT_ATMOS])
+		return FALSE
+	for(var/direction in GLOB.cardinals)
+		var/turf/open/neighbor = get_step(ground, direction)
+		if(!isopenturf(neighbor))
+			continue
+		if(!simple_air[neighbor.type] || neighbor.blocks_air || length(neighbor.contents) || neighbor._listen_lookup?[COMSIG_TURF_CALCULATED_ADJACENT_ATMOS])
+			return FALSE
+		if(!(neighbor.flags_1 & INITIALIZED_1))
+			continue
+		if(neighbor.air != ground.air)
+			return FALSE
+		LAZYSET(ground.atmos_adjacent_turfs, neighbor, TRUE)
+		LAZYSET(neighbor.atmos_adjacent_turfs, ground, TRUE)
+	return TRUE
+
+GLOBAL_VAR(rd_baked_lava)
+
+/// Keep ordinary lava's mask, emissive overlays, signals and appearance update.
+/// Only the already-computed neighborhood query can be elided.
+/turf/open/lava/smooth/bitmask_smooth()
+	if(GLOB.rd_baked_lava == src)
+		return set_smoothed_icon_state(smoothing_junction)
+	return ..()
