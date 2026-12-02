@@ -283,6 +283,8 @@
 	autopilot_checked_danger = null
 	autopilot_checked_zones = null
 	autopilot_status = null
+	rd_leave_course(dock_target)
+	rd_plot_course(dock_target)
 	autopilot_dock_ref = dock_target ? WEAKREF(dock_target) : null
 	autopilot_user_ref = user ? WEAKREF(user) : null
 	// The autopilot owns the ship now; the commanded course (and the rose it
@@ -317,6 +319,7 @@
 	autopilot_checked_danger = null
 	autopilot_checked_zones = null
 	autopilot_status = reason
+	rd_leave_course()
 	autopilot_dock_ref = null
 	autopilot_user_ref = null
 	if(autopilot_poll_timer)
@@ -354,6 +357,7 @@
 	// forceMove that just landed us here. The target validated at engage time can
 	// also be gone or moved by now. Then this is just an arrival like any other.
 	var/obj/structure/overmap/dock_target = autopilot_dock_ref?.resolve()
+	rd_leave_course(arrived = dock_target && dock_target.x == x && dock_target.y == y)
 	var/mob/pilot = autopilot_user_ref?.resolve()
 	autopilot_dock_ref = null
 	autopilot_user_ref = null

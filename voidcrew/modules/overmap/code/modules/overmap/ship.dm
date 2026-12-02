@@ -781,6 +781,7 @@
 			door.req_one_access = null
 
 /obj/structure/overmap/ship/Destroy()
+	rd_leave_course()
 	GLOB.crew_locked_ships -= src
 	QDEL_LIST(crew_applications)
 	source_template = null

@@ -71,7 +71,7 @@
 	var/height = site.get_height()
 	// A full row already contains more than the queue's per-turf progress floor.
 	// Mid-round, check the slice budget after each row.
-	var/batch_rows = throttled && SSovermap.worldgen_throttled ? 1 : RD_TERRAIN_ROWS
+	var/batch_rows = istype(throttled, /datum/rd_planet_plan) || (throttled && SSovermap.worldgen_throttled) ? 1 : RD_TERRAIN_ROWS
 #ifdef RUSTDREAM_BENCH
 	var/apply_ms = 0
 	var/finalise_ms = 0
@@ -116,13 +116,17 @@
 				tile.adopt_lighting_from_raw_swap(state[1], state[2], state[3], state[4], state[5])
 			for(var/turf/tile as anything in stripe)
 				var/list/state = saved[tile]
+				if(istype(throttled, /datum/rd_planet_plan))
+					GLOB.rd_parent_mineral = tile
 				rd_finalise_terrain_tile(tile, original_types[tile], state[6], state[7], cave)
+				GLOB.rd_parent_mineral = null
 #ifdef RUSTDREAM_BENCH
 			finalise_ms += rustg_time_milliseconds("bench_build") - applied
 #endif
 			if(row + count < height)
 				SSovermap.worldgen_yield(throttled, 1)
 	catch(var/exception/error)
+		GLOB.rd_parent_mineral = null
 		// Apply may throw after it changes classes. Put the claimed space back in
 		// its surface area before the caller regenerates the original list in DM.
 		var/list/published = list()

@@ -42,7 +42,7 @@ SUBSYSTEM_DEF(atoms)
 	return SS_INIT_SUCCESS
 
 // VOIDCREW EDIT START - PR #123: ship systems and overmap integration.
-/datum/controller/subsystem/atoms/proc/InitializeAtoms(list/atoms, list/atoms_to_return)
+/datum/controller/subsystem/atoms/proc/InitializeAtoms(list/atoms, list/atoms_to_return, datum/rd_planet_plan/rd_budget)
 	if(initialized == INITIALIZATION_INSSATOMS)
 		return
 
@@ -53,7 +53,7 @@ SUBSYSTEM_DEF(atoms)
 	set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, source)
 
 	// This may look a bit odd, but if the actual atom creation runtimes for some reason, we absolutely need to set initialized BACK
-	CreateAtoms(atoms, atoms_to_return, source)
+	CreateAtoms(atoms, atoms_to_return, source, rd_budget) // VOIDCREW EDIT: reuse existing mapload-state handoff at each budget yield.
 	clear_tracked_initalize(source)
 	SSicon_smooth.free_deferred(source)
 
@@ -68,7 +68,15 @@ SUBSYSTEM_DEF(atoms)
 			//I hate that we need this
 			if(QDELETED(A))
 				continue
+			rd_budget?.check_budget() // VOIDCREW EDIT: budget planet ruin late initialization.
+#ifdef RUSTDREAM_BENCH
+			var/rd_start_tick = world.time
+			var/rd_start_usage = TICK_USAGE_REAL
+#endif
 			A.LateInitialize()
+#ifdef RUSTDREAM_BENCH
+			rd_budget?.profile_eager_step("LateInitialize", A?.type, rd_start_tick, rd_start_usage)
+#endif
 		// VOIDCREW EDIT: Give nested live template loads separate late-initialization queues.
 		testing("Late initialized [length(current_late_loaders)] atoms")
 
@@ -88,7 +96,7 @@ SUBSYSTEM_DEF(atoms)
 
 /// Actually creates the list of atoms. Exists solely so a runtime in the creation logic doesn't cause initialized to totally break
 // VOIDCREW EDIT END
-/datum/controller/subsystem/atoms/proc/CreateAtoms(list/atoms, list/atoms_to_return = null, mapload_source = null)
+/datum/controller/subsystem/atoms/proc/CreateAtoms(list/atoms, list/atoms_to_return = null, mapload_source = null, datum/rd_planet_plan/rd_budget)
 	if (atoms_to_return)
 		LAZYINITLIST(created_atoms)
 
@@ -107,13 +115,23 @@ SUBSYSTEM_DEF(atoms)
 			var/atom/A = atoms[I]
 			if(!(A.flags_1 & INITIALIZED_1))
 				// Unrolled CHECK_TICK setup to let us enable/disable mapload based off source
-				if(TICK_CHECK)
+				if(TICK_CHECK || rd_budget?.budget_due()) // VOIDCREW EDIT: planet ruin eager phase.
 					clear_tracked_initalize(mapload_source)
-					stoplag()
+					if(rd_budget)
+						sleep(world.tick_lag)
+					else
+						stoplag()
 					if(mapload_source)
 						set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
 				PROFILE_INIT_ATOM_BEGIN()
+#ifdef RUSTDREAM_BENCH
+				var/rd_start_tick = world.time
+				var/rd_start_usage = TICK_USAGE_REAL
+#endif
 				InitAtom(A, TRUE, mapload_arg)
+#ifdef RUSTDREAM_BENCH
+				rd_budget?.profile_eager_step("Initialize", A?.type, rd_start_tick, rd_start_usage)
+#endif
 				PROFILE_INIT_ATOM_END(A)
 	else
 		#ifdef TESTING

@@ -108,6 +108,7 @@
 
 	/// If we are currently loading this map
 	var/loading = FALSE
+	var/datum/rd_planet_plan/rd_budget // VOIDCREW EDIT: budget only the current live planet ruin load.
 
 	#ifdef TESTING
 	var/turfsSkipped = 0
@@ -175,7 +176,7 @@
 	return parsed_map
 
 /// Parse a map, possibly cropping it.
-/datum/parsed_map/New(tfile, x_lower = -INFINITY, x_upper = INFINITY, y_lower = -INFINITY, y_upper=INFINITY, z_lower = -INFINITY, z_upper=INFINITY, measureOnly=FALSE)
+/datum/parsed_map/New(tfile, x_lower = -INFINITY, x_upper = INFINITY, y_lower = -INFINITY, y_upper=INFINITY, z_lower = -INFINITY, z_upper=INFINITY, measureOnly=FALSE, datum/rd_planet_plan/rd_parse_budget)
 	// This proc sleeps for like 6 seconds. why?
 	// Is it file accesses? if so, can those be done ahead of time, async to save on time here? I wonder.
 	// Love ya :)
@@ -275,7 +276,11 @@
 				maxx = max(maxx, curr_x + line_len / key_len - 1)
 
 			bounds[MAP_MAXX] = max(bounds[MAP_MAXX], maxx)
-		CHECK_TICK
+		// VOIDCREW EDIT: charge a runtime planet's map text parsing to the same budget as its stamp.
+		if(rd_parse_budget)
+			rd_parse_budget.check_budget()
+		else
+			CHECK_TICK
 
 	// Indicate failure to parse any coordinates by nulling bounds
 	if(bounds[1] == 1.#INF)
@@ -308,17 +313,19 @@
 /datum/parsed_map/proc/load(x_offset = 0, y_offset = 0, z_offset = 0, crop_map = FALSE, no_changeturf = FALSE, x_lower = -INFINITY, x_upper = INFINITY, y_lower = -INFINITY, y_upper = INFINITY, z_lower = -INFINITY, z_upper = INFINITY, place_on_top = FALSE, new_z = FALSE)
 	//How I wish for RAII
 	Master.StartLoadingMap()
+	rd_budget = rd_template_budget(locate(x_offset, y_offset, z_offset)) // VOIDCREW EDIT: assigned after the loader lock.
 	. = _load_impl(x_offset, y_offset, z_offset, crop_map, no_changeturf, x_lower, x_upper, y_lower, y_upper, z_lower, z_upper, place_on_top, new_z)
+	rd_budget = null // VOIDCREW EDIT: a cached parsed map may outlive its planet.
 	Master.StopLoadingMap()
 
 #define MAPLOADING_CHECK_TICK \
-	if(TICK_CHECK) { \
+	if(TICK_CHECK || rd_budget?.budget_due()) { \
 		if(loading) { \
 			SSatoms.map_loader_stop(REF(src)); \
-			stoplag(); \
+			if(rd_budget) { sleep(world.tick_lag); } else { stoplag(); } \
 			SSatoms.map_loader_begin(REF(src)); \
 		} else { \
-			stoplag(); \
+			if(rd_budget) { sleep(world.tick_lag); } else { stoplag(); } \
 		} \
 	}
 
@@ -355,6 +362,7 @@
 		)
 		for(var/turf/T as anything in turfs)
 			//we do this after we load everything in. if we don't, we'll have weird atmos bugs regarding atmos adjacent turfs
+			rd_budget?.check_budget(in_loader = TRUE) // VOIDCREW EDIT: Master owns the map-load lock here.
 			T.AfterChange(CHANGETURF_IGNORE_AIR)
 
 	if(expanded_x || expanded_y)
@@ -1004,7 +1012,14 @@ GLOBAL_LIST_EMPTY(map_model_default)
 
 /datum/parsed_map/proc/create_atom(path, crds)
 	set waitfor = FALSE
+#ifdef RUSTDREAM_BENCH
+	var/rd_start_tick = world.time
+	var/rd_start_usage = TICK_USAGE_REAL
+#endif
 	. = new path (crds)
+#ifdef RUSTDREAM_BENCH
+	rd_budget?.profile_eager_step("New", path, rd_start_tick, rd_start_usage)
+#endif
 
 //find the position of the next delimiter,skipping whatever is comprised between opening_escape and closing_escape
 //returns 0 if reached the last delimiter

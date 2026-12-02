@@ -49,7 +49,7 @@
 			cached_map = parsed
 	return bounds
 
-/datum/map_template/proc/initTemplateBounds(list/bounds)
+/datum/map_template/proc/initTemplateBounds(list/bounds, datum/rd_planet_plan/rd_budget) // VOIDCREW EDIT: slice live planet ruins.
 	if (!bounds) //something went wrong
 		stack_trace("[name] template failed to initialize correctly!")
 		return
@@ -65,6 +65,7 @@
 		bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ]
 	)
 	for(var/turf/current_turf as anything in turfs)
+		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
 		var/area/current_turfs_area = current_turf.loc
 		areas |= current_turfs_area
 		if(!SSatoms.initialized)
@@ -79,6 +80,9 @@
 				continue
 			if(istype(movable_in_turf, /obj/machinery/atmospherics))
 				atmos_machines += movable_in_turf
+				if(rd_budget && SSatoms.initialized) // VOIDCREW EDIT: publish working pipes after the complete template has connected.
+					var/obj/machinery/atmospherics/pipe_machine = movable_in_turf
+					pipe_machine.rd_template_atmos_pending++
 			if(istype(movable_in_turf, /obj/docking_port/stationary))
 				ports += movable_in_turf
 
@@ -89,9 +93,20 @@
 	if(!SSatoms.initialized)
 		return
 
-	SSatoms.InitializeAtoms(areas + turfs + movables, returns_created_atoms ? created_atoms : null)
+	// VOIDCREW EDIT: a mapped human corpse can take a whole tick to construct and dress.
+	// Let Initialize return before yielding during that work, outside SSatoms' mapload state.
+	var/list/outer_corpses = rd_budget?.template_corpses
+	var/list/corpses
+	if(rd_budget)
+		corpses = list()
+		rd_budget.template_corpses = corpses
+	SSatoms.InitializeAtoms(areas + turfs + movables, returns_created_atoms ? created_atoms : null, rd_budget)
+	if(rd_budget)
+		rd_budget.template_corpses = outer_corpses
+		rd_budget.create_template_corpses(corpses)
 
 	for(var/turf/unlit as anything in turfs)
+		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
 		if(unlit.space_lit)
 			continue
 		var/area/loc_area = unlit.loc
@@ -107,8 +122,8 @@
 
 	// NOTE, now that Initialize and LateInitialize run correctly, do we really
 	// need these two below?
-	SSmachines.setup_template_powernets(cables)
-	SSair.setup_template_machinery(atmos_machines)
+	SSmachines.setup_template_powernets(cables, rd_budget) // VOIDCREW EDIT: planet ruin eager phase.
+	SSair.setup_template_machinery(atmos_machines, rd_budget) // VOIDCREW EDIT: budget and release this template's pipes.
 
 	//calculate all turfs inside the border
 	var/list/template_and_bordering_turfs = block(
@@ -116,6 +131,7 @@
 		bounds[MAP_MAXX]+1, bounds[MAP_MAXY]+1, bounds[MAP_MAXZ]
 	)
 	for(var/turf/affected_turf as anything in template_and_bordering_turfs)
+		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
 		affected_turf.air_update_turf(TRUE, TRUE)
 		affected_turf.levelupdate()
 
@@ -162,9 +178,11 @@
 	var/datum/worldgen_probe/probe = worldgen_begin("template", "[name] [width]x[height] @ [T.x],[T.y],[T.z]")
 
 	// Cache for sonic speed
+	var/datum/rd_planet_plan/rd_budget = rd_template_budget(T) // VOIDCREW EDIT: planet ruin eager phase.
 	var/list/to_rebuild = SSair.adjacent_rebuild
 	// iterate over turfs in the border and clear them from active atmos processing
 	for(var/turf/border_turf as anything in CORNER_BLOCK_OFFSET(T, width + 2, height + 2, -1, -1))
+		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
 		SSair.remove_from_active(border_turf)
 		to_rebuild -= border_turf
 		for(var/turf/sub_turf as anything in border_turf.atmos_adjacent_turfs)
@@ -173,7 +191,7 @@
 
 	// Accept cached maps, but don't save them automatically - we don't want
 	// ruins clogging up memory for the whole round.
-	var/datum/parsed_map/parsed = cached_map || new(file(mappath))
+	var/datum/parsed_map/parsed = cached_map || new /datum/parsed_map(file(mappath), rd_parse_budget = rd_budget) // VOIDCREW EDIT: budget runtime planet parsing.
 	cached_map = keep_cached_map ? parsed : null
 
 	var/list/turf_blacklist = list()
@@ -202,7 +220,7 @@
 	require_area_resort()
 
 	//initialize things that are normally initialized after map load
-	initTemplateBounds(bounds)
+	initTemplateBounds(bounds, rd_budget) // VOIDCREW EDIT: planet ruin eager phase.
 
 	if(has_ceiling)
 		var/affected_turfs = get_affected_turfs(T, FALSE)

@@ -80,6 +80,14 @@
 
 // no ..(): the /atom base LateInitialize is a stack_trace stub
 /obj/effect/zone_mobs/LateInitialize()
+	var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(src))
+	if(budget)
+		// The queued loader already has the same owning overmap contact that the
+		// resolver would find by scanning every live encounter.
+		var/zone_type = SSovermap_zones.get_zone_type_anywhere(get_turf(budget.site.owner))
+		if(!isnull(zone_type))
+			on_zone_resolved(zone_type)
+			return
 	new /datum/zone_resolver(get_turf(src), CALLBACK(src, PROC_REF(on_zone_resolved)))
 
 /**
@@ -112,18 +120,27 @@
 	if(amount < 1)
 		return
 	var/list/open_turfs = get_scatter_turfs()
+	var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(src))
 	for(var/_ in 1 to amount)
+		budget?.check_budget()
 		var/mob_path = pick_weight(table)
 		if(!mob_path)
 			continue
 		var/turf/spot = length(open_turfs) ? pick_n_take(open_turfs) : get_turf(src)
 		var/datum/npc_spawn_context/context = new(src, zone_type, npc_role)
+#ifdef RUSTDREAM_BENCH
+		var/start_tick = world.time
+		var/start_usage = TICK_USAGE_REAL
+#endif
 		if(!wave)
 			spawn_npc_in_zone_or_queue(mob_path, spot, context)
 		else if(wave_arrival == ZONE_MOBS_ARRIVE_EMERGE)
 			zone_mobs_emerge(mob_path, spot, context)
 		else
 			zone_mobs_pod_drop(mob_path, spot, context, wave_pod_style)
+#ifdef RUSTDREAM_BENCH
+		budget?.profile_eager_step("ruin mob", mob_path, start_tick, start_usage)
+#endif
 
 /**
  * Open, unblocked turfs around the marker the pack can scatter onto.
