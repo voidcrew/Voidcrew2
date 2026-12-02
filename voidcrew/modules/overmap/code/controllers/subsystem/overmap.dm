@@ -844,7 +844,6 @@ SUBSYSTEM_DEF(overmap)
 			zlevel = SSmapping.get_level(planets[planet]["z"])
 			mapzone.add_space_level(zlevel)
 		footprint.enable_planetary_faction()
-		footprint.zone_band = ordinary_ore_zone(get_zone_band_for_turf(turf_for_planet))
 		footprint.attach_level(zlevel)
 		// These mobs were initialized while SSmapping loaded the roundstart surface, before
 		// its overmap marker and footprint existed. Adopt them now, preserving role factions.
