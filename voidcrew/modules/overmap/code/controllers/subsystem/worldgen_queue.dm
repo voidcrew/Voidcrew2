@@ -133,6 +133,8 @@
 /datum/controller/subsystem/overmap
 	/// The overmap object currently allowed to build or tear down its interior.
 	var/obj/structure/overmap/worldgen_owner
+	/// The granted ticket changes even when the same requester reclaims the queue.
+	var/worldgen_active_ticket
 	/// Reentrancy depth of worldgen_owner's claim. The queue frees at zero.
 	var/worldgen_depth = 0
 	/// world.time the active claim was granted, for the watchdog.
@@ -269,6 +271,7 @@
 	worldgen_tickets -= ticket
 	worldgen_waiting_jobs -= "[ticket]"
 	worldgen_owner = requester
+	worldgen_active_ticket = ticket
 	worldgen_depth = 1
 	worldgen_claimed_at = world.time
 	worldgen_label = label
@@ -380,6 +383,7 @@
 /// picks the queue up on its own.
 /datum/controller/subsystem/overmap/proc/worldgen_clear()
 	worldgen_owner = null
+	worldgen_active_ticket = null
 	worldgen_depth = 0
 	worldgen_claimed_at = 0
 	worldgen_label = null

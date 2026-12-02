@@ -1,3 +1,5 @@
+#define PLANET_BUILD_CANCELLED -1
+
 /obj/structure/overmap/planet
 	name = "weak energy signature"
 	desc = "A very weak energy signature."
@@ -225,7 +227,18 @@
 			waiting_ship.ship_notify(survey_message, "SURVEY", SHIP_NOTIFY_NOTICE)
 		else if(user)
 			to_chat(user, span_notice(survey_message))
-		if(!build_planet(load_probe))
+		var/build_ticket = SSovermap.worldgen_active_ticket
+		var/build_result = build_planet(load_probe)
+		if(build_result == PLANET_BUILD_CANCELLED)
+			// The watchdog already notified waiters if it took this claim away.
+			// A new job, even for this same planet, owns its own flags and signals.
+			if(SSovermap.worldgen_active_ticket == build_ticket)
+				SSovermap.worldgen_release(src)
+				loading = FALSE
+				SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
+			worldgen_end(load_probe, "cancelled")
+			return
+		if(!build_result)
 			// Refused before it started: no free slot, or world.maxz at its ceiling. The
 			// slot has already been handed back, so nothing here is holding memory - but a
 			// silent success would leave `loaded` set on a planet with no interior and
@@ -337,6 +350,7 @@
  * Returns TRUE when the planet actually got an interior. FALSE means the build was refused
  * before it started - no free map slot, no z-level, or world.maxz at its ceiling - and the
  * caller must not report a loaded planet. Every FALSE path hands the slot back first.
+ * PLANET_BUILD_CANCELLED means the river stage lost its claim or footprint.
  */
 /obj/structure/overmap/planet/proc/build_planet(datum/worldgen_probe/parent_probe)
 	var/datum/worldgen_probe/build_probe = worldgen_begin("planet-build", "[display_name || name]", parent_probe?.id)
@@ -384,6 +398,7 @@
 		log_mapping("SSovermap: planet '[display_name || name]' could not claim a map slot - build aborted")
 		worldgen_end(build_probe, "no-slot")
 		return FALSE
+	var/datum/planet_river_build/river_build = new(footprint)
 	// A unique native alliance per footprint. Enabled before any turf population or ruin
 	// load so every living mob created on this surface can inherit it in Initialize().
 	footprint.enable_planetary_faction()
@@ -500,7 +515,12 @@
 	light_ruin_terrain(surface_level, surface_area)
 
 	stage_probe = worldgen_begin("stage", "rivers", build_probe.id)
-	spawn_planet_rivers_for(surface_level, planet_type, surface_area_type)
+	if(!river_build.cancelled())
+		spawn_planet_rivers_for(surface_level, planet_type, surface_area_type, build = river_build)
+	if(river_build.cancelled())
+		worldgen_end(stage_probe, "cancelled")
+		worldgen_end(build_probe, "cancelled")
+		return PLANET_BUILD_CANCELLED
 	worldgen_end(stage_probe)
 
 	stage_probe = worldgen_begin("stage", "populate", build_probe.id)
@@ -1088,11 +1108,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		tile.set_light(l_range = RUIN_DAYLIGHT_RANGE, l_power = daylight_power, l_color = daylight_color, l_on = TRUE)
 
 /// Apply this planet definition's rivers within its own footprint, including its cave pockets.
-/obj/structure/overmap/planet/proc/spawn_planet_rivers_for(datum/space_level/surface_level, planet_type, area/surface_area_type, throttled = TRUE)
+/obj/structure/overmap/planet/proc/spawn_planet_rivers_for(datum/space_level/surface_level, planet_type, area/surface_area_type, throttled = TRUE, datum/planet_river_build/build)
 	var/list/river_bounds = get_terrain_bounds(surface_level)
 	if(!river_bounds)
 		return
-	return generate_planet_rivers(planet_type, surface_level.z_value, list(surface_area_type, /area/overmap_encounter/planetoid/cave), river_bounds, throttled)
+	return generate_planet_rivers(planet_type, surface_level.z_value, list(surface_area_type, /area/overmap_encounter/planetoid/cave), river_bounds, throttled, build)
 
 /**
   * Creates docking ports for an existing mapzone that doesn't have them.
@@ -1516,3 +1536,5 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	if(reserve_dock_secondary)
 		qdel(reserve_dock_secondary, TRUE)
 		reserve_dock_secondary = null
+
+#undef PLANET_BUILD_CANCELLED

@@ -1,5 +1,21 @@
+/// Identity of the slot and queue claim that started this terrain build.
+/datum/planet_river_build
+	var/datum/map_footprint/footprint
+	var/ticket
+
+/datum/planet_river_build/New(datum/map_footprint/footprint)
+	src.footprint = footprint
+	ticket = SSovermap.worldgen_active_ticket
+
+/datum/planet_river_build/proc/cancelled()
+	var/obj/structure/overmap/planet/planet = SSovermap.worldgen_owner
+	return !istype(planet) || QDELETED(planet) || SSovermap.worldgen_active_ticket != ticket || !planet.loading || planet.unloading \
+		|| QDELETED(footprint) || footprint != planet.footprint || footprint.owner != planet || !footprint.level || footprint.zone != planet.mapzone
+
 /// A planet's river recipe. Typepaths are authored data; each generation gets its own instance.
 /datum/planet_rivers
+	/// Roundstart rivers have no queued terrain build to cancel.
+	var/datum/planet_river_build/build
 	var/enabled = FALSE
 	var/turf/turf_type
 	/// Number of connected points. More points produce a denser network, not N separate rivers.
@@ -63,10 +79,10 @@
 	else
 		// Roundstart templates retain their existing central node placement region.
 		spawn_planet_rivers(target_z, node_count, turf_type, whitelist_areas, settings = src, throttled = throttled)
-	return TRUE
+	return !build?.cancelled()
 
 /// Shared by roundstart and dynamic planet construction. Ruin categories never select rivers.
-/proc/generate_planet_rivers(planet_type, target_z, list/whitelist_areas, list/bounds, throttled = TRUE)
+/proc/generate_planet_rivers(planet_type, target_z, list/whitelist_areas, list/bounds, throttled = TRUE, datum/planet_river_build/build)
 	if(!ispath(planet_type, /datum/planet))
 		return FALSE
 	var/datum/planet/definition = new planet_type
@@ -75,6 +91,7 @@
 	if(!ispath(settings_type, /datum/planet_rivers))
 		return FALSE
 	var/datum/planet_rivers/settings = new settings_type
+	settings.build = build
 	var/generated = settings.generate(target_z, whitelist_areas, bounds, throttled)
 	qdel(settings)
 	return generated

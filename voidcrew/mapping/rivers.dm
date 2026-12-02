@@ -96,7 +96,7 @@
 		return FALSE
 	if(!ispath(turf_type, /turf/open) || nodes < 2 || nodes > 12 || !locate(min_x, min_y, target_z) || max_x <= min_x || max_y <= min_y)
 		return FALSE
-	var/has_settings = !isnull(settings)
+	var/datum/planet_river_build/build = settings?.build
 	var/spread_chance = settings ? settings.spread_chance : 25
 	var/spread_loss = settings ? settings.spread_loss : 11
 	var/detour_chance = settings ? settings.detour_chance : 20
@@ -111,7 +111,7 @@
 			SSovermap.worldgen_yield(throttled)
 		else
 			CHECK_TICK
-		if(has_settings && QDELETED(settings))
+		if(build?.cancelled())
 			break
 		var/turf/T = pick(possible_locs)
 		if(!river_area_whitelisted(get_area(T), whitelist_areas) || (T.turf_flags & NO_LAVA_GEN) || (settings && !settings.allows(T)))
@@ -119,14 +119,14 @@
 		else
 			river_nodes += new /obj/effect/landmark/river_waypoint(T)
 			num_spawned++
-	if(length(river_nodes) < 2 || (has_settings && QDELETED(settings)))
+	if(length(river_nodes) < 2 || build?.cancelled())
 		for(var/obj/effect/landmark/river_waypoint/waypoint as anything in river_nodes)
 			if(!QDELETED(waypoint))
 				qdel(waypoint)
 		return FALSE
 	//make some randomly pathing rivers
 	for(var/obj/effect/landmark/river_waypoint/waypoints as anything in river_nodes)
-		if(has_settings && QDELETED(settings))
+		if(build?.cancelled())
 			break
 		if(QDELETED(waypoints) || waypoints.z != target_z || waypoints.connected)
 			continue
@@ -157,7 +157,7 @@
 				SSovermap.worldgen_yield(throttled, min_iterations = 8)
 			else
 				CHECK_TICK
-			if(has_settings && QDELETED(settings))
+			if(build?.cancelled())
 				break
 
 			if(detouring) //randomly snake around a bit
@@ -199,11 +199,13 @@
 				var/turf/river_turf = place_river_turf(cur_turf, turf_type)
 				if(river_turf)
 					river_turf.SpreadAcrossPlanet(spread_chance, spread_loss, whitelist_areas, bounds, settings, throttled)
+					if(build?.cancelled())
+						break
 
 	for(var/obj/effect/landmark/river_waypoint/waypoints_spawned as anything in river_nodes)
 		if(!QDELETED(waypoints_spawned))
 			qdel(waypoints_spawned)
-	return !(has_settings && QDELETED(settings))
+	return !build?.cancelled()
 
 
 /**
@@ -221,7 +223,7 @@
 		bounds = null
 	var/river_turf_type = type
 	var/river_baseturfs = baseturfs
-	var/has_settings = !isnull(settings)
+	var/datum/planet_river_build/build = settings?.build
 	var/list/cardinal_turfs = list()
 	var/list/diagonal_turfs = list()
 	var/logged_turf_type
@@ -247,24 +249,28 @@
 			SSovermap.worldgen_yield(throttled, min_iterations = 8)
 		else
 			CHECK_TICK
-		if(type != river_turf_type || (has_settings && QDELETED(settings)))
+		if(type != river_turf_type || build?.cancelled())
 			return
 		if(!river_can_spread_to(cardinal_canidate, whitelisted_areas, bounds, settings))
 			continue
 		if(!istype(cardinal_canidate, logged_turf_type) && place_river_turf(cardinal_canidate, river_turf_type, river_baseturfs) && prob(probability))
 			cardinal_canidate.SpreadAcrossPlanet(probability - prob_loss, prob_loss, whitelisted_areas, bounds, settings, throttled)
+			if(build?.cancelled())
+				return
 
 	for(var/turf/diagonal_canidate as anything in diagonal_turfs) //diagonal turfs only sometimes change, but will always spread if changed
 		if(SSovermap)
 			SSovermap.worldgen_yield(throttled, min_iterations = 8)
 		else
 			CHECK_TICK
-		if(type != river_turf_type || (has_settings && QDELETED(settings)))
+		if(type != river_turf_type || build?.cancelled())
 			return
 		if(!river_can_spread_to(diagonal_canidate, whitelisted_areas, bounds, settings))
 			continue
 		if(!istype(diagonal_canidate, logged_turf_type) && prob(probability) && place_river_turf(diagonal_canidate, river_turf_type, river_baseturfs))
 			diagonal_canidate.SpreadAcrossPlanet(probability - prob_loss, prob_loss, whitelisted_areas, bounds, settings, throttled)
+			if(build?.cancelled())
+				return
 		else if(ismineralturf(diagonal_canidate))
 			var/turf/closed/mineral/diagonal_mineral = diagonal_canidate
 			place_river_turf(diagonal_mineral, diagonal_mineral.turf_type)
