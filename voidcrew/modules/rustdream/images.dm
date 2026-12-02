@@ -35,9 +35,13 @@
 		registered[path] = gases = list()
 	var/list/handles = gases[gas]
 	if(!handles)
-		handles = rd_define_image_states(path, recipe, is_wall)
-		if(!handles)
-			return
+		// Keep other certified rows available if this engine declines a row.
+		// An unresolved state receives a zero ticket and can initialize normally.
+		try
+			handles = rd_define_image_states(path, recipe, is_wall)
+		catch(var/exception/error)
+			log_mapping("RustDream terrain image declined for [path] (gas '[gas]'): [error]")
+		handles ||= list()
 		gases[gas] = handles
 	// Preserve repeated tickets (their multiplicity encodes the original odds).
 	if(length(recipe["icon_variants"]))
