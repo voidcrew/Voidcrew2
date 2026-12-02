@@ -176,7 +176,9 @@ GLOBAL_VAR(rd_materializing_ground)
 			GLOB.rd_materializing_ground = null
 			throw error
 		GLOB.rd_materializing_ground = null
-	// InitAtom broadcasts these even for an empty turf.
+	rd_signal_initialized_turf(tile)
+
+/proc/rd_signal_initialized_turf(turf/tile)
 	SEND_SIGNAL(tile, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZE)
 	SEND_GLOBAL_SIGNAL(COMSIG_GLOB_ATOM_AFTER_POST_INIT, tile)
 	var/area/home = tile.loc
