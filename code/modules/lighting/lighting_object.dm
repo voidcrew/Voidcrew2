@@ -108,10 +108,8 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 		if(colors)
 			rd_apply(colors, 1)
 		return
-	var/static/datum/lighting_corner/dummy/dummy_lighting_corner
-	if(!dummy_lighting_corner)
-		dummy_lighting_corner = new
 	// END VOIDCREW EDIT
+	var/static/datum/lighting_corner/dummy/dummy_lighting_corner = new
 
 	var/turf/affected_turf = src.affected_turf
 

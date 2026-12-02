@@ -6,12 +6,10 @@ SUBSYSTEM_DEF(lighting)
 	)
 	wait = 2
 	flags = SS_TICKER
-	// VOIDCREW EDIT START: only the DM backend allocates these queues.
-	var/static/list/sources_queue
-	var/static/list/corners_queue
-	var/static/list/objects_queue
-	var/static/list/current_sources
-	// VOIDCREW EDIT END
+	var/static/list/sources_queue = list() // List of lighting sources queued for update.
+	var/static/list/corners_queue = list() // List of lighting corners queued for update.
+	var/static/list/objects_queue = list() // List of lighting objects queued for update.
+	var/static/list/current_sources = list()
 #ifdef VISUALIZE_LIGHT_UPDATES
 	var/allow_duped_values = FALSE
 	var/allow_duped_corners = FALSE
@@ -54,7 +52,10 @@ SUBSYSTEM_DEF(lighting)
 					continue
 				// END VOIDCREW EDIT
 				new /datum/lighting_object(area_turf)
-				CHECK_TICK // VOIDCREW EDIT: large single-area levels span several ticks.
+				// VOIDCREW EDIT START: bound native publication without changing legacy initialization order.
+				if(rd_native)
+					CHECK_TICK
+				// VOIDCREW EDIT END
 			CHECK_TICK
 		CHECK_TICK
 

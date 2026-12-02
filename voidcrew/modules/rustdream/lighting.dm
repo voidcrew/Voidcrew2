@@ -8,8 +8,6 @@
 /datum/controller/subsystem/lighting
 	var/static/rd_native = FALSE
 	var/static/rd_configured = FALSE
-	/// Map constructors can request lighting before the config disable list is available.
-	var/static/list/rd_early_emitters
 	/// Last tick on which the renderer consumed rows. Initialize and the MC can overlap.
 	var/static/rd_render_tick = -1
 #ifdef RUSTDREAM_BENCH
@@ -22,22 +20,20 @@
 		return
 	rd_configured = TRUE
 	rd_native = CONFIG_GET(number/rustdream_native_lighting) && rd_has("lighting", 1)
-	if(rd_native)
-		wait = 1
-	else
-		rd_init_legacy_queues()
-	for(var/atom/lamp in rd_early_emitters)
-		if(!QDELETED(lamp))
-			lamp.update_light()
-	rd_early_emitters = null
-
-/datum/controller/subsystem/lighting/proc/rd_init_legacy_queues()
-	if(!isnull(sources_queue))
+	if(!rd_native)
 		return
-	sources_queue = list()
-	current_sources = list()
-	corners_queue = list()
-	objects_queue = list()
+	wait = 1
+	// Compiled map constructors can emit before world.New loads the configuration.
+	// SSlighting has not fired yet. Transfer only live sources, before dropping the DM queues.
+	for(var/datum/light_source/early as anything in sources_queue.Copy())
+		var/atom/lamp = early.source_atom
+		if(!QDELETED(lamp) && lamp.light == early)
+			QDEL_NULL(lamp.light)
+			lamp.rd_set_light()
+	sources_queue = null
+	current_sources = null
+	corners_queue = null
+	objects_queue = null
 
 /atom
 	/// The registered bit survives a direct edit of a light var until removal.

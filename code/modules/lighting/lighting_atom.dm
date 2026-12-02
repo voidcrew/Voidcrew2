@@ -57,10 +57,7 @@
 	if(light_system != COMPLEX_LIGHT)
 		CRASH("update_light() for [src] with following light_system value: [light_system]")
 
-	// VOIDCREW EDIT START: select the backend after reading config.
-	if(!SSlighting.rd_configured)
-		LAZYSET(SSlighting.rd_early_emitters, src, TRUE)
-		return (light_on && light_range && light_power) ? (ismovable(loc) ? loc : src) : null
+	// VOIDCREW EDIT START: sources made before config follow the ordinary registration lifecycle.
 	if(SSlighting.rd_native)
 		return rd_set_light()
 	// VOIDCREW EDIT END
