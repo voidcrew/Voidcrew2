@@ -667,3 +667,172 @@
 	TEST_ASSERT_EQUAL(neighbour_band, 2, "A packed neighbour inherited the active builder's ore")
 	TEST_ASSERT_EQUAL(outside_band, 1, "Rock outside both footprints must retain the green fallback")
 	TEST_ASSERT_EQUAL(build_rock.ore_profile_zone(), 3, "The published owner must also win after the build")
+
+// Observe the band returned to actual random-rock rolls, including rolls made inside a
+// template load before its caller publishes the footprint. Only present in test worlds.
+/turf/closed/mineral/random/ore_profile_zone()
+	. = ..()
+	var/datum/unit_test/voidcrew_ore_balance/generated_rocks/test = GLOB.current_test
+	if(istype(test))
+		test.observe(src, .)
+
+/datum/unit_test/voidcrew_ore_balance/generated_rocks
+	abstract_type = /datum/unit_test/voidcrew_ore_balance/generated_rocks
+	var/obj/structure/overmap/observed_site
+	var/area/observed_area
+	var/expected_band
+	var/samples = 0
+
+/datum/unit_test/voidcrew_ore_balance/generated_rocks/proc/observe(turf/closed/mineral/rock, actual)
+	if(isnull(expected_band))
+		return
+	if(observed_area)
+		if(rock.loc != observed_area)
+			return
+	else if(map_footprint_containing_turf(rock)?.owner != observed_site)
+		return
+	samples++
+	// The lookup on master: published holder first, area / preloaded z-pair last.
+	var/obj/structure/overmap/holder = SSovermap_zones.get_overmap_object_for_turf(rock)
+	var/legacy_band
+	if(istype(holder, /obj/structure/overmap/planet))
+		var/obj/structure/overmap/planet/planet = holder
+		legacy_band = planet.ore_zone()
+	else if(holder)
+		var/turf/chart = get_turf(holder)
+		legacy_band = istype(chart, /turf/open/overmap) ? ordinary_ore_zone(SSovermap_zones.resolve_zone_for_overmap_turf(chart)) : 1
+	else
+		legacy_band = ordinary_ore_zone(SSmapping.get_planet_zone_band_for_turf(rock))
+	if(actual != legacy_band || legacy_band != expected_band)
+		Fail("Rock at ([rock.x],[rock.y],[rock.z]) saw [actual], legacy lookup [legacy_band], expected [expected_band]")
+		expected_band = null // one diagnostic per construction phase
+
+/datum/unit_test/voidcrew_ore_balance/generated_rocks/space_ruin
+	var/obj/structure/overmap/space_ruin/ruin
+
+/datum/unit_test/voidcrew_ore_balance/generated_rocks/space_ruin/Destroy()
+	ruin?.remove_docks()
+	ruin?.remove_mapzone()
+	return ..()
+
+/datum/unit_test/voidcrew_ore_balance/generated_rocks/space_ruin/Run()
+	var/datum/map_template/ruin/space/template = SSmapping.space_ruins_templates[/datum/map_template/ruin/space/asteroid1::name]
+	TEST_ASSERT_NOTNULL(template, "Missing the asteroid1 rock template")
+	ruin = allocate(/obj/structure/overmap/space_ruin, SSovermap.overmap_centre, template)
+	observed_site = ruin
+	for(var/band in 1 to 3)
+		var/turf/chart = SSovermap.get_unused_overmap_square_in_zone_band(band, tries = 1000)
+		TEST_ASSERT_NOTNULL(chart, "Missing chart tile for band [band]")
+		ruin.forceMove(chart)
+		samples = 0
+		expected_band = 1
+		ruin.load_level()
+		TEST_ASSERT(ruin.loaded && samples > 0, "No template rock rolled during the band [band] ruin load")
+		// A new random rock at the same site now has a published holder.
+		samples = 0
+		expected_band = band
+		ruin.ruin_bottom_left.ChangeTurf(/turf/closed/mineral/random)
+		TEST_ASSERT(samples > 0, "No rock rolled after publishing the band [band] ruin")
+		expected_band = null
+		ruin.remove_docks()
+		ruin.remove_mapzone()
+		ruin.loaded = FALSE
+
+/datum/unit_test/voidcrew_ore_balance/generated_rocks/roundstart
+	var/registry_key = "roundstart ore unit test"
+
+/datum/unit_test/voidcrew_ore_balance/generated_rocks/roundstart/Destroy()
+	SSmapping.planets -= registry_key
+	return ..()
+
+/datum/unit_test/voidcrew_ore_balance/generated_rocks/roundstart/Run()
+	// Replay the mapping and overmap initialization passes on the unit-test level.
+	// Use separate registry and chart bands to exercise fallback orbit placement.
+	var/turf/tile = get_step(run_loc_floor_bottom_left, NORTHEAST)
+	changed_turfs[tile] = tile.type
+	original_areas[tile] = get_area(tile)
+	var/area/overmap_encounter/planetoid/cave/lava/cave = new
+	allocated += cave
+	tile.change_area(original_areas[tile], cave)
+	var/datum/map_generator/planet_generator/generator = allocate(/datum/map_generator/planet_generator)
+	generator.initial_closed_chance = 100
+	generator.smoothing_iterations = 0
+	cave.map_generator = generator
+	observed_area = cave
+	SSmapping.planets[registry_key] = list("type" = /datum/overmap/planet/lava, "z" = tile.z, "zone_band" = 2)
+	expected_band = 2
+	cave.RunTerrainGeneration()
+	TEST_ASSERT(samples > 0, "No roundstart cave rock rolled before the marker existed")
+
+	// The marker reads the assigned chart zone first. Give the fixture a zone
+	// different from both its geometric ring and the preloaded level's yellow band.
+	var/turf/open/overmap/chart = change(get_step(tile, NORTH), /turf/open/overmap)
+	var/marker_band = SSovermap.get_zone_band_for_turf(chart) == 3 ? 1 : 3
+	chart.current_zone = allocate(/datum/overmap_zone, marker_band)
+	var/obj/structure/overmap/planet/planet = allocate(/obj/structure/overmap/planet/lava, chart)
+	sites += planet
+	var/datum/map_zone/zone = allocate(/datum/map_zone)
+	zone.z_levels = list(reservation)
+	var/datum/map_footprint/slot = zone.claim_slot("solo", planet)
+	planet.attach_roundstart_level(slot, reservation)
+	expected_band = marker_band
+	samples = 0
+	tile.ChangeTurf(/turf/closed/mineral/random)
+	TEST_ASSERT(samples > 0, "No new rock rolled on the published roundstart surface")
+
+/datum/unit_test/voidcrew_ore_balance/generated_rocks/terrain
+	var/obj/structure/overmap/planet/site
+	var/obj/effect/landmark/river_waypoint/first_node
+	var/replacement_ticket
+
+// Keep randomized ruin contents out of the terrain and watchdog fixture.
+/obj/structure/overmap/planet/lava/ore_test/seed_planet_ruins(datum/space_level/surface_level, planet_type, area/surface_area_type, list/owned_areas)
+	return
+
+/datum/unit_test/voidcrew_ore_balance/generated_rocks/terrain/Destroy()
+	if(site && SSovermap.worldgen_owner == site)
+		SSovermap.worldgen_release(site)
+	if(site?.mapzone)
+		site.loading = FALSE
+		site.unload_level()
+	return ..()
+
+/datum/unit_test/voidcrew_ore_balance/generated_rocks/terrain/Run()
+	var/turf/chart = SSovermap.get_unused_overmap_square_in_zone_band(3, tries = 1000)
+	TEST_ASSERT_NOTNULL(chart, "Missing red planet orbit")
+	site = allocate(/obj/structure/overmap/planet/lava/ore_test, chart)
+	observed_site = site
+	expected_band = 3
+	site.load_level()
+	expected_band = null
+	TEST_ASSERT(samples > 0, "No red terrain rock initialized through build_planet")
+	TEST_ASSERT(replacement_ticket && replacement_ticket == SSovermap.worldgen_active_ticket, "The river failed to yield or its stale caller released the new claim")
+	TEST_ASSERT(site.loading && !site.loaded && !site.reserve_dock, "The cancelled build completed or cleared its successor's loading flag")
+	TEST_ASSERT(QDELETED(first_node), "The cancelled river left its waypoint behind")
+	for(var/turf/tile as anything in site.footprint.get_block())
+		TEST_ASSERT(!tile.planet_river, "The cancelled river carved past its first waypoint")
+
+// Force the real yield immediately after the first node. The scheduled watchdog must
+// run before the node picker resumes, even on a completely idle test server.
+/obj/effect/landmark/river_waypoint/Initialize(mapload)
+	. = ..()
+	var/datum/unit_test/voidcrew_ore_balance/generated_rocks/terrain/test = GLOB.current_test
+	if(istype(test) && !test.first_node && test.site?.footprint?.contains_turf(get_turf(src)))
+		test.first_node = src
+		SSovermap.worldgen_throttled = TRUE
+		SSovermap.worldgen_since_yield = 1000
+		SSovermap.worldgen_slice_limit = 0
+		spawn(0)
+			test.expire_build()
+
+/datum/unit_test/voidcrew_ore_balance/generated_rocks/terrain/proc/expire_build()
+	if(SSovermap.worldgen_owner != site || QDELETED(first_node))
+		return
+	SSovermap.worldgen_claimed_at = world.time - 6 MINUTES
+	SSovermap.worldgen_watchdog()
+	if(site.loading || SSovermap.worldgen_owner)
+		return
+	// Hold the same planet and slot with a fresh claim before the old loop resumes.
+	if(SSovermap.worldgen_claim(site, "replacement planet build"))
+		replacement_ticket = SSovermap.worldgen_active_ticket
+		site.loading = TRUE

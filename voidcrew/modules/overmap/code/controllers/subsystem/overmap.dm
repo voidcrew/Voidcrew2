@@ -843,15 +843,7 @@ SUBSYSTEM_DEF(overmap)
 		else
 			zlevel = SSmapping.get_level(planets[planet]["z"])
 			mapzone.add_space_level(zlevel)
-		footprint.enable_planetary_faction()
-		footprint.attach_level(zlevel)
-		// These mobs were initialized while SSmapping loaded the roundstart surface, before
-		// its overmap marker and footprint existed. Adopt them now, preserving role factions.
-		footprint.add_planetary_faction_to_existing_mobs()
-
-		planet_to_spawn.mapzone = mapzone
-		planet_to_spawn.footprint = footprint
-		planet_to_spawn.loaded = TRUE
+		planet_to_spawn.attach_roundstart_level(footprint, zlevel)
 
 	// Dynamic contacts fill bands in proportion to their actual area, counting the
 	// preloaded planets too. Nearby contacts reduce placement weight, without prescribing their positions.

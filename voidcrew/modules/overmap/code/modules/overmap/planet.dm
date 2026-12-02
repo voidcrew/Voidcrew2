@@ -330,6 +330,15 @@
 /obj/structure/overmap/planet/is_loaded()
 	return loaded
 
+/// Publish the pre-generated surface after adopting the mobs initialized during mapload.
+/obj/structure/overmap/planet/proc/attach_roundstart_level(datum/map_footprint/site, datum/space_level/surface)
+	site.enable_planetary_faction()
+	site.attach_level(surface)
+	site.add_planetary_faction_to_existing_mobs()
+	mapzone = site.zone
+	footprint = site
+	loaded = TRUE
+
 /**
  * Builds this planet's interior: one surface z-level, confined to a planet_size region
  * with everything outside it cordoned off.

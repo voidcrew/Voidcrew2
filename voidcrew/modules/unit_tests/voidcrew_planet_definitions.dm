@@ -232,3 +232,84 @@
 			yard.RunTerrainPopulation()
 		catch(var/exception/problem)
 			TEST_FAIL("Populating an ungenerated ruin yard runtimed: [problem.name]")
+
+/// Repeating an interior lava placement must preserve the turf and prune its light.
+/datum/unit_test/voidcrew_planet_river_settings/lava/Run()
+	var/turf/corner = run_loc_floor_bottom_left
+	var/turf/centre = locate(corner.x + 2, corner.y + 2, corner.z)
+	var/list/original_types = list()
+	var/list/original_bases = list()
+	for(var/turf/tile as anything in RANGE_TURFS(1, centre))
+		original_types[tile] = tile.type
+		original_bases[tile] = tile.baseturfs
+		place_river_turf(tile, /turf/open/lava/smooth/lava_land_surface/planetary)
+	var/turf/open/lava/lava = centre
+	lava.name = "marked river tile"
+	lava.set_light(l_on = TRUE)
+	place_river_turf(lava, lava.type)
+	var/reused = lava.name == "marked river tile"
+	var/interior_lit = lava.light_on
+	var/turf/bank = get_step(lava, EAST)
+	bank.ChangeTurf(original_types[bank], original_bases[bank])
+	lava.set_light(l_on = FALSE)
+	place_river_turf(lava, lava.type)
+	var/bank_lit = lava.light_on
+	for(var/turf/tile as anything in original_types)
+		tile.ChangeTurf(original_types[tile], original_bases[tile])
+	TEST_ASSERT(reused, "Repeat placement rebuilt the lava turf")
+	TEST_ASSERT(!interior_lit && bank_lit, "Repeat placement failed to refresh the interior or bank light")
+
+/// Releasing and re-dealing the rectangle during a spread invalidates the old river
+/// even if the same planet is still loading under its original queue ticket.
+/datum/unit_test/voidcrew_planet_river_settings/recycled_slot
+	var/obj/structure/overmap/planet/site
+	var/datum/map_zone/zone
+	var/recycled = FALSE
+
+/datum/unit_test/voidcrew_planet_river_settings/recycled_slot/proc/recycle()
+	zone.release_slot(site.footprint)
+	site.footprint = zone.claim_slot("solo", site)
+	recycled = !!site.footprint
+
+/datum/unit_test/voidcrew_planet_river_settings/recycled_slot/Destroy()
+	if(site && SSovermap.worldgen_owner == site)
+		SSovermap.worldgen_release(site)
+	if(site)
+		site.footprint = null
+		site.mapzone = null
+	return ..()
+
+/datum/unit_test/voidcrew_planet_river_settings/recycled_slot/Run()
+	site = allocate(/obj/structure/overmap/planet)
+	zone = allocate(/datum/map_zone)
+	zone.z_levels = list(reservation)
+	site.mapzone = zone
+	site.footprint = zone.claim_slot("solo", site)
+	site.loading = TRUE
+	TEST_ASSERT(SSovermap.worldgen_claim(site, "river spread test"), "Could not claim the build queue")
+	var/datum/planet_rivers/settings = allocate(/datum/planet_rivers/lava)
+	settings.build = allocate(/datum/planet_river_build, site.footprint)
+	TEST_ASSERT(!settings.build.cancelled(), "A live river build was rejected")
+
+	var/turf/centre = get_step(run_loc_floor_bottom_left, NORTHEAST)
+	var/turf/neighbour = get_step(centre, EAST)
+	var/original_flags = neighbour.turf_flags
+	var/original_river = neighbour.planet_river
+	var/original_type = neighbour.type
+	var/original_bases = neighbour.baseturfs
+	var/list/bounds = list(centre.x, centre.y, neighbour.x, neighbour.y)
+	neighbour.turf_flags &= ~NO_LAVA_GEN
+	neighbour.planet_river = FALSE
+	SSovermap.worldgen_throttled = TRUE
+	SSovermap.worldgen_slice_limit = 0
+	SSovermap.worldgen_since_yield = 1000
+	spawn(0)
+		recycle()
+	centre.SpreadAcrossPlanet(40, 10, list(centre.loc.type), bounds, settings)
+	var/overwrote = neighbour.planet_river
+	if(overwrote)
+		neighbour.ChangeTurf(original_type, original_bases)
+	neighbour.turf_flags = original_flags
+	neighbour.planet_river = original_river
+	TEST_ASSERT(recycled && settings.build.cancelled(), "The same-owner replacement slot was accepted")
+	TEST_ASSERT(!overwrote, "A suspended spread wrote into a recycled slot")
