@@ -7814,6 +7814,7 @@
 #include "voidcrew\modules\rustdream_bench\bench.dm"
 #include "voidcrew\modules\rustdream_bench\concurrent_landings.dm"
 #include "voidcrew\modules\rustdream_bench\distributions.dm"
+#include "voidcrew\modules\rustdream_bench\lighting.dm"
 #include "voidcrew\modules\rustdream_bench\live_round.dm"
 #include "voidcrew\modules\rustdream_bench\ruins.dm"
 #include "voidcrew\modules\ship_combat\_console_ambience.dm"

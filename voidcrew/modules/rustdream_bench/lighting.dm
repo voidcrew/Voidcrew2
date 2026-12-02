@@ -1,0 +1,210 @@
+#ifdef RUSTDREAM_BENCH
+/// The lead's paired worlds use the same DMB and seed, changing only the lighting capability.
+GLOBAL_VAR(rd_lighting_boot_start)
+
+/world/New()
+	GLOB.rd_lighting_boot_start = world.realtime
+	return ..()
+
+/datum/controller/subsystem/rustdream_bench
+	var/list/rd_lighting_tick_cost = list()
+	var/list/rd_lighting_errors = list()
+
+/datum/controller/subsystem/lighting/fire(resumed, init_tick_checks)
+	if(SSrustdream_bench?.mode != "lighting" || init_tick_checks || !SSticker.HasRoundStarted() || world.time >= SSticker.round_start_time + 2 MINUTES)
+		return ..()
+	var/stamp = world.time
+	var/before = world.tick_usage
+	. = ..()
+	if(world.time != stamp)
+		SSrustdream_bench.rd_lighting_errors += "Lighting fire crossed a tick at [stamp]"
+	else
+		var/key = "[stamp - SSticker.round_start_time]"
+		SSrustdream_bench.rd_lighting_tick_cost[key] += (world.tick_usage - before) * world.tick_lag
+
+/datum/controller/subsystem/rustdream_bench/proc/rd_lighting_run()
+	var/list/report = list("native" = SSlighting.rd_native, "seed" = base_seed, "errors" = rd_lighting_errors, "log_directory" = GLOB.log_directory)
+	report["boot_to_playing_ms"] = (world.realtime - GLOB.rd_lighting_boot_start) * 100
+	report["tick_lag_ds"] = world.tick_lag
+	var/first_tick = SSticker.round_start_time
+	while(world.time < first_tick + 2 MINUTES)
+		sleep(world.tick_lag)
+	var/list/cost = list()
+	for(var/ds = 0; ds < 2 MINUTES; ds += world.tick_lag)
+		cost += rd_lighting_tick_cost["[ds]"] || 0
+	report["lighting_ms_per_round_tick"] = cost
+	rd_lighting_scenario(report)
+	report["total_runtimes"] = GLOB.total_runtimes
+	if(!report["completed"])
+		rd_lighting_errors += "Scenario incomplete"
+	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
+	rustg_file_write("done", "[out_dir]/done.txt")
+	sleep(2)
+	shutdown()
+
+/datum/controller/subsystem/rustdream_bench/proc/rd_lighting_scenario(list/report)
+	rand_seed(base_seed)
+	var/obj/structure/overmap/planet/planet = find_or_spawn_planet("lava")
+	if(!planet)
+		return
+	planet.zone_band = zone_band
+	planet.preserve_level = TRUE
+	var/datum/rd_planet_plan/plan = planet.rd_prepare_plan(base_seed)
+	report["worker_seed"] = plan?.seed
+	begin_measurement("cold_lava")
+	var/load_error = planet.load_level()
+	report["lava_load_ms"] = end_measurement()
+	report["lava_ticks"] = tick_samples
+	if(load_error || !planet.loaded)
+		return
+	planet.cancel_despawn_timer()
+	report["planet"] = planet.footprint.describe()
+	rand_seed(base_seed) // Identical hull and module choices after both lighting backends finish the load.
+	var/obj/structure/overmap/ship/ship = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/goon)
+	var/obj/docking_port/mobile/port = ship?.shuttle
+	if(!port)
+		return
+	var/list/hull = list()
+	var/turf/open/floor/start
+	var/turf/open/floor/finish
+	var/obj/machinery/door/airlock/door
+	var/turf/closed/wall/wall
+	for(var/turf/tile as anything in port.return_ordered_turfs(port.x, port.y, port.z, port.dir))
+		if(!tile || !port.shuttle_areas[tile.loc])
+			continue
+		hull += tile
+		if(!door)
+			for(var/obj/machinery/door/airlock/candidate in tile)
+				if(candidate.density && candidate.opacity && !candidate.locked && !candidate.welded && !candidate.seal)
+					door = candidate
+					break
+	if(door)
+		var/turf/doorway = get_turf(door)
+		for(var/turf/tile as anything in hull)
+			if(istype(tile, /turf/closed/wall) && (!wall || get_dist(tile, doorway) < get_dist(wall, doorway)))
+				wall = tile
+			if(isfloorturf(tile) && tile != doorway && (!finish || get_dist(tile, doorway) < get_dist(finish, doorway)))
+				finish = tile
+		for(var/turf/open/floor/tile in hull)
+			if(finish && get_dist(tile, finish) >= 3)
+				start = tile
+				break
+	if(!start || !finish || !door || !wall)
+		rd_lighting_errors += "Goon lacked an eligible floor pair, closed opaque door or wall"
+		return
+	var/list/regions = list("ship" = hull)
+	var/list/origins = list("ship" = list(port.x, port.y, port.z))
+	for(var/datum/map_footprint/layer as anything in planet.footprint.get_stack_footprints())
+		var/key = "planet-[planet.footprint.z_value - layer.z_value]"
+		regions[key] = layer.get_block()
+		origins[key] = list(layer.low_x, layer.low_y, layer.z_value)
+	report["origins"] = origins
+	rand_seed(base_seed)
+	var/mob/carrier = new(start)
+	var/obj/lamp = new(carrier)
+	lamp.set_light(5, 1, "#e05020")
+	var/obj/fixed = new(start)
+	fixed.set_light(4, 1, "#4080ff")
+	report["look"] = list("start" = rd_light_coords(start), "finish" = rd_light_coords(finish), "door" = rd_light_coords(get_turf(door)), "wall" = rd_light_coords(wall))
+	rd_lighting_snapshot("settled", regions, origins)
+	fixed.set_light(l_on = FALSE)
+	rd_lighting_snapshot("off", regions, origins)
+	carrier.forceMove(finish)
+	if(carrier.loc != finish)
+		rd_lighting_errors += "Carrier failed to move"
+	rd_lighting_snapshot("carried", regions, origins)
+	door.autoclose = FALSE
+	door.open(BYPASS_DOOR_CHECKS)
+	if(door.density || door.opacity)
+		rd_lighting_errors += "Door failed to open"
+	rd_lighting_snapshot("door", regions, origins)
+	wall.dismantle_wall(devastated = TRUE)
+	if(isclosedturf(wall))
+		rd_lighting_errors += "Wall failed to dismantle"
+	rd_lighting_snapshot("wall", regions, origins)
+	report["completed"] = TRUE
+
+/datum/controller/subsystem/rustdream_bench/proc/rd_lighting_region_ready(list/regions)
+	for(var/region in regions)
+		for(var/turf/tile as anything in regions[region])
+			CHECK_TICK
+			if(!tile.lighting_object)
+				continue
+			if(!SSlighting.rd_native)
+				if(tile.lighting_object.needs_update)
+					return FALSE
+				for(var/datum/lighting_corner/corner in list(tile.lighting_corner_SW, tile.lighting_corner_SE, tile.lighting_corner_NW, tile.lighting_corner_NE))
+					if(corner.needs_update)
+						return FALSE
+					for(var/datum/light_source/lamp as anything in corner.affecting)
+						if(lamp.needs_update)
+							return FALSE
+				continue
+			var/list/colors = tile.rd_light_colors()
+			var/mutable_appearance/mask = tile.lighting_object.current_underlay
+			if(!colors || !mask)
+				return FALSE
+			var/area/ground = tile.loc
+			if(tile.luminosity != (colors[1] || ground.area_has_base_lighting))
+				return FALSE
+			if(!colors[1])
+				if(mask.icon_state != "lighting_dark")
+					return FALSE
+				continue
+			var/white = TRUE
+			for(var/i in 0 to 11)
+				if(colors[i+2] != 1)
+					white = FALSE
+				if(!mask.icon_state && (!islist(mask.color) || mask.color[1+i+round(i/3)] != colors[i+2]))
+					return FALSE
+			if(white ? mask.icon_state != "lighting_transparent" : !!mask.icon_state)
+				return FALSE
+	return TRUE
+
+/proc/rd_light_coords(turf/tile)
+	return list(tile.x, tile.y, tile.z)
+
+/datum/controller/subsystem/rustdream_bench/proc/rd_lighting_snapshot(stage, list/regions, list/origins)
+	// Destructive reads belong exclusively to SSlighting. Compare each installed mask
+	// against its published colors, including the area's visibility floor.
+	var/deadline = world.time + 3 MINUTES
+	var/quiet = 0
+	while(quiet < 2 && world.time < deadline)
+		sleep(world.tick_lag)
+		quiet = rd_lighting_region_ready(regions) ? quiet + 1 : 0
+	if(quiet < 2)
+		rd_lighting_errors += "Settle timeout at [stage]"
+	var/path = "[out_dir]/[stage].ndjson"
+	rustg_file_write("", path)
+	var/list/buffer = list()
+	for(var/region in regions)
+		var/list/origin = origins[region]
+		for(var/turf/tile as anything in regions[region])
+			CHECK_TICK
+			var/area/ground = tile.loc
+			if((!ground.static_lighting || tile.space_lit) && !tile.rd_light_receiver())
+				continue
+			var/mutable_appearance/mask
+			var/num_masks = 0
+			for(var/mutable_appearance/under as anything in tile.underlays)
+				if(under.icon == LIGHTING_ICON)
+					mask = under
+					num_masks++
+			var/list/owners = list()
+			if(!SSlighting.rd_native)
+				for(var/datum/lighting_corner/corner in list(tile.lighting_corner_SW, tile.lighting_corner_SE, tile.lighting_corner_NW, tile.lighting_corner_NE))
+					for(var/datum/light_source/source as anything in corner.affecting)
+						if(!source.effect_str?[corner] || !source.source_turf)
+							continue
+						var/turf/from = source.source_turf
+						owners |= "[source.source_atom.type]@[from.x],[from.y],[from.z]"
+			var/list/record = list("region" = region, "offset" = list(tile.x-origin[1], tile.y-origin[2], tile.z-origin[3]), "xyz" = rd_light_coords(tile),
+				"turf" = "[tile.type]", "area" = "[ground.type]", "receiver" = tile.rd_light_receiver(), "state" = mask ? (mask.icon_state || "matrix") : "absent",
+				"underlays" = num_masks, "matrix" = mask?.color, "plane" = mask?.plane, "luminosity" = tile.luminosity, "lumcount" = tile.get_lumcount(), "reaching" = owners)
+			buffer += json_encode(record)
+			if(length(buffer) >= 128)
+				rustg_file_append("[jointext(buffer, "\n")]\n", path)
+				buffer.Cut()
+	if(length(buffer))
+		rustg_file_append("[jointext(buffer, "\n")]\n", path)
+#endif
