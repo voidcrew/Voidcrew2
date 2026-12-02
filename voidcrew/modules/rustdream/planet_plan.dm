@@ -15,6 +15,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/recipe
 	var/list/info
 	var/list/courses = list()
+	/// Local to the current template's InitializeAtoms call. Nested loads replace and restore it.
+	var/list/template_corpses
 	var/deadline
 	var/work_left
 
@@ -27,6 +29,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		RD_CALL("rd_job_free")(job)
 		job = null
 	courses = null
+	template_corpses = null
 	site = null
 	surface = null
 	cave = null
@@ -360,6 +363,14 @@ GLOBAL_VAR(rd_parent_mineral)
 		if(tile.lighting_object?.needs_update)
 			tile.lighting_object.update()
 
+/datum/rd_planet_plan/proc/create_template_corpses(list/markers)
+	for(var/obj/effect/mob_spawn/corpse/human/marker as anything in markers)
+		check_budget()
+		if(QDELETED(marker) || !site.contains_turf(get_turf(marker)))
+			continue
+		marker.rd_spawn_budget = src
+		marker.create()
+
 #ifdef RUSTDREAM_BENCH
 /// One synchronous call, measured only if control returned in its starting tick.
 /datum/rd_planet_plan/proc/profile_eager_step(step, class, start_tick, start_usage)
@@ -422,10 +433,12 @@ GLOBAL_VAR(rd_parent_mineral)
 	b.zone_band = ZONE_YELLOW
 	a.rd_add_course(src)
 	var/first_job = a.rd_prewarm?.job
-	TEST_ASSERT(first_job && !a.footprint, "Course submission must not claim a slot.")
+	if(!(first_job && !a.footprint))
+		return TEST_FAIL("Course submission must not claim a slot.")
 	a.rd_add_course(b)
 	a.rd_remove_course(src)
-	TEST_ASSERT_EQUAL(a.rd_prewarm?.job, first_job, "Replot cancelled another ship's job.")
+	if(a.rd_prewarm?.job != first_job)
+		return TEST_FAIL("Replot cancelled another ship's job.")
 	a.rd_remove_course(b)
 	TEST_ASSERT_NULL(a.rd_prewarm, "Last departed course retained the job.")
 	a.rd_add_course(src)
@@ -444,15 +457,21 @@ GLOBAL_VAR(rd_parent_mineral)
 			overlapped = TRUE
 			reused_jobs = a.rd_build.job == lava_job && b.rd_build.job == ice_job
 		sleep(world.tick_lag)
-	TEST_ASSERT(!pending && !length(errors), "Concurrent builds failed: [jointext(errors, ", ")]")
-	TEST_ASSERT(overlapped, "The two builds never owned active terrain plans at the same time.")
-	TEST_ASSERT(reused_jobs, "Arrival discarded a prewarmed job.")
-	TEST_ASSERT(a.footprint != b.footprint && !a.footprint.contains_turf(b.reserve_dock.loc), "Sites overlapped.")
+	if(!(!pending && !length(errors)))
+		return TEST_FAIL("Concurrent builds failed: [jointext(errors, ", ")]")
+	if(!(overlapped))
+		return TEST_FAIL("The two builds never owned active terrain plans at the same time.")
+	if(!(reused_jobs))
+		return TEST_FAIL("Arrival discarded a prewarmed job.")
+	if(!(a.footprint != b.footprint && !a.footprint.contains_turf(b.reserve_dock.loc)))
+		return TEST_FAIL("Sites overlapped.")
 	for(var/obj/structure/overmap/planet/owner as anything in list(a,b))
-		TEST_ASSERT(owner.loaded && owner.footprint.contains_turf(owner.reserve_dock.loc) && owner.footprint.contains_turf(owner.reserve_dock_secondary.loc), "Bad dock ownership.")
+		if(!(owner.loaded && owner.footprint.contains_turf(owner.reserve_dock.loc) && owner.footprint.contains_turf(owner.reserve_dock_secondary.loc)))
+			return TEST_FAIL("Bad dock ownership.")
 		TEST_ASSERT_NOTNULL(owner.weather_site, "Missing weather registration.")
 		var/datum/planet_mob_tracker/tracker = SSplanet_mobs.tracked_planets[owner.planet_key]
-		TEST_ASSERT(tracker?.footprint == owner.footprint && length(tracker.surface_spawn_turfs), "Missing local mob candidates.")
+		if(!(tracker?.footprint == owner.footprint && length(tracker.surface_spawn_turfs)))
+			return TEST_FAIL("Missing local mob candidates.")
 		var/ore = 0
 		var/rivers = 0
 		for(var/turf/tile as anything in owner.footprint.get_block())
@@ -462,12 +481,17 @@ GLOBAL_VAR(rd_parent_mineral)
 				var/turf/closed/mineral/wall = tile
 				if(wall.mineralType)
 					ore++
-		TEST_ASSERT(ore && rivers, "Missing ore or river on [owner.type].")
+		if(!(ore && rivers))
+			return TEST_FAIL("Missing ore or river on [owner.type].")
 		TEST_NOTICE(src, "[owner.type]: [ore] ore walls, [rivers] river tiles, [length(tracker.surface_spawn_turfs)] mob candidates.")
-	TEST_ASSERT(check_gas_station(a), "The live gas-station stamp left its pump offline or without an output pipeline.")
+	if(!(check_gas_station(a)))
+		return TEST_FAIL("The live gas-station stamp left its pump offline or without an output pipeline.")
 	var/turf/other_dock = b.reserve_dock.loc
 	var/area/other_area = other_dock.loc
-	TEST_ASSERT(a.unload_level(), "First teardown failed.")
-	TEST_ASSERT(b.reserve_dock?.loc == other_dock && other_dock.loc == other_area && b.footprint.contains_turf(other_dock), "First teardown damaged its neighbour.")
-	TEST_ASSERT(b.unload_level(), "Second teardown failed.")
+	if(!(a.unload_level()))
+		return TEST_FAIL("First teardown failed.")
+	if(!(b.reserve_dock?.loc == other_dock && other_dock.loc == other_area && b.footprint.contains_turf(other_dock)))
+		return TEST_FAIL("First teardown damaged its neighbour.")
+	if(!(b.unload_level()))
+		return TEST_FAIL("Second teardown failed.")
 #endif

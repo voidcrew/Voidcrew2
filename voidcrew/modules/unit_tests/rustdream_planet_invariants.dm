@@ -72,7 +72,8 @@
 	if(!test_planet.loaded)
 		return TEST_FAIL("[planet_key] ([path_label]) was not marked loaded.")
 	if(rd_has("planet", 2))
-		TEST_ASSERT(test_planet.rd_built, "The v2 landing silently used fallback generation.")
+		if(!(test_planet.rd_built))
+			return TEST_FAIL("The v2 landing silently used fallback generation.")
 	TEST_ASSERT_NOTNULL(test_planet.footprint, "[planet_key] ([path_label]) has no footprint.")
 	TEST_ASSERT_NOTNULL(test_planet.mapzone, "[planet_key] ([path_label]) has no mapzone.")
 

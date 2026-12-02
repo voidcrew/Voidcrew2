@@ -289,6 +289,12 @@
 	. = ..()
 	if(no_spawn)
 		return
+	// VOIDCREW EDIT: the live planet loader finishes these markers before returning the template.
+	if(mapload && istype(src, /obj/effect/mob_spawn/corpse/human) && (spawn_when == CORPSE_INSTANT || spawn_when == CORPSE_ROUNDSTART))
+		var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(src))
+		if(!isnull(budget?.template_corpses))
+			budget.template_corpses += src
+			return
 	switch(spawn_when)
 		if(CORPSE_INSTANT)
 			INVOKE_ASYNC(src, PROC_REF(create))
@@ -320,6 +326,7 @@
 /obj/effect/mob_spawn/corpse/human
 	icon_state = "corpsehuman"
 	mob_type = /mob/living/carbon/human
+	var/datum/rd_planet_plan/rd_spawn_budget // VOIDCREW EDIT: set only while a live planet constructs a deferred corpse.
 	///disables PDA and sensors. only makes sense on corpses because ghost roles could simply turn those on again.
 	var/conceal_presence = TRUE
 	///husks the corpse if true.
@@ -333,6 +340,7 @@
 		spawned_human.cure_husk()
 
 /obj/effect/mob_spawn/corpse/human/equip(mob/living/carbon/human/spawned_human)
+	rd_spawn_budget?.check_budget() // VOIDCREW EDIT: body and species are complete before equipping.
 	. = ..()
 	if(conceal_presence)
 		// We don't want corpse PDAs to show up in the messenger list.
