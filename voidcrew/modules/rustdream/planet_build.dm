@@ -236,11 +236,21 @@
 #ifdef RUSTDREAM_BENCH
 	var/start = rustg_time_milliseconds("bench_build")
 #endif
+	if(receipt && SSlighting.rd_native && layer.low_x == 1 && layer.low_y == 1 && layer.high_x == world.maxx && layer.high_y == world.maxy)
+		for(var/stack_z in SSmapping.z_level_to_stack[layer.z_value])
+			SSmapping.rd_light_stack(stack_z)
+			addtimer(CALLBACK(SSmapping, TYPE_PROC_REF(/datum/controller/subsystem/mapping, rd_refresh_level_links), stack_z), 0, TIMER_UNIQUE)
+	var/list/source_rows = SSlighting.rd_native && islist(receipt?["lighting_tiles"]) ? list() : null
 	for(var/turf/open/misc/asteroid/basalt/source as anything in receipt?["source_tiles"])
-		source.set_basalt_light()
+		source.set_basalt_light(source_rows)
+		if(length(source_rows) == RD_TERRAIN_BATCH)
+			RD_CALL("rd_light_batch")(source_rows)
+			source_rows.Cut()
 		// The first v3 registry predates the separate lighting receipt.
 		if(!islist(receipt["lighting_tiles"]))
 			rd_build_terrain_light(source, FALSE)
+	if(length(source_rows))
+		RD_CALL("rd_light_batch")(source_rows)
 #ifdef RUSTDREAM_BENCH
 	if(receipt)
 		receipt["source_ms"] = rustg_time_milliseconds("bench_build") - start
@@ -349,6 +359,7 @@
 	var/slice_start = rustg_time_milliseconds("bench_build")
 #endif
 	var/list/rows = list()
+	var/list/eager_receivers = SSlighting.rd_native && planned_light ? list() : null
 	var/list/reviewed = SSrd_planet_tiles.eager_image_classes
 	var/list/simple_air = SSrd_planet_tiles.horizontal_air_classes
 	var/atmosphere = layer_surface?.planet_environment?.atmosphere || layer_cave?.planet_environment?.atmosphere
@@ -396,7 +407,11 @@
 				direct_air++
 #endif
 		var/area/ground = tile.loc
-		rd_build_terrain_light(tile, planned_light && interior && (ground == layer_surface || ground == layer_cave))
+		var/planned_interior = planned_light && interior && (ground == layer_surface || ground == layer_cave)
+		if(eager_receivers && planned_interior)
+			eager_receivers += tile
+		else
+			rd_build_terrain_light(tile, planned_interior)
 		// Only the eager rows still owe ChangeTurf's lower-plane area overlay.
 		if(plane_offset && length(ground.lighting_effects) > plane_offset)
 			tile.luminosity = 1
@@ -413,6 +428,9 @@
 	var/eager_end = rustg_time_milliseconds("bench_build")
 	active_ms += eager_end - slice_start
 #endif
+	for(var/offset = 1; offset <= length(eager_receivers); offset += RD_TERRAIN_BATCH)
+		check_budget()
+		rd_publish_terrain_receivers(eager_receivers.Copy(offset, offset + RD_TERRAIN_BATCH), layer, area_tiles)
 	var/list/lighting = receipt["lighting_tiles"]
 	receipt["lighting_built"] = install_image_lighting(lighting, layer, area_tiles, planned_light)
 #ifdef RUSTDREAM_BENCH
@@ -451,12 +469,45 @@
 		check_budget()
 		var/count = min(RD_TERRAIN_BATCH, length(lighting) - offset + 1)
 		var/list/batch = use_terrain_light_cursor ? RD_CALL("rd_planet_take")(job, "lighting", count) : lighting.Copy(offset, offset + count)
+		if(SSlighting.rd_native && planned_light)
+			built += rd_publish_terrain_receivers(batch, layer, areas)
+			continue
 		for(var/turf/tile as anything in batch)
 			if(!use_terrain_light_cursor && (!(tile.flags_1 & INITIALIZED_1) || !areas[tile.loc]))
 				continue
 			var/interior = tile.x > layer.low_x && tile.x < layer.high_x && tile.y > layer.low_y && tile.y < layer.high_y
 			built += rd_build_terrain_light(tile, planned_light && interior)
 	return built
+
+/// A cursor batch is in row-major order. Publish each contiguous interior run once.
+/// No yield between checking the live tile, publishing the run and installing its masks.
+/proc/rd_publish_terrain_receivers(list/batch, datum/map_footprint/layer, list/areas)
+	if(!SSlighting.initialized)
+		return 0
+	var/list/run = list()
+	var/turf/last
+	var/built = 0
+	for(var/turf/tile as anything in batch)
+		if(!(tile.flags_1 & INITIALIZED_1) || !areas[tile.loc] || tile.lighting_object || !tile.rd_wants_light_receiver())
+			continue
+		if(tile.x <= layer.low_x || tile.x >= layer.high_x || tile.y <= layer.low_y || tile.y >= layer.high_y)
+			built += rd_build_terrain_light(tile, FALSE)
+			continue
+		if(last && (tile.y != last.y || tile.x != last.x + 1))
+			rd_publish_receiver_run(run)
+			run.Cut()
+		run += tile
+		last = tile
+		built++
+	if(length(run))
+		rd_publish_receiver_run(run)
+	return built
+
+/proc/rd_publish_receiver_run(list/run)
+	var/turf/first = run[1]
+	RD_CALL("rd_light_region")(first.z, first.x, first.y, length(run), 1, TRUE)
+	for(var/turf/tile as anything in run)
+		new /datum/lighting_object(tile, planned_interior = TRUE, registered = TRUE)
 
 /// All eager endpoints on this depth are initialized. The bridge validates its
 /// retained worker masks, both live ends and the supplied placement before publishing.
@@ -496,11 +547,19 @@
 		if(!length(rows) || length(rows) > remaining)
 			throw EXCEPTION("Incomplete worker ambient lighting boundary")
 		remaining -= length(rows)
+		var/list/source_rows = SSlighting.rd_native ? list() : null
 		for(var/list/row as anything in rows)
-			check_budget()
+			// Flush before any possible yield so a live edit cannot be overwritten.
+			if(budget_due() || (legacy_ruin_budget && Master.map_loading))
+				if(length(source_rows))
+					RD_CALL("rd_light_batch")(source_rows)
+					source_rows.Cut()
+				yield_budget()
 			var/datum/map_footprint/layer = layers[row[3]]
 			var/turf/tile = locate(layer.low_x + row[1], layer.low_y + row[2], layer.z_value)
-			tile.update_ambient_bleed()
+			tile.update_ambient_bleed(rd_source_rows = source_rows)
+		if(length(source_rows))
+			RD_CALL("rd_light_batch")(source_rows)
 	info["bleed"] = 0
 
 #ifdef UNIT_TESTS

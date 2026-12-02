@@ -164,12 +164,14 @@ GLOBAL_LIST_EMPTY(dug_up_basalt)
 	. = ..()
 	set_basalt_light()
 
-/turf/open/misc/asteroid/basalt/proc/set_basalt_light()
+/turf/open/misc/asteroid/basalt/proc/set_basalt_light(list/rd_source_rows) // VOIDCREW EDIT: optional committed terrain batch
+	// VOIDCREW EDIT START: retain the rolled range and normal setter hooks.
 	switch(icon_state)
 		if("basalt1", "basalt2", "basalt3")
-			set_light(BASALT_LIGHT_RANGE_BRIGHT, BASALT_LIGHT_POWER, LIGHT_COLOR_LAVA) //more light
+			set_light(BASALT_LIGHT_RANGE_BRIGHT, BASALT_LIGHT_POWER, LIGHT_COLOR_LAVA, rd_source_rows = rd_source_rows) //more light
 		if("basalt5", "basalt9")
-			set_light(BASALT_LIGHT_RANGE_DIM, BASALT_LIGHT_POWER, LIGHT_COLOR_LAVA) //barely anything!
+			set_light(BASALT_LIGHT_RANGE_DIM, BASALT_LIGHT_POWER, LIGHT_COLOR_LAVA, rd_source_rows = rd_source_rows) //barely anything!
+	// VOIDCREW EDIT END
 
 ///////Surface. The surface is warm, but survivable without a suit. Internals are required. The floors break to chasms, which drop you into the underground.
 

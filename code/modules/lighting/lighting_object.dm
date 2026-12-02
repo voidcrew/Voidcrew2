@@ -11,7 +11,7 @@
 // Global list of lighting underlays, indexed by z level
 GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 
-/datum/lighting_object/New(turf/source, planned_interior = FALSE) // VOIDCREW EDIT: native planet terrain handles its own ambient boundary.
+/datum/lighting_object/New(turf/source, planned_interior = FALSE, registered = FALSE) // VOIDCREW EDIT: native planet terrain handles its own ambient boundary.
 	if(!isturf(source))
 		qdel(src, force=TRUE)
 		stack_trace("a lighting object was assigned to [source], a non turf! ")
@@ -29,7 +29,7 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 	affected_turf.lighting_object = src
 	// VOIDCREW EDIT START: the native receiver only owns its underlay.
 	if(SSlighting.rd_native)
-		rd_build(planned_interior)
+		rd_build(planned_interior, registered)
 		return
 	// VOIDCREW EDIT END
 	// VOIDCREW EDIT ADDITION START: the committed footprint already knows its cave boundaries.

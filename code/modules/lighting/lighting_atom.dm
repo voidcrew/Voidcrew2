@@ -1,6 +1,6 @@
 
 // The proc you should always use to set the light of this atom.
-/atom/proc/set_light(l_range, l_power, l_color = NONSENSICAL_VALUE, l_angle, l_dir, l_height, l_on)
+/atom/proc/set_light(l_range, l_power, l_color = NONSENSICAL_VALUE, l_angle, l_dir, l_height, l_on, list/rd_source_rows) // VOIDCREW EDIT: terrain commit batch
 	// We null everything but l_dir, because we don't want to allow for modifications while frozen
 	if(light_flags & LIGHT_FROZEN)
 		l_range = null
@@ -41,7 +41,12 @@
 	if(!isnull(l_height))
 		set_light_height(l_height)
 
-	rd_setting_light = was_setting_light // VOIDCREW EDIT
+	// VOIDCREW EDIT START: preserve ordinary setter signals for terrain batch rows.
+	rd_setting_light = was_setting_light
+	if(rd_source_rows && SSlighting.rd_native)
+		rd_set_light(rd_source_rows)
+		return
+	// VOIDCREW EDIT END
 	update_light()
 
 /// Will update the light (duh).

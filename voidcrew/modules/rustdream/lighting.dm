@@ -1,3 +1,9 @@
+/// Read once at boot. Zero selects DM even when the engine advertises lighting.
+/datum/config_entry/number/rustdream_native_lighting
+	default = 1
+	min_val = 0
+	max_val = 1
+
 /// The calculation backend owns live registrations for the lifetime of the world.
 /datum/controller/subsystem/lighting
 	var/static/rd_native = FALSE
@@ -6,13 +12,16 @@
 	var/static/list/rd_early_emitters
 	/// Last tick on which the renderer consumed rows. Initialize and the MC can overlap.
 	var/static/rd_render_tick = -1
+#ifdef RUSTDREAM_BENCH
+	var/static/rd_render_idle_tick = -1
+#endif
 
 /datum/controller/subsystem/lighting/OnConfigLoad()
 	. = ..()
 	if(rd_configured)
 		return
 	rd_configured = TRUE
-	rd_native = rd_has("lighting", 1)
+	rd_native = CONFIG_GET(number/rustdream_native_lighting) && rd_has("lighting", 1)
 	if(rd_native)
 		wait = 1
 	else
@@ -35,13 +44,16 @@
 	var/tmp/rd_light_registered = FALSE
 	var/tmp/rd_setting_light = FALSE
 
-/atom/proc/rd_set_light()
+/atom/proc/rd_set_light(list/source_rows)
 	if(!light_on || !light_range || !light_power || QDELETED(src))
 		rd_remove_light()
 		return
 	var/atom/top = ismovable(loc) ? loc : src
 	var/list/offset = calculate_light_offset(top)
-	RD_CALL("rd_light_set")(src, light_range, light_power, light_color, light_height, light_dir, light_angle, offset[1], offset[2])
+	if(source_rows)
+		source_rows += list(list(src, light_range, light_power, light_color, light_height, light_dir, light_angle, offset[1], offset[2]))
+	else
+		RD_CALL("rd_light_set")(src, light_range, light_power, light_color, light_height, light_dir, light_angle, offset[1], offset[2])
 	var/was_registered = rd_light_registered
 	rd_light_registered = TRUE
 	if(!was_registered && GLOB.light_debug_enabled && ismovable(src))
@@ -49,8 +61,11 @@
 	rd_light_changed_at = world.time
 	return top
 
-/turf/rd_set_light()
+/turf/rd_set_light(list/source_rows)
 	. = ..()
+	// Image source rows have a matching lighting receipt, consumed after eager init.
+	if(source_rows)
+		return .
 	var/area/ground = loc
 	if(!QDELETED(src) && SSlighting.initialized && !space_lit && ground?.ambient_lighting && !ground.static_lighting && ground.base_lighting_alpha)
 		if(!!lighting_object == skips_lighting_object())
@@ -237,10 +252,11 @@
 	else if(lighting_object || rd_light_receiver())
 		lighting_clear_overlay()
 
-/datum/lighting_object/proc/rd_build(planned_interior)
+/datum/lighting_object/proc/rd_build(planned_interior, registered)
 	var/turf/tile = affected_turf
 	tile.rd_light_links()
-	tile.rd_set_receiver(TRUE)
+	if(!registered)
+		tile.rd_set_receiver(TRUE)
 	// The cursor supplies the published colors, including lights that predate this receiver.
 	current_underlay.icon_state = "lighting_dark"
 	tile.underlays += current_underlay
@@ -298,8 +314,12 @@
 				tile.luminosity = 1
 			else
 				if(!tile.lighting_object)
-					new /datum/lighting_object(tile, planned_interior = TRUE)
+					new /datum/lighting_object(tile, planned_interior = TRUE, registered = TRUE)
 				tile.lighting_object.rd_apply(row, 2)
+		#ifdef RUSTDREAM_BENCH
+		if(length(rows) < 16)
+			rd_render_idle_tick = world.time
+#endif
 		if(length(rows) < 16 || TICK_CHECK)
 			break
 
