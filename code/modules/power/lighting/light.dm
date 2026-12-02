@@ -239,7 +239,13 @@
 				color_set = nightshift_light_color
 		if (cached_color_filter)
 			color_set = apply_matrix_to_color(color_set, cached_color_filter["color"], cached_color_filter["space"] || COLORSPACE_RGB)
-		var/matching = light && brightness_set == light.light_range && power_set == light.light_power && color_set == light.light_color
+		// VOIDCREW EDIT START: native complex lighting publishes from the atom.
+		var/matching
+		if(SSlighting.rd_native)
+			matching = rd_light_registered && brightness_set == light_range && power_set == light_power && color_set == light_color
+		else
+			matching = light && brightness_set == light.light_range && power_set == light.light_power && color_set == light.light_color
+		// VOIDCREW EDIT END
 		if(!matching)
 			switchcount++
 			if( prob( min(60, (switchcount**2)*0.01) ) )

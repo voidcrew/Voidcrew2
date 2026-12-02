@@ -301,7 +301,28 @@ GLOBAL_VAR(rd_lighting_boot_start)
 			rustg_file_append("[json_encode(scanline)]\n", path)
 			if(length(emitters))
 				rustg_file_append("[json_encode(emitters)]\n", "[out_dir]/sources-[region].ndjson")
+	report["fixture_repeat"] = rd_census_test_repeat_fixture(port)
+	if(!report["fixture_repeat"]["passed"])
+		rd_lighting_errors += "No lit Goon fixture survived 1000 repeat updates with its original switchcount and bulb status"
 	report["completed"] = TRUE
+
+/// Exercise an ordinary lit fixture after collecting the map so a failure cannot taint the census.
+/proc/rd_census_test_repeat_fixture(obj/docking_port/mobile/port)
+	for(var/turf/tile as anything in port.return_ordered_turfs(port.x, port.y, port.z, port.dir))
+		if(!tile || !port.shuttle_areas[tile.loc])
+			continue
+		for(var/obj/machinery/light/fixture in tile)
+			if(!fixture.on || fixture.status != LIGHT_OK || !fixture.has_power() || !fixture.light_on || !fixture.light_range || !fixture.light_power)
+				continue
+			var/list/result = list("coords" = rd_light_coords(tile), "type" = "[fixture.type]", "calls" = 1000,
+				"before_switchcount" = fixture.switchcount, "before_status" = fixture.status)
+			for(var/i in 1 to 1000)
+				fixture.update()
+			result["after_switchcount"] = fixture.switchcount
+			result["after_status"] = fixture.status
+			result["passed"] = fixture.on && fixture.switchcount == result["before_switchcount"] && fixture.status == result["before_status"]
+			return result
+	return list("passed" = FALSE, "calls" = 0, "error" = "No working, lit, powered fixture on the Goon")
 
 /proc/rd_census_emitter(turf/tile, atom/lamp)
 	return list(tile.x, tile.y, tile.z, "[lamp.type]", lamp.light_range, lamp.light_power, lamp.light_color)
