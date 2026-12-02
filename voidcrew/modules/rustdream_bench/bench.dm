@@ -58,6 +58,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	/// Active measurement state
 	var/measuring_active = FALSE
 	var/prewarm_plan = FALSE
+	/// Seconds to wait for a real client before the first build. 0 runs headless.
+	var/client_wait_sec = 0
 	var/tick_monitor_active = FALSE
 	var/current_stage = "idle"
 	var/list/open_probes = list()
@@ -167,6 +169,38 @@ SUBSYSTEM_DEF(rustdream_bench)
 		profile_procs_pre_sleep_ds = text2num("[cfg["profile_procs_pre_sleep_ds"]]")
 	if(!isnull(cfg["run_microbench"]))
 		run_microbench = !!cfg["run_microbench"]
+	if(!isnull(cfg["client_wait_sec"]))
+		client_wait_sec = text2num("[cfg["client_wait_sec"]]")
+
+/// Waits for a real client and puts it in the round as an observer over a ship or
+/// outpost floor, so the measured build runs with map updates going to a player.
+/datum/controller/subsystem/rustdream_bench/proc/seat_bench_client()
+	request_memory_sample("client_wait", "", 0)
+	var/deadline = world.time + client_wait_sec SECONDS
+	while(!length(GLOB.clients) && world.time < deadline)
+		sleep(1 SECONDS)
+	if(!length(GLOB.clients))
+		log_world("rustdream_bench: no client joined within [client_wait_sec]s, running headless")
+		return
+	var/client/joined = GLOB.clients[1]
+	// Let the login, lobby and resource handshake finish before moving the player.
+	sleep(15 SECONDS)
+	if(QDELETED(joined) || !joined.mob)
+		log_world("rustdream_bench: the client left before it could be seated")
+		return
+	var/turf/seat = get_safe_random_station_turf()
+	if(!seat)
+		for(var/obj/machinery/computer/console as anything in SSmachines.get_machines_by_type_and_subtypes(/obj/machinery/computer))
+			if(isopenturf(get_turf(console)))
+				seat = get_turf(console)
+				break
+	var/mob/old_mob = joined.mob
+	var/mob/dead/observer/watcher = new(seat)
+	watcher.PossessByPlayer(joined.key)
+	if(isnewplayer(old_mob))
+		qdel(old_mob)
+	log_world("rustdream_bench: client [joined.ckey] seated as an observer at [seat ? "[seat.x],[seat.y],[seat.z] ([get_area(seat)])" : "nullspace"]")
+	sleep(10 SECONDS)
 
 /datum/controller/subsystem/rustdream_bench/proc/request_memory_sample(tag, planet_key = "", rep = 0)
 	mem_req_seq++
@@ -810,6 +844,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/settled_sec = wait_for_post_init_quiet(25)
 	log_world("rustdream_bench: post-init quiet reached after [settled_sec + 5]s")
 	request_memory_sample("post_settle_ready", "", 0)
+
+	if(client_wait_sec > 0)
+		seat_bench_client()
 
 	// Measure 5 seconds of idle server ticks for baseline tick load.
 	var/list/idle_tick_summary = list()
