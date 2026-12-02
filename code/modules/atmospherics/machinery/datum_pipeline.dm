@@ -103,7 +103,11 @@
 	SSair.add_to_expansion(src, base)
 
 ///Has the same effect as build_pipeline(), but this doesn't queue its work, so overrun abounds. It's useful for the pregame
-/datum/pipeline/proc/build_pipeline_blocking(obj/machinery/atmospherics/base)
+/datum/pipeline/proc/build_pipeline_blocking(obj/machinery/atmospherics/base, datum/rd_planet_plan/rd_budget)
+	// VOIDCREW EDIT: don't process a live ruin's network while its local BFS is suspended.
+	var/was_building = building
+	if(rd_budget)
+		building = TRUE
 	var/volume = 0
 	if(istype(base, /obj/machinery/atmospherics/pipe))
 		var/obj/machinery/atmospherics/pipe/considered_pipe = base
@@ -120,6 +124,13 @@
 	var/list/possible_expansions = list(base)
 	while(possible_expansions.len)
 		for(var/obj/machinery/atmospherics/borderline in possible_expansions)
+			if(rd_budget)
+				rd_budget.check_budget()
+				if(QDELETED(src))
+					return
+				if(QDELETED(borderline))
+					possible_expansions -= borderline
+					continue
 			var/list/result = borderline.pipeline_expansion(src)
 			if(!result?.len)
 				possible_expansions -= borderline
@@ -156,6 +167,8 @@
 			possible_expansions -= borderline
 
 	air.volume = volume
+	if(rd_budget)
+		building = was_building
 
 	/**
 	 *  For a machine to properly "connect" to a pipeline and share gases,

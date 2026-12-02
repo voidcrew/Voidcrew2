@@ -780,7 +780,7 @@ SUBSYSTEM_DEF(air)
 			continue
 		var/list/targets = AM.get_rebuild_targets()
 		for(var/datum/pipeline/build_off as anything in targets)
-			build_off.build_pipeline_blocking(AM)
+			build_off.build_pipeline_blocking(AM, rd_budget)
 		CHECK_TICK
 
 GLOBAL_LIST_EMPTY(colored_turfs)
