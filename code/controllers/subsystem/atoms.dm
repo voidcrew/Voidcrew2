@@ -14,6 +14,8 @@ SUBSYSTEM_DEF(atoms)
 	var/base_initialized
 
 	var/list/late_loaders = list()
+	/// VOIDCREW EDIT: a sleeping planet initialization owns its late callbacks and returned atoms.
+	var/list/rd_init_batches = list()
 
 	var/list/BadInitializeCalls = list()
 
@@ -53,22 +55,31 @@ SUBSYSTEM_DEF(atoms)
 	set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, source)
 
 	// This may look a bit odd, but if the actual atom creation runtimes for some reason, we absolutely need to set initialized BACK
+	var/list/planet_late
+	if(rd_budget)
+		planet_late = list()
+		rd_init_batches[source] = list("late" = planet_late, "created" = atoms_to_return)
 	CreateAtoms(atoms, atoms_to_return, source, rd_budget) // VOIDCREW EDIT: reuse existing mapload-state handoff at each budget yield.
+	if(rd_budget)
+		rd_init_batches -= source
 	clear_tracked_initalize(source)
 	SSicon_smooth.free_deferred(source)
 
 	// VOIDCREW EDIT START: Give nested live template loads separate late-initialization queues.
-	while(length(late_loaders))
+	while(length(rd_budget ? planet_late : late_loaders))
 		// Late callbacks can load another map. Give that load its own queue so it
 		// cannot repeat or clear the callbacks this invocation is still processing.
-		var/list/current_late_loaders = late_loaders
-		late_loaders = list()
+		var/list/current_late_loaders = rd_budget ? planet_late : late_loaders
+		if(rd_budget)
+			planet_late = null
+		else
+			late_loaders = list()
 		for(var/atom/A as anything in current_late_loaders)
 	// VOIDCREW EDIT END
 			//I hate that we need this
+			rd_budget?.check_budget() // VOIDCREW EDIT: check liveness after yielding.
 			if(QDELETED(A))
 				continue
-			rd_budget?.check_budget() // VOIDCREW EDIT: budget planet ruin late initialization.
 #ifdef RUSTDREAM_BENCH
 			var/rd_start_tick = world.time
 			var/rd_start_usage = TICK_USAGE_REAL
@@ -80,7 +91,7 @@ SUBSYSTEM_DEF(atoms)
 		// VOIDCREW EDIT: Give nested live template loads separate late-initialization queues.
 		testing("Late initialized [length(current_late_loaders)] atoms")
 
-	if (created_atoms)
+	if (!rd_budget && created_atoms)
 		atoms_to_return += created_atoms
 		created_atoms = null
 
@@ -97,7 +108,7 @@ SUBSYSTEM_DEF(atoms)
 /// Actually creates the list of atoms. Exists solely so a runtime in the creation logic doesn't cause initialized to totally break
 // VOIDCREW EDIT END
 /datum/controller/subsystem/atoms/proc/CreateAtoms(list/atoms, list/atoms_to_return = null, mapload_source = null, datum/rd_planet_plan/rd_budget)
-	if (atoms_to_return)
+	if (!rd_budget && atoms_to_return)
 		LAZYINITLIST(created_atoms)
 
 	#ifdef TESTING
@@ -113,14 +124,20 @@ SUBSYSTEM_DEF(atoms)
 
 		for(var/I in 1 to atoms.len)
 			var/atom/A = atoms[I]
-			if(!(A.flags_1 & INITIALIZED_1))
+			// VOIDCREW EDIT: count already-initialized turfs too. Drop the mapload
+			// source while asleep and re-read the atom afterwards.
+			if(rd_budget && (TICK_CHECK || rd_budget.budget_due()))
+				clear_tracked_initalize(mapload_source)
+				do
+					sleep(world.tick_lag)
+				while(Master.map_loading)
+				set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
+				A = atoms[I]
+			if(!QDELETED(A) && !(A.flags_1 & INITIALIZED_1))
 				// Unrolled CHECK_TICK setup to let us enable/disable mapload based off source
-				if(TICK_CHECK || rd_budget?.budget_due()) // VOIDCREW EDIT: planet ruin eager phase.
+				if(!rd_budget && TICK_CHECK)
 					clear_tracked_initalize(mapload_source)
-					if(rd_budget)
-						sleep(world.tick_lag)
-					else
-						stoplag()
+					stoplag()
 					if(mapload_source)
 						set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
 				PROFILE_INIT_ATOM_BEGIN()

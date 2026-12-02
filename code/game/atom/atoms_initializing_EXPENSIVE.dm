@@ -14,6 +14,10 @@
 	var/start_tick = world.time
 	#endif
 
+	// VOIDCREW EDIT: nested New() calls inherit the active ruin initializer's source.
+	var/list/planet_batch
+	if(length(rd_init_batches))
+		planet_batch = rd_init_batches[get_initialized_source()]
 	var/result = A.Initialize(arglist(arguments))
 
 	#ifdef UNIT_TESTS
@@ -28,7 +32,8 @@
 			EMPTY_BLOCK_GUARD // Pass
 		if(INITIALIZE_HINT_LATELOAD)
 			if(arguments[1]) //mapload
-				late_loaders += A
+				var/list/late = planet_batch ? planet_batch["late"] : late_loaders
+				late += A
 			else
 				A.LateInitialize()
 		if(INITIALIZE_HINT_QDEL)
@@ -48,8 +53,10 @@
 		if(location)
 			/// Sends a signal that the new atom `src`, has been created at `loc`
 			SEND_SIGNAL(location, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON, A, arguments[1])
-		if(created_atoms && from_template && ispath(the_type, /atom/movable))//we only want to populate the list with movables
-			created_atoms += A.get_all_contents()
+		if(from_template && ispath(the_type, /atom/movable))
+			var/list/collect = planet_batch ? planet_batch["created"] : created_atoms
+			if(collect)
+				collect += A.get_all_contents()
 
 	return qdeleted || QDELING(A)
 
