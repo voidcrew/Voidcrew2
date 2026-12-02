@@ -768,8 +768,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(mode == "compare_dm" || mode == "compare_plan")
 		run_planet_distributions()
 		return
-	if(mode == "ruin_native" || mode == "ruin_dm")
-		rd_compare_ruins(mode == "ruin_native")
+	if(mode in list("ruin_native", "ruin_trial", "ruin_dm"))
+		rd_compare_ruins(mode != "ruin_dm")
 		return
 
 	var/init_world_time = world.time

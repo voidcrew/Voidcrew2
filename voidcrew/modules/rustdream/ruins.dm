@@ -15,40 +15,86 @@
 	var/result = RD_CALL("rd_template_define")(type, mappath)
 	if(islist(result))
 		rd_area_paths = result
+		rd_fallback_reason = rd_check_ruin_snapshot()
 	else
 		rd_fallback_reason = result || "template unavailable"
+
+/// Only a map revision with a matching post-InitializeAtoms comparison can use the live adapter.
+/datum/map_template/ruin/proc/rd_check_ruin_snapshot()
+	var/static/list/verified = list(
+		"icemoon_micro_cairn.dmm" = "e68737c77094bdffa545e9603214d9a4",
+		"icemoon_surface_lust.dmm" = "d32ada1f22f92daf14e8e94f060aace8",
+		"icemoon_surface_ore_vent.dmm" = "b0c3b1656e5f521c909152dee874ffa9",
+		"jungle_micro_digsite.dmm" = "98b260e04ef65689bc9dd8ff13ce0f38",
+		"jungle_surface_abandonedsolgov.dmm" = "35e25cf6431cc4ac6c7fc499d96ee83f",
+		"jungle_surface_roommates.dmm" = "42d4e4097186790f99a8aece2aee0be0",
+		"lavaland_micro_meteor.dmm" = "bdc3cec3589e8eb2bd0ee33da7074979",
+		"lavaland_strong_rock.dmm" = "daebd932358d3685364222e6dcb3c333",
+		"lavaland_surface_elite_tumor.dmm" = "ed7f48f7c3ccf151ea453f90155a77a6",
+		"lavaland_surface_ore_vent.dmm" = "b4ec681bfa31fe5ab6b766b6ef36be1f",
+		"lavaland_surface_puzzle.dmm" = "8983208a83604b88be329b4ff5507afa",
+		"lavaland_surface_random_ripley.dmm" = "8a63effe0e5fb935b810bf3a89188592",
+		"wasteland_micro_graves.dmm" = "b862923d964686ed04100d1db1310db5",
+		"wasteland_micro_wreck.dmm" = "563a01423ebdb992175086fd81298169")
+	switch(suffix)
+		if("lavaland_micro_camp.dmm", "lavaland_surface_watcher_grave.dmm")
+			return "generated corpse traits or death times differ between live loads"
+		if("lavaland_surface_gluttony.dmm")
+			return "generated appearances and object vars differ after initialization"
+		if("lavaland_surface_dead_ratvar.dmm")
+			return "generated object pixel offsets differ after initialization"
+		if("icemoon_surface_mining_site.dmm")
+			return "generated appearance, fuel and corpse vars differ after initialization"
+	var/expected = verified[suffix]
+	if(!expected)
+		return "no matching post-initialization comparison"
+	if(rustg_hash_file(RUSTG_HASH_MD5, mappath) != expected)
+		return "map changed since post-initialization comparison"
+	return null
 
 /// Resolve type families and variant IDs before handing the single-level recipe to workers.
 /datum/planet_ruins/proc/rd_pool()
 	var/list/rows = list()
-	var/list/pool = selected_templates()
-	for(var/key in pool)
-		var/datum/map_template/ruin/ruin = pool[key]
+	var/list/selected = selected_templates()
+	var/list/available = list()
+	var/list/pool = list()
+	for(var/key in selected)
+		var/datum/map_template/ruin/ruin = selected[key]
+		available[ruin.type] = TRUE
+		pool |= ruin
+	// A linked ruin may come from another theme or from outside an explicit selection.
+	for(var/i = 1, i <= length(pool), i++)
+		var/datum/map_template/ruin/ruin = pool[i]
+		if(ruin.rd_needs_lower_level())
+			continue
 		var/list/exclude = list()
 		var/list/linked = list()
-		var/needs_lower_level = FALSE
 		for(var/link_type in ruin.always_spawn_with)
-			if(ruin.always_spawn_with[link_type] == PLACE_BELOW)
-				needs_lower_level = TRUE
-				break
 			if(!(ruin.always_spawn_with[link_type] in list(PLACE_DEFAULT, PLACE_SAME_Z)))
 				return null
-			for(var/other_key in pool)
-				var/datum/map_template/ruin/other = pool[other_key]
-				if(istype(other, link_type))
+			for(var/other_key in SSmapping.ruins_templates)
+				var/datum/map_template/ruin/other = SSmapping.ruins_templates[other_key]
+				if(istype(other, link_type) && !other.rd_needs_lower_level())
 					linked |= other.type
-		if(needs_lower_level)
-			continue // seedRuins rejects this candidate on single-level planets.
+					pool |= other
 		for(var/excluded_type in ruin.never_spawn_with)
-			for(var/other_key in pool)
-				var/datum/map_template/ruin/other = pool[other_key]
+			for(var/other_key in selected)
+				var/datum/map_template/ruin/other = selected[other_key]
 				if(istype(other, excluded_type))
 					exclude |= other.type
 		rows += list(list("type" = ruin.type, "id" = ruin.id, "width" = ruin.width, "height" = ruin.height,
 			"cost" = ruin.cost, "mineral_cost" = ruin.mineral_cost, "weight" = ruin.placement_weight,
-			"duplicates" = !!ruin.allow_duplicates, "forced" = !!ruin.always_place, "unpickable" = !!ruin.unpickable,
+			"duplicates" = !!ruin.allow_duplicates, "forced" = !!available[ruin.type] && !!ruin.always_place,
+			"unpickable" = !available[ruin.type] || !!ruin.unpickable,
 			"exclude" = exclude, "linked" = linked))
 	return list("templates" = rows, "budget" = CONFIG_GET(number/lavaland_budget) * budget_multiplier, "mineral_budget" = mineral_budget)
+
+/// seedRuins cannot place this template on a single-level planet.
+/datum/map_template/ruin/proc/rd_needs_lower_level()
+	for(var/link_type in always_spawn_with)
+		if(always_spawn_with[link_type] == PLACE_BELOW)
+			return TRUE
+	return FALSE
 
 /// set_loc has already moved the turf's native contents membership. Publish its DM area indexes.
 /// Existing live lighting corners, signals and baseturf layers need the game's transfer hooks.
@@ -71,7 +117,7 @@
 	var/turf/corner = locate(origin.x + row[1], origin.y + row[2], origin.z)
 	if(!corner || corner.x + width - 1 > world.maxx || corner.y + height - 1 > world.maxy)
 		return null
-	if(isnull(rd_area_paths))
+	if(isnull(rd_area_paths) || rd_fallback_reason)
 		return load(corner)
 	var/list/bounds = list(corner.x, corner.y, corner.z, corner.x + width - 1, corner.y + height - 1, corner.z)
 	// Mirror map_template/load's air detachment before any live turf replacement.

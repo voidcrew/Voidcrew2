@@ -10,6 +10,13 @@
 		if(!isnull(ruin.rd_area_paths) || ruin.rd_fallback_reason)
 			inventory += list(list(ruin.mappath, ruin.rd_fallback_reason))
 	rustg_file_write(json_encode(inventory), "[out_dir]/inventory.json")
+	var/list/registrations = list()
+	for(var/theme in list(ZTRAIT_LAVA_RUINS, ZTRAIT_ICE_RUINS, ZTRAIT_JUNGLE_RUINS, ZTRAIT_BEACH_RUINS, ZTRAIT_WASTELAND_RUINS))
+		var/list/themed = SSmapping.themed_ruins[theme]
+		for(var/key in themed)
+			var/datum/map_template/ruin/ruin = themed[key]
+			registrations += list(list("[ruin.type]", ruin.mappath, ruin.rd_fallback_reason))
+	rustg_file_write(json_encode(registrations), "[out_dir]/registrations.json")
 	var/datum/planet/lava/definition = new
 	var/list/recipe = definition.rd_spec(2)
 	if(!recipe)
@@ -68,9 +75,13 @@
 		planet_ruin_area_instancing_begin(corner.z)
 		var/errors = GLOB.total_runtimes
 		var/native_before = ruin.rd_native_loads
+		var/reason = ruin.rd_fallback_reason
+		if(mode == "ruin_trial" && !isnull(ruin.rd_area_paths))
+			ruin.rd_fallback_reason = null
 		var/began = rustg_time_milliseconds("ruin")
 		var/list/bounds = native ? ruin.rd_load_planned(job, 1, origin, row) : ruin.load(corner)
 		var/ms = rustg_time_milliseconds("ruin") - began
+		ruin.rd_fallback_reason = reason
 		planet_ruin_area_instancing_end(corner.z)
 		if(!length(bounds))
 			CRASH("No load bounds for [name]")
