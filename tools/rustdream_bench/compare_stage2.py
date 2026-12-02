@@ -8,6 +8,7 @@ writes the distribution tables. See --help for arguments.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 import math
@@ -162,12 +163,15 @@ def spacing(points):
     if len(points) < 2:
         return None
     coords = [(x, y) for x, y, _ in points]
-    if len(coords) != len(set(coords)):
-        raise ValueError("Two sites of a single plan kind occupy one cell")
+    counts = Counter(coords)
     if len(coords) < 40:
-        return statistics.mean(min(max(abs(x - u), abs(y - v)) for u, v in coords if (x, y) != (u, v)) for x, y in coords)
-    occupied = set(coords)
+        distances = [min(max(abs(x - u), abs(y - v)) for j, (u, v) in enumerate(coords) if j != i)
+                     for i, (x, y) in enumerate(coords)]
+        return statistics.mean(distances)
+    occupied = set(counts)
     def nearest(x, y):
+        if counts[x, y] > 1:
+            return 0
         for d in range(1, 256):
             if any((i, y-d) in occupied or (i, y+d) in occupied for i in range(x-d, x+d+1)):
                 return d
