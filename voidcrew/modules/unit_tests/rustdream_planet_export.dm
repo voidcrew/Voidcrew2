@@ -35,6 +35,14 @@
 			handles += handle
 		else if(handle != 0)
 			return TEST_FAIL("[planet_type] exposed a handle while the planet system was disabled.")
+		var/list/v2 = planet.rd_spec(2)
+		var/v2_error = check_stage_two(planet, v2, keys)
+		if(v2_error)
+			return TEST_FAIL("[planet_type] v2 export: [v2_error]")
+		if(rd_has("planet", 2))
+			var/v2_handle = planet.rd_type_handle(2)
+			if(!v2_handle || v2_handle == handle || v2_handle != planet.rd_type_handle(2))
+				return TEST_FAIL("[planet_type] needs a distinct cached v2 handle.")
 		TEST_NOTICE(src, "[planet_type]: [length(keys)] live biomes, 6x5 surface and 4x5 cave cells, handle [handle].")
 
 	// Exercise implicit weights without changing a shared biome used by another test.
@@ -78,3 +86,66 @@
 		if(!isnum(weight) || weight <= 0 || round(weight) != weight || weight != (source[turf_type] || 1))
 			return FALSE
 	return TRUE
+
+/datum/unit_test/rustdream_planet_export/proc/check_stage_two(datum/planet/planet, list/spec, list/keys)
+	if(spec?["v"] != 2 || spec["name"] != "[planet.type]" || length(spec["biomes"]) != length(keys))
+		return "missing header or biomes"
+	var/list/classes = spec["tile_classes"]
+	var/list/ore = spec["ore"]
+	if(!length(classes) || !length(ore?["walls"]) || !length(ore["minerals"]))
+		return "missing class or ore definitions"
+	for(var/list/entry as anything in spec["biomes"])
+		var/datum/biome/biome = SSmapping.biomes[entry["key"]]
+		if(!(entry["key"] in keys) || entry["flora_chance"] != biome.flora_spawn_chance || entry["feature_chance"] != biome.feature_spawn_chance || entry["mob_chance"] != biome.mob_spawn_chance)
+			return "incorrect population chances"
+		var/list/tables = list("flora" = biome.flora_spawn_list, "features" = biome.feature_spawn_list, "mobs" = biome.mob_spawn_list,
+			"dangerous" = biome.dangerous_mob_spawn_list, "megafauna" = biome.megafauna_spawn_list)
+		for(var/field in tables)
+			var/list/source = tables[field]
+			var/list/snapshot = entry[field]
+			if(!islist(snapshot) || length(source) != length(snapshot))
+				return "missing [biome.type] [field] table"
+			for(var/i in 1 to length(source))
+				var/pick_type = source[i]
+				var/key = pick_type == SPAWN_MEGAFAUNA ? "megafauna" : pick_type
+				if(snapshot[i] != key || snapshot[key] != (source[pick_type] || 1))
+					return "misordered or incorrect [biome.type] [field] weight"
+		for(var/field in list("open", "closed"))
+			for(var/turf/turf_path as anything in entry[field])
+				var/list/class = classes[turf_path]
+				if(!islist(class) || class["dense"] != initial(turf_path.density) || class["opaque"] != initial(turf_path.opacity) || !istext(class["base_icon_state"]) || !islist(class["icon_variants"]))
+					return "missing [turf_path] class properties"
+				if(!islist(class["smoothing_groups"]) || !islist(class["can_smooth_with"]) || (ispath(turf_path, /turf/open) && !istext(class["gas"])))
+					return "missing [turf_path] smoothing or gas data"
+				if(ispath(turf_path, /turf/closed/mineral/random) && length(ore["walls"][turf_path]) != 3)
+					return "missing [turf_path] ore profiles"
+	for(var/wall in ore["walls"])
+		for(var/band in 1 to 3)
+			var/list/profile = ore["walls"][wall][band]
+			var/list/choices = profile["choices"]
+			var/list/expected = ordinary_ore_weights(band)
+			if(profile["chance"] != planet_ore_roll_chance(band))
+				return "incorrect [wall] band [band] chance"
+			for(var/mineral_path in expected)
+				if(choices[mineral_path] != expected[mineral_path] || !islist(ore["minerals"][mineral_path]))
+					return "incorrect [mineral_path] band [band] profile"
+			for(var/path in choices)
+				if(ispath(path, /turf) && !islist(classes[path]))
+					return "missing [path] replacement class"
+	var/datum/planet_rivers/rivers = allocate(planet.river_settings)
+	var/list/river_spec = spec["rivers"]
+	if(rivers.enabled)
+		if(river_spec?["turf_type"] != rivers.turf_type || river_spec["node_count"] != rivers.node_count || river_spec["spread_chance"] != rivers.spread_chance || river_spec["spread_loss"] != rivers.spread_loss || river_spec["detour_chance"] != rivers.detour_chance)
+			return "incorrect river recipe"
+	else if(!isnull(river_spec))
+		return "disabled rivers exported as enabled"
+	var/list/bands = spec["bands"]
+	if(length(bands) != 3 || bands[1]["megafauna_allowed"] || !bands[2]["megafauna_allowed"] || !bands[3]["megafauna_allowed"])
+		return "incorrect zone boss rules"
+	if(bands[2]["mob_chance_mult"] != 1.3 || bands[3]["mob_upgrade_prob"] != 40 || bands[3]["spawner_budget"] != 3 || bands[2]["anomaly_budget"] != 2)
+		return "incorrect zone budgets or multipliers"
+	if(length(bands[1]["anomalies"]) != length(GLOB.voidcrew_planet_anomalies))
+		return "incorrect anomaly pool"
+	if(spec["dock_strip_rows"] != 54)
+		return "incorrect dock strip"
+	return null

@@ -57,7 +57,11 @@
 	return ordinary_ore_zone(SSmapping.get_planet_zone_band_for_turf(src))
 
 /turf/closed/mineral/random/proc/ore_roll_chance()
-	switch(ore_profile_zone())
+	return planet_ore_roll_chance(ore_profile_zone())
+
+/// Planet rock profiles can be inspected before there is a rock or an owning footprint.
+/proc/planet_ore_roll_chance(zone_type)
+	switch(zone_type)
 		if(ZONE_YELLOW)
 			return 12
 		if(ZONE_RED)
@@ -75,12 +79,15 @@
 	if(isnull(choices_by_profile[key]))
 		var/list/weights = mineral_chances()
 		if(!istype(src, /turf/closed/mineral/random/labormineral))
-			// Replace only ordinary ore entries; authored special veins keep their weights.
-			var/list/ordinary = ordinary_ore_weights(zone_type)
-			for(var/ore in ordinary)
-				weights[ore] = ordinary[ore]
+			apply_planet_ore_profile(weights, zone_type)
 		choices_by_profile[key] = expand_weights(weights)
 	return choices_by_profile[key]
+
+/// Replace only ordinary ore entries. Authored special veins keep their order and weights.
+/proc/apply_planet_ore_profile(list/weights, zone_type)
+	var/list/ordinary = ordinary_ore_weights(zone_type)
+	for(var/ore in ordinary)
+		weights[ore] = ordinary[ore]
 
 /// Only ordinary ore uses the new range. Gibtonite and gulag bookkeeping stay separate.
 /turf/closed/mineral/proc/ordinary_ore_amount(ore_type)

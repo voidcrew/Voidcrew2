@@ -39,6 +39,9 @@
 			installed = rd_install_terrain(job, site, generator.throttled)
 #ifdef RUSTDREAM_BENCH
 			if(installed)
+				if(SSrustdream_bench?.mode == "compare_dm")
+					SSrustdream_bench.distribution_installs++
+					SSrustdream_bench.distribution_terrain_seed = params["seed"]
 				WRITE_LOG(GLOB.worldgen_log, "RD_TERRAIN_WAIT ms=[wait_ms] seed=[params["seed"]]")
 #endif
 	catch(var/exception/error)

@@ -470,6 +470,9 @@
 			if(flora_allowed && prob(selected_biome.flora_spawn_chance))
 				var/flora_type = pickweight(selected_biome.flora_spawn_list)
 				new flora_type(target_turf)
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.distribution_site("flora", target_turf, flora_type)
+#endif
 				spawned_something = TRUE
 
 			//FEATURE SPAWNING HERE
@@ -502,6 +505,9 @@
 
 				if(can_spawn)
 					new picked_feature(target_turf)
+#ifdef RUSTDREAM_BENCH
+					SSrustdream_bench?.distribution_site("features", target_turf, picked_feature)
+#endif
 					spawned_something = TRUE
 
 		//MOB SPAWNING HERE
@@ -550,6 +556,9 @@
 			// mid-build for it to find anyway, and range() over 450 turfs per roll is the
 			// most expensive thing in this loop.
 			if(SSplanet_mobs.register_spawn_turf(target_turf, picked_mob))
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.distribution_site("mobs", target_turf, picked_mob)
+#endif
 				spawned_something = TRUE
 			else
 				var/can_spawn = TRUE
@@ -609,6 +618,9 @@
 		var/spawner_type = candidates[candidate]
 		var/datum/npc_spawn_context/context = new(src, zone_band, "auto", source_turf = candidate)
 		spawn_npc_in_zone(spawner_type, candidate, context)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.distribution_site("spawners", candidate, spawner_type)
+#endif
 		placed_at += candidate
 		placed++
 		CHECK_TICK
@@ -677,6 +689,9 @@
 
 		var/anomaly_type = pickweight(GLOB.voidcrew_planet_anomalies)
 		new anomaly_type(candidate)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.distribution_site("anomalies", candidate, anomaly_type)
+#endif
 		placed_at += candidate
 		placed++
 
@@ -702,6 +717,9 @@
 		var/megafauna_type = candidates[candidate]
 		var/datum/npc_spawn_context/context = new(src, zone_band, "boss", source_turf = candidate)
 		spawn_npc_in_zone(megafauna_type, candidate, context)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.distribution_site("megafauna", candidate, megafauna_type)
+#endif
 		return 1
 
 	return 0
