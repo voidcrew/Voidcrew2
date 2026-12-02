@@ -66,18 +66,23 @@
 /// terrain the same immutable values can be installed on the live turf in DM.
 /// A key here certifies its complete Initialize chain on vacant unstacked ground.
 /proc/rd_local_image_classes()
-	var/static/list/classes = list(
-		/turf/open/misc/asteroid/planetary_basalt/lava_land_surface = TRUE,
-		/turf/open/misc/asteroid/basalt = TRUE,
-		/turf/open/misc/asteroid/basalt/lava_land_surface = TRUE,
-		/turf/open/misc/asteroid/snow/breathable = TRUE,
-		/turf/open/misc/asteroid/snow/icemoon/breathable = TRUE,
-		/turf/open/misc/dirt/snow = TRUE,
-		/turf/closed/mineral/random/volcanic/voidcrew = TRUE,
-		/turf/closed/mineral/random/high_chance/volcanic/voidcrew = TRUE,
-		/turf/closed/mineral/random/snow = TRUE,
-	)
+	var/static/list/classes
+	if(!classes)
+		classes = list(
+			/turf/open/misc/asteroid/basalt = TRUE,
+			/turf/open/misc/asteroid/basalt/lava_land_surface = TRUE,
+			/turf/open/misc/asteroid/snow/icemoon/breathable = TRUE,
+			/turf/closed/mineral/random/volcanic/voidcrew = TRUE,
+			/turf/closed/mineral/random/high_chance/volcanic/voidcrew = TRUE,
+			/turf/closed/mineral/random/snow = TRUE,
+		)
+		// Cave lighting and dock-strip placement also make otherwise certified
+		// open cells eager. Their runtime floor initializers have identical rows.
+		for(var/path in rd_reviewed_turfs())
+			classes[path] = TRUE
 	return classes
+
+GLOBAL_VAR(rd_materializing_ground)
 
 /datum/rd_local_turf_image
 	var/baseturfs
@@ -85,8 +90,6 @@
 	var/list/smooth_with
 	var/datum/gas_mixture/immutable/planetary/shared_turf/air
 	var/gas
-	var/list/icon_tickets
-	var/basalt_light
 
 /datum/rd_local_turf_image/New(turf/path, atmosphere)
 	baseturfs = rd_image_baseturfs(path)
@@ -103,8 +106,6 @@
 		var/turf/parent = path.parent_type
 		if(!SSair.planetary[gas] || (initial(path.temperature) != initial(parent.temperature) && initial(path.temperature) != air?.temperature))
 			air = null
-		icon_tickets = rd_icon_variants(path)
-		basalt_light = ispath(path, /turf/open/misc/asteroid/basalt)
 
 /// Preserve the sparse ore columns and the worker junction. The closed classes
 /// above all use plain bitmask smoothing and the same wall-plane overlay.
@@ -124,12 +125,16 @@
 		ground.initial_gas_mix = gas
 		ground.planetary_atmos = TRUE
 		ground.air = air
-		if(length(icon_tickets))
-			var/list/ticket = pick(icon_tickets)
-			ground.icon_state = ticket[2]
-		if(basalt_light)
-			var/turf/open/misc/asteroid/basalt/basalt = ground
-			basalt.set_basalt_light()
+		// Execute the actual leaf's name/icon/light rolls in their original order.
+		// The prepared row satisfies its open/turf ancestors. Only this turf may
+		// consume the guard, before any signals or nested Initialize can run.
+		GLOB.rd_materializing_ground = ground
+		try
+			ground.Initialize(FALSE)
+		catch(var/exception/error)
+			GLOB.rd_materializing_ground = null
+			throw error
+		GLOB.rd_materializing_ground = null
 	// InitAtom broadcasts these even for an empty turf.
 	SEND_SIGNAL(tile, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZE)
 	SEND_GLOBAL_SIGNAL(COMSIG_GLOB_ATOM_AFTER_POST_INIT, tile)
@@ -142,8 +147,6 @@
 	var/static/list/classes
 	if(!classes)
 		classes = rd_local_image_classes().Copy()
-		for(var/path in rd_reviewed_turfs())
-			classes[path] = TRUE
 		classes[/turf/open/lava/smooth/lava_land_surface/planetary] = TRUE
 		classes[/turf/open/lava/plasma/planetary] = TRUE
 		classes[/turf/open/misc/ice] = TRUE
