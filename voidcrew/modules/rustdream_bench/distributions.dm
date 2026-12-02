@@ -1,4 +1,15 @@
 // Compiled with the existing headless benchmark. Each line is one independent build.
+#if defined(RUSTDREAM_BENCH) || defined(RUSTDREAM_FLORA_ORIGINS)
+/// Special veins carry their ore in the replacement class rather than the worker column.
+/proc/rd_bench_write_mineral_defaults(destination)
+	var/list/minerals = list()
+	for(var/turf/closed/mineral/rock as anything in subtypesof(/turf/closed/mineral))
+		var/mineral = initial(rock.mineralType)
+		if(mineral)
+			minerals["[rock]"] = "[mineral]"
+	rustg_file_write(json_encode(minerals), "[destination]/mineral_defaults.json")
+#endif
+
 #ifdef RUSTDREAM_BENCH
 
 /datum/controller/subsystem/rustdream_bench/proc/distribution_site(kind, turf/site, spawn_type)
@@ -134,6 +145,7 @@
 		shutdown()
 		return
 	var/list/request = json_decode(rustg_file_read("data/rustdream_bench_job.json"))
+	rd_bench_write_mineral_defaults(out_dir)
 	for(var/list/trial as anything in request["trials"])
 		var/key = trial["planet"]
 		var/size = trial["size"]

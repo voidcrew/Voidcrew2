@@ -21,6 +21,7 @@ SUBSYSTEM_DEF(rd_flora_origins)
 	UNTIL(Master.init_stage_completed >= INITSTAGE_MAX && SSticker.current_state >= GAME_STATE_PREGAME)
 	var/list/configuration = json_decode(rustg_file_read("data/rustdream_bench_job.json"))
 	var/destination = configuration["out_dir"]
+	rd_bench_write_mineral_defaults(destination)
 	var/list/aliases = list(
 		/obj/effect/decal/cleanable/greenglow = /obj/effect/decal/cleanable/greenglow/rd_flora_origin,
 		/obj/structure/flora/cactus = /obj/structure/flora/cactus/rd_flora_origin,

@@ -115,7 +115,7 @@ def run_world(spec_path):
             if proc.poll() is None:
                 proc.kill()
             proc.wait()
-    for name in ("done.txt", "error.txt", "samples.ndjson"):
+    for name in ("done.txt", "error.txt", "samples.ndjson", "mineral_defaults.json"):
         if (game_dir / name).is_file():
             shutil.copy2(game_dir / name, raw / name)
     write_json(raw / "receipt.json", {"pid": proc.pid, "exit": proc.returncode, "seconds": round(time.monotonic() - start, 2),
@@ -191,7 +191,23 @@ def spacing(points):
     return statistics.mean(nearest(x, y) for x, y in coords)
 
 
-def extract(row, tables, origin=None, exact=False):
+def worker_counts(dump, mineral_defaults):
+    counts = {kind: {} for kind in ("turf", "ore", "special_ore", "plan")}
+    rivers = None
+    for line in dump.splitlines():
+        parts = line.split("\t")
+        if parts[0] in counts:
+            counts[parts[0]][parts[1]] = int(parts[2])
+        elif parts[0] == "river":
+            rivers = int(parts[1])
+    for wall, n in counts["special_ore"].items():
+        mineral = mineral_defaults.get(wall)
+        if mineral:
+            counts["ore"][mineral] = counts["ore"].get(mineral, 0) + n
+    return counts, rivers
+
+
+def extract(row, tables, mineral_defaults, origin=None, exact=False):
     raw = row["sites"]
     dm = row["mode"] == "compare_dm"
     if dm:
@@ -200,15 +216,8 @@ def extract(row, tables, origin=None, exact=False):
         turf, ore, rivers = row["turf"], row["ore"], row["river"]
         special = row["special"]
     else:
-        turf, ore, special, rivers, totals = {}, {}, {}, None, {}
-        for line in row["dump"].splitlines():
-            parts = line.split("\t")
-            if parts[0] in ("turf", "ore", "special_ore"):
-                {"turf": turf, "ore": ore, "special_ore": special}[parts[0]][parts[1]] = int(parts[2])
-            elif parts[0] == "river":
-                rivers = int(parts[1])
-            elif parts[0] == "plan":
-                totals[parts[1]] = int(parts[2])
+        counts, rivers = worker_counts(row["dump"], mineral_defaults)
+        turf, ore, special, totals = (counts[k] for k in ("turf", "ore", "special_ore", "plan"))
         for kind, points in raw.items():
             if totals[kind] != len(points):
                 raise ValueError(f"Dump/take disagreement for {key(row)} {kind}")
@@ -257,10 +266,16 @@ def extract(row, tables, origin=None, exact=False):
 
 def report(args):
     all_rows = records(args.out)
+    defaults = [json.loads(path.read_text(encoding="utf-8-sig"))
+                for path in (args.out / "runs").glob("*/mineral_defaults.json")]
+    if not defaults or not isinstance(defaults[0], dict) or any(d != defaults[0] for d in defaults):
+        raise ValueError("A consistent mineral class snapshot is required. Run the current plan or origins harness.")
+    mineral_defaults = defaults[0]
     report_lines = ["# Planet generator distributions", "",
                     "Yellow band. Counts are per 123×123 planet. Spacing is the per-build mean nearest-neighbour Chebyshev distance, averaged over builds with two or more sites. The n column gives DM/worker sample counts for that row.",
                     "", "The tolerance on a mean difference is the largest of 1 count (0.5 tiles for spacing), 20% of the DM mean, or three estimated standard errors of the difference. Absent types count as zero on every build. The ambiguous row counts object types appearing in both live tables. Each planet section states how their roll origins were resolved.", ""]
     full = []
+    report_lines.extend(["Ore counts measure walls by effective ore item type. The worker column supplies ordinary ore. The game's class defaults supply ore carried by special replacement walls.", ""])
     times = []
     complete = True
     for planet in args.planets:
@@ -295,7 +310,7 @@ def report(args):
             method = "A second same-seed plan tagged the shared paths only on the flora roll. Every decoded object matched the original path and coordinates in placement order."
         else:
             method = "The flora and feature rows exclude shared types pending their tagged replay."
-        ms = [[extract(r, tables, origins.get(r["rep"]) if group is plans and has_replays else None, exact)
+        ms = [[extract(r, tables, mineral_defaults, origins.get(r["rep"]) if group is plans and has_replays else None, exact)
                for r in group] for group in (live, plans)]
         report_lines.extend([f"## {planet}", "", f"{len(live)} materialized and {len(plans)} worker builds. {method}", "",
                              "| Metric | n | DM mean | Worker mean | Delta | Tolerance | Result |", "|---|---:|---:|---:|---:|---:|---|"])
@@ -323,7 +338,7 @@ def report(args):
     for planet, size, n, md, lo, hi in times:
         report_lines.append(f"| {planet} | {size} | {n} | {md:.2f} | {lo:.2f} | {hi:.2f} |")
     write_json(args.out / "metrics.json", full)
-    stage_effects(args.out, full, all_rows)
+    stage_effects(args.out, full, all_rows, mineral_defaults)
     (args.out / "tables.md").write_text("\n".join(report_lines) + "\n", encoding="utf-8")
     print(f"Wrote {args.out/'tables.md'}, {sum(r['result']=='outside' for r in full)} outside tolerance.")
     return 0 if complete else 1
@@ -334,7 +349,7 @@ def format_mean(group):
 
 
 
-def stage_effects(out, metrics, records_by_key):
+def stage_effects(out, metrics, records_by_key, mineral_defaults):
     """Show how observed outliers change through the real landing stages."""
     lines = ["# Intermediate stage counts for outliers", "",
              "Counts are per-build means. Initial rock initialization has already run before ruins. "
@@ -355,9 +370,9 @@ def stage_effects(out, metrics, records_by_key):
                   for name in ("ruins", "rivers", "populate")]
         final = statistics.mean(dict(row[category]).get(path, 0) for row in live)
         in_ruins = format_mean([dict(row["ruin_turfs"]).get(path, 0) for row in live]) if category == "turf" else "—"
-        prefix = ("special_ore" if group == "special" else group) + "\t" + path + "\t"
-        paired = statistics.mean(next((int(line[len(prefix):]) for line in row["paired_dump"].splitlines()
-                                       if line.startswith(prefix)), 0) for row in live)
+        paired_group = "special_ore" if group == "special" else group
+        paired = statistics.mean(worker_counts(row["paired_dump"], mineral_defaults)[0][paired_group].get(path, 0)
+                                 for row in live)
         lines.append(f"| {planet} | {label} | {stages[0]:.2f} | {stages[1]:.2f} | {stages[2]:.2f} | {final:.2f} | {in_ruins} | {paired:.2f} | {metric['plan_mean']:.2f} |")
     (out / "stage-effects.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
