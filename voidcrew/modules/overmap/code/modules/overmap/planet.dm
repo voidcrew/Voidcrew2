@@ -1306,7 +1306,8 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 
 	concerned = TRUE
 	// Someone is coming back before the countdown ran out - the interior stays put
-	cancel_despawn_timer()
+	if(isnull(rd_approach_release_at))
+		cancel_despawn_timer()
 
 	// Lobby-prebuilt planets own a mapzone but only stand their docks up when visited
 	if(mapzone && !reserve_dock)
@@ -1404,6 +1405,10 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	// level out from under the generator.
 	if(loading)
 		return "Interior generation is in progress."
+	if(length(rd_courses))
+		return "A ship is on a docking course."
+	if(!ignore_ssd_grace && rd_approach_release_at > world.time)
+		return "A docking course was recently released."
 
 	var/docking_blocker = get_docking_blocker()
 	if(docking_blocker)
@@ -1432,6 +1437,8 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 /// chart is usually still deciding whether to land on it.
 /obj/structure/overmap/planet/proc/get_despawn_delay()
 	var/base_delay = visited ? PLANET_DESPAWN_TIMER : PLANET_UNVISITED_DESPAWN_TIMER
+	if(rd_approach_release_at)
+		base_delay = max(0, rd_approach_release_at - world.time)
 	return max(base_delay, mapzone?.get_ssd_grace_remaining_in(footprint, PLANET_SSD_GRACE_PERIOD))
 
 /// Deciseconds left before the interior is released, or null when nothing is counting
@@ -1521,6 +1528,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 
 	rd_built = FALSE
 	rd_native_ground = FALSE
+	rd_approach_release_at = null
 	loaded = FALSE
 	visited = FALSE
 	first_dock_taken = FALSE
@@ -1573,6 +1581,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	// clock rather than the longer one a merely-charted surface gets. Cleared by
 	// unload_level() along with the rest of the interior's state.
 	visited = TRUE
+	rd_approach_release_at = null
 	cancel_despawn_timer()
 
 /// Signal handler - a ship that was docked here has finished undocking.
@@ -1589,7 +1598,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 /obj/structure/overmap/planet/proc/check_start_despawn()
 	// Terminal: a preserved level never releases, and one with no mapzone is already
 	// unloaded - there is nothing left to count down to. Everything else is a "not yet".
-	if(preserve_level || !mapzone)
+	if(preserve_level || !mapzone || length(rd_courses))
 		return
 	// An armed countdown IS the retry; attempt_despawn() re-arms itself if it refuses.
 	if(despawn_timer_id)

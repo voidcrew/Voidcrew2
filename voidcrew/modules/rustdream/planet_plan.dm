@@ -5,8 +5,7 @@ GLOBAL_VAR(rd_parent_mineral)
 /// Nested stamps can temporarily hold the same machine.
 /obj/machinery/var/rd_template_atmos_pending = 0
 
-/// The contact owns the speculative plan. A course never claims ground. A builder
-/// detaches the plan before it first yields, so cancelling a course cannot free it.
+/// The contact owns the worker job until load_level detaches it for the build.
 /datum/rd_planet_plan
 	var/job
 	var/seed
@@ -17,7 +16,6 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/use_level_commit = FALSE
 	var/list/committed_areas
 	var/list/ruin_turfs
-	var/list/courses = list()
 	/// Local to the current template's InitializeAtoms call. Nested loads replace and restore it.
 	var/list/template_corpses
 	/// Actual visual requests from this ruin. The loader finishes them outside NPC construction.
@@ -36,7 +34,6 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(job)
 		RD_CALL("rd_job_free")(job)
 		job = null
-	courses = null
 	template_corpses = null
 	committed_areas = null
 	ruin_turfs = null
@@ -50,6 +47,11 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/datum/rd_planet_plan/rd_prewarm
 	var/datum/rd_planet_plan/rd_build
 	var/rd_expiry
+	var/rd_approach_poll
+	/// Ship refs survive transfer of the worker job and publication of the surface.
+	var/list/rd_courses
+	/// Null for ordinary loads, zero while claimed by a course, otherwise the last course's grace deadline.
+	var/rd_approach_release_at
 	var/rd_built = FALSE
 	var/rd_native_ground = FALSE
 
@@ -78,13 +80,21 @@ GLOBAL_VAR(rd_parent_mineral)
 		qdel(plan)
 		return
 	rd_prewarm = plan
-	rd_expiry = addtimer(CALLBACK(src, PROC_REF(rd_drop_prewarm)), 2 MINUTES, TIMER_STOPPABLE)
+	rd_set_prewarm_expiry(TRUE)
 	return plan
 
-/obj/structure/overmap/planet/proc/rd_drop_prewarm()
+/obj/structure/overmap/planet/proc/rd_set_prewarm_expiry(expire)
 	if(rd_expiry)
 		deltimer(rd_expiry)
 		rd_expiry = null
+	if(expire)
+		rd_expiry = addtimer(CALLBACK(src, PROC_REF(rd_drop_prewarm)), 2 MINUTES, TIMER_STOPPABLE | TIMER_DELETE_ME)
+
+/obj/structure/overmap/planet/proc/rd_drop_prewarm()
+	rd_set_prewarm_expiry(FALSE)
+	if(rd_approach_poll)
+		deltimer(rd_approach_poll)
+		rd_approach_poll = null
 	QDEL_NULL(rd_prewarm)
 
 /obj/structure/overmap/planet/proc/rd_acquire_plan()
@@ -95,7 +105,6 @@ GLOBAL_VAR(rd_parent_mineral)
 			return
 		rd_prewarm = null
 		rd_drop_prewarm()
-		plan.courses.Cut()
 		if(rd_job_wait(plan.job) != RD_JOB_DONE)
 			qdel(plan)
 			return
@@ -113,29 +122,69 @@ GLOBAL_VAR(rd_parent_mineral)
 		destination.rd_add_course(src)
 
 /obj/structure/overmap/planet/proc/rd_add_course(datum/requester)
-	if(loaded || loading || unloading)
+	if(unloading || !is_terrain_planet() || !rd_has("planet", 2) || !rd_has("job"))
 		return
 	try
-		var/datum/rd_planet_plan/plan = rd_prepare_plan()
-		if(plan)
-			plan.courses[REF(requester)] = TRUE
+		if(!loaded && !loading && !mapzone && !rd_prepare_plan())
+			return
+		LAZYSET(rd_courses, REF(requester), TRUE)
+		if(!isnull(rd_approach_release_at))
+			rd_approach_release_at = 0
+			cancel_despawn_timer()
+		if(rd_prewarm && rd_expiry)
+			rd_set_prewarm_expiry(FALSE)
+		if(rd_prewarm && !rd_approach_poll)
+			rd_schedule_approach_poll()
 	catch(var/exception/error)
 		log_mapping("Prewarm declined for [name]: [error]")
 
+/obj/structure/overmap/planet/proc/rd_schedule_approach_poll()
+	rd_approach_poll = addtimer(CALLBACK(src, PROC_REF(rd_build_on_approach)), world.tick_lag, TIMER_STOPPABLE | TIMER_DELETE_ME)
+
+/// Only the worker runs until ready. The normal load takes ownership before its first
+/// yield, so another course or an arriving ship observes the same in-flight build.
+/obj/structure/overmap/planet/proc/rd_build_on_approach()
+	rd_approach_poll = null
+	if(!length(rd_courses) || !rd_prewarm || loaded || loading || unloading || mapzone)
+		return
+	if(!rd_has("planet", 2) || !rd_has("job"))
+		rd_drop_prewarm()
+		return
+	var/status = RD_CALL("rd_job_poll")(rd_prewarm.job)
+	if(status == RD_JOB_QUEUED || status == RD_JOB_RUNNING)
+		rd_schedule_approach_poll()
+		return
+	if(status != RD_JOB_DONE)
+		rd_drop_prewarm()
+		return
+	rd_approach_release_at = 0
+	load_level()
+	if(!loaded)
+		rd_approach_release_at = null
+
 /obj/structure/overmap/ship/proc/rd_leave_course(obj/structure/overmap/next_target, arrived = FALSE)
 	var/obj/structure/overmap/planet/old = autopilot_dock_ref?.resolve()
-	if(!istype(old) || !old.rd_prewarm || old == next_target)
+	if(!istype(old) || old == next_target)
 		return
 	old.rd_remove_course(src, arrived)
 
 /obj/structure/overmap/planet/proc/rd_remove_course(datum/requester, arrived)
-	if(!rd_prewarm)
+	if(!LAZYACCESS(rd_courses, REF(requester)))
 		return
-	rd_prewarm.courses -= REF(requester)
-	// Docking dispatches asynchronously. Leave an unclaimed arrival to the TTL
-	// if the approach is refused, and let a successful build take it immediately.
-	if(!arrived && !length(rd_prewarm.courses))
-		rd_drop_prewarm()
+	LAZYREMOVE(rd_courses, REF(requester))
+	if(length(rd_courses))
+		return
+	if(rd_prewarm)
+		// Arrival dispatches docking asynchronously. Give it the existing job even
+		// when the flight was shorter than the worker's first poll.
+		if(arrived)
+			rd_set_prewarm_expiry(TRUE)
+		else
+			rd_drop_prewarm()
+	if(!isnull(rd_approach_release_at))
+		rd_approach_release_at = world.time + 2 MINUTES
+	if(loaded)
+		check_start_despawn()
 
 /// The first check measures how much of this tick the server has already spent.
 /// Every build and teardown uses that same clock, including time spent between callers.
@@ -402,10 +451,11 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/pending = 2
 	var/list/errors = list()
 
-/datum/unit_test/rd_planet_pair/proc/build_one(obj/structure/overmap/planet/target)
-	var/error = target.load_level()
-	if(error || !target.rd_built)
-		errors += "[target.type]: [error || "v2 build failed"]"
+/datum/unit_test/rd_planet_pair/proc/on_built(obj/structure/overmap/planet/target, success)
+	SIGNAL_HANDLER
+	UnregisterSignal(target, COMSIG_VOIDCREW_SITE_LOAD_FINISHED)
+	if(!success || !target.rd_built)
+		errors += "[target.type]: v2 build failed"
 	pending--
 
 /// Reproduce the six active pumps that ran before their pipelines existed during
@@ -469,10 +519,13 @@ GLOBAL_VAR(rd_parent_mineral)
 	a.rd_remove_course(src, arrived = TRUE)
 	TEST_ASSERT_NOTNULL(a.rd_prewarm, "Autopilot arrival freed its job before asynchronous docking.")
 	b.rd_add_course(src)
+	b.rd_add_course(a)
 	var/lava_job = a.rd_prewarm.job
 	var/ice_job = b.rd_prewarm?.job
-	INVOKE_ASYNC(src, PROC_REF(build_one), a)
-	INVOKE_ASYNC(src, PROC_REF(build_one), b)
+	RegisterSignal(a, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(on_built))
+	RegisterSignal(b, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(on_built))
+	// A arrives before the worker poll. B builds solely on the strength of its course.
+	a.start_level_load()
 	var/overlapped = FALSE
 	var/reused_jobs = FALSE
 	var/timeout = world.time + 5 MINUTES
@@ -480,6 +533,12 @@ GLOBAL_VAR(rd_parent_mineral)
 		if(a.rd_build?.site && b.rd_build?.site)
 			overlapped = TRUE
 			reused_jobs = a.rd_build.job == lava_job && b.rd_build.job == ice_job
+			if(LAZYACCESS(b.rd_courses, REF(a)))
+				b.rd_remove_course(a, arrived = TRUE)
+				TEST_ASSERT(b.load_level() && b.rd_build?.job == ice_job, "An arrival mid-build did not join the existing load.")
+				b.rd_remove_course(src)
+				TEST_ASSERT_EQUAL(b.rd_approach_release_at, world.time + 2 MINUTES, "Last course leaving mid-build did not start its grace.")
+				b.rd_add_course(src)
 		sleep(world.tick_lag)
 	if(!(!pending && !length(errors)))
 		return TEST_FAIL("Concurrent builds failed: [jointext(errors, ", ")]")
@@ -487,6 +546,13 @@ GLOBAL_VAR(rd_parent_mineral)
 		return TEST_FAIL("The two builds never owned active terrain plans at the same time.")
 	if(!(reused_jobs))
 		return TEST_FAIL("Arrival discarded a prewarmed job.")
+	TEST_ASSERT(!b.despawn_timer_id && !b.can_release_interior(), "A surface with an inbound ship could be released.")
+	b.rd_remove_course(src)
+	var/grace = b.get_interior_hold_remaining()
+	TEST_ASSERT(grace > 0 && grace <= 2 MINUTES && !b.can_release_interior(), "An abandoned approach did not arm and protect its grace.")
+	b.rd_add_course(src)
+	TEST_ASSERT_NULL(b.despawn_timer_id, "Renewing a course did not disarm teardown.")
+	b.rd_remove_course(src)
 	if(!(a.footprint != b.footprint && !a.footprint.contains_turf(b.reserve_dock.loc)))
 		return TEST_FAIL("Sites overlapped.")
 	for(var/obj/structure/overmap/planet/owner as anything in list(a,b))
@@ -521,6 +587,9 @@ GLOBAL_VAR(rd_parent_mineral)
 		return TEST_FAIL("First teardown failed.")
 	if(!(b.reserve_dock?.loc == other_dock && other_dock.loc == other_area && b.footprint.contains_turf(other_dock)))
 		return TEST_FAIL("First teardown damaged its neighbour.")
+	// Advance the grace for this fixture only. The real release still checks the berths and occupants.
+	b.cancel_despawn_timer()
+	b.rd_approach_release_at = world.time
 	if(!(b.unload_level()))
 		return TEST_FAIL("Second teardown failed.")
 #endif

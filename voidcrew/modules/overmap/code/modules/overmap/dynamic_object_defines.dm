@@ -58,6 +58,7 @@ GLOBAL_LIST_EMPTY(overmap_planets)
  */
 /obj/structure/overmap/planet/Destroy()
 	rd_drop_prewarm()
+	rd_courses = null
 	QDEL_NULL(rd_build)
 	GLOB.overmap_planets -= src
 	// Same reasoning as the slot below: the orderly paths already did these, so anything
