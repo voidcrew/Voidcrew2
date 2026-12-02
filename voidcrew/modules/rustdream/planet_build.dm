@@ -197,6 +197,77 @@
 			tile.lighting_build_overlay()
 		tile.update_ambient_bleed_after_change(old_type, old_object)
 
+/// Replace the per-z view and discard queued removals which describe the old view.
+/area/proc/rd_refresh_turfs(z_level)
+	LISTASSERTLEN(turfs_by_zlevel, z_level, list())
+	turfs_by_zlevel[z_level] = RD_CALL("rd_area_turfs")(src, z_level)
+	if(length(turfs_to_uncontain_by_zlevel) >= z_level)
+		turfs_to_uncontain_by_zlevel[z_level] = list()
+
+/datum/rd_planet_plan/proc/record_ruin_bounds(list/bounds)
+	if(site.z_value < bounds[MAP_MINZ] || site.z_value > bounds[MAP_MAXZ])
+		return
+	var/x1 = max(site.low_x, bounds[MAP_MINX])
+	var/y1 = max(site.low_y, bounds[MAP_MINY])
+	var/x2 = min(site.high_x, bounds[MAP_MAXX])
+	var/y2 = min(site.high_y, bounds[MAP_MAXY])
+	if(x1 <= x2 && y1 <= y2)
+		ruin_turfs |= block(x1, y1, site.z_value, x2, y2, site.z_value)
+
+/datum/rd_planet_plan/proc/install_committed_terrain()
+	var/z_level = site.z_value
+	var/list/receipt
+	try
+		receipt = RD_CALL("rd_level_commit")(job, 1, z_level, site.low_x, site.low_y, list(surface, cave))
+	catch(var/exception/error)
+		qdel(cave)
+		qdel(surface)
+		throw error
+	committed_areas = receipt["area_tiles"]
+	ruin_turfs = list()
+	for(var/area/previous as anything in receipt["previous_areas"])
+		previous.rd_refresh_turfs(z_level)
+	for(var/area/region as anything in committed_areas)
+		region.rd_refresh_turfs(z_level)
+		region.reg_in_areas_in_z()
+	if(!committed_areas[cave])
+		QDEL_NULL(cave)
+	info = RD_CALL("rd_planet_info")(job)
+	var/list/eager = receipt["eager_tiles"]
+	work_left = length(eager) + info["objects"] + info["bleed"] + info["mobs"]
+#ifdef RUSTDREAM_BENCH
+	var/start = rustg_time_milliseconds("bench_build")
+	var/active_ms = 0
+	var/slice_start = start
+#endif
+	GLOB.rd_initializing_planets += src
+	for(var/turf/tile as anything in eager)
+		GLOB.rd_installing_mineral = tile
+		SSatoms.InitAtom(tile, FALSE, list(FALSE))
+		GLOB.rd_installing_mineral = null
+		// Initialize assembles baseturfs and queues this tile's smoothing.
+		// Eager open endpoints connect both sides as their neighbours acquire air.
+		if(isopenturf(tile) && SSair.initialized)
+			CALCULATE_ADJACENT_TURFS(tile, NORMAL_TURF)
+		if(SSlighting.initialized && !tile.space_lit && !tile.lighting_object && !tile.skips_lighting_object())
+			tile.lighting_build_overlay()
+#ifdef RUSTDREAM_BENCH
+		var/start_tick = world.time
+		var/before = rustg_time_milliseconds("bench_build")
+#endif
+		check_budget()
+#ifdef RUSTDREAM_BENCH
+		if(start_tick != world.time)
+			active_ms += before - slice_start
+			slice_start = rustg_time_milliseconds("bench_build")
+#endif
+	finish_terrain_smoothing()
+#ifdef RUSTDREAM_BENCH
+	var/end = rustg_time_milliseconds("bench_build")
+	active_ms += end - slice_start
+	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_COMMIT tiles=[receipt["tiles"]] eager=[length(eager)] convert_ms=[receipt["convert_ms"]] install_ms=[receipt["ms"]] eager_wall_ms=[end-start] eager_active_ms=[active_ms]")
+#endif
+
 #undef RD_TERRAIN_ROWS
 
 #ifdef UNIT_TESTS
@@ -370,3 +441,19 @@
 		return lhs.a == rhs.a && lhs.b == rhs.b && lhs.c == rhs.c && lhs.d == rhs.d && lhs.e == rhs.e && lhs.f == rhs.f
 	return FALSE
 #endif
+
+GLOBAL_LIST_EMPTY(rd_initializing_planets)
+
+/// Smoothing reads the neighbour's converted group lists. Hold only work within
+/// one tile of an unfinished receipt and release it as soon as its last turf inits.
+/proc/rd_pending_smoothing(atom/subject)
+	var/turf/tile = get_turf(subject)
+	for(var/datum/rd_planet_plan/plan as anything in GLOB.rd_initializing_planets)
+		var/datum/map_footprint/site = plan.site
+		if(tile?.z == site.z_value && tile.x >= site.low_x - 1 && tile.x <= site.high_x + 1 && tile.y >= site.low_y - 1 && tile.y <= site.high_y + 1)
+			return plan
+
+/datum/rd_planet_plan/proc/finish_terrain_smoothing()
+	GLOB.rd_initializing_planets -= src
+	if(SSicon_smooth.deferred_by_source[src])
+		SSicon_smooth.free_deferred(src)

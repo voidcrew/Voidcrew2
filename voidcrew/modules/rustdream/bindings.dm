@@ -8,7 +8,7 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 	var/ready = FALSE
 
 /datum/controller/subsystem/rd_planet_tiles/Initialize()
-	if(!rd_has("level") || !rd_has("vars") || !rd_has("planet", 2) || !rd_has("job"))
+	if(!rd_has("level", 2) || !rd_has("vars") || !rd_has("planet", 2) || !rd_has("job"))
 		return SS_INIT_SUCCESS
 	try
 		RD_CALL("rd_var_bind")(list( \
@@ -29,4 +29,4 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 	return SS_INIT_SUCCESS
 
 /proc/rd_can_commit_planet()
-	return SSrd_planet_tiles?.ready && rd_has("level") && rd_has("vars")
+	return SSrd_planet_tiles?.ready && rd_has("level", 2) && rd_has("vars")

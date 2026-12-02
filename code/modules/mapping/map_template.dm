@@ -220,6 +220,10 @@
 	require_area_resort()
 
 	//initialize things that are normally initialized after map load
+	// VOIDCREW EDIT ADDITION START - limit planet post-processing to stamped cells.
+	if(rd_budget?.committed_areas)
+		rd_budget.record_ruin_bounds(bounds)
+	// VOIDCREW EDIT ADDITION END
 	initTemplateBounds(bounds, rd_budget) // VOIDCREW EDIT: planet ruin eager phase.
 
 	if(has_ceiling)
