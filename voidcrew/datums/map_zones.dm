@@ -23,6 +23,10 @@
 	var/list/slots = list()
 	/// How many slots this zone's class deals. 0 while the zone is free.
 	var/slot_capacity = 0
+	/// Permanent number of consecutive z-levels owned by this zone (1 for single-level
+	/// zones, PLANET_STACK_DEPTH for stacked planets). Never reset when the zone empties
+	/// because z-level vertical linkages (ZTRAIT_UP/ZTRAIT_DOWN) are permanent.
+	var/stack_depth = 1
 
 /datum/map_zone/New(passed_name)
 	if(!isnull(passed_name))
@@ -47,9 +51,7 @@
 // has to land before the caller's first yield or the next caller of find_free_slot() is
 // handed the same slot (see the comments in spawn_dynamic_encounter()).
 //
-// Slots are keyed to z_levels[1]. Every voidcrew map zone is single-z by design (planets
-// dropped their cave level; encounters never had one), and a multi-z zone would need the
-// register moved onto /datum/space_level.
+// A stack slot owns the same rectangle on each level, with the surface footprint in the register.
 
 /// How many slots are currently claimed.
 /datum/map_zone/proc/used_slot_count()
@@ -86,7 +88,9 @@
 /datum/map_zone/var/rd_minting = FALSE
 /datum/map_zone/var/rd_clearing_last_slot = FALSE
 
-/datum/map_zone/proc/has_free_slot(wanted_class)
+/datum/map_zone/proc/has_free_slot(wanted_class, wanted_depth = 1)
+	if(stack_depth != wanted_depth)
+		return FALSE
 	if(rd_clearing_last_slot || cordon_is_breached())
 		return FALSE
 	if(!used_slot_count())
@@ -104,6 +108,8 @@
  * add_space_level().
  */
 /datum/map_zone/proc/claim_slot(new_tenant_class = MAP_TENANT_CLASS_FLAT, atom/new_owner)
+	if(stack_depth != 1)
+		return null
 	// Belt to has_free_slot()'s braces - find_free_slot() and claim_free_slot() are separate
 	// calls and the band can be reported breached between them.
 	if(rd_clearing_last_slot || cordon_is_breached())
@@ -125,6 +131,34 @@
 		footprint.attach_level(z_levels[1])
 	return footprint
 
+/**
+ * Claims one multi-level stack slot on this zone (same footprint rectangle across all
+ * `expected_depth` consecutive z-levels). Returns the stack root footprint (depth 1 /
+ * surface), with sibling footprints attached to every level when the zone already owns
+ * its stack, or attached by add_space_level_stack() once the stack is minted.
+ */
+/datum/map_zone/proc/claim_stack_slot(new_tenant_class = MAP_TENANT_CLASS_PLANET_STACK, atom/new_owner, expected_depth = PLANET_STACK_DEPTH)
+	if(stack_depth != expected_depth || expected_depth < 2)
+		return null
+	if(rd_clearing_last_slot || cordon_is_breached())
+		return null
+	if(!used_slot_count())
+		set_tenant_class(new_tenant_class)
+	else if(tenant_class != new_tenant_class)
+		return null
+
+	var/index = first_free_slot_index()
+	if(!index)
+		return null
+
+	var/datum/map_footprint/footprint = new(src, tenant_class, index, new_owner)
+	footprint.init_stack(stack_depth)
+	slots[index] = footprint
+	taken = TRUE
+	if(length(z_levels) >= stack_depth)
+		footprint.attach_stack_levels(z_levels)
+	return footprint
+
 /// Resets the register to a fresh lattice of `new_tenant_class`. Only ever called on a
 /// zone with no tenants - re-dealing an occupied zone would orphan its footprints.
 /datum/map_zone/proc/set_tenant_class(new_tenant_class)
@@ -141,11 +175,12 @@
  */
 /datum/map_zone/proc/release_slot(datum/map_footprint/footprint)
 	. = FALSE
-	if(footprint)
-		var/index = footprint.slot_index
-		if(index >= 1 && index <= length(slots) && slots[index] == footprint)
+	var/datum/map_footprint/root = footprint?.get_stack_root()
+	if(root)
+		var/index = root.slot_index
+		if(index >= 1 && index <= length(slots) && slots[index] == root)
 			slots[index] = null
-			qdel(footprint)
+			qdel(root)
 			. = TRUE
 		// else: not ours - a double release, or a footprint from a zone already re-dealt.
 		// Fall through to the empty check anyway; it is idempotent.
@@ -161,12 +196,13 @@
 /// Whether `footprint` is the only tenant left in this zone - i.e. releasing it hands the
 /// whole level back, so teardown may sweep the cordon too.
 /datum/map_zone/proc/is_last_occupant(datum/map_footprint/footprint)
-	if(!footprint)
+	var/datum/map_footprint/root = footprint?.get_stack_root()
+	if(!root)
 		return TRUE
 	if(used_slot_count() > 1)
 		return FALSE
-	var/index = footprint.slot_index
-	return index >= 1 && index <= length(slots) && slots[index] == footprint
+	var/index = root.slot_index
+	return index >= 1 && index <= length(slots) && slots[index] == root
 
 /**
  * Every slot rectangle on this zone's lattice, occupied or not, as list(lx, ly, hx, hy).
@@ -196,20 +232,23 @@
  *   which is what a zone that predates the slot register wants.
  */
 /datum/map_zone/proc/clear_reservation(throttled = TRUE, datum/map_footprint/footprint = null)
-	var/whole_level = is_last_occupant(footprint)
+	var/datum/map_footprint/root = footprint?.get_stack_root()
+	var/whole_level = is_last_occupant(root)
 	rd_clearing_last_slot = whole_level
 	// Teardowns hold the worldgen queue for as long as they run and had no probe of their
 	// own, so the only trace they left was other jobs' queue waits - which is a poor way to
 	// find out that the biggest job in the system is a teardown.
 	var/datum/worldgen_probe/probe = worldgen_begin("teardown", "[name] ([whole_level ? "whole level" : "slot"])")
-	for(var/datum/space_level/zlevel as anything in z_levels)
+	var/datum/rd_planet_plan/budget = istype(throttled, /datum/rd_planet_plan) ? throttled : null
+	for(var/depth in 1 to length(z_levels))
+		var/datum/space_level/zlevel = z_levels[depth]
+		var/datum/map_footprint/layer_footprint = root ? root.footprint_for_depth(depth) : null
 		// Weather is one climate per z. Only the last tenant out may tear it down.
 		if(whole_level)
 			SSweather.set_z_level_weather_trait(zlevel, null)
-		var/datum/rd_planet_plan/budget = throttled
-		if(istype(budget) && budget.use_level_commit && footprint && zlevel.rd_release_planet(footprint, whole_level, budget))
+		if(budget?.use_level_commit && layer_footprint && zlevel.rd_release_planet(layer_footprint, whole_level, budget))
 			continue
-		zlevel.clear_reservation(throttled, footprint, whole_level)
+		zlevel.clear_reservation(throttled, layer_footprint, whole_level)
 		// The wipe above ends every turf as an INITIALIZED /turf/open/space:
 		// empty(RESERVED_TURF_TYPE) is a full ChangeTurf, and on a live encounter level
 		// each replacement comes back STARLIT - one /datum/light_source and four corners
@@ -222,19 +261,22 @@
 		// touched. Measured: the churn soak's post-teardown light_sources sat at ~14k per
 		// recycled level without this, and ghost run 8 accumulated +330k lighting datums
 		// (+130 MB/h) from exactly this state across its pinned sites.
-		zlevel.clear_to_uninitialized_space(footprint, whole_level, istype(throttled, /datum/rd_planet_plan) ? throttled : null)
+		zlevel.clear_to_uninitialized_space(layer_footprint, whole_level, budget)
 	rd_clearing_last_slot = FALSE
 	worldgen_end(probe)
 
 /// Clears contents and resets turfs to uninitialized space (for empty space cleanup).
 /// Same per-slot contract as clear_reservation() above.
 /datum/map_zone/proc/clear_to_uninitialized_space(datum/map_footprint/footprint = null)
-	var/whole_level = is_last_occupant(footprint)
+	var/datum/map_footprint/root = footprint?.get_stack_root()
+	var/whole_level = is_last_occupant(root)
 	var/datum/worldgen_probe/probe = worldgen_begin("teardown-uninit", "[name] ([whole_level ? "whole level" : "slot"])")
-	for(var/datum/space_level/zlevel as anything in z_levels)
+	for(var/depth in 1 to length(z_levels))
+		var/datum/space_level/zlevel = z_levels[depth]
+		var/datum/map_footprint/layer_footprint = root ? root.footprint_for_depth(depth) : null
 		if(whole_level)
 			SSweather.set_z_level_weather_trait(zlevel, null)
-		zlevel.clear_to_uninitialized_space(footprint, whole_level)
+		zlevel.clear_to_uninitialized_space(layer_footprint, whole_level)
 	worldgen_end(probe)
 
 /datum/map_zone/proc/add_space_level(datum/space_level/level)
@@ -254,6 +296,24 @@
 		var/datum/map_footprint/footprint = slots[index]
 		if(footprint && !footprint.level)
 			footprint.attach_level(level)
+
+/// Attaches a surface-first list of consecutive /datum/space_level datums to a stacked zone
+/// and binds any slots claimed before the stack finished minting.
+/datum/map_zone/proc/add_space_level_stack(list/datum/space_level/levels)
+	if(length(levels) != stack_depth)
+		return FALSE
+	for(var/datum/space_level/level as anything in levels)
+		z_levels += level
+		level.map_zone = src
+		level.low_x = 1
+		level.low_y = 1
+		level.high_x = world.maxx
+		level.high_y = world.maxy
+	for(var/index in 1 to slot_capacity)
+		var/datum/map_footprint/footprint = slots[index]
+		if(footprint && !footprint.level)
+			footprint.attach_stack_levels(z_levels)
+	return TRUE
 
 /datum/map_zone/proc/get_mind_mobs()
 	. = list()
@@ -1140,12 +1200,15 @@
 	if(!footprint || isnull(footprint.low_x) || !footprint.z_value)
 		return FALSE
 
-	for(var/mob/player in SSmobs.clients_by_zlevel[footprint.z_value])
-		var/turf/player_turf = get_turf(player)
-		if(!player_turf)
+	for(var/datum/map_footprint/layer as anything in footprint.get_stack_footprints())
+		if(!layer?.z_value || layer.z_value > length(SSmobs.clients_by_zlevel))
 			continue
-		if(footprint.contains_turf(player_turf))
-			return TRUE
+		for(var/mob/player in SSmobs.clients_by_zlevel[layer.z_value])
+			var/turf/player_turf = get_turf(player)
+			if(!player_turf)
+				continue
+			if(layer.contains_turf(player_turf))
+				return TRUE
 
 	return FALSE
 
@@ -1323,7 +1386,7 @@
 	var/list/obj/docking_port/candidates = SSshuttle.mobile_docking_ports + SSshuttle.stationary_docking_ports
 	var/reaped = 0
 	for(var/obj/docking_port/port as anything in candidates)
-		if(QDELETED(port) || port.z != footprint.z_value)
+		if(QDELETED(port))
 			continue
 		if(!footprint.contains_coords(port.x, port.y, port.z))
 			continue

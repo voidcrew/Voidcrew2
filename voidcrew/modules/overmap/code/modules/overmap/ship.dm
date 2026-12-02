@@ -1764,7 +1764,7 @@
 		min_y = site_footprint.low_y
 		max_x = site_footprint.high_x
 		max_y = site_footprint.high_y
-		site_z_values = list(site_footprint.z_value)
+		site_z_values = site_footprint.get_stack_z_values()
 		bounded = TRUE
 	else if(istype(site, /obj/structure/overmap/planet))
 		// A site with a map zone but no footprint: allocated outside the slot register, so

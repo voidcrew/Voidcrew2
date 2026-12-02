@@ -215,6 +215,11 @@
 		// Detach a ready worker plan before the slot is claimed. A declined job
 		// still follows the original queued build.
 		rd_build = rd_acquire_plan()
+		if(!rd_build && get_planet_levels() > 1)
+			loading = FALSE
+			worldgen_end(load_probe, "no-stack-plan")
+			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
+			return "The deep survey is unavailable."
 		// Terrain generation is the heaviest job there is - see worldgen_queue.dm.
 		if(!rd_build && !SSovermap.worldgen_claim(src, "planet build ([display_name || name])", user, queue_timeout, waiting_ship))
 			loading = FALSE
@@ -366,10 +371,7 @@
  * carries the same content as one that had been sitting in memory since roundstart. It
  * just costs nothing until someone actually comes looking.
  *
- * Deliberately a SINGLE z-level. Planets used to build a surface + underground cave pair
- * with linked entrances, which doubled generation time and made the load stall long
- * enough to be felt server-wide. Rock and ore still appear on the surface as cave
- * pockets, which is where the mining content lives now.
+ * Ordinary planets generate one level. A stacked recipe claims the same slot on each depth.
  *
  * parent_probe - the enclosing load_level() worldgen probe; stage timings are logged
  * as its children so a laggy build shows which stage burned the time.
@@ -420,7 +422,11 @@
 	// ZTRAIT_BASETURF - one value per z, and the ground every dug-up turf falls back to - and
 	// that is now carried on the footprint below and resolved per turf by
 	// footprint_baseturf_for_turf(). Capacity 4 (map_slot_capacity_for_class).
-	footprint = SSovermap.claim_free_slot(MAP_TENANT_CLASS_PLANET, src, zone_name = "Planet")
+	var/stacked = rd_build?.stack_levels > 1
+	if(stacked)
+		footprint = SSovermap.claim_free_stack(rd_build.stack_levels, MAP_TENANT_CLASS_PLANET_STACK, src)
+	else
+		footprint = SSovermap.claim_free_slot(MAP_TENANT_CLASS_PLANET, src, zone_name = "Planet")
 	if(isnull(footprint))
 		log_mapping("SSovermap: planet '[display_name || name]' could not claim a map slot - build aborted")
 		worldgen_end(build_probe, "no-slot")
@@ -432,7 +438,10 @@
 	// Stamped before a single turf of ours exists, and before anything below can sleep.
 	// Every scrape, dig, explosion and floor break inside this rectangle bottoms out here
 	// for the rest of the planet's life, whoever else is on the level.
-	footprint.baseturf = ground_baseturf
+	if(stacked)
+		footprint.set_stack_baseturf(ground_baseturf)
+	else
+		footprint.baseturf = ground_baseturf
 	var/datum/map_zone/zone = footprint.zone
 	mapzone = zone
 	// Whether WE are the tenant that publishes this level's traits, decided here rather than
@@ -449,6 +458,12 @@
 	if(length(zone.z_levels))
 		// A recycled zone, still carrying the previous occupant's traits
 		surface_level = zone.z_levels[1]
+	else if(stacked)
+		zone.rd_minting = TRUE
+		var/list/minted = SSmapping.add_new_zlevel_stack(list("Planet surface", "Planet caverns", "Planet deep caverns"), surface_traits, rd_build.stack_levels, mint_reason = "stacked planet '[name]'")
+		zone.rd_minting = FALSE
+		if(zone.add_space_level_stack(minted))
+			surface_level = zone.z_levels[1]
 	else if(SSmapping.at_z_level_ceiling())
 		// claim_free_slot() refuses to mint a zone at the ceiling, but a zone dealt from the
 		// recycled pool can still turn out to have no level yet. Hand the slot straight back
@@ -486,7 +501,13 @@
 	// top of its neighbour. min() against the slot for the same reason: a planet datum
 	// asking for more than MAP_SLOT_SIDE must be clamped down, never grown into the gutter.
 	// A whole-level tenant (a SOLO or roundstart planet) still centres, exactly as before.
-	if(footprint.is_whole_level())
+	if(stacked)
+		var/list/underground_traits = surface_traits.Copy()
+		underground_traits -= ruin_trait
+		for(var/depth in 2 to rd_build.stack_levels)
+			apply_planet_level_traits(zone.z_levels[depth], underground_traits, null, level_first_tenant, underground = TRUE)
+		footprint.set_stack_rect(footprint.low_x, footprint.low_y, min(planet_size, footprint.get_width()), min(planet_size, footprint.get_height()))
+	else if(footprint.is_whole_level())
 		surface_level.set_bounds(planet_size, planet_size)
 	else
 		surface_level.set_bounds_at(
@@ -510,7 +531,8 @@
 		weather_site.add_owned_area(surface_area)
 	// Once per level, from the complement of the whole lattice - a second tenant arriving
 	// finds the band already painted and never repaints over live ground.
-	surface_level.place_cordon(rd_build || TRUE)
+	for(var/datum/space_level/layer as anything in zone.z_levels)
+		layer.place_cordon(rd_build || TRUE)
 
 	// Terrain first: this lays biome turfs down and tags each one with the biome it came
 	// from, which everything below reads.
@@ -582,10 +604,16 @@
 
 	stage_probe = worldgen_begin("stage", "populate", build_probe.id)
 	if(rd_build)
-		if(!rd_build.populate(src, owned_planet_areas))
+		if(!rd_build.populate(src, rd_build.stack_population_areas || owned_planet_areas))
 			worldgen_end(stage_probe, "invalid-plan")
 			worldgen_end(build_probe, "invalid-plan")
 			return FALSE
+		if(stacked)
+			if(!rd_build.place_stack_links(src))
+				worldgen_end(stage_probe, "invalid-links")
+				worldgen_end(build_probe, "invalid-links")
+				return FALSE
+			rd_stack_last_metrics = rd_build.stack_metrics()
 		rd_build.finish_lighting()
 	else
 		populate_planet_level(surface_level)
@@ -642,7 +670,7 @@
  *
  * Returns TRUE when the level is usable by this planet, FALSE only when there is no level.
  */
-/obj/structure/overmap/planet/proc/apply_planet_level_traits(datum/space_level/level, list/new_traits, weather_trait, first_tenant = null)
+/obj/structure/overmap/planet/proc/apply_planet_level_traits(datum/space_level/level, list/new_traits, weather_trait, first_tenant = null, underground = FALSE)
 	if(isnull(level))
 		return FALSE
 	// build_planet() decides this at claim time, which is the only race-free moment (see the
@@ -652,12 +680,19 @@
 		first_tenant = length(level.footprints) <= 1
 
 	if(first_tenant)
+		// WP-45: stacked z-levels keep permanent vertical links across recycles.
+		var/preserved_up = level.traits[ZTRAIT_UP]
+		var/preserved_down = level.traits[ZTRAIT_DOWN]
 		for(var/old_trait in level.traits)
 			var/list/trait_levels = SSmapping.z_trait_levels[old_trait]
 			if(trait_levels)
 				trait_levels -= level.z_value
 
 		level.traits = new_traits.Copy()
+		if(preserved_up)
+			level.traits[ZTRAIT_UP] = preserved_up
+		if(preserved_down)
+			level.traits[ZTRAIT_DOWN] = preserved_down
 
 		for(var/new_trait in level.traits)
 			var/list/trait_levels = SSmapping.z_trait_levels[new_trait]
@@ -669,6 +704,9 @@
 		// The previous occupant's site, storm and cooldown. Only the first tenant may do
 		// this: unregister_z_level() kills every site on the level, co-tenants' included.
 		SSweather.unregister_z_level(level.z_value)
+
+	if(underground)
+		return TRUE
 
 	// Red-band planets carry radiation storms on top of their own climate. Both sit in the
 	// site's weight table and SSweather picks between them by probability (see

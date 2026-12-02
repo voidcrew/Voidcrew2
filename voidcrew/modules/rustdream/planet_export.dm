@@ -103,8 +103,11 @@
 			"biomes" = biomes, "overworld" = overworld, "caves" = caves,
 		)
 	qdel(gen)
-	if(spec && version == 2 && !rd_add_stage_two(spec))
-		return null
+	if(spec && version == 2)
+		if(!rd_add_stage_two(spec))
+			return null
+		if(planet_levels > 1)
+			spec["level_specs"] = rd_level_specs()
 	return spec
 
 /datum/planet/proc/rd_type_handle(version = 1)

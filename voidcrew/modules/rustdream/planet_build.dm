@@ -217,43 +217,53 @@
 
 /// A recycled slot may have an observer or ground with live registrations.
 /// Preserve its ordinary ChangeTurf and area-change callbacks on the row path.
-/datum/rd_planet_plan/proc/can_replace_substrate()
-	var/z_level = site.z_value
-	var/w = site.get_width()
-	var/h = site.get_height()
-	var/list/touched = RD_CALL("rd_region_touched")(z_level, site.low_x, site.low_y, w, h, TRUE)
+/datum/rd_planet_plan/proc/can_replace_substrate(datum/map_footprint/layer = site)
+	var/z_level = layer.z_value
+	var/w = layer.get_width()
+	var/h = layer.get_height()
+	var/list/touched = RD_CALL("rd_region_touched")(z_level, layer.low_x, layer.low_y, w, h, TRUE)
 	for(var/turf/tile as anything in touched)
 		if((tile.flags_1 & INITIALIZED_1) || tile._listen_lookup || tile._datum_components || tile.light || tile.lighting_object)
 			return FALSE
 		check_budget()
-	return !length(RD_CALL("rd_region_contents")(z_level, site.low_x, site.low_y, w, h))
+	return !length(RD_CALL("rd_region_contents")(z_level, layer.low_x, layer.low_y, w, h))
+
+/datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas)
+	return RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
 
 /datum/rd_planet_plan/proc/install_committed_terrain()
 	var/z_level = site.z_value
 	var/list/receipt
 	try
-		receipt = RD_CALL("rd_level_commit")(job, 1, z_level, site.low_x, site.low_y, list(surface, cave))
+		receipt = commit_terrain_level(1, site, list(surface, cave))
 	catch(var/exception/error)
 		qdel(cave)
 		qdel(surface)
 		throw error
 	committed_areas = receipt["area_tiles"]
 	ruin_turfs = list()
-	for(var/area/previous as anything in receipt["previous_areas"])
-		previous.rd_refresh_turfs(z_level)
-	for(var/area/region as anything in committed_areas)
-		region.rd_refresh_turfs(z_level)
-		region.reg_in_areas_in_z()
+	publish_committed_areas(receipt, z_level)
 	if(!committed_areas[cave])
 		QDEL_NULL(cave)
 	info = RD_CALL("rd_planet_info")(job)
+	GLOB.rd_initializing_planets += src
+	initialize_committed_turfs(receipt)
+	finish_terrain_smoothing()
+
+/datum/rd_planet_plan/proc/publish_committed_areas(list/receipt, z_level)
+	for(var/area/previous as anything in receipt["previous_areas"])
+		previous.rd_refresh_turfs(z_level)
+	for(var/area/region as anything in receipt["area_tiles"])
+		region.rd_refresh_turfs(z_level)
+		region.reg_in_areas_in_z()
+
+/datum/rd_planet_plan/proc/initialize_committed_turfs(list/receipt, plane_offset = 0)
 	var/list/eager = receipt["eager_tiles"]
 #ifdef RUSTDREAM_BENCH
 	var/start = rustg_time_milliseconds("bench_build")
 	var/active_ms = 0
 	var/slice_start = start
 #endif
-	GLOB.rd_initializing_planets += src
 	for(var/turf/tile as anything in eager)
 		GLOB.rd_installing_mineral = tile
 		SSatoms.InitAtom(tile, FALSE, list(FALSE))
@@ -265,6 +275,10 @@
 		var/area/ground = tile.loc
 		if(SSlighting.initialized && !tile.space_lit && !tile.lighting_object && (ground.static_lighting || (ground.ambient_lighting && !tile.skips_lighting_object())))
 			tile.lighting_build_overlay()
+		// A native commit bypasses ChangeTurf's per-turf base light on lower planes.
+		if(plane_offset && length(ground.lighting_effects) > plane_offset)
+			tile.luminosity = 1
+			tile.add_overlay(ground.lighting_effects[plane_offset + 1])
 #ifdef RUSTDREAM_BENCH
 		var/start_tick = world.time
 		var/before = rustg_time_milliseconds("bench_build")
@@ -275,7 +289,6 @@
 			active_ms += before - slice_start
 			slice_start = rustg_time_milliseconds("bench_build")
 #endif
-	finish_terrain_smoothing()
 #ifdef RUSTDREAM_BENCH
 	var/end = rustg_time_milliseconds("bench_build")
 	active_ms += end - slice_start
@@ -464,7 +477,7 @@ GLOBAL_LIST_EMPTY(rd_initializing_planets)
 	var/turf/tile = get_turf(subject)
 	for(var/datum/rd_planet_plan/plan as anything in GLOB.rd_initializing_planets)
 		var/datum/map_footprint/site = plan.site
-		if(tile?.z == site.z_value && tile.x >= site.low_x - 1 && tile.x <= site.high_x + 1 && tile.y >= site.low_y - 1 && tile.y <= site.high_y + 1)
+		if(tile && (tile.z == site.z_value || (plan.stack_levels > 1 && site.footprint_for_z(tile.z))) && tile.x >= site.low_x - 1 && tile.x <= site.high_x + 1 && tile.y >= site.low_y - 1 && tile.y <= site.high_y + 1)
 			return plan
 
 /datum/rd_planet_plan/proc/finish_terrain_smoothing()

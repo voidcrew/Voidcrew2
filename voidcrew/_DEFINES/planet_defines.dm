@@ -87,6 +87,12 @@
  * scratchpad/mixed-biome-report.md walks one by one.
  */
 #define MAP_TENANT_CLASS_PLANET "planet"
+/// Stacked multi-level terrain planets (surface, caves, deep caves) sharing one footprint
+/// rectangle across consecutive z-levels. Packed 4 stacks per 3-z stack zone; never mixed
+/// onto a single-level zone.
+#define MAP_TENANT_CLASS_PLANET_STACK "planet_stack"
+/// Default number of consecutive z-levels claimed by a stacked terrain planet.
+#define PLANET_STACK_DEPTH 3
 
 /// Turfs of breathing room left around the reserve docks that ruins may not be placed in.
 /// Matches EVENT_FIELD_DOCK_CLEARANCE - a ship parked flush against a ruin wall is as bad

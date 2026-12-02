@@ -67,6 +67,15 @@
 	var/datum/map_zone/zone
 	/// The space level this footprint is registered on, once attached.
 	var/datum/space_level/level
+	/// For child layers (depth 2..D) of a stacked footprint, points to the surface root.
+	var/datum/map_footprint/stack_root
+	/// On a stack root (depth 1), ordered list of all layer footprints [1..stack_depth]
+	/// (surface-first). Null on single-level footprints and child layers.
+	var/list/datum/map_footprint/stack_footprints
+	/// 1-based depth index inside the stack (1 = surface, 2 = caves, 3 = deep caves).
+	var/stack_index = 1
+	/// Number of consecutive levels owned by this stack (1 for single-level footprints).
+	var/stack_depth = 1
 
 /datum/map_footprint/New(datum/map_zone/new_zone, new_tenant_class, new_slot_index = 1, atom/new_owner)
 	. = ..()
@@ -78,10 +87,104 @@
 
 /datum/map_footprint/Destroy(force)
 	detach_level()
+	if(length(stack_footprints))
+		var/list/datum/map_footprint/layers = stack_footprints.Copy()
+		stack_footprints = null
+		for(var/i in 2 to length(layers))
+			var/datum/map_footprint/child = layers[i]
+			if(child && !QDELETED(child))
+				child.stack_root = null
+				qdel(child)
+	else if(stack_root)
+		if(length(stack_root.stack_footprints))
+			stack_root.stack_footprints -= src
+		stack_root = null
 	set_owner(null)
 	planetary_faction = null
 	zone = null
 	return ..()
+
+/**
+ * Expands this footprint into a surface-first stack of `depth` linked footprints sharing
+ * one slot index and owner across consecutive z-levels. Each layer attaches to its own
+ * /datum/space_level so per-level lookups (baseturf, faction, bounds, teardown) stay O(1),
+ * while the root's contains_coords() and release_slot() span the full stack.
+ */
+/datum/map_footprint/proc/init_stack(depth = PLANET_STACK_DEPTH)
+	if(depth < 2 || stack_root || length(stack_footprints))
+		return get_stack_footprints()
+	stack_depth = depth
+	stack_index = 1
+	stack_footprints = list(src)
+	for(var/layer in 2 to depth)
+		var/datum/map_footprint/child = new(zone, tenant_class, slot_index, owner)
+		child.stack_root = src
+		child.stack_index = layer
+		child.stack_depth = depth
+		child.baseturf = baseturf
+		child.planetary_faction = planetary_faction
+		stack_footprints += child
+	return stack_footprints
+
+/// Returns the root (surface) footprint of a stack, or src for a single-level footprint.
+/datum/map_footprint/proc/get_stack_root()
+	return stack_root || src
+
+/// All layer footprints belonging to this stack (surface-first), or list(src) for single-z.
+/datum/map_footprint/proc/get_stack_footprints()
+	if(stack_root)
+		return stack_root.get_stack_footprints()
+	if(length(stack_footprints))
+		return stack_footprints
+	return list(src)
+
+/// The layer footprint at 1-based depth `depth` (1 = surface), or null if out of range.
+/datum/map_footprint/proc/footprint_for_depth(depth = 1)
+	var/datum/map_footprint/root = get_stack_root()
+	if(!length(root.stack_footprints))
+		return depth == 1 ? root : null
+	if(depth < 1 || depth > length(root.stack_footprints))
+		return null
+	return root.stack_footprints[depth]
+
+/// The layer footprint attached to `check_z`, or null if this stack does not cover `check_z`.
+/datum/map_footprint/proc/footprint_for_z(check_z)
+	if(!check_z)
+		return null
+	for(var/datum/map_footprint/layer as anything in get_stack_footprints())
+		if(layer?.z_value == check_z)
+			return layer
+	return null
+
+/// Every attached z-level belonging to this footprint (surface-first for stacks, length 1
+/// for single-level footprints). Empty if unattached.
+/datum/map_footprint/proc/get_stack_z_values()
+	. = list()
+	for(var/datum/map_footprint/layer as anything in get_stack_footprints())
+		if(layer?.z_value)
+			. += layer.z_value
+
+/// Attaches a surface-first list of /datum/space_level datums to all layers of this stack.
+/datum/map_footprint/proc/attach_stack_levels(list/datum/space_level/levels)
+	var/datum/map_footprint/root = get_stack_root()
+	var/list/datum/map_footprint/layers = root.get_stack_footprints()
+	if(length(levels) < length(layers))
+		return FALSE
+	for(var/i in 1 to length(layers))
+		var/datum/map_footprint/layer = layers[i]
+		if(!layer.attach_level(levels[i]))
+			return FALSE
+	return TRUE
+
+/// Applies the same rectangle across every layer of this stack.
+/datum/map_footprint/proc/set_stack_rect(origin_x, origin_y, width, height)
+	for(var/datum/map_footprint/layer as anything in get_stack_footprints())
+		layer.set_rect(origin_x, origin_y, width, height)
+
+/// Applies the same ground baseturf across every layer of this stack.
+/datum/map_footprint/proc/set_stack_baseturf(turf/new_baseturf)
+	for(var/datum/map_footprint/layer as anything in get_stack_footprints())
+		layer.baseturf = new_baseturf
 
 /**
  * Points this footprint at its tenant, watching for the tenant's deletion.
@@ -96,6 +199,11 @@
 	owner = new_owner
 	if(owner)
 		RegisterSignal(owner, COMSIG_QDELETING, PROC_REF(on_owner_deleted))
+	if(length(stack_footprints))
+		for(var/i in 2 to length(stack_footprints))
+			var/datum/map_footprint/child = stack_footprints[i]
+			if(child && !QDELETED(child) && child.owner != new_owner)
+				child.set_owner(new_owner)
 
 /datum/map_footprint/proc/on_owner_deleted(datum/source)
 	SIGNAL_HANDLER
@@ -156,11 +264,17 @@
  * normal rivalries. Only an actual planet build opts in.
  */
 /datum/map_footprint/proc/enable_planetary_faction()
-	if(planetary_faction)
-		return planetary_faction
-	var/static/next_planetary_faction_id = 0
-	next_planetary_faction_id++
-	planetary_faction = "planetary_[next_planetary_faction_id]"
+	if(stack_root)
+		return stack_root.enable_planetary_faction()
+	if(!planetary_faction)
+		var/static/next_planetary_faction_id = 0
+		next_planetary_faction_id++
+		planetary_faction = "planetary_[next_planetary_faction_id]"
+	if(length(stack_footprints))
+		for(var/i in 2 to length(stack_footprints))
+			var/datum/map_footprint/child = stack_footprints[i]
+			if(child)
+				child.planetary_faction = planetary_faction
 	return planetary_faction
 
 /// Adds this planet's token without replacing any identity or role factions on the mob.
@@ -194,12 +308,18 @@
 
 /// Coordinate form of contains_turf(), for callers that hold coordinates rather than a
 /// turf ref (docking-port homes, cached bounds, anything that must survive a recycle).
+/// On a stack root, matches any layer in `stack_footprints`; child layers match only their own z.
 /datum/map_footprint/proc/contains_coords(check_x, check_y, check_z)
 	if(isnull(low_x) || !z_value)
 		return FALSE
-	if(check_z != z_value)
-		return FALSE
-	return check_x >= low_x && check_x <= high_x && check_y >= low_y && check_y <= high_y
+	if(check_z == z_value)
+		return check_x >= low_x && check_x <= high_x && check_y >= low_y && check_y <= high_y
+	if(length(stack_footprints))
+		for(var/i in 2 to length(stack_footprints))
+			var/datum/map_footprint/layer = stack_footprints[i]
+			if(layer && layer.z_value == check_z && !isnull(layer.low_x))
+				return check_x >= layer.low_x && check_x <= layer.high_x && check_y >= layer.low_y && check_y <= layer.high_y
+	return FALSE
 
 /// Every turf in the footprint. Null (not an empty list) when the footprint is unattached,
 /// so a caller that forgot to check does not silently sweep nothing.
@@ -265,10 +385,13 @@
 			return TRUE
 	return FALSE
 
-/// Debug/logging form: "z12 (3,3)-(125,125)"
+/// Debug/logging form: "z12 (3,3)-(125,125)" (or "z14..12 ..." for a stack root)
 /datum/map_footprint/proc/describe()
 	if(isnull(low_x))
-		return "unattached slot [slot_index] ([tenant_class])"
+		return "unattached slot [slot_index] ([tenant_class][stack_depth > 1 ? ", depth [stack_depth]" : ""])"
+	if(length(stack_footprints) > 1)
+		var/datum/map_footprint/deepest = stack_footprints[length(stack_footprints)]
+		return "z[z_value]..[deepest?.z_value] ([low_x],[low_y])-([high_x],[high_y]) slot [slot_index] ([tenant_class], depth [stack_depth])"
 	return "z[z_value] ([low_x],[low_y])-([high_x],[high_y]) slot [slot_index] ([tenant_class])"
 
 /**
@@ -329,7 +452,7 @@
  */
 /proc/map_slot_capacity_for_class(tenant_class)
 	switch(tenant_class)
-		if(MAP_TENANT_CLASS_FLAT, MAP_TENANT_CLASS_PLANET)
+		if(MAP_TENANT_CLASS_FLAT, MAP_TENANT_CLASS_PLANET, MAP_TENANT_CLASS_PLANET_STACK)
 			return MAP_SLOT_LATTICE_CAPACITY
 	return 1
 

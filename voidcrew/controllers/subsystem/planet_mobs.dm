@@ -51,8 +51,10 @@ SUBSYSTEM_DEF(planet_mobs)
 /datum/planet_mob_tracker
 	/// Planet identifier, unique per loaded planet
 	var/name
-	/// The planet's z-level number
+	/// The planet's surface z-level number
 	var/surface_z = 0
+	/// Every z-level owned by this planet (length 1 for single-level planets, depth for stacks).
+	var/list/tracked_z_levels = list()
 	/// The planet's rectangle on that z-level, handed over by build_planet(). Null (or a
 	/// whole-level rect) means "the whole z is mine", which is what every planet was before
 	/// packing - see contains_turf().
@@ -125,14 +127,23 @@ SUBSYSTEM_DEF(planet_mobs)
 	tracker.footprint = footprint
 	tracker.zone_band = zone_band
 	tracker.mob_cap = mob_cap_for_band(zone_band)
+	var/list/z_values = list()
+	if(footprint && !QDELETED(footprint))
+		for(var/datum/map_footprint/layer as anything in footprint.get_stack_footprints())
+			if(layer?.z_value)
+				z_values |= layer.z_value
+	if(!length(z_values))
+		z_values += surface_z
+	tracker.tracked_z_levels = z_values
 	tracked_planets[planet_key] = tracker
 
-	var/z_key = "[surface_z]"
-	var/list/trackers_here = z_to_planets[z_key]
-	if(!trackers_here)
-		trackers_here = list()
-		z_to_planets[z_key] = trackers_here
-	trackers_here |= tracker
+	for(var/tracked_z in z_values)
+		var/z_key = "[tracked_z]"
+		var/list/trackers_here = z_to_planets[z_key]
+		if(!trackers_here)
+			trackers_here = list()
+			z_to_planets[z_key] = trackers_here
+		trackers_here |= tracker
 	return tracker
 
 /// Every band has the same fauna budget; profiles supply the zone's stat scaling.
@@ -153,14 +164,16 @@ SUBSYSTEM_DEF(planet_mobs)
 	// World population (voidcrew/modules/ambient_npcs): its sites go with it; the next build is a new planet
 	SSambient_npcs.forget_planet(planet_key)
 
-	// Drop ourselves out of the z's tenant list rather than deleting the key: on a packed
-	// level the other tenants are still standing on it.
-	var/z_key = "[tracker.surface_z]"
-	var/list/trackers_here = z_to_planets[z_key]
-	if(trackers_here)
-		trackers_here -= tracker
-		if(!length(trackers_here))
-			z_to_planets -= z_key
+	// Drop ourselves out of each tracked z's tenant list rather than deleting the key:
+	// on a packed level the other tenants are still standing on it.
+	var/list/z_values = length(tracker.tracked_z_levels) ? tracker.tracked_z_levels : list(tracker.surface_z)
+	for(var/tracked_z in z_values)
+		var/z_key = "[tracked_z]"
+		var/list/trackers_here = z_to_planets[z_key]
+		if(trackers_here)
+			trackers_here -= tracker
+			if(!length(trackers_here))
+				z_to_planets -= z_key
 
 	tracked_planets -= planet_key
 	qdel(tracker)
@@ -226,20 +239,23 @@ SUBSYSTEM_DEF(planet_mobs)
 /datum/controller/subsystem/planet_mobs/proc/check_players(datum/planet_mob_tracker/tracker)
 	if(!islist(SSmobs.clients_by_zlevel))
 		return FALSE
-	if(tracker.surface_z <= 0 || tracker.surface_z > length(SSmobs.clients_by_zlevel))
-		return FALSE
-	var/list/clients_here = SSmobs.clients_by_zlevel[tracker.surface_z]
-	if(!length(clients_here))
-		return FALSE
-	if(!tracker.is_footprint_scoped())
-		return TRUE
-	for(var/mob/player as anything in clients_here)
-		if(QDELETED(player))
+	var/list/z_values = length(tracker.tracked_z_levels) ? tracker.tracked_z_levels : list(tracker.surface_z)
+	var/footprint_scoped = tracker.is_footprint_scoped()
+	for(var/tracked_z in z_values)
+		if(tracked_z <= 0 || tracked_z > length(SSmobs.clients_by_zlevel))
 			continue
-		// get_turf() rather than the mob's own z: a player inside a locker, a mech or a
-		// bodybag reads z 0 off the mob itself.
-		if(tracker.contains_turf(get_turf(player)))
+		var/list/clients_here = SSmobs.clients_by_zlevel[tracked_z]
+		if(!length(clients_here))
+			continue
+		if(!footprint_scoped)
 			return TRUE
+		for(var/mob/player as anything in clients_here)
+			if(QDELETED(player))
+				continue
+			// get_turf() rather than the mob's own z: a player inside a locker, a mech or a
+			// bodybag reads z 0 off the mob itself.
+			if(tracker.contains_turf(get_turf(player)))
+				return TRUE
 	return FALSE
 
 /// Populates the planet from its pre-indexed spawn turfs.
@@ -329,7 +345,7 @@ SUBSYSTEM_DEF(planet_mobs)
 		if(candidate.density || istype(get_area(candidate), /area/shuttle))
 			continue
 
-		if(length(keepout) && turf_in_keepout_rects(candidate, keepout))
+		if(candidate.z == tracker.surface_z && length(keepout) && turf_in_keepout_rects(candidate, keepout))
 			continue
 
 		// The mob the terrain pass rolled for this turf, zone upgrade and all. Only
@@ -397,8 +413,10 @@ SUBSYSTEM_DEF(planet_mobs)
 	// after our own crew leaves - while the neighbour's crew is standing there. The
 	// footprint test is what confines it to our own ground.
 	var/footprint_scoped = tracker.is_footprint_scoped()
+	var/list/z_values = length(tracker.tracked_z_levels) ? tracker.tracked_z_levels : list(tracker.surface_z)
+	var/multi_z = length(z_values) > 1
 	for(var/mob/living/candidate in GLOB.mob_living_list.Copy())
-		if(candidate.z != tracker.surface_z)
+		if(multi_z ? !(candidate.z in z_values) : (candidate.z != tracker.surface_z))
 			continue
 		if(footprint_scoped && !tracker.contains_turf(get_turf(candidate)))
 			continue
@@ -464,10 +482,12 @@ SUBSYSTEM_DEF(planet_mobs)
 /datum/controller/subsystem/planet_mobs/proc/count_planet_mobs(datum/planet_mob_tracker/tracker)
 	var/count = 0
 	var/footprint_scoped = tracker.is_footprint_scoped()
+	var/list/z_values = length(tracker.tracked_z_levels) ? tracker.tracked_z_levels : list(tracker.surface_z)
+	var/multi_z = length(z_values) > 1
 	for(var/mob/living/candidate as anything in GLOB.mob_living_list)
 		if(QDELETED(candidate))
 			continue
-		if(candidate.z != tracker.surface_z)
+		if(multi_z ? !(candidate.z in z_values) : (candidate.z != tracker.surface_z))
 			continue
 		if(footprint_scoped && !tracker.contains_turf(get_turf(candidate)))
 			continue
