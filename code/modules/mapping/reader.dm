@@ -108,6 +108,7 @@
 
 	/// If we are currently loading this map
 	var/loading = FALSE
+	var/datum/rd_planet_plan/rd_budget // VOIDCREW EDIT: budget only the current live planet ruin load.
 
 	#ifdef TESTING
 	var/turfsSkipped = 0
@@ -308,17 +309,19 @@
 /datum/parsed_map/proc/load(x_offset = 0, y_offset = 0, z_offset = 0, crop_map = FALSE, no_changeturf = FALSE, x_lower = -INFINITY, x_upper = INFINITY, y_lower = -INFINITY, y_upper = INFINITY, z_lower = -INFINITY, z_upper = INFINITY, place_on_top = FALSE, new_z = FALSE)
 	//How I wish for RAII
 	Master.StartLoadingMap()
+	rd_budget = rd_template_budget(locate(x_offset, y_offset, z_offset)) // VOIDCREW EDIT: assigned after the loader lock.
 	. = _load_impl(x_offset, y_offset, z_offset, crop_map, no_changeturf, x_lower, x_upper, y_lower, y_upper, z_lower, z_upper, place_on_top, new_z)
+	rd_budget = null // VOIDCREW EDIT: a cached parsed map may outlive its planet.
 	Master.StopLoadingMap()
 
 #define MAPLOADING_CHECK_TICK \
-	if(TICK_CHECK) { \
+	if(TICK_CHECK || rd_budget?.budget_due()) { \
 		if(loading) { \
 			SSatoms.map_loader_stop(REF(src)); \
-			stoplag(); \
+			if(rd_budget) { sleep(world.tick_lag); } else { stoplag(); } \
 			SSatoms.map_loader_begin(REF(src)); \
 		} else { \
-			stoplag(); \
+			if(rd_budget) { sleep(world.tick_lag); } else { stoplag(); } \
 		} \
 	}
 
@@ -355,6 +358,7 @@
 		)
 		for(var/turf/T as anything in turfs)
 			//we do this after we load everything in. if we don't, we'll have weird atmos bugs regarding atmos adjacent turfs
+			rd_budget?.check_budget(in_loader = TRUE) // VOIDCREW EDIT: Master owns the map-load lock here.
 			T.AfterChange(CHANGETURF_IGNORE_AIR)
 
 	if(expanded_x || expanded_y)

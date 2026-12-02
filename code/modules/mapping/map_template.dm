@@ -49,7 +49,7 @@
 			cached_map = parsed
 	return bounds
 
-/datum/map_template/proc/initTemplateBounds(list/bounds)
+/datum/map_template/proc/initTemplateBounds(list/bounds, datum/rd_planet_plan/rd_budget) // VOIDCREW EDIT: slice live planet ruins.
 	if (!bounds) //something went wrong
 		stack_trace("[name] template failed to initialize correctly!")
 		return
@@ -65,6 +65,7 @@
 		bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ]
 	)
 	for(var/turf/current_turf as anything in turfs)
+		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
 		var/area/current_turfs_area = current_turf.loc
 		areas |= current_turfs_area
 		if(!SSatoms.initialized)
@@ -89,9 +90,10 @@
 	if(!SSatoms.initialized)
 		return
 
-	SSatoms.InitializeAtoms(areas + turfs + movables, returns_created_atoms ? created_atoms : null)
+	SSatoms.InitializeAtoms(areas + turfs + movables, returns_created_atoms ? created_atoms : null, rd_budget) // VOIDCREW EDIT: planet ruin eager phase.
 
 	for(var/turf/unlit as anything in turfs)
+		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
 		if(unlit.space_lit)
 			continue
 		var/area/loc_area = unlit.loc
@@ -107,7 +109,7 @@
 
 	// NOTE, now that Initialize and LateInitialize run correctly, do we really
 	// need these two below?
-	SSmachines.setup_template_powernets(cables)
+	SSmachines.setup_template_powernets(cables, rd_budget) // VOIDCREW EDIT: planet ruin eager phase.
 	SSair.setup_template_machinery(atmos_machines)
 
 	//calculate all turfs inside the border
@@ -116,6 +118,7 @@
 		bounds[MAP_MAXX]+1, bounds[MAP_MAXY]+1, bounds[MAP_MAXZ]
 	)
 	for(var/turf/affected_turf as anything in template_and_bordering_turfs)
+		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
 		affected_turf.air_update_turf(TRUE, TRUE)
 		affected_turf.levelupdate()
 
@@ -162,9 +165,11 @@
 	var/datum/worldgen_probe/probe = worldgen_begin("template", "[name] [width]x[height] @ [T.x],[T.y],[T.z]")
 
 	// Cache for sonic speed
+	var/datum/rd_planet_plan/rd_budget = rd_template_budget(T) // VOIDCREW EDIT: planet ruin eager phase.
 	var/list/to_rebuild = SSair.adjacent_rebuild
 	// iterate over turfs in the border and clear them from active atmos processing
 	for(var/turf/border_turf as anything in CORNER_BLOCK_OFFSET(T, width + 2, height + 2, -1, -1))
+		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
 		SSair.remove_from_active(border_turf)
 		to_rebuild -= border_turf
 		for(var/turf/sub_turf as anything in border_turf.atmos_adjacent_turfs)
@@ -202,7 +207,7 @@
 	require_area_resort()
 
 	//initialize things that are normally initialized after map load
-	initTemplateBounds(bounds)
+	initTemplateBounds(bounds, rd_budget) // VOIDCREW EDIT: planet ruin eager phase.
 
 	if(has_ceiling)
 		var/affected_turfs = get_affected_turfs(T, FALSE)

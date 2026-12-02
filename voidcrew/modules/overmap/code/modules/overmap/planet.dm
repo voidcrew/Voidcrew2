@@ -212,8 +212,11 @@
 	var/datum/worldgen_probe/load_probe = worldgen_begin("planet-load", "[display_name || name]")
 
 	if(is_terrain_planet())
+		// Detach a ready worker plan before the slot is claimed. A declined job
+		// still follows the original queued build.
+		rd_build = rd_acquire_plan()
 		// Terrain generation is the heaviest job there is - see worldgen_queue.dm.
-		if(!SSovermap.worldgen_claim(src, "planet build ([display_name || name])", user, queue_timeout, waiting_ship))
+		if(!rd_build && !SSovermap.worldgen_claim(src, "planet build ([display_name || name])", user, queue_timeout, waiting_ship))
 			loading = FALSE
 			worldgen_end(load_probe, "queue-timeout")
 			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
@@ -229,6 +232,15 @@
 			to_chat(user, span_notice(survey_message))
 		var/build_ticket = SSovermap.worldgen_active_ticket
 		var/build_result = build_planet(load_probe)
+		if(rd_build)
+			if(!build_result && footprint)
+				if(planet_key)
+					SSplanet_mobs.unregister_planet(planet_key)
+					planet_key = null
+				remove_docks()
+				remove_mapzone()
+			rd_built = build_result == TRUE
+			QDEL_NULL(rd_build)
 		if(build_result == PLANET_BUILD_CANCELLED)
 			// The watchdog already notified waiters if it took this claim away.
 			// A new job, even for this same planet, owns its own flags and signals.
@@ -243,7 +255,8 @@
 			// slot has already been handed back, so nothing here is holding memory - but a
 			// silent success would leave `loaded` set on a planet with no interior and
 			// every later Dock press would bounce off it.
-			SSovermap.worldgen_release(src)
+			if(SSovermap.worldgen_owner == src)
+				SSovermap.worldgen_release(src)
 			loading = FALSE
 			worldgen_end(load_probe, "no-interior")
 			site_load_refused_for_capacity(waiting_ship)
@@ -261,14 +274,15 @@
 		// Deliberately inside the worldgen claim. Releasing first would let the next
 		// build start pouring its own light sources onto the same level, and this wait
 		// would never see the bottom of it.
+		if(!rd_built)
 #ifdef RUSTDREAM_BENCH
-		SSrustdream_bench?.on_lighting_settle_begin()
-		var/bench_settle_ok = SSovermap.wait_for_lighting_settle(cap = 90 SECONDS, wait_footprint = footprint)
-		SSrustdream_bench?.on_lighting_settle_end(bench_settle_ok)
+			SSrustdream_bench?.on_lighting_settle_begin()
+			var/bench_settle_ok = SSovermap.wait_for_lighting_settle(cap = 90 SECONDS, wait_footprint = footprint)
+			SSrustdream_bench?.on_lighting_settle_end(bench_settle_ok)
 #else
-		SSovermap.wait_for_lighting_settle(cap = 90 SECONDS, wait_footprint = footprint)
+			SSovermap.wait_for_lighting_settle(cap = 90 SECONDS, wait_footprint = footprint)
 #endif
-		SSovermap.worldgen_release(src)
+			SSovermap.worldgen_release(src)
 	else
 		// Flat encounters split in two. Empty space, crashed ships and weak signals are
 		// stood up for routine ship-to-ship and cargo docking, and may never wait behind
@@ -407,7 +421,7 @@
 		log_mapping("SSovermap: planet '[display_name || name]' could not claim a map slot - build aborted")
 		worldgen_end(build_probe, "no-slot")
 		return FALSE
-	var/datum/planet_river_build/river_build = new(footprint)
+	var/datum/planet_river_build/river_build = rd_build ? null : new /datum/planet_river_build(footprint)
 	// A unique native alliance per footprint. Enabled before any turf population or ruin
 	// load so every living mob created on this surface can inherit it in Initialize().
 	footprint.enable_planetary_faction()
@@ -426,6 +440,8 @@
 	// carrying the PREVIOUS occupant's traits - including no ZTRAIT_MINING.
 	var/level_first_tenant = zone.used_slot_count() <= 1
 
+	while(zone.rd_minting)
+		sleep(world.tick_lag)
 	if(length(zone.z_levels))
 		// A recycled zone, still carrying the previous occupant's traits
 		surface_level = zone.z_levels[1]
@@ -441,8 +457,10 @@
 		worldgen_end(build_probe, "z-ceiling")
 		return FALSE
 	else
+		zone.rd_minting = TRUE
 		surface_level = SSmapping.add_new_zlevel("Planet surface", surface_traits, mint_reason = "planet '[display_name || name]' claimed [footprint.describe()] of a fresh zone - [SSovermap.describe_zone_occupancy(zone)]")
 		zone.add_space_level(surface_level)
+		zone.rd_minting = FALSE
 	footprint.attach_level(surface_level)
 
 	if(!apply_planet_level_traits(surface_level, surface_traits, weather_trait, level_first_tenant))
@@ -474,7 +492,11 @@
 			min(planet_size, footprint.get_height()),
 			footprint,
 		)
-	var/area/surface_area = surface_level.fill_in(area_override = surface_area_type, footprint = footprint)
+	var/area/overmap_encounter/planetoid/surface_area
+	if(rd_build?.info?["terrain"])
+		surface_area = new surface_area_type
+	else
+		surface_area = surface_level.fill_in(area_override = surface_area_type, throttled = rd_build || TRUE, footprint = footprint)
 	// Scope the weather site to our surface the moment that surface exists, rather than
 	// waiting for the full owned-areas list further down. Until this line the site owns
 	// nothing, and an area-scoped site that owns nothing is held out of the scheduler
@@ -484,12 +506,22 @@
 		weather_site.add_owned_area(surface_area)
 	// Once per level, from the complement of the whole lattice - a second tenant arriving
 	// finds the band already painted and never repaints over live ground.
-	surface_level.place_cordon()
+	surface_level.place_cordon(rd_build || TRUE)
 
 	// Terrain first: this lays biome turfs down and tags each one with the biome it came
 	// from, which everything below reads.
 	var/datum/worldgen_probe/stage_probe = worldgen_begin("stage", "terrain", build_probe.id)
-	surface_area?.RunTerrainGeneration()
+	if(rd_build)
+		try
+			rd_build.install(surface_area, footprint)
+		catch(var/exception/error)
+			GLOB.rd_installing_mineral = null
+			log_mapping("Planet [name] terrain install aborted: [error]")
+			worldgen_end(stage_probe, "failed")
+			worldgen_end(build_probe, "failed")
+			return FALSE
+	else
+		surface_area?.RunTerrainGeneration()
 	worldgen_end(stage_probe)
 
 	// Reserve the landing strip before ANYTHING is placed on the ground. Both readers of the
@@ -518,22 +550,44 @@
 		weather_site.set_owned_areas(storm_areas)
 
 	stage_probe = worldgen_begin("stage", "ruins", build_probe.id)
-	seed_planet_ruins(surface_level, planet_type, surface_area_type, owned_planet_areas)
+	if(rd_build)
+		// The v2 ruin planner is empty on this engine. Keep template selection
+		// and stamping inside the shared map loader's existing exclusion.
+		if(!SSovermap.worldgen_claim(src, "planet ruins ([name])"))
+			worldgen_end(stage_probe, "queue-timeout")
+			worldgen_end(build_probe, "queue-timeout")
+			return FALSE
+		if(rd_build.info["ruins"])
+			planet_ruin_area_instancing_begin(surface_level.z_value)
+			var/placed = rd_build.stamp_ruins(src, owned_planet_areas)
+			planet_ruin_area_instancing_end(surface_level.z_value)
+			if(!placed)
+				SSovermap.worldgen_release(src)
+				return FALSE
+		else
+			seed_planet_ruins(surface_level, planet_type, surface_area_type, owned_planet_areas)
+		SSovermap.worldgen_release(src)
+	else
+		seed_planet_ruins(surface_level, planet_type, surface_area_type, owned_planet_areas)
 	worldgen_end(stage_probe)
 	generate_ruin_terrain(surface_level)
 	light_ruin_terrain(surface_level, surface_area)
 
 	stage_probe = worldgen_begin("stage", "rivers", build_probe.id)
-	if(!river_build.cancelled())
+	if(!rd_build && !river_build.cancelled())
 		spawn_planet_rivers_for(surface_level, planet_type, surface_area_type, build = river_build)
-	if(river_build.cancelled())
+	if(!rd_build && river_build.cancelled())
 		worldgen_end(stage_probe, "cancelled")
 		worldgen_end(build_probe, "cancelled")
 		return PLANET_BUILD_CANCELLED
 	worldgen_end(stage_probe)
 
 	stage_probe = worldgen_begin("stage", "populate", build_probe.id)
-	populate_planet_level(surface_level)
+	if(rd_build)
+		rd_build.populate(src, owned_planet_areas)
+		rd_build.finish_lighting()
+	else
+		populate_planet_level(surface_level)
 	worldgen_end(stage_probe)
 
 	// Mapped ruin mobs normally inherited during Initialize(). This post-load pass also
@@ -762,7 +816,10 @@
 		return
 	for(var/turf/reserved as anything in block(strip_bottom_left, strip_top_right))
 		reserved.turf_flags |= NO_RUINS
-		CHECK_TICK
+		if(rd_build)
+			rd_build.check_budget()
+		else
+			CHECK_TICK
 
 /**
  * The rectangle every terrain pass on this planet has to stay inside, as the inclusive
@@ -797,14 +854,16 @@
 		return found_areas
 	var/list/seen_areas = list()
 	for(var/turf/tile as anything in block_turfs)
+		if(rd_build)
+			rd_build.check_budget()
 		var/area/tile_area = tile.loc
 		if(isnull(tile_area) || seen_areas[tile_area])
 			continue
 		seen_areas[tile_area] = TRUE
 		if(istype(tile_area, /area/overmap_encounter/planetoid))
 			found_areas[tile_area] = TRUE
-		// Throttled yield, not CHECK_TICK - see worldgen_yield() in worldgen_queue.dm
-		SSovermap.worldgen_yield()
+		if(!rd_build)
+			SSovermap.worldgen_yield()
 	return found_areas
 
 // ---- Per-load ruin areas on planets --------------------------------------------------
@@ -946,6 +1005,8 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	/// areas already ruled out, so the type tests run once per area rather than per turf
 	var/list/rejected_areas = list()
 	for(var/turf/tile as anything in block_turfs)
+		if(rd_build)
+			rd_build.check_budget()
 		var/area/tile_area = tile.loc
 		if(isnull(tile_area) || rejected_areas[tile_area])
 			continue
@@ -955,8 +1016,8 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 				continue
 			ruin_area_turfs[tile_area] = list()
 		ruin_area_turfs[tile_area] += tile
-		// Throttled yield, not CHECK_TICK - see worldgen_yield() in worldgen_queue.dm
-		SSovermap.worldgen_yield()
+		if(!rd_build)
+			SSovermap.worldgen_yield()
 	for(var/area/ruin_area as anything in ruin_area_turfs)
 		generate_one_ruin_area(ruin_area, ruin_area_turfs[ruin_area])
 		CHECK_TICK
@@ -984,8 +1045,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		return 0
 	var/filled = 0
 	for(var/turf/tile as anything in block_turfs)
-		// Throttled yield, not CHECK_TICK - see worldgen_yield() in worldgen_queue.dm
-		SSovermap.worldgen_yield()
+		SSovermap.worldgen_yield(rd_build || TRUE)
 		// Turf refs are locational, so entries the generators above replaced read as
 		// whatever now stands at those coordinates rather than as the old datum.
 		if(!istype(tile, /turf/open/genturf))
@@ -1102,7 +1162,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 
 	for(var/turf/tile as anything in block_turfs)
 		// Throttled yield, not CHECK_TICK - see worldgen_yield() in worldgen_queue.dm
-		SSovermap.worldgen_yield()
+		SSovermap.worldgen_yield(rd_build || TRUE)
 		var/area/tile_area = tile.loc
 		if(isnull(tile_area) || istype(tile_area, /area/overmap_encounter))
 			continue
@@ -1425,7 +1485,10 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		planet_key = null
 
 	remove_docks()
-	remove_mapzone(throttled = queue_teardown) //Take a lot of time
+	if(rd_built && footprint)
+		rd_teardown()
+	else
+		remove_mapzone(throttled = queue_teardown)
 
 	// Released here rather than at the end: the relocation below only moves a token
 	// around the overmap grid and has no business holding up the next build.
@@ -1439,6 +1502,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	if(new_home)
 		forceMove(new_home)
 
+	rd_built = FALSE
 	loaded = FALSE
 	visited = FALSE
 	first_dock_taken = FALSE

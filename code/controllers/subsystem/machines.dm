@@ -167,9 +167,10 @@ SUBSYSTEM_DEF(machines)
 			if (MC_TICK_CHECK)
 				return
 
-/datum/controller/subsystem/machines/proc/setup_template_powernets(list/cables)
+/datum/controller/subsystem/machines/proc/setup_template_powernets(list/cables, datum/rd_planet_plan/rd_budget) // VOIDCREW EDIT: budget planet ruin powernets.
 	var/obj/structure/cable/PC
 	for(var/A in 1 to cables.len)
+		rd_budget?.check_budget() // VOIDCREW EDIT: budget planet ruin powernets.
 		PC = cables[A]
 		if(!PC.powernet)
 			var/datum/powernet/NewPN = new()

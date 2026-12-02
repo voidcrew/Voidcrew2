@@ -1,0 +1,405 @@
+GLOBAL_VAR(rd_installing_mineral)
+GLOBAL_VAR(rd_parent_mineral)
+
+/// The contact owns the speculative plan. A course never claims ground. A builder
+/// detaches the plan before it first yields, so cancelling a course cannot free it.
+/datum/rd_planet_plan
+	var/job
+	var/seed
+	var/size
+	var/band
+	var/recipe
+	var/list/info
+	var/list/courses = list()
+	var/deadline
+	var/work_left
+
+	var/datum/map_footprint/site
+	var/area/overmap_encounter/planetoid/surface
+	var/area/overmap_encounter/planetoid/cave/cave
+
+/datum/rd_planet_plan/Destroy()
+	if(job)
+		RD_CALL("rd_job_free")(job)
+		job = null
+	courses = null
+	site = null
+	surface = null
+	cave = null
+	return ..()
+
+/obj/structure/overmap/planet
+	var/datum/rd_planet_plan/rd_prewarm
+	var/datum/rd_planet_plan/rd_build
+	var/rd_expiry
+	var/rd_built = FALSE
+
+/obj/structure/overmap/planet/proc/rd_prepare_plan()
+	if(!is_terrain_planet() || !rd_has("planet", 2) || !rd_has("job"))
+		return
+	var/datum/planet/recipe = initial(planet.planet_template)
+	var/size = min(initial(recipe.planet_size), MAP_SLOT_SIDE)
+	var/band = clamp(get_effective_zone_band() - ZONE_GREEN, 0, 2)
+	if(rd_prewarm && rd_prewarm.recipe == recipe && rd_prewarm.size == size && rd_prewarm.band == band)
+		return rd_prewarm
+	rd_drop_prewarm()
+	var/datum/planet/definition = new recipe
+	var/handle = definition.rd_type_handle(2)
+	qdel(definition)
+	if(!handle)
+		return
+	var/datum/rd_planet_plan/plan = new
+	plan.recipe = recipe
+	plan.band = band
+	plan.size = size
+	plan.seed = rand(1, 16777215)
+	plan.job = RD_CALL("rd_planet_submit")(handle, list("width" = size, "height" = size, "band" = band, "seed" = plan.seed, "deadline" = null))
+	if(!plan.job)
+		qdel(plan)
+		return
+	rd_prewarm = plan
+	rd_expiry = addtimer(CALLBACK(src, PROC_REF(rd_drop_prewarm)), 2 MINUTES, TIMER_STOPPABLE)
+	return plan
+
+/obj/structure/overmap/planet/proc/rd_drop_prewarm()
+	if(rd_expiry)
+		deltimer(rd_expiry)
+		rd_expiry = null
+	QDEL_NULL(rd_prewarm)
+
+/obj/structure/overmap/planet/proc/rd_acquire_plan()
+	var/datum/rd_planet_plan/plan
+	try
+		plan = rd_prepare_plan()
+		if(!plan)
+			return
+		rd_prewarm = null
+		rd_drop_prewarm()
+		plan.courses.Cut()
+		if(rd_job_wait(plan.job) != RD_JOB_DONE)
+			qdel(plan)
+			return
+		plan.info = RD_CALL("rd_planet_info")(plan.job)
+	catch(var/exception/error)
+		log_mapping("Planet [name] could not acquire a worker plan: [error]")
+		qdel(plan)
+		return
+	// Terrain, area ownership, ruin filler/lighting, and final light updates each
+	// visit the footprint. Replace the estimate with exact counts after ruins.
+	plan.work_left = plan.info["tiles"] * 6 + plan.info["objects"] + plan.info["mobs"]
+	plan.deadline = world.time + 10 SECONDS
+	return plan
+
+/obj/structure/overmap/ship/proc/rd_plot_course(obj/structure/overmap/planet/destination)
+	if(istype(destination))
+		destination.rd_add_course(src)
+
+/obj/structure/overmap/planet/proc/rd_add_course(datum/requester)
+	if(loaded || loading || unloading)
+		return
+	try
+		var/datum/rd_planet_plan/plan = rd_prepare_plan()
+		if(plan)
+			plan.courses[REF(requester)] = TRUE
+	catch(var/exception/error)
+		log_mapping("Prewarm declined for [name]: [error]")
+
+/obj/structure/overmap/ship/proc/rd_leave_course(obj/structure/overmap/next_target, arrived = FALSE)
+	var/obj/structure/overmap/planet/old = autopilot_dock_ref?.resolve()
+	if(!istype(old) || !old.rd_prewarm || old == next_target)
+		return
+	old.rd_remove_course(src, arrived)
+
+/obj/structure/overmap/planet/proc/rd_remove_course(datum/requester, arrived)
+	if(!rd_prewarm)
+		return
+	rd_prewarm.courses -= REF(requester)
+	// Docking dispatches asynchronously. Leave an unclaimed arrival to the TTL
+	// if the approach is refused, and let a successful build take it immediately.
+	if(!arrived && !length(rd_prewarm.courses))
+		rd_drop_prewarm()
+
+/// A wall-clock guard is needed on engines where tick_usage is sampled only at
+/// tick boundaries. All builders share a start time, so simultaneous arrivals do
+/// not each spend the full allowance. Estimated cost is refined from timed work.
+/datum/rd_planet_plan/var/unit_ms = 0.05
+/datum/rd_planet_plan/var/sample_start
+/datum/rd_planet_plan/var/sample_units = 0
+
+/datum/rd_planet_plan/proc/budget_due(units = 1)
+	var/static/last_tick = -1
+	var/static/tick_start = 0
+	var/now = rustg_time_milliseconds("rd_build_budget")
+	if(last_tick != world.time)
+		last_tick = world.time
+		tick_start = now
+	work_left = max(0, work_left - units)
+	if(!sample_units)
+		sample_start = now
+	sample_units += units
+	var/ticks_left = max(1, (deadline - world.time) / world.tick_lag)
+	var/tick_ms = world.tick_lag * 100
+	var/allowance = deadline <= world.time ? tick_ms * 0.35 : clamp(unit_ms * work_left / ticks_left, tick_ms * 0.08, tick_ms * 0.35)
+	if(now - tick_start < allowance && !TICK_CHECK)
+		return
+	if(sample_units && now > sample_start)
+		unit_ms = 0.75 * unit_ms + 0.25 * (now - sample_start) / sample_units
+	sample_units = 0
+	return TRUE
+
+/datum/rd_planet_plan/proc/check_budget(units = 1, in_loader = FALSE)
+	if(!budget_due(units) && (in_loader || !Master.map_loading))
+		return
+	do
+		sleep(world.tick_lag)
+	while(!in_loader && Master.map_loading)
+	if(QDELETED(src) || (site && (QDELETED(site) || !site.owner)))
+		throw EXCEPTION("Planet footprint released during build")
+
+/// Resolve once at template entry. Templates loaded elsewhere keep their own
+/// scheduling even if a planet is simultaneously holding the ruin queue.
+/proc/rd_template_budget(turf/origin)
+	var/obj/structure/overmap/planet/owner = SSovermap?.worldgen_owner
+	if(istype(owner) && owner.rd_build?.site?.contains_turf(origin))
+		return owner.rd_build
+
+/// The only call site to replace with rd_level_commit when WP-35 is available.
+/// The parent uses the stripe installer with a same-seed terrain job. Engines
+/// advertising terrain rows let us install all final worker columns in one pass.
+/datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)
+	site = footprint
+	surface = ground
+	if(site.get_width() != size || site.get_height() != size)
+		throw EXCEPTION("Planet plan dimensions differ from the claimed slot")
+	var/datum/map_generator/planet_generator/generator = surface.map_generator
+	if(ispath(generator))
+		generator = new generator
+		surface.map_generator = generator
+	if(!info["terrain"])
+		var/datum/planet/definition = surface.planet_type
+		var/handle = definition.rd_type_handle(1)
+		var/base_job = RD_CALL("rd_planet_submit")(handle, list("seed" = seed, "width" = size, "height" = size, "band" = band, "deadline" = null))
+		if(!base_job)
+			throw EXCEPTION("Planet terrain worker is busy")
+		try
+			if(rd_job_wait(base_job) != RD_JOB_DONE || !surface.rd_install_terrain(base_job, site, src))
+				throw EXCEPTION("Parent terrain install failed")
+		catch(var/exception/error)
+			RD_CALL("rd_job_free")(base_job)
+			throw error
+		RD_CALL("rd_job_free")(base_job)
+		install_parent_geology()
+	else
+		if(info["cave_tiles"])
+			cave = new
+			cave.planet_type = surface.planet_type
+			cave.prepare_planet_definition()
+			cave.map_generator = generator
+		var/installed = 0
+		while(installed < info["terrain"])
+			var/list/rows = RD_CALL("rd_planet_take")(job, "terrain", 32)
+			if(!length(rows))
+				throw EXCEPTION("Incomplete worker terrain")
+			for(var/list/row as anything in rows)
+				check_budget()
+				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
+				var/area/destination = row[6] ? cave : surface
+				tile.change_area(tile.loc, destination)
+				// Suppress only this tile's random ore roll. A neighbouring
+				// ruin or another build may initialize minerals in this tick.
+				GLOB.rd_installing_mineral = tile
+				tile = generator.place_biome_turf(tile, row[4], row[6])
+				GLOB.rd_installing_mineral = null
+				tile.generating_biome = SSmapping.biomes[row[5]]
+				tile.planet_river = row[7]
+				if(ismineralturf(tile))
+					var/turf/closed/mineral/rock = tile
+					if(row[8])
+						rock.Change_Ore(row[8])
+						rock.mineralAmt = row[9]
+					if(row[10])
+						rock.turf_type = row[10]
+				installed++
+		surface.reg_in_areas_in_z()
+		cave?.reg_in_areas_in_z()
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.mode == "compare_dm")
+		SSrustdream_bench.distribution_installs++
+		SSrustdream_bench.distribution_terrain_seed = seed
+#endif
+
+/// Parent v2 exports every final turf class as an eager row. Both shipped river
+/// types occur only as rivers; the other painted cells are rock opened to its
+/// mined floor. Apply those differences to the same-seed base before ruins load.
+/// Ordinary mineral type/amount require the terrain columns on newer engines.
+/datum/rd_planet_plan/proc/install_parent_geology()
+	var/datum/planet/definition = surface.planet_type
+	var/datum/planet_rivers/rivers = new definition.river_settings
+	var/river_type = rivers.enabled ? rivers.turf_type : null
+	qdel(rivers)
+	var/remaining = info["eager"]
+	if(remaining != size * size)
+		throw EXCEPTION("Parent materialization requires an all-eager recipe")
+	while(remaining)
+		var/list/rows = RD_CALL("rd_planet_take")(job, "eager", min(32, remaining))
+		if(!length(rows))
+			throw EXCEPTION("Incomplete eager terrain")
+		remaining -= length(rows)
+		for(var/list/row as anything in rows)
+			check_budget()
+			var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
+			var/final_type = row[4]
+			var/turf/closed/mineral/rock = tile
+			if(river_type && (final_type == river_type || (ismineralturf(tile) && final_type == rock.turf_type)))
+				place_river_turf(tile, final_type)
+			else if(ismineralturf(tile) && tile.type != final_type && ispath(final_type, /turf/closed/mineral))
+				var/datum/biome/biome = tile.generating_biome
+				var/mined_floor = rock.turf_type
+				rock = tile.ChangeTurf(final_type, flags = CHANGETURF_IGNORE_AIR)
+				rock.generating_biome = biome
+				rock.turf_type = mined_floor
+				rock.assemble_baseturfs(initial(rock.baseturfs) || rock.type)
+
+/datum/rd_planet_plan/proc/populate(obj/structure/overmap/planet/owner, list/areas)
+	var/list/candidates = list()
+	var/strip_top = owner.get_dock_strip_top_y(site.level)
+	var/list/kinds = list("bleed", "objects", "mobs", "spawners", "megafauna", "anomalies")
+	work_left = info["tiles"]
+	for(var/kind in kinds)
+		work_left += info[kind]
+	for(var/kind in kinds)
+		var/remaining = info[kind]
+		while(remaining > 0)
+			var/list/rows = RD_CALL("rd_planet_take")(job, kind, min(remaining, 32))
+			if(!length(rows))
+				throw EXCEPTION("Incomplete [kind] plan")
+			remaining -= length(rows)
+			for(var/list/row as anything in rows)
+				check_budget()
+				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
+				if(!areas[tile.loc])
+					continue
+				if(tile.y > strip_top && (tile.turf_flags & NO_RUINS))
+					continue // A live template has claimed even its unchanged yard cells.
+				if(kind == "bleed")
+					tile.update_ambient_bleed()
+					continue
+				var/datum/biome/biome = tile.generating_biome
+				if(tile.density || tile.planet_river || !biome || !(tile.type in biome.open_turf_types))
+					continue
+				var/spawn_type = row[4]
+				switch(kind)
+					if("objects")
+						if(tile.turf_flags & TURF_BLOCKS_POPULATE_TERRAIN_FLORAFEATURES)
+							continue
+						new spawn_type(tile)
+					if("mobs")
+						candidates[tile] = spawn_type
+					else
+						if(tile.turf_flags & NO_RUINS)
+							continue
+						if(kind == "anomalies")
+							if((locate(/obj/structure) in tile) || (locate(/mob/living) in tile))
+								continue
+							new spawn_type(tile)
+						else
+							var/datum/npc_spawn_context/context = new(surface.map_generator, owner.zone_band, "auto", source_turf = tile)
+							spawn_npc_in_zone(spawn_type, tile, context)
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.distribution_site(kind == "objects" ? ((spawn_type in biome.flora_spawn_list) ? "flora" : "features") : kind, tile, spawn_type)
+#endif
+	var/datum/planet_mob_tracker/tracker = SSplanet_mobs.tracked_planets[owner.planet_key]
+	tracker.surface_spawn_turfs = candidates
+
+/// A v2 placement is level-local and its fourth field is a template type.
+/// Until WP-41 exists the parent has no placements and still seeds real ruins.
+/datum/rd_planet_plan/proc/stamp_ruins(obj/structure/overmap/planet/owner, list/areas)
+	var/remaining = info["ruins"]
+	var/list/templates = list()
+	for(var/name in SSmapping.ruins_templates)
+		var/datum/map_template/ruin/ruin = SSmapping.ruins_templates[name]
+		templates[ruin.type] = ruin
+	var/list/bounds = owner.get_terrain_bounds(site.level)
+	while(remaining)
+		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(remaining, 8))
+		if(!length(rows))
+			throw EXCEPTION("Incomplete ruin plan")
+		remaining -= length(rows)
+		for(var/list/row as anything in rows)
+			var/datum/map_template/ruin/ruin = templates[row[4]]
+			var/turf/center = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
+			if(!ruin || row[3] != 1 || !site.contains_turf(center) || !ruin.try_to_place(site.z_value, null, center, TRUE, bounds, areas))
+				throw EXCEPTION("Invalid worker ruin at ([row[1]], [row[2]])")
+			check_budget()
+	return TRUE
+
+/datum/rd_planet_plan/proc/finish_lighting()
+	for(var/turf/tile as anything in site.get_block())
+		check_budget()
+		if(tile.lighting_object?.needs_update)
+			tile.lighting_object.update()
+
+#ifdef UNIT_TESTS
+/datum/unit_test/rd_planet_pair
+	priority = TEST_LONGER
+	var/pending = 2
+	var/list/errors = list()
+
+/datum/unit_test/rd_planet_pair/proc/build_one(obj/structure/overmap/planet/target)
+	var/error = target.load_level()
+	if(error || !target.rd_built)
+		errors += "[target.type]: [error || "v2 build failed"]"
+	pending--
+
+/datum/unit_test/rd_planet_pair/Run()
+	if(!rd_has("planet", 2))
+		return
+	var/obj/structure/overmap/planet/lava/a = allocate(/obj/structure/overmap/planet/lava, SSovermap.get_unused_overmap_square())
+	var/obj/structure/overmap/planet/ice/b = allocate(/obj/structure/overmap/planet/ice, SSovermap.get_unused_overmap_square())
+	a.zone_band = ZONE_YELLOW
+	b.zone_band = ZONE_YELLOW
+	a.rd_add_course(src)
+	var/first_job = a.rd_prewarm?.job
+	TEST_ASSERT(first_job && !a.footprint, "Course submission must not claim a slot.")
+	a.rd_add_course(b)
+	a.rd_remove_course(src)
+	TEST_ASSERT_EQUAL(a.rd_prewarm?.job, first_job, "Replot cancelled another ship's job.")
+	a.rd_remove_course(b)
+	TEST_ASSERT_NULL(a.rd_prewarm, "Last departed course retained the job.")
+	a.rd_add_course(src)
+	a.rd_remove_course(src, arrived = TRUE)
+	TEST_ASSERT_NOTNULL(a.rd_prewarm, "Autopilot arrival freed its job before asynchronous docking.")
+	b.rd_add_course(src)
+	INVOKE_ASYNC(src, PROC_REF(build_one), a)
+	INVOKE_ASYNC(src, PROC_REF(build_one), b)
+	var/overlapped = FALSE
+	var/timeout = world.time + 5 MINUTES
+	while(pending && world.time < timeout)
+		if(a.rd_build?.site && b.rd_build?.site)
+			overlapped = TRUE
+		sleep(world.tick_lag)
+	TEST_ASSERT(!pending && !length(errors), "Concurrent builds failed: [jointext(errors, ", ")]")
+	TEST_ASSERT(overlapped, "The two builds never owned active terrain plans at the same time.")
+	TEST_ASSERT(a.footprint != b.footprint && !a.footprint.contains_turf(b.reserve_dock.loc), "Sites overlapped.")
+	for(var/obj/structure/overmap/planet/owner as anything in list(a,b))
+		TEST_ASSERT(owner.loaded && owner.footprint.contains_turf(owner.reserve_dock.loc) && owner.footprint.contains_turf(owner.reserve_dock_secondary.loc), "Bad dock ownership.")
+		TEST_ASSERT_NOTNULL(owner.weather_site, "Missing weather registration.")
+		var/datum/planet_mob_tracker/tracker = SSplanet_mobs.tracked_planets[owner.planet_key]
+		TEST_ASSERT(tracker?.footprint == owner.footprint && length(tracker.surface_spawn_turfs), "Missing local mob candidates.")
+		var/ore = 0
+		var/rivers = 0
+		for(var/turf/tile as anything in owner.footprint.get_block())
+			if(tile.planet_river)
+				rivers++
+			if(ismineralturf(tile))
+				var/turf/closed/mineral/wall = tile
+				if(wall.mineralType)
+					ore++
+		TEST_ASSERT(ore && rivers, "Missing ore or river on [owner.type].")
+		TEST_NOTICE(src, "[owner.type]: [ore] ore walls, [rivers] river tiles, [length(tracker.surface_spawn_turfs)] mob candidates.")
+	var/turf/other_dock = b.reserve_dock.loc
+	var/area/other_area = other_dock.loc
+	TEST_ASSERT(a.unload_level(), "First teardown failed.")
+	TEST_ASSERT(b.reserve_dock?.loc == other_dock && other_dock.loc == other_area && b.footprint.contains_turf(other_dock), "First teardown damaged its neighbour.")
+	TEST_ASSERT(b.unload_level(), "Second teardown failed.")
+#endif

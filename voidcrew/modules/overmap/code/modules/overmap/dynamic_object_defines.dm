@@ -57,6 +57,8 @@ GLOBAL_LIST_EMPTY(overmap_planets)
  * because reaching here with a live interior is a lifecycle bug worth seeing in the logs.
  */
 /obj/structure/overmap/planet/Destroy()
+	rd_drop_prewarm()
+	QDEL_NULL(rd_build)
 	GLOB.overmap_planets -= src
 	// Same reasoning as the slot below: the orderly paths already did these, so anything
 	// still set here is a planet deleted out of band. A leaked weather site keeps arming

@@ -83,8 +83,11 @@
 
 /// Whether this zone could deal a slot of `wanted_class` right now. A zone with no tenants
 /// answers TRUE for every class - it is free to take the caller's class on.
+/datum/map_zone/var/rd_minting = FALSE
+/datum/map_zone/var/rd_clearing_last_slot = FALSE
+
 /datum/map_zone/proc/has_free_slot(wanted_class)
-	if(cordon_is_breached())
+	if(rd_clearing_last_slot || cordon_is_breached())
 		return FALSE
 	if(!used_slot_count())
 		return TRUE
@@ -103,7 +106,7 @@
 /datum/map_zone/proc/claim_slot(new_tenant_class = MAP_TENANT_CLASS_FLAT, atom/new_owner)
 	// Belt to has_free_slot()'s braces - find_free_slot() and claim_free_slot() are separate
 	// calls and the band can be reported breached between them.
-	if(cordon_is_breached())
+	if(rd_clearing_last_slot || cordon_is_breached())
 		return null
 	if(!used_slot_count())
 		// Free zone: (re)deal it as the caller's class.
@@ -194,6 +197,7 @@
  */
 /datum/map_zone/proc/clear_reservation(throttled = TRUE, datum/map_footprint/footprint = null)
 	var/whole_level = is_last_occupant(footprint)
+	rd_clearing_last_slot = whole_level
 	// Teardowns hold the worldgen queue for as long as they run and had no probe of their
 	// own, so the only trace they left was other jobs' queue waits - which is a poor way to
 	// find out that the biggest job in the system is a teardown.
@@ -215,7 +219,10 @@
 		// touched. Measured: the churn soak's post-teardown light_sources sat at ~14k per
 		// recycled level without this, and ghost run 8 accumulated +330k lighting datums
 		// (+130 MB/h) from exactly this state across its pinned sites.
-		zlevel.clear_to_uninitialized_space(footprint, whole_level)
+		// WP-35 release site. Once touched tiles and region contents can be
+		// enumerated, replace the final raw swaps with rd_level_release here.
+		zlevel.clear_to_uninitialized_space(footprint, whole_level, istype(throttled, /datum/rd_planet_plan) ? throttled : null)
+	rd_clearing_last_slot = FALSE
 	worldgen_end(probe)
 
 /// Clears contents and resets turfs to uninitialized space (for empty space cleanup).
@@ -794,19 +801,22 @@
  * * edges - list(low_x, low_y, high_x, high_y): the bounds whose border turfs get re-smoothed.
  */
 /datum/space_level/proc/wipe_turfs(list/turf/contents_turfs, list/turf/block_turfs, area/reset_area, list/edges, throttled = TRUE)
-	ghostize_teardown_mobs(contents_turfs)
-	for(var/turf/turf as anything in contents_turfs)
-		// don't waste time trying to qdelete the lighting object
-		for(var/datum/thing in (turf.contents - turf.lighting_object))
-			if(istype(thing, /mob/dead))
-				continue // Match empty() below: preserve observers, including newly released SSD players.
-			// Duct Destroy() otherwise spawns salvage outside this contents snapshot.
-			if(istype(thing, /obj/machinery/duct))
-				var/obj/machinery/duct/duct = thing
-				duct.drop_on_wrench = null
-			qdel(thing)
-			// DO NOT CHECK_TICK HERE. IT CAN CAUSE ITEMS TO GET LEFT BEHIND
-			// THIS IS REALLY IMPORTANT FOR CONSISTENCY. SORRY ABOUT THE LAG SPIKE
+	if(istype(throttled, /datum/rd_planet_plan))
+		rd_delete_contents(contents_turfs, throttled)
+	else
+		ghostize_teardown_mobs(contents_turfs)
+		for(var/turf/turf as anything in contents_turfs)
+			// don't waste time trying to qdelete the lighting object
+			for(var/datum/thing in (turf.contents - turf.lighting_object))
+				if(istype(thing, /mob/dead))
+					continue // Match empty() below: preserve observers, including newly released SSD players.
+				// Duct Destroy() otherwise spawns salvage outside this contents snapshot.
+				if(istype(thing, /obj/machinery/duct))
+					var/obj/machinery/duct/duct = thing
+					duct.drop_on_wrench = null
+				qdel(thing)
+				// DO NOT CHECK_TICK HERE. IT CAN CAUSE ITEMS TO GET LEFT BEHIND
+				// THIS IS REALLY IMPORTANT FOR CONSISTENCY. SORRY ABOUT THE LAG SPIKE
 
 	// Empty the ground's air before the sweep below turns it into space a turf at a time.
 	// That sweep yields, and each old turf's Destroy() wakes its atmos neighbours, including
@@ -855,6 +865,8 @@
 
 		// we don't need to smooth anything in the reserve, because it's empty, nor do we need to check its starlight.
 		// only the sides need to do that. this saved ~4-5% of reservation clear times in testing
+		if(istype(throttled, /datum/rd_planet_plan))
+			SSovermap.worldgen_yield(throttled)
 		if(turf.x != edge_low_x && turf.x != edge_high_x && turf.y != edge_low_y && turf.y != edge_high_y)
 			continue
 
@@ -868,7 +880,7 @@
 ///
 /// * footprint - as clear_reservation(): the departing tenant's slot when co-tenants
 ///   remain, null for the last tenant out (which is what may sweep the cordon).
-/datum/space_level/proc/clear_to_uninitialized_space(datum/map_footprint/footprint = null, whole_level = FALSE)
+/datum/space_level/proc/clear_to_uninitialized_space(datum/map_footprint/footprint = null, whole_level = FALSE, datum/rd_planet_plan/budget = null)
 	var/area/space_area = GLOB.areas_by_type[world.area]
 
 	// Contents live inside the bounds; the cordon outside them is bare turf. Same reason
@@ -877,6 +889,7 @@
 	var/list/turf/contents_turfs = get_teardown_contents_block(footprint, whole_level)
 	ghostize_teardown_mobs(contents_turfs)
 	for(var/turf/T as anything in contents_turfs)
+		budget?.check_budget()
 		// Iterate a COPY. /atom/movable/Destroy() nullspaces the atom, which removes it from
 		// the turf's contents mid-iteration, and BYOND's `for(x in list)` walks by index -
 		// every removal skips the following entry. Half of a ruin's floor decals, cult turfs
@@ -972,7 +985,7 @@
 		T.immediate_calculate_adjacent_turfs()
 		// Every caller is an unqueued flat-encounter/outpost teardown: never wait
 		// behind a queued planet job - see worldgen_yield() in worldgen_queue.dm
-		SSovermap.worldgen_yield(throttled = FALSE)
+		SSovermap.worldgen_yield(throttled = budget || FALSE)
 
 	// The swaps removed null-air adjacency immediately. Also retire the outside ring's
 	// active/excited-group state after changing its neighbours. Interior turfs already
@@ -984,7 +997,7 @@
 			// because its neighbour set just changed under it and its excited group is a lie.
 			edge_turf.air_update_turf(TRUE, TRUE)
 			// Unqueued teardown, same as the sweep above - never wait behind a planet job.
-			SSovermap.worldgen_yield(throttled = FALSE)
+			SSovermap.worldgen_yield(throttled = budget || FALSE)
 
 	// Third member of the raw-swap scrub family, alongside SSair.active_turfs and
 	// GLOB.starlight above: /turf/closed/wall, /turf/open/floor and /turf/open/misc/grass

@@ -56,6 +56,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	/// Active measurement state
 	var/measuring_active = FALSE
+	var/prewarm_plan = FALSE
 	var/tick_monitor_active = FALSE
 	var/current_stage = "idle"
 	var/list/open_probes = list()
@@ -126,6 +127,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!raw)
 		return
 	var/list/cfg = json_decode(raw)
+	prewarm_plan = cfg["prewarm"]
 	if(!islist(cfg))
 		return
 	if(cfg["run_id"])
@@ -581,8 +583,13 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/pre_runtimes = GLOB.total_runtimes
 	profiling_this_build = profile_this
 
-	begin_measurement("load_start")
 	rand_seed(seed)
+	var/warm_ready = FALSE
+	if(prewarm_plan)
+		var/datum/rd_planet_plan/plan = target.rd_prepare_plan()
+		if(plan)
+			warm_ready = rd_job_wait(plan.job) == RD_JOB_DONE
+	begin_measurement("load_start")
 	var/load_result = target.load_level()
 	var/total_load_ms = end_measurement()
 
@@ -590,6 +597,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(profile_procs_done)
 		return list("planet" = planet_key, "rep" = rep, "profile_procs_done" = TRUE)
 
+	var/used_plan = target.rd_built
 	var/post_maxz = world.maxz
 	var/build_runtimes = GLOB.total_runtimes - pre_runtimes
 	var/list/build_stages = stage_records.Copy()
@@ -641,6 +649,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"maxz_after" = post_maxz,
 		"load_result" = load_result,
 		"loaded_ok" = !load_result && !isnull(audit["tile_count"]),
+		"plan_built" = used_plan,
+		"prewarmed" = warm_ready,
 		"total_load_ms" = round(total_load_ms, 0.01),
 		"lighting_settle_ms" = round(settle_ms, 0.01),
 		"lighting_settle_ok" = settle_ok,
@@ -791,12 +801,14 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	// Measure 5 seconds of idle server ticks for baseline tick load.
 	var/list/idle_tick_summary = list()
+	var/list/idle_ticks
 	if(!profile_capture_flag && !profile_procs_mode)
 		begin_measurement("idle_baseline")
 		GLOB.rustdream_bench_counting = FALSE
 		sleep(5 SECONDS)
 		end_measurement()
 		idle_tick_summary = summarize_ticks(tick_samples)
+		idle_ticks = tick_samples.Copy()
 
 	// Fresh builds.ndjson for this run.
 	fdel("[out_dir]/builds.ndjson")
@@ -840,6 +852,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"subsystem_init_total_ms" = round(ss_init_total_ms, 0.01),
 		"subsystem_init_ms" = ss_init_ms,
 		"idle_tick_summary" = idle_tick_summary,
+		"idle_ticks" = idle_ticks,
 		"microbenchmarks" = micro,
 		"profile_terrain_started_wt" = profile_terrain_started_wt,
 		"profile_terrain_ended_wt" = profile_terrain_ended_wt,
