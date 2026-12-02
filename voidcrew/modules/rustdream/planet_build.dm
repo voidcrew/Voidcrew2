@@ -225,7 +225,7 @@
 	for(var/turf/tile as anything in touched)
 		if((tile.flags_1 & INITIALIZED_1) || tile._listen_lookup || tile._datum_components || tile.light || tile.lighting_object)
 			return FALSE
-		check_budget()
+		check_build_slice()
 	return !length(RD_CALL("rd_region_contents")(z_level, site.low_x, site.low_y, w, h))
 
 /datum/rd_planet_plan/proc/install_committed_terrain()
@@ -270,7 +270,7 @@
 		var/start_tick = world.time
 		var/before = rustg_time_milliseconds("bench_build")
 #endif
-		check_budget()
+		check_build_slice()
 #ifdef RUSTDREAM_BENCH
 		if(start_tick != world.time)
 			active_ms += before - slice_start

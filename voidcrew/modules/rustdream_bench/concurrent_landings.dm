@@ -28,7 +28,10 @@
 	var/list/record = landing_records?[owner]
 	if(record)
 		var/list/stamps = record["stamps"]
-		stamps += list(list("template" = "[ruin.type]", "corner" = list(corner.x, corner.y, corner.z), "bounds" = bounds.Copy()))
+		var/turf/low = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
+		var/turf/high = locate(bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ])
+		stamps += list(list("template" = "[ruin.type]", "corner" = list(corner.x, corner.y, corner.z), "bounds" = bounds.Copy(),
+			"reserved_at_stamp" = !!((low.turf_flags & NO_RUINS) && (high.turf_flags & NO_RUINS))))
 
 /datum/controller/subsystem/rustdream_bench/proc/build_concurrent_landing(obj/structure/overmap/planet/owner)
 	var/error = owner.load_level()
@@ -65,9 +68,16 @@
 			landing_errors += "[owner.type] misplaced [stamp["template"]] at [json_encode(bounds)]"
 			continue
 		var/turf/center = locate(low.x + round((high.x - low.x + 1) / 2), low.y + round((high.y - low.y + 1) / 2), low.z)
-		var/obj/effect/landmark/ruin/mark = locate() in center
-		if(!mark || "[mark.ruin_template?.type]" != stamp["template"] || !(low.turf_flags & NO_RUINS) || !(high.turf_flags & NO_RUINS))
-			landing_errors += "[owner.type] missing landmark or yard flags for [stamp["template"]]"
+		var/found = FALSE
+		for(var/obj/effect/landmark/ruin/mark in center)
+			if("[mark.ruin_template?.type]" == stamp["template"])
+				found = TRUE
+				break
+		if(!found)
+			landing_errors += "[owner.type] missing [stamp["template"]] landmark at [COORD(center)]"
+		if(!stamp["reserved_at_stamp"])
+			landing_errors += "[owner.type] placed [stamp["template"]] without yard flags at [json_encode(bounds)]"
+		stamp["reserved_at_dock"] = !!((low.turf_flags & NO_RUINS) && (high.turf_flags & NO_RUINS))
 	for(var/obj/structure/overmap/planet/other as anything in landing_records)
 		var/datum/map_footprint/neighbor = other.footprint
 		if(other != owner && neighbor?.z_value == site.z_value && neighbor.low_x <= site.high_x && site.low_x <= neighbor.high_x && neighbor.low_y <= site.high_y && site.low_y <= neighbor.high_y)

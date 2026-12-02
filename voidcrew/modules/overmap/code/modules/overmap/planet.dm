@@ -811,7 +811,7 @@
 	for(var/turf/reserved as anything in block(strip_bottom_left, strip_top_right))
 		reserved.turf_flags |= NO_RUINS
 		if(rd_build)
-			rd_build.check_budget()
+			rd_build.check_build_slice()
 		else
 			CHECK_TICK
 
@@ -849,7 +849,7 @@
 	var/list/seen_areas = list()
 	for(var/turf/tile as anything in block_turfs)
 		if(rd_build)
-			rd_build.check_budget()
+			rd_build.check_build_slice()
 		var/area/tile_area = tile.loc
 		if(isnull(tile_area) || seen_areas[tile_area])
 			continue
@@ -1019,7 +1019,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	var/list/rejected_areas = list()
 	for(var/turf/tile as anything in block_turfs)
 		if(rd_build)
-			rd_build.check_budget()
+			rd_build.check_build_slice()
 		var/area/tile_area = tile.loc
 		if(isnull(tile_area) || rejected_areas[tile_area])
 			continue

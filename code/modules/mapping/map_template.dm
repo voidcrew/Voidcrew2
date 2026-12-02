@@ -65,7 +65,7 @@
 		bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ]
 	)
 	for(var/turf/current_turf as anything in turfs)
-		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
+		rd_budget?.check_build_slice() // VOIDCREW EDIT: planet ruin eager phase.
 		var/area/current_turfs_area = current_turf.loc
 		areas |= current_turfs_area
 		if(!SSatoms.initialized)
@@ -96,7 +96,7 @@
 	rd_initialize_bounds_atoms(areas + turfs + movables, bounds, rd_budget, rd_receipt) // VOIDCREW EDIT: rustdream/ruins.dm.
 
 	for(var/turf/unlit as anything in turfs)
-		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
+		rd_budget?.check_build_slice() // VOIDCREW EDIT: planet ruin eager phase.
 		if(unlit.space_lit)
 			continue
 		var/area/loc_area = unlit.loc
@@ -121,7 +121,7 @@
 		bounds[MAP_MAXX]+1, bounds[MAP_MAXY]+1, bounds[MAP_MAXZ]
 	)
 	for(var/turf/affected_turf as anything in template_and_bordering_turfs)
-		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
+		rd_budget?.check_build_slice() // VOIDCREW EDIT: planet ruin eager phase.
 		affected_turf.air_update_turf(TRUE, TRUE)
 		affected_turf.levelupdate()
 
@@ -172,7 +172,7 @@
 	var/list/to_rebuild = SSair.adjacent_rebuild
 	// iterate over turfs in the border and clear them from active atmos processing
 	for(var/turf/border_turf as anything in CORNER_BLOCK_OFFSET(T, width + 2, height + 2, -1, -1))
-		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
+		rd_budget?.check_build_slice() // VOIDCREW EDIT: planet ruin eager phase.
 		SSair.remove_from_active(border_turf)
 		to_rebuild -= border_turf
 		for(var/turf/sub_turf as anything in border_turf.atmos_adjacent_turfs)
@@ -237,7 +237,7 @@
 // VOIDCREW EDIT END
 /datum/map_template/proc/generate_ceiling(affected_turfs, datum/rd_planet_plan/rd_budget)
 	for (var/turf/turf in affected_turfs)
-		rd_budget?.check_budget() // VOIDCREW EDIT: slice ceiling replacement on live planet ruins.
+		rd_budget?.check_build_slice() // VOIDCREW EDIT: slice ceiling replacement on live planet ruins.
 		var/turf/ceiling = get_step_multiz(turf, UP)
 		if (ceiling)
 			if (istype(ceiling, /turf/open/openspace) || istype(ceiling, /turf/open/space/openspace))

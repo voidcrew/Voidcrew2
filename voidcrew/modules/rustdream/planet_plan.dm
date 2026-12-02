@@ -29,6 +29,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/area/overmap_encounter/planetoid/cave/cave
 
 /datum/rd_planet_plan/Destroy()
+	if(length(GLOB.rd_waiting_builds))
+		cancel_build_turns()
 	finish_terrain_smoothing()
 	if(job)
 		RD_CALL("rd_job_free")(job)
@@ -230,7 +232,7 @@ GLOBAL_VAR(rd_parent_mineral)
 			if(!length(rows))
 				throw EXCEPTION("Incomplete worker terrain")
 			for(var/list/row as anything in rows)
-				check_budget()
+				check_build_slice()
 				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
 				var/area/destination = row[6] ? cave : surface
 				tile.change_area(tile.loc, destination)
@@ -275,7 +277,7 @@ GLOBAL_VAR(rd_parent_mineral)
 			throw EXCEPTION("Incomplete eager terrain")
 		remaining -= length(rows)
 		for(var/list/row as anything in rows)
-			check_budget()
+			check_build_slice()
 			var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
 			var/final_type = row[4]
 			var/turf/closed/mineral/rock = tile
@@ -305,7 +307,7 @@ GLOBAL_VAR(rd_parent_mineral)
 				return FALSE
 			remaining -= length(rows)
 			for(var/list/row as anything in rows)
-				check_budget()
+				check_build_slice()
 				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
 				if(!areas[tile.loc])
 					continue
@@ -348,16 +350,16 @@ GLOBAL_VAR(rd_parent_mineral)
 		for(var/datum/lighting_object/light as anything in SSlighting.objects_queue.Copy())
 			if(!QDELETED(light) && light.needs_update && site.contains_turf(light.affected_turf))
 				light.update()
-			check_budget()
+			check_build_slice()
 		return
 	for(var/turf/tile as anything in site.get_block())
-		check_budget()
+		check_build_slice()
 		if(tile.lighting_object?.needs_update)
 			tile.lighting_object.update()
 
 /datum/rd_planet_plan/proc/create_template_corpses(list/markers)
 	for(var/obj/effect/mob_spawn/corpse/human/marker as anything in markers)
-		check_budget()
+		check_build_slice()
 		if(QDELETED(marker) || !site.contains_turf(get_turf(marker)))
 			continue
 		marker.rd_spawn_budget = src
@@ -365,7 +367,7 @@ GLOBAL_VAR(rd_parent_mineral)
 
 /datum/rd_planet_plan/proc/finish_template_appearances(list/requests)
 	for(var/list/request as anything in requests)
-		check_budget()
+		check_build_slice()
 		set_dynamic_human_appearance(request, src)
 
 #ifdef RUSTDREAM_BENCH

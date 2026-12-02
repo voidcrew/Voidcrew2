@@ -7,8 +7,8 @@
 /// preloader and atom source are available to a live planet during that gap.
 /datum/controller/master/var/datum/parsed_map/rd_paused_map_reader
 
-GLOBAL_LIST_EMPTY(rd_waiting_readers)
-GLOBAL_VAR_INIT(rd_last_reader_tick, -1)
+GLOBAL_LIST_EMPTY(rd_waiting_builds)
+GLOBAL_VAR_INIT(rd_last_build_turn, -1)
 
 /obj/structure/overmap/planet/var/datum/rd_planet_plan/rd_ruin_budget
 
@@ -53,21 +53,49 @@ GLOBAL_VAR_INIT(rd_last_reader_tick, -1)
 	rd_preloader_attributes = attributes
 	rd_preloader_path = path
 
+/// Queue only resumable work. A build still initializing terrain gets its turn
+/// alongside a later-stage builder, even when the engine wakes the same one first
+/// every tick. A legacy reader keeps priority. Nothing is installed while waiting.
+/datum/rd_planet_plan/proc/await_build_turn(reader = FALSE)
+	var/datum/ticket
+	while(TRUE)
+		if(QDELETED(src) || (site && (QDELETED(site) || !site.owner)))
+			if(ticket)
+				GLOB.rd_waiting_builds -= ticket
+			throw EXCEPTION("Planet footprint released while waiting for a slice")
+		if(!Master.rd_ruin_reader && (!Master.map_loading || (reader && job && Master.rd_paused_map_reader)))
+			if(!length(GLOB.rd_waiting_builds) || (ticket && GLOB.rd_waiting_builds[1] == ticket))
+				if(GLOB.rd_last_build_turn != world.time || !budget_due(0))
+					break
+			if(!ticket)
+				ticket = new
+				GLOB.rd_waiting_builds[ticket] = src
+		else if(ticket)
+			// An ordinary map may sleep with its air hooks installed. Only a
+			// reader can use that gap. Leave the head free for an eligible caller.
+			GLOB.rd_waiting_builds -= ticket
+			ticket = null
+		sleep(world.tick_lag)
+	if(ticket)
+		GLOB.rd_waiting_builds -= ticket
+	GLOB.rd_last_build_turn = world.time
+
+/datum/rd_planet_plan/proc/cancel_build_turns()
+	for(var/ticket in GLOB.rd_waiting_builds.Copy())
+		if(GLOB.rd_waiting_builds[ticket] == src)
+			GLOB.rd_waiting_builds -= ticket
+
+/// The budget owns the amount of work and its sleep. Only order the continuations
+/// that actually yielded, before the next unit touches the world.
+/datum/rd_planet_plan/proc/check_build_slice()
+	var/start_tick = world.time
+	check_budget()
+	if(world.time != start_tick && job)
+		await_build_turn()
+
 /datum/parsed_map/proc/rd_begin_slice()
 	if(rd_budget)
-		// Keep the next reader at the head if the previous grant used this tick.
-		// Otherwise the first sleeper to wake would take the useful part of every tick.
-		GLOB.rd_waiting_readers += src
-		while(TRUE)
-			if(QDELETED(rd_budget) || (rd_budget.site && (QDELETED(rd_budget.site) || !rd_budget.site.owner)))
-				GLOB.rd_waiting_readers -= src
-				throw EXCEPTION("Planet footprint released during map read")
-			if(!Master.rd_ruin_reader && (!Master.map_loading || (rd_budget.job && Master.rd_paused_map_reader)) && GLOB.rd_waiting_readers[1] == src)
-				if(GLOB.rd_last_reader_tick != world.time || !rd_budget.budget_due(0))
-					break
-			sleep(world.tick_lag)
-		GLOB.rd_waiting_readers -= src
-		GLOB.rd_last_reader_tick = world.time
+		rd_budget.await_build_turn(reader = TRUE)
 		Master.rd_ruin_reader = src
 	else if(Master.rd_paused_map_reader == src)
 		while(Master.rd_ruin_reader)
@@ -302,7 +330,7 @@ GLOBAL_VAR_INIT(rd_last_reader_tick, -1)
 		/obj/structure/flora
 	))
 	for(var/turf/T as anything in affected_turfs)
-		rd_budget?.check_budget() // VOIDCREW EDIT: budget the clear before stamping.
+		rd_budget?.check_build_slice() // VOIDCREW EDIT: budget the clear before stamping.
 		for(var/atom/thing as anything in T)
 			if(clear_below_typecache[thing.type])
 				qdel(thing)
@@ -326,7 +354,7 @@ GLOBAL_VAR_INIT(rd_last_reader_tick, -1)
 			log_mapping("Invalid worker ruin count after [placed]/[count] on [owner].")
 			return FALSE
 		for(var/list/row as anything in rows)
-			check_budget()
+			check_build_slice()
 			var/datum/map_template/ruin/ruin = length(row) == 4 ? templates[row[4]] : null
 			if(!ruin || !ruin.rd_corner_fits(row, site, strip_top))
 				log_mapping("Invalid worker ruin [placed + 1] on [owner]: [json_encode(row)]")
@@ -345,7 +373,7 @@ GLOBAL_VAR_INIT(rd_last_reader_tick, -1)
 			ruin.loaded++
 			for(var/turf/tile as anything in affected_turfs)
 				tile.turf_flags |= NO_RUINS
-				check_budget()
+				check_build_slice()
 			var/turf/center = locate(corner.x + round(ruin.width / 2), corner.y + round(ruin.height / 2), corner.z)
 			new /obj/effect/landmark/ruin(center, ruin)
 #ifdef RUSTDREAM_BENCH
@@ -390,7 +418,7 @@ GLOBAL_VAR_INIT(rd_last_reader_tick, -1)
 	// Mirror map_template/load's air detachment before any live turf replacement.
 	var/list/to_rebuild = SSair.adjacent_rebuild
 	for(var/turf/border as anything in CORNER_BLOCK_OFFSET(corner, width + 2, height + 2, -1, -1))
-		budget?.check_budget()
+		budget?.check_build_slice()
 		SSair.remove_from_active(border)
 		to_rebuild -= border
 		for(var/turf/neighbor as anything in border.atmos_adjacent_turfs)
@@ -421,7 +449,7 @@ GLOBAL_VAR_INIT(rd_last_reader_tick, -1)
 	if(!islist(result))
 		CRASH("Invalid spawn result for [mappath]")
 	for(var/turf/tile as anything in block(corner, locate(bounds[MAP_MAXX], bounds[MAP_MAXY], corner.z)))
-		budget?.check_budget()
+		budget?.check_build_slice()
 		tile.AfterChange(CHANGETURF_IGNORE_AIR)
 	require_area_resort()
 	if(budget?.committed_areas)

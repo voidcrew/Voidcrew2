@@ -156,7 +156,7 @@
 	for(var/atom/held as anything in held_smoothers)
 		SSicon_smooth.remove_from_queues(held)
 
-	initTemplateBounds(bounds, rd_receipt = parsed.rd_receipt)
+	initTemplateBounds(bounds, null, parsed.rd_receipt)
 
 	for(var/atom/held as anything in held_smoothers)
 		if(!QDELETED(held))

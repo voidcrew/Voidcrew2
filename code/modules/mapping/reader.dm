@@ -278,7 +278,7 @@
 			bounds[MAP_MAXX] = max(bounds[MAP_MAXX], maxx)
 		// VOIDCREW EDIT: charge a runtime planet's map text parsing to the same budget as its stamp.
 		if(rd_parse_budget)
-			rd_parse_budget.check_budget()
+			rd_parse_budget.check_build_slice()
 		else
 			CHECK_TICK
 
@@ -366,7 +366,7 @@
 		)
 		for(var/turf/T as anything in turfs)
 			//we do this after we load everything in. if we don't, we'll have weird atmos bugs regarding atmos adjacent turfs
-			rd_budget?.check_budget() // VOIDCREW EDIT: charge deferred turf changes to this ruin.
+			rd_budget?.check_build_slice() // VOIDCREW EDIT: charge deferred turf changes to this ruin.
 			T.AfterChange(CHANGETURF_IGNORE_AIR)
 
 	if(expanded_x || expanded_y)
