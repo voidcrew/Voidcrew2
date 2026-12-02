@@ -293,7 +293,7 @@
 	site.high_y = middle.y + 1
 	site.z_value = middle.z
 	for(var/turf/tile as anything in site.get_block())
-		tile.ChangeTurf(/turf/open/space/basic, flags = CHANGETURF_IGNORE_AIR)
+		tile.ChangeTurf(/turf/open/space, flags = CHANGETURF_IGNORE_AIR)
 		tile.turf_flags |= NO_RUINS | RESERVATION_TURF
 	var/original_count = length(surface.get_turfs_by_zlevel(middle.z))
 	for(var/expire_handle in list(TRUE, FALSE))
@@ -319,8 +319,8 @@
 		if(length(surface.get_turfs_by_zlevel(middle.z)) != original_count)
 			TEST_FAIL("Rollback duplicated or lost a surface area entry.")
 		for(var/turf/tile as anything in site.get_block())
-			if(tile.type != /turf/open/space/basic || tile.loc != surface || !(tile in surface.contents))
-				TEST_FAIL("Rollback left a native tile or cave area behind.")
+			if(tile.type != /turf/open/space || tile.loc != surface || !(tile in surface.contents))
+				TEST_FAIL("Rollback left [tile.type] in [tile.loc?.type] at ([tile.x],[tile.y],[tile.z]).")
 			if((tile.turf_flags & (NO_RUINS | RESERVATION_TURF)) != (NO_RUINS | RESERVATION_TURF))
 				TEST_FAIL("Rollback lost placement flags.")
 	for(var/turf/tile as anything in site.get_block())
