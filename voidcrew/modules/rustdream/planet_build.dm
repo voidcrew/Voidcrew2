@@ -308,6 +308,8 @@
 		region.reg_in_areas_in_z()
 
 /datum/rd_planet_plan/var/needs_terrain_bleed = FALSE
+/// All depths share one forward-only cursor. Choose its mode once per placement.
+/datum/rd_planet_plan/var/use_terrain_light_cursor
 
 /datum/rd_planet_plan/proc/initialize_committed_turfs(list/receipt, datum/map_footprint/layer, area/overmap_encounter/planetoid/layer_surface, area/overmap_encounter/planetoid/layer_cave, depth = 1)
 	var/list/eager = receipt["eager_tiles"]
@@ -330,6 +332,7 @@
 #ifdef RUSTDREAM_BENCH
 	var/start = rustg_time_milliseconds("bench_build")
 	var/local_images = 0
+	var/init_calls = 0
 	var/direct_air = 0
 	var/active_ms = 0
 #endif
@@ -350,6 +353,11 @@
 	var/list/simple_air = SSrd_planet_tiles.horizontal_air_classes
 	var/atmosphere = layer_surface?.planet_environment?.atmosphere || layer_cave?.planet_environment?.atmosphere
 	for(var/turf/tile as anything in eager)
+		// A callback or a budget yield can replace a later eager coordinate.
+		// ChangeTurf owns initialization, air and lighting of its replacement.
+		if((tile.flags_1 & INITIALIZED_1) || !area_tiles[tile.loc])
+			check_budget()
+			continue
 		var/interior = tile.x > layer.low_x && tile.x < layer.high_x && tile.y > layer.low_y && tile.y < layer.high_y
 		var/datum/rd_local_turf_image/row
 		// The worker's border mask cannot describe a neighboring tenant. A turf
@@ -371,6 +379,9 @@
 			GLOB.rd_installing_mineral = tile
 			SSatoms.InitAtom(tile, FALSE, list(FALSE))
 			GLOB.rd_installing_mineral = null
+#ifdef RUSTDREAM_BENCH
+			init_calls++
+#endif
 			if(baked_lava)
 				if(!(tile.smoothing_flags & SMOOTH_QUEUED))
 					tile.smooth_icon()
@@ -422,21 +433,29 @@
 		install_terrain_bleed()
 #ifdef RUSTDREAM_BENCH
 	var/end = rustg_time_milliseconds("bench_build")
-	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_COMMIT tiles=[receipt["tiles"]] eager=[length(eager)] local_images=[local_images] init_atom=[length(eager)-local_images] direct_air=[direct_air] convert_ms=[receipt["convert_ms"]] install_ms=[receipt["ms"]] eager_wall_ms=[eager_end-start] eager_active_ms=[active_ms] depth=[depth] images=[receipt["tiles"]-length(eager)] lighting_candidates=[length(lighting)] lighting_only=[receipt["lighting_built"]] sources=[length(receipt["source_tiles"])] air_boundary=[length(receipt["air_boundary"])] native_air=[receipt["air_finished"]] air_rejected=[rejected_count] source_ms=[receipt["source_ms"]] lighting_wall_ms=[light_end-eager_end] air_wall_ms=[air_end-light_end] bleed_wall_ms=[end-air_end]")
+	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_COMMIT tiles=[receipt["tiles"]] eager=[length(eager)] local_images=[local_images] init_atom=[init_calls] direct_air=[direct_air]" + \
+		" convert_ms=[receipt["convert_ms"]] install_ms=[receipt["ms"]] eager_wall_ms=[eager_end-start] eager_active_ms=[active_ms] depth=[depth] images=[receipt["tiles"]-length(eager)]" + \
+		" lighting_candidates=[length(lighting)] lighting_only=[receipt["lighting_built"]] sources=[length(receipt["source_tiles"])] air_boundary=[length(receipt["air_boundary"])]" + \
+		" native_air=[receipt["air_finished"]] air_rejected=[rejected_count] source_ms=[receipt["source_ms"]] lighting_wall_ms=[light_end-eager_end] air_wall_ms=[air_end-light_end] bleed_wall_ms=[end-air_end]")
 #endif
 
 /// The cursor visits depths in commit order and charges for inspected entries,
 /// including already-lit or replaced turfs. Never yield inside a claimed batch.
 /datum/rd_planet_plan/proc/install_image_lighting(list/lighting, datum/map_footprint/layer, list/areas, planned_light)
 	var/built = 0
-	var/use_cursor = length(lighting) && rd_has("level_lighting")
+	if(!length(lighting))
+		return built
+	if(isnull(use_terrain_light_cursor))
+		use_terrain_light_cursor = rd_has("level_lighting")
 	for(var/offset = 1; offset <= length(lighting); offset += RD_TERRAIN_BATCH)
 		check_budget()
 		var/count = min(RD_TERRAIN_BATCH, length(lighting) - offset + 1)
-		var/list/batch = use_cursor ? RD_CALL("rd_planet_take")(job, "lighting", count) : lighting.Copy(offset, offset + count)
+		var/list/batch = use_terrain_light_cursor ? RD_CALL("rd_planet_take")(job, "lighting", count) : lighting.Copy(offset, offset + count)
 		for(var/turf/tile as anything in batch)
+			if(!use_terrain_light_cursor && (!(tile.flags_1 & INITIALIZED_1) || !areas[tile.loc]))
+				continue
 			var/interior = tile.x > layer.low_x && tile.x < layer.high_x && tile.y > layer.low_y && tile.y < layer.high_y
-			built += rd_build_terrain_light(tile, planned_light && interior && areas[tile.loc])
+			built += rd_build_terrain_light(tile, planned_light && interior)
 	return built
 
 /// All eager endpoints on this depth are initialized. The bridge validates its
@@ -445,7 +464,7 @@
 	var/rejected_count = 0
 	for(var/offset = 1; offset <= length(candidates); offset += RD_TERRAIN_BATCH)
 		check_budget()
-		var/list/batch = candidates.Copy(offset, offset + RD_TERRAIN_BATCH)
+		var/list/batch = candidates.Copy(offset, min(offset + RD_TERRAIN_BATCH, length(candidates) + 1))
 		var/list/rejected = native_air ? RD_CALL("rd_level_finish_air")(job, depth, layer.z_value, layer.low_x, layer.low_y, batch) : batch
 		for(var/turf/tile as anything in rejected)
 			CALCULATE_ADJACENT_TURFS(tile, NORMAL_TURF)

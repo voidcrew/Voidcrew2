@@ -42,7 +42,7 @@
 	// Preserve repeated tickets (their multiplicity encodes the original odds).
 	if(length(recipe["icon_variants"]))
 		for(var/list/ticket as anything in recipe["icon_variants"])
-			ticket[1] = handles[ticket[2]]
+			ticket[1] = handles[ticket[2]] || 0
 	else
 		recipe["image"] = handles[recipe["base_icon_state"]] || 0
 #endif
@@ -224,3 +224,35 @@ GLOBAL_VAR(rd_baked_lava)
 	if(GLOB.rd_baked_lava == src)
 		return set_smoothed_icon_state(smoothing_junction)
 	return ..()
+
+#if defined(UNIT_TESTS) && defined(PLANETARY_ATMOS_SHARED_MIX)
+/datum/unit_test/rustdream_planet_v3_image_handles/Run()
+	if(!rd_has("level_image", 3) || !rd_has("level", 2) || !rd_has("vars") || !rd_has("planet", 2) || !rd_has("job"))
+		return
+	if(!rd_can_commit_planet())
+		return TEST_FAIL("The v3 world could not register its terrain rows at boot.")
+	for(var/turf/path as anything in rd_reviewed_turfs())
+		if(path in rd_v2_image_classes())
+			continue
+		// Plain basalt gets planetary air only when the area supplies it.
+		var/atmosphere = path == /turf/open/misc/asteroid/basalt ? FROZEN_ATMOS : null
+		var/list/recipe = rd_tile_class_spec(path, atmosphere)
+		rd_register_image_context(path, recipe)
+		if(ispath(path, /turf/closed/mineral))
+			if(!recipe["image"])
+				TEST_FAIL("No v3 mineral row for [path].")
+			continue
+		var/list/variants = recipe["icon_variants"]
+		if(!length(variants))
+			TEST_FAIL("Missing rolled states for [path].")
+		var/list/states = list()
+		for(var/list/ticket as anything in variants)
+			if(!ticket[1] || (states[ticket[2]] && ticket[1] != states[ticket[2]]))
+				return TEST_FAIL("Unbound or inconsistent image handle for [path] state [ticket[2]].")
+			states[ticket[2]] = ticket[1]
+	var/list/private_basalt = rd_tile_class_spec(/turf/open/misc/asteroid/basalt, null)
+	rd_register_image_context(/turf/open/misc/asteroid/basalt, private_basalt)
+	for(var/list/ticket as anything in private_basalt["icon_variants"])
+		if(ticket[1])
+			return TEST_FAIL("The default nonplanetary basalt mix must remain private.")
+#endif
