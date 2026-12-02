@@ -167,12 +167,12 @@ GLOBAL_VAR(rd_parent_mineral)
 #endif
 	return TRUE
 
-/datum/rd_planet_plan/proc/check_budget(units = 1, in_loader = FALSE)
-	if(!budget_due(units) && (in_loader || !Master.map_loading))
+/datum/rd_planet_plan/proc/check_budget(units = 1)
+	if(!budget_due(units) && !Master.map_loading)
 		return
 	do
 		sleep(world.tick_lag)
-	while(!in_loader && Master.map_loading)
+	while(Master.map_loading)
 	if(QDELETED(src) || (site && (QDELETED(site) || !site.owner)))
 		throw EXCEPTION("Planet footprint released during build")
 
@@ -180,8 +180,10 @@ GLOBAL_VAR(rd_parent_mineral)
 /// scheduling even if a planet is simultaneously holding the ruin queue.
 /proc/rd_template_budget(turf/origin)
 	var/obj/structure/overmap/planet/owner = SSovermap?.worldgen_owner
-	if(istype(owner) && owner.rd_build?.site?.contains_turf(origin))
-		return owner.rd_build
+	if(istype(owner))
+		var/datum/rd_planet_plan/budget = owner.rd_ruin_budget || owner.rd_build
+		if(budget?.site?.contains_turf(origin))
+			return budget
 
 /// The only call site to replace with rd_level_commit when WP-35 is available.
 /// The parent uses the stripe installer with a same-seed terrain job. Engines
@@ -331,30 +333,6 @@ GLOBAL_VAR(rd_parent_mineral)
 #endif
 	var/datum/planet_mob_tracker/tracker = SSplanet_mobs.tracked_planets[owner.planet_key]
 	tracker.surface_spawn_turfs = candidates
-	return TRUE
-
-/// A v2 placement is level-local and its fourth field is a template type.
-/// Until WP-41 exists the parent has no placements and still seeds real ruins.
-/datum/rd_planet_plan/proc/stamp_ruins(obj/structure/overmap/planet/owner, list/areas)
-	var/remaining = info["ruins"]
-	var/list/templates = list()
-	for(var/name in SSmapping.ruins_templates)
-		var/datum/map_template/ruin/ruin = SSmapping.ruins_templates[name]
-		templates[ruin.type] = ruin
-	var/list/bounds = owner.get_terrain_bounds(site.level)
-	while(remaining)
-		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(remaining, 8))
-		if(!length(rows))
-			log_mapping("Incomplete worker ruin plan for [owner].")
-			return FALSE
-		remaining -= length(rows)
-		for(var/list/row as anything in rows)
-			var/datum/map_template/ruin/ruin = templates[row[4]]
-			var/turf/center = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
-			if(!ruin || row[3] != 1 || !site.contains_turf(center) || !ruin.try_to_place(site.z_value, null, center, TRUE, bounds, areas))
-				log_mapping("Invalid worker ruin at ([row[1]], [row[2]]) for [owner].")
-				return FALSE
-			check_budget()
 	return TRUE
 
 /datum/rd_planet_plan/proc/finish_lighting()

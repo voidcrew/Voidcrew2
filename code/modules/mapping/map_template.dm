@@ -224,7 +224,7 @@
 
 	if(has_ceiling)
 		var/affected_turfs = get_affected_turfs(T, FALSE)
-		generate_ceiling(affected_turfs)
+		generate_ceiling(affected_turfs, rd_budget)
 
 	log_game("[name] loaded at [T.x],[T.y],[T.z]")
 	// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).
@@ -232,8 +232,9 @@
 	return bounds
 
 // VOIDCREW EDIT END
-/datum/map_template/proc/generate_ceiling(affected_turfs)
+/datum/map_template/proc/generate_ceiling(affected_turfs, datum/rd_planet_plan/rd_budget)
 	for (var/turf/turf in affected_turfs)
+		rd_budget?.check_budget() // VOIDCREW EDIT: slice ceiling replacement on live planet ruins.
 		var/turf/ceiling = get_step_multiz(turf, UP)
 		if (ceiling)
 			if (istype(ceiling, /turf/open/openspace) || istype(ceiling, /turf/open/space/openspace))

@@ -25,7 +25,7 @@ SUBSYSTEM_DEF(icon_smooth)
 	// VOIDCREW EDIT: a sliced ruin releases global mapload state between ticks.
 	// A wall in its footprint can still see a neighbour's unparsed smoothing groups.
 	var/obj/structure/overmap/planet/ruin_owner = SSovermap?.worldgen_owner
-	var/datum/map_footprint/ruin_site = istype(ruin_owner) ? ruin_owner.rd_build?.site : null
+	var/datum/map_footprint/ruin_site = istype(ruin_owner) ? (ruin_owner.rd_ruin_budget?.site || ruin_owner.rd_build?.site) : null
 	while(length(smooth_queue_cache))
 		var/atom/smoothing_atom = smooth_queue_cache[length(smooth_queue_cache)]
 		smooth_queue_cache.len--

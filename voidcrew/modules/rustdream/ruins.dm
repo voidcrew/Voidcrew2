@@ -1,3 +1,11 @@
+/// Use the verified WP-41 native stamps for planned placements when explicitly enabled.
+/datum/config_entry/flag/rustdream_native_ruins
+
+/// Mutually exclusive with Master.map_loading, without broadcasting subsystem map hooks.
+/datum/controller/master/var/datum/parsed_map/rd_ruin_reader
+
+/obj/structure/overmap/planet/var/datum/rd_planet_plan/rd_ruin_budget
+
 /// The native cache returns area paths on success and a per-template fallback reason otherwise.
 /datum/map_template/ruin
 	var/list/rd_area_paths
@@ -96,6 +104,56 @@
 			return TRUE
 	return FALSE
 
+/// Worker rows contain the lower-left offset, level and template type. Only check the
+/// envelope here. The worker has already checked occupancy and reserved the rectangle.
+/datum/rd_planet_plan/proc/stamp_ruins(obj/structure/overmap/planet/owner)
+	var/count = info["ruins"]
+	var/placed = 0
+	var/list/templates = list()
+	for(var/name in SSmapping.ruins_templates)
+		var/datum/map_template/ruin/ruin = SSmapping.ruins_templates[name]
+		templates[ruin.type] = ruin
+	var/turf/origin = locate(site.low_x, site.low_y, site.z_value)
+	var/strip_top = owner.get_dock_strip_top_y(site.level)
+	// Planet settings use the lavaland ore preset in seedRuins as well.
+	SSore_generation.ore_vent_minerals = expand_weights(GLOB.ore_vent_minerals_lavaland)
+	while(placed < count)
+		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - placed, 8))
+		if(!length(rows) || length(rows) > count - placed)
+			log_mapping("Invalid worker ruin count after [placed]/[count] on [owner].")
+			return FALSE
+		for(var/list/row as anything in rows)
+			check_budget()
+			var/datum/map_template/ruin/ruin = length(row) == 4 ? templates[row[4]] : null
+			if(!ruin || !ruin.rd_corner_fits(row, site, strip_top))
+				log_mapping("Invalid worker ruin [placed + 1] on [owner]: [json_encode(row)]")
+				return FALSE
+			var/turf/corner = locate(origin.x + row[1], origin.y + row[2], origin.z)
+			var/list/bounds
+			if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
+				bounds = ruin.rd_load_planned(job, placed + 1, origin, row)
+			else
+				bounds = ruin.load(corner)
+			if(!bounds)
+				log_mapping("Failed planned ruin [ruin.mappath] at ([corner.x],[corner.y],[corner.z]).")
+				return FALSE
+			ruin.loaded++
+			for(var/turf/tile as anything in ruin.get_affected_turfs(corner))
+				tile.turf_flags |= NO_RUINS
+				check_budget()
+			var/turf/center = locate(corner.x + round(ruin.width / 2), corner.y + round(ruin.height / 2), corner.z)
+			new /obj/effect/landmark/ruin(center, ruin)
+			placed++
+	log_mapping("Placed [placed] worker-planned ruins on [owner].")
+	return TRUE
+
+/datum/map_template/ruin/proc/rd_corner_fits(list/row, datum/map_footprint/site, strip_top)
+	if(row[3] != 1 || !isnum(row[1]) || !isnum(row[2]) || row[1] != round(row[1]) || row[2] != round(row[2]))
+		return FALSE
+	var/pad = TRANSITIONEDGE + SPACERUIN_MAP_EDGE_PAD
+	return row[1] >= pad && row[2] >= pad && site.low_y + row[2] > strip_top && \
+		row[1] + width + pad <= site.get_width() && row[2] + height + pad <= site.get_height()
+
 /// set_loc has already moved the turf's native contents membership. Publish its DM area indexes.
 /// Existing live lighting corners, signals and baseturf layers need the game's transfer hooks.
 /proc/rd_ruin_live_ground(turf/tile, area/assigned, area/old_area, turf_type)
@@ -120,9 +178,11 @@
 	if(isnull(rd_area_paths) || rd_fallback_reason)
 		return load(corner)
 	var/list/bounds = list(corner.x, corner.y, corner.z, corner.x + width - 1, corner.y + height - 1, corner.z)
+	var/datum/rd_planet_plan/budget = rd_template_budget(corner)
 	// Mirror map_template/load's air detachment before any live turf replacement.
 	var/list/to_rebuild = SSair.adjacent_rebuild
 	for(var/turf/border as anything in CORNER_BLOCK_OFFSET(corner, width + 2, height + 2, -1, -1))
+		budget?.check_budget()
 		SSair.remove_from_active(border)
 		to_rebuild -= border
 		for(var/turf/neighbor as anything in border.atmos_adjacent_turfs)
@@ -150,12 +210,13 @@
 	if(!islist(result))
 		CRASH("Invalid spawn result for [mappath]")
 	for(var/turf/tile as anything in block(corner, locate(bounds[MAP_MAXX], bounds[MAP_MAXY], corner.z)))
+		budget?.check_budget()
 		tile.AfterChange(CHANGETURF_IGNORE_AIR)
 	require_area_resort()
 	// Includes pre-existing movables, areas, turfs, late loaders, power, pipes and border air.
-	initTemplateBounds(bounds)
+	initTemplateBounds(bounds, budget)
 	if(has_ceiling)
-		generate_ceiling(get_affected_turfs(corner))
+		generate_ceiling(get_affected_turfs(corner), budget)
 #ifdef RUSTDREAM_BENCH
 	rd_native_loads++
 #endif

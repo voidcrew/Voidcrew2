@@ -802,6 +802,8 @@ GLOBAL_LIST_EMPTY(colored_images)
 	var/obj/machinery/atmospherics/AM
 	for(var/A in 1 to atmos_machines.len)
 		AM = atmos_machines[A]
+		if(QDELETED(AM)) // VOIDCREW EDIT: a sliced pipe can remove another stacked pipe.
+			continue
 		AM.atmos_init()
 		if(rd_budget) // VOIDCREW EDIT: live ruin eager phase.
 			rd_budget.check_budget()
@@ -826,6 +828,7 @@ GLOBAL_LIST_EMPTY(colored_images)
 
 	if(rd_budget)
 		for(AM as anything in atmos_machines)
+			rd_budget.check_budget() // VOIDCREW EDIT: all pipelines are complete before publishing.
 			if(!QDELETED(AM))
 				AM.rd_template_atmos_pending--
 

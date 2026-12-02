@@ -193,12 +193,11 @@
 	spec["dock_strip_rows"] = 1 + RESERVE_DOCK_DEFAULT_PADDING + RESERVE_DOCK_MAX_SIZE_SHORT + PLANET_DOCK_HOSTILE_CLEARANCE
 	if(rd_has("ruin") && ispath(ruin_settings, /datum/planet_ruins))
 		var/datum/planet_ruins/settings = new ruin_settings
-		var/enabled = settings.enabled
-		if(enabled)
-			spec["ruins"] = settings.rd_pool()
+		if(settings.enabled && !settings.validation_error())
+			var/list/pool = settings.rd_pool()
+			if(!isnull(pool))
+				spec["ruins"] = pool
 		qdel(settings)
-		if(enabled && isnull(spec["ruins"]))
-			return FALSE
 	return TRUE
 
 /proc/rd_population_band(multiplier, upgrade, spawners, anomalies, bosses_allowed, list/anomaly_types)

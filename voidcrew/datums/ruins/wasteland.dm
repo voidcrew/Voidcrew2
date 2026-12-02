@@ -365,14 +365,15 @@
 /datum/map_template/ruin/wasteland/pandora/load(turf/origin, centered = FALSE)
 	. = ..()
 	if(.)
-		link_arena(get_affected_turfs(origin, centered))
+		link_arena(get_affected_turfs(origin, centered), rd_template_budget(origin))
 
-/datum/map_template/ruin/wasteland/pandora/proc/link_arena(list/turfs)
+/datum/map_template/ruin/wasteland/pandora/proc/link_arena(list/turfs, datum/rd_planet_plan/budget)
 	var/static/arena_serial = 0
 	var/entrance_id = "pandora_entrance_[++arena_serial]"
 	var/mob/living/simple_animal/hostile/asteroid/elite/pandora/guardian
 	var/list/obj/machinery/door/poddoor/exits = list()
 	for(var/turf/tile as anything in turfs)
+		budget?.check_budget()
 		for(var/obj/effect/portal/permanent/one_way/entrance in tile)
 			if(entrance.id == "pandora_entrance")
 				entrance.id = entrance_id

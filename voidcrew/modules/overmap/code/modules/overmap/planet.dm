@@ -550,27 +550,18 @@
 		weather_site.set_owned_areas(storm_areas)
 
 	stage_probe = worldgen_begin("stage", "ruins", build_probe.id)
+	// The DM loader still shares atom-init queues and the footprint smoothing hold.
+	if(rd_build && !SSovermap.worldgen_claim(src, "planet ruins ([name])"))
+		worldgen_end(stage_probe, "queue-timeout")
+		worldgen_end(build_probe, "queue-timeout")
+		return FALSE
+	var/ruins_ok = seed_planet_ruins(surface_level, planet_type, surface_area_type, owned_planet_areas)
 	if(rd_build)
-		// The v2 ruin planner is empty on this engine. Keep template selection
-		// and stamping inside the shared map loader's existing exclusion.
-		if(!SSovermap.worldgen_claim(src, "planet ruins ([name])"))
-			worldgen_end(stage_probe, "queue-timeout")
-			worldgen_end(build_probe, "queue-timeout")
-			return FALSE
-		if(rd_build.info["ruins"])
-			planet_ruin_area_instancing_begin(surface_level.z_value)
-			var/placed = rd_build.stamp_ruins(src, owned_planet_areas)
-			planet_ruin_area_instancing_end(surface_level.z_value)
-			if(!placed)
-				SSovermap.worldgen_release(src)
-				worldgen_end(stage_probe, "invalid-plan")
-				worldgen_end(build_probe, "invalid-plan")
-				return FALSE
-		else
-			seed_planet_ruins(surface_level, planet_type, surface_area_type, owned_planet_areas)
 		SSovermap.worldgen_release(src)
-	else
-		seed_planet_ruins(surface_level, planet_type, surface_area_type, owned_planet_areas)
+	if(!isnull(ruins_ok) && !ruins_ok)
+		worldgen_end(stage_probe, "ruin-load-failed")
+		worldgen_end(build_probe, "ruin-load-failed")
+		return FALSE
 	worldgen_end(stage_probe)
 	generate_ruin_terrain(surface_level)
 	light_ruin_terrain(surface_level, surface_area)
@@ -963,11 +954,27 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
  *   it. Omitted, it is derived here, which costs one extra ~15k-turf walk.
  */
 /obj/structure/overmap/planet/proc/seed_planet_ruins(datum/space_level/surface_level, planet_type, area/surface_area_type, list/owned_areas)
-	if(isnull(owned_areas))
-		owned_areas = get_owned_planet_areas(surface_level)
+	// A bridge-off build already holds the queue. Give its templates the same
+	// footprint-local budget without fabricating a worker job.
+	if(!rd_build && footprint)
+		rd_ruin_budget = new
+		rd_ruin_budget.site = footprint
+		rd_ruin_budget.deadline = world.time
 	planet_ruin_area_instancing_begin(surface_level.z_value)
-	generate_planet_ruins(planet_type, list(surface_level.z_value), list(surface_area_type, /area/overmap_encounter/planetoid/cave), get_terrain_bounds(surface_level), owned_areas)
+	var/success = TRUE
+	try
+		if(rd_build?.info?["ruins"])
+			success = rd_build.stamp_ruins(src)
+		else
+			if(isnull(owned_areas))
+				owned_areas = get_owned_planet_areas(surface_level)
+			generate_planet_ruins(planet_type, list(surface_level.z_value), list(surface_area_type, /area/overmap_encounter/planetoid/cave), get_terrain_bounds(surface_level), owned_areas)
+	catch(var/exception/error)
+		log_mapping("Planet [name] ruin load failed: [error]")
+		success = FALSE
 	planet_ruin_area_instancing_end(surface_level.z_value)
+	QDEL_NULL(rd_ruin_budget)
+	return success
 
 /**
  * Runs terrain generation over the areas a ruin brought with it.

@@ -172,10 +172,10 @@ SUBSYSTEM_DEF(machines)
 	for(var/A in 1 to cables.len)
 		rd_budget?.check_budget() // VOIDCREW EDIT: budget planet ruin powernets.
 		PC = cables[A]
-		if(!PC.powernet)
+		if(!QDELETED(PC) && !PC.powernet)
 			var/datum/powernet/NewPN = new()
 			NewPN.add_cable(PC)
-			propagate_network(PC,PC.powernet)
+			propagate_network(PC, PC.powernet, rd_budget = rd_budget) // VOIDCREW EDIT: a single network can span a whole ruin.
 
 /datum/controller/subsystem/machines/Recover()
 	if(islist(SSmachines.processing))

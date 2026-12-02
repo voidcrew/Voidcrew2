@@ -1000,7 +1000,7 @@ ADMIN_VERB(cmd_controller_view_ui, R_SERVER|R_DEBUG, "Controller Overview", "Vie
 
 /datum/controller/master/StartLoadingMap()
 	//disallow more than one map to load at once, multithreading it will just cause race conditions
-	while(map_loading)
+	while(map_loading || rd_ruin_reader) // VOIDCREW EDIT: a live ruin owns only the reader, not subsystem map-loading state.
 		stoplag()
 	for(var/S in subsystems)
 		var/datum/controller/subsystem/SS = S

@@ -311,12 +311,32 @@
 
 /// Load the parsed map into the world. You probably want [/proc/load_map]. Keep the signature the same.
 /datum/parsed_map/proc/load(x_offset = 0, y_offset = 0, z_offset = 0, crop_map = FALSE, no_changeturf = FALSE, x_lower = -INFINITY, x_upper = INFINITY, y_lower = -INFINITY, y_upper = INFINITY, z_lower = -INFINITY, z_upper = INFINITY, place_on_top = FALSE, new_z = FALSE)
-	//How I wish for RAII
-	Master.StartLoadingMap()
-	rd_budget = rd_template_budget(locate(x_offset, y_offset, z_offset)) // VOIDCREW EDIT: assigned after the loader lock.
-	. = _load_impl(x_offset, y_offset, z_offset, crop_map, no_changeturf, x_lower, x_upper, y_lower, y_upper, z_lower, z_upper, place_on_top, new_z)
-	rd_budget = null // VOIDCREW EDIT: a cached parsed map may outlive its planet.
-	Master.StopLoadingMap()
+	// VOIDCREW EDIT START: serialize the preloader with all other readers, but let the
+	// live planet's footprint guards protect its unfinished atoms while subsystems run.
+	var/datum/rd_planet_plan/budget = rd_template_budget(locate(x_offset, y_offset, z_offset))
+	if(budget)
+		while(Master.map_loading || Master.rd_ruin_reader)
+			sleep(world.tick_lag)
+		Master.rd_ruin_reader = src
+	else
+		Master.StartLoadingMap()
+	rd_budget = budget
+	var/exception/failure
+	try
+		. = _load_impl(x_offset, y_offset, z_offset, crop_map, no_changeturf, x_lower, x_upper, y_lower, y_upper, z_lower, z_upper, place_on_top, new_z)
+	catch(var/exception/error)
+		failure = error
+	if(loading)
+		SSatoms.map_loader_stop(REF(src))
+		loading = FALSE
+	rd_budget = null
+	if(budget)
+		Master.rd_ruin_reader = null
+	else
+		Master.StopLoadingMap()
+	if(failure)
+		throw failure
+	// VOIDCREW EDIT END
 
 #define MAPLOADING_CHECK_TICK \
 	if(TICK_CHECK || rd_budget?.budget_due()) { \
@@ -362,7 +382,7 @@
 		)
 		for(var/turf/T as anything in turfs)
 			//we do this after we load everything in. if we don't, we'll have weird atmos bugs regarding atmos adjacent turfs
-			rd_budget?.check_budget(in_loader = TRUE) // VOIDCREW EDIT: Master owns the map-load lock here.
+			rd_budget?.check_budget() // VOIDCREW EDIT: charge deferred turf changes to this ruin.
 			T.AfterChange(CHANGETURF_IGNORE_AIR)
 
 	if(expanded_x || expanded_y)

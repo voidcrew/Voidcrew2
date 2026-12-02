@@ -387,7 +387,8 @@
 //////////////////////////////////////////
 
 ///remove the old powernet and replace it with a new one throughout the network.
-/proc/propagate_network(obj/structure/cable/C, datum/powernet/PN, skip_assigned_powernets = FALSE)
+// VOIDCREW EDIT START: visit large live ruin networks in slices. Cable ownership changes atomically.
+/proc/propagate_network(obj/structure/cable/C, datum/powernet/PN, skip_assigned_powernets = FALSE, datum/rd_planet_plan/rd_budget)
 	var/list/found_machines = list()
 	var/list/cables = list()
 	var/index = 1
@@ -396,8 +397,11 @@
 	cables[C] = TRUE //associated list for performance reasons
 
 	while(index <= length(cables))
+		rd_budget?.check_budget()
 		working_cable = cables[index]
 		index++
+		if(QDELETED(working_cable))
+			continue
 
 		var/list/connections = working_cable.get_cable_connections(skip_assigned_powernets)
 
@@ -406,15 +410,24 @@
 				cables[cable_entry] = TRUE
 
 	for(var/obj/structure/cable/cable_entry in cables)
+		rd_budget?.check_budget()
+		if(QDELETED(PN))
+			return
+		if(QDELETED(cable_entry))
+			continue
 		PN.add_cable(cable_entry)
 		found_machines += cable_entry.get_machine_connections(skip_assigned_powernets)
 
 	//now that the powernet is set, connect found machines to it
 	for(var/obj/machinery/power/PM in found_machines)
+		rd_budget?.check_budget()
+		if(QDELETED(PM))
+			continue
 		if(!PM.connect_to_network()) //couldn't find a node on its turf...
 			PM.disconnect_from_network() //... so disconnect if already on a powernet
 
 
+// VOIDCREW EDIT END
 //Merge two powernets, the bigger (in cable length term) absorbing the other
 /proc/merge_powernets(datum/powernet/net1, datum/powernet/net2)
 	if(!net1 || !net2) //if one of the powernet doesn't exist, return
