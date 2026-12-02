@@ -51,6 +51,11 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/distribution_terrain_seed
 	var/obj/structure/overmap/planet/distribution_contact
 	var/list/distribution_stages
+	var/obj/structure/overmap/planet/shared_resident
+	var/list/shared_record
+	var/list/shared_errors
+	var/shared_start_runtimes
+	var/shared_native_tiles = 0
 
 	/// Memory handshake monotonic counter
 	var/mem_req_seq = 0
@@ -111,7 +116,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	load_job_config()
 
-	if(mode in list("throttled", "concurrent_landings"))
+	if(mode in list("throttled", "concurrent_landings", "shared_unload"))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -810,6 +815,11 @@ SUBSYSTEM_DEF(rustdream_bench)
 	UNTIL(Master.init_stage_completed >= INITSTAGE_MAX && SSticker.current_state >= GAME_STATE_PREGAME)
 	SSticker.delay_end = TRUE
 	SSticker.roundend_check_paused = TRUE
+	if(mode == "shared_unload")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		sleep(5 SECONDS)
+		run_shared_unload()
+		return
 	if(mode == "concurrent_landings")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		sleep(5 SECONDS)
@@ -921,6 +931,141 @@ SUBSYSTEM_DEF(rustdream_bench)
 	rustg_file_write("done", "[out_dir]/done.txt")
 	log_world("rustdream_bench: COMPLETE, requesting shutdown")
 	sleep(2)
+	shutdown()
+
+/// The failed contact takes the production build failure branch immediately
+/// after its terrain and weather ownership have been published.
+/obj/structure/overmap/planet/wasteland/bench_failed_slot/seed_planet_ruins(datum/space_level/surface_level, planet_type, area/surface_area_type, list/owned_areas)
+	if(SSrustdream_bench.mode != "shared_unload")
+		return ..()
+	SSrustdream_bench.shared_record["injected_after_commit"] = !!rd_build?.committed_areas
+	SSrustdream_bench.shared_begin_release(src)
+	return FALSE
+
+/datum/controller/subsystem/rustdream_bench/proc/shared_census(datum/map_footprint/site)
+	var/list/census = audit_footprint(site)
+	var/list/rows = list()
+	var/open_air = 0
+	for(var/turf/tile as anything in site.get_block())
+		var/turf/open/floor = tile
+		var/datum/gas_mixture/air = isopenturf(tile) ? floor.air : null
+		if(air)
+			open_air++
+		rows += "[tile.type]|[text_ref(tile.loc)]|[text_ref(air)]|[text_ref(tile.lighting_object)]|[text_ref(tile.light)]"
+	census["air_tiles"] = open_air
+	census["coordinate_digest"] = md5(jointext(rows, "\n"))
+	rows.Cut()
+	for(var/list/strip as anything in site.level.cordon_strips)
+		for(var/turf/wall as anything in block(strip[1], strip[2], site.z_value, strip[3], strip[4], site.z_value))
+			rows += "[wall.type]|[text_ref(wall.loc)]|[wall.density]|[wall.opacity]"
+	census["cordon_tiles"] = length(rows)
+	census["cordon_digest"] = md5(jointext(rows, "\n"))
+	return census
+
+/datum/controller/subsystem/rustdream_bench/proc/shared_begin_release(obj/structure/overmap/planet/target)
+	var/datum/map_footprint/site = target.footprint
+	shared_record["rect"] = list(site.low_x, site.low_y, site.high_x, site.high_y, site.z_value)
+	shared_record["slot"] = site.slot_index
+	if(target != shared_resident)
+		if(target.mapzone != shared_resident.mapzone || site.slot_index != shared_resident.footprint.slot_index + 1)
+			shared_errors += "Departing contact did not occupy the next slot beside A"
+		shared_record["before"] = shared_census(shared_resident.footprint)
+	else if(!target.mapzone.is_last_occupant(site))
+		shared_errors += "A was not the last occupant"
+	// Exclude the census tick. Prime the monitor so the first and last
+	// samples cover complete Tick-to-Tick intervals enclosing the release.
+	begin_measurement("teardown")
+	while(length(tick_samples) < 2)
+		sleep(world.tick_lag)
+	tick_samples.Cut()
+	shared_start_runtimes = GLOB.total_runtimes
+	shared_native_tiles = 0
+	rustg_time_reset("shared_release")
+
+/datum/controller/subsystem/rustdream_bench/proc/shared_end_release(obj/structure/overmap/planet/target)
+	shared_record["ms"] = rustg_time_milliseconds("shared_release")
+	shared_record["runtimes"] = GLOB.total_runtimes - shared_start_runtimes
+	shared_record["native_tiles"] = shared_native_tiles
+	var/end_tick = GLOB.rustdream_bench_ticks
+	while(end_tick == GLOB.rustdream_bench_ticks)
+		sleep(world.tick_lag)
+	end_measurement()
+	shared_record["ticks"] = tick_samples
+	var/list/timing = summarize_ticks(tick_samples)
+	shared_record["tick_summary"] = timing
+	var/list/rect = shared_record["rect"]
+	var/size = (rect[3] - rect[1] + 1) * (rect[4] - rect[2] + 1)
+	if(shared_native_tiles < size || (target != shared_resident && shared_native_tiles != size))
+		shared_errors += "[target.type] released [shared_native_tiles] tiles natively for a [size]-tile slot"
+	if(target.loaded || target.mapzone || target.footprint || shared_record["runtimes"])
+		shared_errors += "[target.type] failed to release cleanly"
+	if(target != shared_resident)
+		shared_record["after"] = shared_census(shared_resident.footprint)
+		if(json_encode(shared_record["before"]) != json_encode(shared_record["after"]))
+			shared_errors += "A census changed during [target.type] teardown"
+	var/dirty = 0
+	var/area/reset_area = GLOB.areas_by_type[world.area]
+	for(var/turf/tile as anything in block(rect[1], rect[2], rect[5], rect[3], rect[4], rect[5]))
+		if(tile.type != /turf/open/space/basic || tile.loc != reset_area || (tile.flags_1 & INITIALIZED_1))
+			dirty++
+	shared_record["dirty_ground"] = dirty
+	if(dirty)
+		shared_errors += "[dirty] departing tiles were not returned to uninitialized space"
+	if(shared_record["ms"] >= 2000 || timing["wall_over_100_ms"])
+		shared_errors += "[target.type] exceeded the unload timing target"
+
+/datum/controller/subsystem/rustdream_bench/proc/run_shared_unload()
+	shared_errors = list()
+	var/list/runs = list()
+	var/list/summary = list("log_directory" = GLOB.log_directory, "runs" = runs, "errors" = shared_errors)
+	summary["initial_runtimes"] = GLOB.total_runtimes
+	shared_resident = find_or_spawn_planet("jungle")
+	var/obj/structure/overmap/planet/ice = find_or_spawn_planet("ice")
+	var/obj/structure/overmap/planet/failed = new /obj/structure/overmap/planet/wasteland/bench_failed_slot(SSovermap.get_unused_overmap_square())
+	for(var/obj/structure/overmap/planet/target in list(shared_resident, ice, failed))
+		target.zone_band = zone_band
+		target.preserve_level = FALSE
+	rand_seed(base_seed)
+	shared_resident?.load_level()
+	shared_resident?.cancel_despawn_timer()
+	if(!shared_resident?.rd_native_ground)
+		shared_errors += "A did not load committed jungle terrain"
+	else
+		rand_seed(base_seed + 1)
+		ice?.load_level()
+		ice?.cancel_despawn_timer()
+		if(ice?.rd_native_ground)
+			shared_record = list()
+			runs["slot"] = shared_record
+			var/turf/ghost_tile = locate(ice.footprint.low_x, ice.footprint.low_y, ice.footprint.z_value)
+			var/mob/dead/observer/ghost = new(ghost_tile)
+			ghost.forceMove(ghost_tile)
+			shared_begin_release(ice)
+			ice.unload_level()
+			shared_end_release(ice)
+			shared_record["observer_restored"] = !QDELETED(ghost) && ghost.loc == ghost_tile
+			if(!shared_record["observer_restored"])
+				shared_errors += "The slot observer did not retain its coordinate"
+			qdel(ghost)
+		else
+			shared_errors += "B did not load committed ice terrain"
+		shared_record = list()
+		runs["failure"] = shared_record
+		rand_seed(base_seed + 2)
+		var/failure = failed.load_level()
+		if(failure && shared_record["injected_after_commit"])
+			shared_end_release(failed)
+		else
+			shared_errors += "B missed the intended post-terrain failure"
+		shared_record = list()
+		runs["last"] = shared_record
+		shared_begin_release(shared_resident)
+		shared_resident.unload_level()
+		shared_end_release(shared_resident)
+	summary["final_runtimes"] = GLOB.total_runtimes
+	summary["passed"] = !length(shared_errors)
+	rustg_file_write(json_encode(summary), "[out_dir]/summary.json")
+	rustg_file_write("done", "[out_dir]/done.txt")
 	shutdown()
 
 #endif
