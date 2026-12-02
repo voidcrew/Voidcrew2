@@ -46,7 +46,7 @@
 /datum/controller/subsystem/rustdream_bench/proc/distribution_live(planet_key, seed)
 	var/obj/structure/overmap/planet/target = find_or_spawn_planet(planet_key)
 	if(!target)
-		throw EXCEPTION("Missing [planet_key] contact")
+		return list("error" = "Missing [planet_key] contact")
 	target.zone_band = zone_band
 	target.preserve_level = FALSE
 	target.cancel_despawn_timer()
@@ -59,61 +59,82 @@
 	rand_seed(seed)
 	var/load_result = target.load_level()
 	if(load_result || !target.footprint || distribution_installs != 1)
-		throw EXCEPTION("[planet_key] load result [load_result], native terrain installs [distribution_installs]")
+		return list("error" = "[planet_key] load result [load_result], native terrain installs [distribution_installs]")
 	var/datum/map_footprint/fp = target.footprint
 	if(fp.get_width() != 123 || fp.get_height() != 123)
-		throw EXCEPTION("Unexpected footprint for [planet_key]")
+		return list("error" = "Unexpected footprint for [planet_key]")
 	var/list/audit = audit_footprint(fp)
 	var/list/record = list("turf" = audit["turf_types"], "ore" = audit["ore_walls_by_type"],
 		"special" = audit["special_mineral_turfs"], "river" = audit["river_turfs"],
 		"sites" = distribution_sites, "native_installs" = distribution_installs,
 		"build_runtimes" = GLOB.total_runtimes - runtimes_before, "terrain_seed" = distribution_terrain_seed)
+	// Include noop micro-ruins. Their area can still be the generated planet surface.
+	var/list/ruin_cells = list()
+	var/list/ruin_turfs = list()
+	for(var/obj/effect/landmark/ruin/mark as anything in GLOB.ruin_landmarks)
+		var/turf/center = get_turf(mark)
+		if(!fp.contains_turf(center) || !mark.ruin_template)
+			continue
+		for(var/turf/tile as anything in mark.ruin_template.get_affected_turfs(center, centered = TRUE))
+			if(!fp.contains_turf(tile) || ruin_cells[tile])
+				continue
+			ruin_cells[tile] = TRUE
+			var/path = "[tile.type]"
+			ruin_turfs[path] = (ruin_turfs[path] || 0) + 1
+	record["ruin_turfs"] = ruin_turfs
 	distribution_sites = null
 	target.cancel_despawn_timer()
 	if(!target.unload_level())
-		throw EXCEPTION("Could not unload [planet_key]")
+		return list("error" = "Could not unload [planet_key]")
 	return record
 
 /datum/controller/subsystem/rustdream_bench/proc/run_planet_distributions()
 	var/list/definitions = list("lava" = /datum/planet/lava, "ice" = /datum/planet/snow, "beach" = /datum/planet/beach, "jungle" = /datum/planet/jungle, "wasteland" = /datum/planet/wasteland)
-	try
-		if(!rd_has("job") || !rd_has("planet"))
-			throw EXCEPTION("The native terrain and job bridges must be active")
-		var/list/request = json_decode(rustg_file_read("data/rustdream_bench_job.json"))
-		for(var/list/trial as anything in request["trials"])
-			var/key = trial["planet"]
-			var/size = trial["size"]
-			var/seed = trial["seed"]
-			var/rep = trial["rep"]
-			var/list/record
-			if(mode == "compare_dm")
-				record = distribution_live(key, seed)
-			else
-				var/def_type = definitions[key]
-				var/datum/planet/definition = new def_type
+	if(!rd_has("job") || !rd_has("planet"))
+		rustg_file_write("The native terrain and job bridges must be active", "[out_dir]/error.txt")
+		shutdown()
+		return
+	var/list/request = json_decode(rustg_file_read("data/rustdream_bench_job.json"))
+	for(var/list/trial as anything in request["trials"])
+		var/key = trial["planet"]
+		var/size = trial["size"]
+		var/seed = trial["seed"]
+		var/rep = trial["rep"]
+		var/list/record
+		if(mode == "compare_dm")
+			// A catch around load_level would intercept ordinary nested ruin Initialize runtimes.
+			record = distribution_live(key, seed)
+		else
+			var/def_type = definitions[key]
+			var/datum/planet/definition = new def_type
+			try
 				record = distribution_plan(definition, size, seed)
-				if(size == 123)
-					var/list/sets = list("flora" = list(), "features" = list())
-					var/list/recipe = definition.rd_spec()
-					for(var/list/biome_row as anything in recipe["biomes"])
-						var/datum/biome/biome = SSmapping.biomes[biome_row["key"]]
-						for(var/t in biome.flora_spawn_list)
-							sets["flora"] |= "[t]"
-						for(var/t in biome.feature_spawn_list)
-							sets["features"] |= "[t]"
-					record["object_tables"] = sets
-				qdel(definition)
-			record["mode"] = mode
-			record["planet"] = key
-			record["size"] = size
-			record["rep"] = rep
-			record["band"] = zone_band
-			record["seed"] = seed
-			rustg_file_append("[json_encode(record)]\n", "[out_dir]/samples.ndjson")
-			log_world("rustdream distributions: [mode] [key] [size] rep [rep] completed")
-		rustg_file_write("done", "[out_dir]/done.txt")
-	catch(var/exception/problem)
-		rustg_file_write("[problem]", "[out_dir]/error.txt")
+			catch(var/exception/problem)
+				record = list("error" = "[problem]")
+			if(size == 123 && !record["error"])
+				var/list/sets = list("flora" = list(), "features" = list())
+				var/list/recipe = definition.rd_spec()
+				for(var/list/biome_row as anything in recipe["biomes"])
+					var/datum/biome/biome = SSmapping.biomes[biome_row["key"]]
+					for(var/t in biome.flora_spawn_list)
+						sets["flora"] |= "[t]"
+					for(var/t in biome.feature_spawn_list)
+						sets["features"] |= "[t]"
+				record["object_tables"] = sets
+			qdel(definition)
+		if(!islist(record) || record["error"])
+			rustg_file_write(record?["error"] || "Missing result for [key] trial [rep]", "[out_dir]/error.txt")
+			shutdown()
+			return
+		record["mode"] = mode
+		record["planet"] = key
+		record["size"] = size
+		record["rep"] = rep
+		record["band"] = zone_band
+		record["seed"] = seed
+		rustg_file_append("[json_encode(record)]\n", "[out_dir]/samples.ndjson")
+		log_world("rustdream distributions: [mode] [key] [size] rep [rep] completed")
+	rustg_file_write("done", "[out_dir]/done.txt")
 	shutdown()
 
 #endif
