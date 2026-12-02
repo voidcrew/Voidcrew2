@@ -153,7 +153,7 @@
 		stack_eager_counts += length(receipt["eager_tiles"])
 		var/timer = "rd_eager_[layer.z_value]_[layer.slot_index]"
 		rustg_time_reset(timer)
-		initialize_committed_turfs(receipt, layer, areas_by_depth[depth][1], areas_by_depth[depth][2])
+		initialize_committed_turfs(receipt, layer, areas_by_depth[depth][1], areas_by_depth[depth][2], depth)
 		stack_eager_wall_ms += rustg_time_milliseconds(timer)
 	finish_terrain_smoothing()
 
