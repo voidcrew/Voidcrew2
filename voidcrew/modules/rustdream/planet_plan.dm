@@ -67,7 +67,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		rd_expiry = null
 	QDEL_NULL(rd_prewarm)
 
-/obj/structure/overmap/planet/proc/rd_acquire_plan()
+/obj/structure/overmap/planet/proc/rd_acquire_plan(obj/structure/overmap/ship/waiting_ship)
 	var/datum/rd_planet_plan/plan
 	try
 		plan = rd_prepare_plan()
@@ -87,7 +87,10 @@ GLOBAL_VAR(rd_parent_mineral)
 	// Terrain, area ownership, ruin filler/lighting, and final light updates each
 	// visit the footprint. Replace the estimate with exact counts after ruins.
 	plan.work_left = plan.info["tiles"] * 6 + plan.info["objects"] + plan.info["mobs"]
-	plan.deadline = world.time + 10 SECONDS
+	// A coasting hull has a concrete next tile crossing. Stopped ships and
+	// administrative loads use the ordinary ten-second landing target.
+	var/until_move = waiting_ship?.movement_callback_id ? timeleft(waiting_ship.movement_callback_id) : 0
+	plan.deadline = world.time + (until_move > 0 ? until_move : 10 SECONDS)
 	return plan
 
 /obj/structure/overmap/ship/proc/rd_plot_course(obj/structure/overmap/planet/destination)

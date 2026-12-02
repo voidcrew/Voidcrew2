@@ -214,7 +214,7 @@
 	if(is_terrain_planet())
 		// Detach a ready worker plan before the slot is claimed. A declined job
 		// still follows the original queued build.
-		rd_build = rd_acquire_plan()
+		rd_build = rd_acquire_plan(waiting_ship)
 		// Terrain generation is the heaviest job there is - see worldgen_queue.dm.
 		if(!rd_build && !SSovermap.worldgen_claim(src, "planet build ([display_name || name])", user, queue_timeout, waiting_ship))
 			loading = FALSE
