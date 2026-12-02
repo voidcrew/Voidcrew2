@@ -278,11 +278,15 @@ GLOBAL_VAR(rd_parent_mineral)
 		var/reserve_end_ms = (large_unit || world.time != start_tick) ? RD_PLANET_WALL_CEILING_MS : tick_end_ms
 		if(now_ms < tick_end_ms && now_ms + reserve_ms < reserve_end_ms)
 			break
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.landing_wait(src, reserve_ms ? "headroom" : "tick")
+#endif
 		sleep(world.tick_lag)
 	budget_waiters -= src
 	turn_tick = world.time
 	turn_end_ms = now_ms + RD_PLANET_QUANTUM_MS
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.landing_wait(src, null)
 	SSrustdream_bench?.landing_budget_sample(src, now_ms)
 	SSrustdream_bench?.on_worldgen_slice_start()
 #endif

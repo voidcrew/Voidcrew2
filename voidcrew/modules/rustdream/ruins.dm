@@ -58,6 +58,9 @@
 			rd_budget?.check_build_owner()
 			sleep(world.tick_lag)
 		rd_budget?.check_build_owner()
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.landing_wait(rd_budget, null)
+#endif
 		rd_budget?.check_budget()
 		// check_budget can yield. Recheck ownership before installing the preloader.
 	Master.rd_map_reader = src

@@ -37,12 +37,25 @@
 		if(landing_meter_tick == world.time)
 			cur_tick_build_ms += TICK_USAGE_REAL * world.tick_lag - landing_meter_ms
 		landing_meter_owner = null
+	landing_wait(plan, reason)
+
+/datum/controller/subsystem/rustdream_bench/proc/landing_wait(datum/rd_planet_plan/plan, reason)
+	if(!landings_pending || !plan)
+		return
+	var/list/record = landing_plan_records[REF(plan)]
+	if(!record || record["waiting_for"] == reason)
+		return
+	var/now_ms = rustg_time_milliseconds("rd_landings")
+	var/previous = record["waiting_for"]
+	if(previous)
+		var/list/durations = record["budget_wait_ms"]
+		durations[previous] += now_ms - record["wait_start_ms"]
+	record["waiting_for"] = reason
 	if(reason)
-		var/list/record = landing_plan_records[REF(plan)]
-		if(record)
-			var/list/waits = record["budget_waits"]
-			waits[reason]++
-			cur_tick_yields++
+		record["wait_start_ms"] = now_ms
+		var/list/waits = record["budget_waits"]
+		waits[reason]++
+		cur_tick_yields++
 
 /datum/controller/subsystem/rustdream_bench/proc/landing_ruins_begin(obj/structure/overmap/planet/owner)
 	var/list/record = landing_records?[owner]
@@ -153,7 +166,7 @@
 		if(!plan?.job)
 			landing_errors += "Missing [key] worker plan"
 		var/launch = (key == "lava" || key == "jungle") ? "approach" : "arrival"
-		var/list/record = list("planet" = key, "launch" = launch, "seed" = plan?.seed, "reader_yields_ms" = list(), "stamps" = list(), "budget_waits" = list())
+		var/list/record = list("planet" = key, "launch" = launch, "seed" = plan?.seed, "reader_yields_ms" = list(), "stamps" = list(), "budget_waits" = list(), "budget_wait_ms" = list())
 		if(plan)
 			landing_plan_records[REF(plan)] = record
 		landing_records[owner] = record
