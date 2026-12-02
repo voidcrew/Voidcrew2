@@ -58,10 +58,6 @@
 /obj/effect/decal/cleanable/ash,
 /turf/open/floor/grass,
 /area/ruin/unpowered)
-"hI" = (
-/obj/effect/decal/cleanable/dirt,
-/turf/closed/wall/mineral/wood,
-/area/ruin/unpowered)
 "iL" = (
 /turf/template_noop,
 /area/template_noop)
@@ -94,10 +90,6 @@
 /area/ruin/unpowered)
 "mB" = (
 /turf/open/floor/wood,
-/area/ruin/unpowered)
-"nj" = (
-/obj/effect/decal/remains/human,
-/turf/open/water/jungle,
 /area/ruin/unpowered)
 "oO" = (
 /turf/open/water/jungle,
@@ -253,10 +245,6 @@
 /obj/structure/barricade/wooden,
 /turf/open/misc/grass/jungle,
 /area/ruin/unpowered)
-"Jq" = (
-/obj/effect/decal/cleanable/dirt,
-/turf/closed/mineral/random/jungle,
-/area/ruin/unpowered)
 "JD" = (
 /obj/structure/fermenting_barrel,
 /turf/open/water/jungle,
@@ -400,7 +388,7 @@ qY
 bO
 sa
 XE
-nj
+oO
 JD
 Xe
 Xe
@@ -500,7 +488,7 @@ wc
 AY
 ey
 sR
-hI
+AY
 qh
 sz
 sz
@@ -540,7 +528,7 @@ Si
 sz
 BM
 yR
-Jq
+Xe
 Xe
 "}
 (13,1,1) = {"

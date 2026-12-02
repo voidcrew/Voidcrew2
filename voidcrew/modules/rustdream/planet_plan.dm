@@ -505,6 +505,11 @@ GLOBAL_VAR(rd_parent_mineral)
 		TEST_NOTICE(src, "[owner.type]: [ore] ore walls, [rivers] river tiles, [length(tracker.surface_spawn_turfs)] mob candidates.")
 	if(!(check_gas_station(a)))
 		return TEST_FAIL("The live gas-station stamp left its pump offline or without an output pipeline.")
+	// A hot spring in a lava ruin continues a filter animation during Initialize.
+	var/turf/spring = locate(a.footprint.low_x + 2, a.footprint.low_y + 2, a.footprint.z_value)
+	spring = spring.ChangeTurf(/turf/open/water/hot_spring/lavaland_atmos)
+	if(!spring.get_filter("hot_spring_waves"))
+		return TEST_FAIL("The hot spring lost its named wave filter.")
 	var/turf/other_dock = b.reserve_dock.loc
 	var/area/other_area = other_dock.loc
 	if(!(a.unload_level()))

@@ -181,7 +181,8 @@
 	add_filter("hot_spring_waves", 1, wave_filter(y = 1, size = 1, offset = 0, flags = WAVE_BOUNDED))
 	var/filter = get_filter("hot_spring_waves")
 	animate(filter, offset = 1, time = 3 SECONDS, loop = -1, easing = SINE_EASING|EASE_IN|EASE_OUT)
-	animate(offset = 0, time = 3 SECONDS, easing = SINE_EASING|EASE_IN|EASE_OUT)
+	// VOIDCREW EDIT: keep both halves of the wave attached to this turf's filter.
+	animate(filter, offset = 0, time = 3 SECONDS, easing = SINE_EASING|EASE_IN|EASE_OUT, flags = ANIMATION_CONTINUE)
 
 /turf/open/water/hot_spring/Destroy()
 	remove_shared_particles("hot_springs_[GET_TURF_PLANE_OFFSET(src)]")

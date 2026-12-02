@@ -305,10 +305,6 @@
 /obj/structure/fluff/oldturret,
 /turf/open/floor/wood,
 /area/ruin/unpowered)
-"Nq" = (
-/obj/effect/decal/cleanable/dirt,
-/turf/open/water/jungle,
-/area/ruin/unpowered)
 "NY" = (
 /obj/structure/railing,
 /obj/effect/decal/cleanable/ash/large,
@@ -709,7 +705,7 @@ tG
 tG
 tG
 tG
-Nq
+tG
 tG
 tG
 tG
