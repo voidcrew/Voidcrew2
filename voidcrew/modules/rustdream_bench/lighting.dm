@@ -16,6 +16,10 @@ GLOBAL_VAR(rd_lighting_boot_start)
 /datum/controller/subsystem/rustdream_bench
 	var/list/rd_lighting_tick_cost = list()
 	var/list/rd_lighting_errors = list()
+	var/terrain_source_batches = 0
+	var/terrain_source_rows = 0
+	var/terrain_receiver_runs = 0
+	var/terrain_receiver_tiles = 0
 
 /datum/controller/subsystem/lighting/fire(resumed, init_tick_checks)
 	if(SSrustdream_bench?.mode != "lighting" || init_tick_checks || !SSticker.HasRoundStarted() || world.time >= SSticker.round_start_time + 2 MINUTES)
@@ -67,6 +71,10 @@ GLOBAL_VAR(rd_lighting_boot_start)
 	planet.preserve_level = TRUE
 	planet.rd_drop_prewarm()
 	var/before_load = GLOB.total_runtimes
+	terrain_source_batches = 0
+	terrain_source_rows = 0
+	terrain_receiver_runs = 0
+	terrain_receiver_tiles = 0
 	begin_measurement("cold_lava")
 	var/datum/rd_planet_plan/plan = planet.rd_prepare_plan(base_seed)
 	report["worker_seed"] = plan?.seed
@@ -77,6 +85,7 @@ GLOBAL_VAR(rd_lighting_boot_start)
 	report["settle_ms"] = lighting_settle_ms
 	report["load_runtimes"] = GLOB.total_runtimes - before_load
 	report["level_commit"] = planet.rd_native_ground
+	report["terrain_batches"] = list("source_batches" = terrain_source_batches, "source_rows" = terrain_source_rows, "receiver_runs" = terrain_receiver_runs, "receiver_tiles" = terrain_receiver_tiles)
 	rustg_file_write(json_encode(report), "[out_dir]/landing.json")
 	if(load_error || !planet.loaded)
 		return
@@ -259,8 +268,16 @@ GLOBAL_VAR(rd_lighting_boot_start)
 		rustg_file_write("", path)
 		for(var/y in 1 to world.maxy)
 			var/list/scanline = list()
+			var/list/emitters = list()
 			for(var/x in 1 to world.maxx)
 				var/turf/tile = locate(x, y, z)
+				if(tile.rd_light_registered || tile.light)
+					emitters += list(rd_census_emitter(tile, tile))
+				for(var/atom/movable/item as anything in tile.contents)
+					if(item.rd_light_registered || item.light)
+						emitters += list(rd_census_emitter(tile, item))
+					for(var/atom/movable/lamp as anything in item.rd_carried_lights)
+						emitters += list(rd_census_emitter(tile, lamp))
 				var/masks = 0
 				var/mutable_appearance/mask
 				for(var/mutable_appearance/under as anything in tile.underlays)
@@ -282,5 +299,10 @@ GLOBAL_VAR(rd_lighting_boot_start)
 					mask ? (mask.icon_state || "matrix") : "absent", tile.luminosity, mask?.color, tile.light_range, tile.icon_state, ground.base_lighting_color))
 				CHECK_TICK
 			rustg_file_append("[json_encode(scanline)]\n", path)
+			if(length(emitters))
+				rustg_file_append("[json_encode(emitters)]\n", "[out_dir]/sources-[region].ndjson")
 	report["completed"] = TRUE
+
+/proc/rd_census_emitter(turf/tile, atom/lamp)
+	return list(tile.x, tile.y, tile.z, "[lamp.type]", lamp.light_range, lamp.light_power, lamp.light_color)
 #endif

@@ -244,13 +244,13 @@
 	for(var/turf/open/misc/asteroid/basalt/source as anything in receipt?["source_tiles"])
 		source.set_basalt_light(source_rows)
 		if(length(source_rows) == RD_TERRAIN_BATCH)
-			RD_CALL("rd_light_batch")(source_rows)
+			rd_publish_terrain_sources(source_rows)
 			source_rows.Cut()
 		// The first v3 registry predates the separate lighting receipt.
 		if(!islist(receipt["lighting_tiles"]))
 			rd_build_terrain_light(source, FALSE)
 	if(length(source_rows))
-		RD_CALL("rd_light_batch")(source_rows)
+		rd_publish_terrain_sources(source_rows)
 #ifdef RUSTDREAM_BENCH
 	if(receipt)
 		receipt["source_ms"] = rustg_time_milliseconds("bench_build") - start
@@ -430,7 +430,8 @@
 #endif
 	for(var/offset = 1; offset <= length(eager_receivers); offset += RD_TERRAIN_BATCH)
 		check_budget()
-		rd_publish_terrain_receivers(eager_receivers.Copy(offset, offset + RD_TERRAIN_BATCH), layer, area_tiles)
+		var/batch_end = min(offset + RD_TERRAIN_BATCH, length(eager_receivers) + 1)
+		rd_publish_terrain_receivers(eager_receivers.Copy(offset, batch_end), layer, area_tiles)
 	var/list/lighting = receipt["lighting_tiles"]
 	receipt["lighting_built"] = install_image_lighting(lighting, layer, area_tiles, planned_light)
 #ifdef RUSTDREAM_BENCH
@@ -503,7 +504,18 @@
 		rd_publish_receiver_run(run)
 	return built
 
+/proc/rd_publish_terrain_sources(list/rows)
+	RD_CALL("rd_light_batch")(rows)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench.terrain_source_batches++
+	SSrustdream_bench.terrain_source_rows += length(rows)
+#endif
+
 /proc/rd_publish_receiver_run(list/run)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench.terrain_receiver_runs++
+	SSrustdream_bench.terrain_receiver_tiles += length(run)
+#endif
 	var/turf/first = run[1]
 	RD_CALL("rd_light_region")(first.z, first.x, first.y, length(run), 1, TRUE)
 	for(var/turf/tile as anything in run)
@@ -552,14 +564,14 @@
 			// Flush before any possible yield so a live edit cannot be overwritten.
 			if(budget_due() || (legacy_ruin_budget && Master.map_loading))
 				if(length(source_rows))
-					RD_CALL("rd_light_batch")(source_rows)
+					rd_publish_terrain_sources(source_rows)
 					source_rows.Cut()
 				yield_budget()
 			var/datum/map_footprint/layer = layers[row[3]]
 			var/turf/tile = locate(layer.low_x + row[1], layer.low_y + row[2], layer.z_value)
 			tile.update_ambient_bleed(rd_source_rows = source_rows)
 		if(length(source_rows))
-			RD_CALL("rd_light_batch")(source_rows)
+			rd_publish_terrain_sources(source_rows)
 	info["bleed"] = 0
 
 #ifdef UNIT_TESTS
