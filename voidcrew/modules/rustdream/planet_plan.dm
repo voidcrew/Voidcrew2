@@ -123,24 +123,26 @@ GLOBAL_VAR(rd_parent_mineral)
 /// tick boundaries. All builders share a start time, so simultaneous arrivals do
 /// not each spend the full allowance. Estimated cost is refined from timed work.
 /datum/rd_planet_plan/var/unit_ms = 0.05
+/datum/rd_planet_plan/var/sample_tick = -1
 /datum/rd_planet_plan/var/sample_start
 /datum/rd_planet_plan/var/sample_units = 0
 
 /datum/rd_planet_plan/proc/budget_due(units = 1)
 	var/static/last_tick = -1
-	var/static/tick_start = 0
-	var/now = rustg_time_milliseconds("rd_build_budget")
 	if(last_tick != world.time)
 		last_tick = world.time
-		tick_start = now
+		rustg_time_reset("rd_build_budget")
+	var/now = rustg_time_milliseconds("rd_build_budget")
 	work_left = max(0, work_left - units)
-	if(!sample_units)
+	if(sample_tick != world.time || !sample_units)
+		sample_tick = world.time
+		sample_units = 0
 		sample_start = now
 	sample_units += units
 	var/ticks_left = max(1, (deadline - world.time) / world.tick_lag)
 	var/tick_ms = world.tick_lag * 100
 	var/allowance = deadline <= world.time ? tick_ms * 0.35 : clamp(unit_ms * work_left / ticks_left, tick_ms * 0.08, tick_ms * 0.35)
-	if(now - tick_start < allowance && !TICK_CHECK)
+	if(now < allowance && !TICK_CHECK)
 		return
 	if(sample_units && now > sample_start)
 		unit_ms = 0.75 * unit_ms + 0.25 * (now - sample_start) / sample_units
