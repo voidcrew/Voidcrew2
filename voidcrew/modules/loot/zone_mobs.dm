@@ -79,14 +79,15 @@
 	return INITIALIZE_HINT_LATELOAD
 
 // no ..(): the /atom base LateInitialize is a stack_trace stub
-/obj/effect/zone_mobs/LateInitialize()
-	var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(src))
+/obj/effect/zone_mobs/LateInitialize(datum/rd_planet_plan/budget)
+	// The template receipt must finish its budgeted spawns before releasing the plan.
+	set waitfor = TRUE
 	if(budget)
 		// The queued loader already has the same owning overmap contact that the
 		// resolver would find by scanning every live encounter.
 		var/zone_type = SSovermap_zones.get_zone_type_anywhere(get_turf(budget.site.owner))
 		if(!isnull(zone_type))
-			on_zone_resolved(zone_type)
+			on_zone_resolved(zone_type, budget)
 			return
 	new /datum/zone_resolver(get_turf(src), CALLBACK(src, PROC_REF(on_zone_resolved)))
 
@@ -94,17 +95,17 @@
  * Resolver result: spawn the pack and retire the marker. A null zone means
  * every retry failed, fall back to green, the weakest table.
  */
-/obj/effect/zone_mobs/proc/on_zone_resolved(zone_type)
+/obj/effect/zone_mobs/proc/on_zone_resolved(zone_type, datum/rd_planet_plan/budget)
 	if(QDELETED(src))
 		return
-	do_spawn(isnull(zone_type) ? ZONE_GREEN : zone_type)
+	do_spawn(isnull(zone_type) ? ZONE_GREEN : zone_type, budget)
 	qdel(src)
 
 /**
  * Rolls the count and table for the zone and spawns the pack over nearby
  * open turfs.
  */
-/obj/effect/zone_mobs/proc/do_spawn(zone_type)
+/obj/effect/zone_mobs/proc/do_spawn(zone_type, datum/rd_planet_plan/budget)
 	var/list/table = mobs_green
 	var/list/count_range = count_green
 	switch(zone_type)
@@ -120,7 +121,6 @@
 	if(amount < 1)
 		return
 	var/list/open_turfs = get_scatter_turfs()
-	var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(src))
 	for(var/_ in 1 to amount)
 		budget?.check_budget(wave ? 0 : RD_PLANET_MOB_RESERVE_MS)
 		var/mob_path = pick_weight(table)

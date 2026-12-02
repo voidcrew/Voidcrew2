@@ -48,16 +48,19 @@
 	rd_preloader_path = path
 
 /datum/parsed_map/proc/rd_begin_slice()
-	rd_budget?.check_build_owner()
+	if(rd_budget && !rd_budget.build_owner_valid())
+		throw EXCEPTION("Planet footprint released before reader slice")
 	while(Master.rd_map_reader || (rd_budget?.legacy_ruin_budget && Master.map_loading))
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_budget_stop(rd_budget, "reader")
 #endif
 		sleep(0)
 		while(Master.rd_map_reader || (rd_budget?.legacy_ruin_budget && Master.map_loading))
-			rd_budget?.check_build_owner()
+			if(rd_budget && !rd_budget.build_owner_valid())
+				throw EXCEPTION("Planet footprint released before reader slice")
 			sleep(world.tick_lag)
-		rd_budget?.check_build_owner()
+		if(rd_budget && !rd_budget.build_owner_valid())
+			throw EXCEPTION("Planet footprint released before reader slice")
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_wait(rd_budget, null)
 #endif

@@ -91,7 +91,13 @@ SUBSYSTEM_DEF(atoms)
 			var/rd_start_tick = world.time
 			var/rd_start_usage = TICK_USAGE_REAL
 #endif
-			A.LateInitialize()
+			// VOIDCREW EDIT ADDITION START: only the owning template may lend its plan to a yielding spawn.
+			if(rd_budget && istype(A, /obj/effect/zone_mobs))
+				var/obj/effect/zone_mobs/marker = A
+				marker.LateInitialize(rd_budget)
+			else
+				A.LateInitialize()
+			// VOIDCREW EDIT ADDITION END
 #ifdef RUSTDREAM_BENCH
 			rd_budget?.profile_eager_step("LateInitialize", A?.type, rd_start_tick, rd_start_usage)
 #endif
@@ -133,9 +139,10 @@ SUBSYSTEM_DEF(atoms)
 			var/atom/A = atoms[I]
 			// VOIDCREW EDIT: count already-initialized turfs too. Drop the mapload
 			// source while asleep and re-read the atom afterwards.
-			if(rd_budget && rd_budget.budget_due())
+			var/reserve_ms = rd_budget && isliving(A) && !(A.flags_1 & INITIALIZED_1) ? rd_budget.mob_reserve_ms : 0 // VOIDCREW EDIT: leave room for cold mob initializers.
+			if(rd_budget && rd_budget.budget_due(reserve_ms))
 				clear_tracked_initalize(mapload_source)
-				rd_budget.yield_budget() // VOIDCREW EDIT: restore the source after the shared budget yields.
+				rd_budget.yield_budget(reserve_ms) // VOIDCREW EDIT: restore the source after the shared budget yields.
 				set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
 				A = atoms[I]
 			if((!rd_budget || !QDELETED(A)) && !(A.flags_1 & INITIALIZED_1))

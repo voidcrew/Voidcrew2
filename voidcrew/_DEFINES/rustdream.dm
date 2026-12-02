@@ -13,7 +13,7 @@
 #define RD_PLANET_WALL_CEILING_MS 75
 #define RD_PLANET_MIN_SLICE_MS 1
 /// Contending plans offer their continuation to other ready work after this much service.
-#define RD_PLANET_QUANTUM_MS 4
+#define RD_PLANET_QUANTUM_MS 6
 /// Shared progress on a busy tick with a backlog, capped at half a nominal tick.
 #define RD_PLANET_BACKLOG_MS 25
 /// Native whole-footprint commit and release take about 14-15 ms on a cold lava landing.

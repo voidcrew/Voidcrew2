@@ -817,6 +817,8 @@ ADMIN_VERB(cmd_controller_view_ui, R_SERVER|R_DEBUG, "Controller Overview", "Vie
 /// RunQueue - Run thru the queue of subsystems to run, running them while balancing out their allocated tick precentage
 /// Returns 0 if runtimed, a negitive number for logic errors, and a positive number if the operation completed without errors
 /datum/controller/master/proc/RunQueue()
+	if(length(rd_budget_waiters)) // VOIDCREW EDIT: offer runnable planet continuations one early turn (rustdream/planet_plan.dm).
+		rd_offer_build_turn()
 	. = 0
 	var/datum/controller/subsystem/queue_node
 	var/queue_node_flags

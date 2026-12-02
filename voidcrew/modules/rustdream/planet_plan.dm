@@ -1,12 +1,28 @@
 GLOBAL_VAR(rd_installing_mineral)
 GLOBAL_VAR(rd_parent_mineral)
 
+/// Waiting CPU continuations and the headroom their next operation needs.
+/datum/controller/master/var/list/rd_budget_waiters = list()
+/datum/controller/master/var/rd_offered_tick = -1
+
+/// A one-tick sleeper can land behind RunQueue every tick. Let ready builders
+/// take one turn before the MC fills its allowance. Return immediately for a
+/// lone ordinary continuation; large atomic units also need an early entry.
+/datum/controller/master/proc/rd_offer_build_turn()
+	if(rd_offered_tick == world.time || !length(rd_budget_waiters))
+		return
+	if(length(rd_budget_waiters) == 1 && !rd_budget_waiters[rd_budget_waiters[1]])
+		return
+	rd_offered_tick = world.time
+	sleep(0)
+
 /// A live template may yield between Initialize and pipeline construction.
 /// Nested stamps can temporarily hold the same machine.
 /obj/machinery/var/rd_template_atmos_pending = 0
 
 /// The contact owns the worker job until load_level detaches it for the build.
 /datum/rd_planet_plan
+	var/const/mob_reserve_ms = RD_PLANET_MOB_RESERVE_MS
 	var/job
 	var/seed
 	var/size
@@ -23,8 +39,6 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/list/ruin_smoothing
 	/// Ordinary DM ruin loading keeps its original 35% slice and MC yield check.
 	var/legacy_ruin_budget = FALSE
-	/// All continuations asleep on the CPU budget. Reader-lock waiters live outside this list.
-	var/static/list/budget_waiters = list()
 	var/static/budget_tick = -1
 	var/static/tick_end_ms
 	var/turn_tick = -1
@@ -35,7 +49,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/area/overmap_encounter/planetoid/cave/cave
 
 /datum/rd_planet_plan/Destroy()
-	budget_waiters -= src
+	Master.rd_budget_waiters -= src
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_budget_stop(src)
 #endif
@@ -209,8 +223,9 @@ GLOBAL_VAR(rd_parent_mineral)
 		return
 	budget_tick = world.time
 	var/minimum_ms = RD_PLANET_MIN_SLICE_MS
-	if(length(budget_waiters) > ((src in budget_waiters) ? 1 : 0))
-		minimum_ms = min(RD_PLANET_BACKLOG_MS, 50 * world.tick_lag)
+	if(length(Master.rd_budget_waiters) > ((src in Master.rd_budget_waiters) ? 1 : 0))
+		// On a late entry, consume the remaining nominal tick before borrowing overtime.
+		minimum_ms = max(minimum_ms, min(RD_PLANET_BACKLOG_MS, 50 * world.tick_lag, 100 * world.tick_lag - now_ms))
 	tick_end_ms = min(RD_PLANET_WALL_CEILING_MS, max(RD_PLANET_TICK_CEILING * world.tick_lag, now_ms + minimum_ms))
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.on_worldgen_slice_start()
@@ -227,11 +242,14 @@ GLOBAL_VAR(rd_parent_mineral)
 #endif
 		return TICK_CHECK || rustg_time_milliseconds("rd_legacy_ruin_budget") >= 35 * world.tick_lag
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
-#ifdef RUSTDREAM_BENCH
-	SSrustdream_bench?.landing_budget_sample(src, now_ms)
-#endif
 	if(budget_tick != world.time)
 		open_budget_tick(now_ms)
+	if(turn_tick != world.time)
+		turn_tick = world.time
+		turn_end_ms = now_ms + RD_PLANET_QUANTUM_MS
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.landing_budget_sample(src, now_ms)
+#endif
 	// An indivisible unit larger than a normal tick share can start early
 	// enough to fit under the hard ceiling, including on its first request.
 	if(now_ms >= tick_end_ms)
@@ -240,10 +258,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		var/reserve_end_ms = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag ? RD_PLANET_WALL_CEILING_MS : tick_end_ms
 		if(now_ms + reserve_ms >= reserve_end_ms)
 			return TRUE
-	if(turn_tick != world.time)
-		turn_tick = world.time
-		turn_end_ms = now_ms + RD_PLANET_QUANTUM_MS
-	return length(budget_waiters) && now_ms >= turn_end_ms
+	return length(Master.rd_budget_waiters) && now_ms >= turn_end_ms
 
 /datum/rd_planet_plan/proc/check_budget(reserve_ms = 0)
 	if(budget_due(reserve_ms) || (legacy_ruin_budget && Master.map_loading))
@@ -258,13 +273,14 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(legacy_ruin_budget)
 		do
 			sleep(world.tick_lag)
-			check_build_owner()
+			if(!build_owner_valid())
+				throw EXCEPTION("Planet footprint released during build")
 		while(Master.map_loading || Master.rd_map_reader)
 		return
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 	open_budget_tick(now_ms)
 	var/start_tick = world.time
-	budget_waiters |= src
+	Master.rd_budget_waiters[src] = reserve_ms
 	var/large_unit = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag
 	var/handoff = now_ms < tick_end_ms && now_ms + reserve_ms < (large_unit ? RD_PLANET_WALL_CEILING_MS : tick_end_ms)
 #ifdef RUSTDREAM_BENCH
@@ -275,7 +291,9 @@ GLOBAL_VAR(rd_parent_mineral)
 	// A large atomic operation may exceed the soft target on a fresh turn,
 	// but its full reserve must still fit under the hard wall ceiling.
 	while(TRUE)
-		check_build_owner()
+		if(!build_owner_valid())
+			Master.rd_budget_waiters -= src
+			throw EXCEPTION("Planet footprint released during build")
 		now_ms = TICK_USAGE_REAL * world.tick_lag
 		open_budget_tick(now_ms)
 		var/reserve_end_ms = (large_unit || world.time != start_tick) ? RD_PLANET_WALL_CEILING_MS : tick_end_ms
@@ -284,8 +302,10 @@ GLOBAL_VAR(rd_parent_mineral)
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_wait(src, reserve_ms ? "headroom" : "tick")
 #endif
-		sleep(world.tick_lag)
-	budget_waiters -= src
+		// A longer sleep is enqueued before next tick's one-tick sleepers.
+		// On a persistently late wake give a large unit first chance a tick later.
+		sleep((reserve_ms && world.time != start_tick ? 2 : 1) * world.tick_lag)
+	Master.rd_budget_waiters -= src
 	turn_tick = world.time
 	turn_end_ms = now_ms + RD_PLANET_QUANTUM_MS
 #ifdef RUSTDREAM_BENCH
@@ -294,10 +314,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	SSrustdream_bench?.on_worldgen_slice_start()
 #endif
 
-/datum/rd_planet_plan/proc/check_build_owner()
-	if(QDELETED(src) || (site && (QDELETED(site) || !site.owner)))
-		budget_waiters -= src
-		throw EXCEPTION("Planet footprint released during build")
+/datum/rd_planet_plan/proc/build_owner_valid()
+	return !QDELETED(src) && (!site || (!QDELETED(site) && site.owner))
 
 /// Claim the empty terrain rectangle using the strongest available bridge.
 /datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)
