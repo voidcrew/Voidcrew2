@@ -1,6 +1,6 @@
 /// Read once at boot. Zero selects DM even when the engine advertises lighting.
 /datum/config_entry/number/rustdream_native_lighting
-	default = 1
+	default = 0
 	min_val = 0
 	max_val = 1
 
