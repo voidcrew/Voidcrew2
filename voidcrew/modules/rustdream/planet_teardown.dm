@@ -47,6 +47,15 @@
 			reap_emptied_areas(vacated - reset_area)
 			return FALSE
 		budget.check_budget()
+	// Floor and wall refs follow their coordinate across a raw replacement.
+	// Match the legacy teardown's register cleanup, including older map state.
+	var/list/stale_station_turfs = list()
+	for(var/turf/registered as anything in GLOB.station_turfs.Copy())
+		if(registered && registered.z == z_value && (whole_level || site.contains_turf(registered)))
+			stale_station_turfs += registered
+		budget.check_budget()
+	if(length(stale_station_turfs))
+		GLOB.station_turfs -= stale_station_turfs
 	for(var/area/region as anything in vacated)
 		region.rd_refresh_turfs(z_value)
 	reap_emptied_areas(vacated - reset_area)

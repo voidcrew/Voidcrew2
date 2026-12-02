@@ -215,6 +215,19 @@
 	if(x1 <= x2 && y1 <= y2)
 		ruin_turfs |= block(x1, y1, site.z_value, x2, y2, site.z_value)
 
+/// A recycled slot may have an observer or ground with live registrations.
+/// Preserve its ordinary ChangeTurf and area-change callbacks on the row path.
+/datum/rd_planet_plan/proc/can_replace_substrate()
+	var/z_level = site.z_value
+	var/w = site.get_width()
+	var/h = site.get_height()
+	var/list/touched = RD_CALL("rd_region_touched")(z_level, site.low_x, site.low_y, w, h, TRUE)
+	for(var/turf/tile as anything in touched)
+		if((tile.flags_1 & INITIALIZED_1) || tile._listen_lookup || tile._datum_components || tile.light || tile.lighting_object)
+			return FALSE
+		check_budget()
+	return !length(RD_CALL("rd_region_contents")(z_level, site.low_x, site.low_y, w, h))
+
 /datum/rd_planet_plan/proc/install_committed_terrain()
 	var/z_level = site.z_value
 	var/list/receipt
@@ -250,7 +263,8 @@
 		// Eager open endpoints connect both sides as their neighbours acquire air.
 		if(isopenturf(tile) && SSair.initialized)
 			CALCULATE_ADJACENT_TURFS(tile, NORMAL_TURF)
-		if(SSlighting.initialized && !tile.space_lit && !tile.lighting_object && !tile.skips_lighting_object())
+		var/area/ground = tile.loc
+		if(SSlighting.initialized && !tile.space_lit && !tile.lighting_object && (ground.static_lighting || (ground.ambient_lighting && !tile.skips_lighting_object())))
 			tile.lighting_build_overlay()
 #ifdef RUSTDREAM_BENCH
 		var/start_tick = world.time

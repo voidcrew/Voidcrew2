@@ -111,13 +111,15 @@
 	if(!(version in list(1, 2)) || !rd_has("planet", version))
 		return 0
 	var/static/list/handles_by_version = list(list(), list())
-	var/list/handles = handles_by_version[version]
+	var/static/list/image_handles = list()
+	var/use_images = version == 2 && rd_can_commit_planet()
+	var/list/handles = use_images ? image_handles : handles_by_version[version]
 	if(handles[type])
 		return handles[type]
 	var/list/spec = rd_spec(version)
 	if(isnull(spec))
 		return 0
-	if(version == 2 && rd_can_commit_planet())
+	if(use_images)
 		var/list/classes = spec["tile_classes"]
 		for(var/turf/open/path as anything in rd_reviewed_turfs())
 			if(classes[path])

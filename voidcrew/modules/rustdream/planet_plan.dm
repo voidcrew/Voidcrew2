@@ -201,6 +201,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(ispath(generator))
 		generator = new generator
 		surface.map_generator = generator
+	if(use_level_commit && (!rd_can_commit_planet() || (info["terrain"] && !can_replace_substrate())))
+		use_level_commit = FALSE
 	if(use_level_commit)
 		cave = new
 		cave.planet_type = surface.planet_type
