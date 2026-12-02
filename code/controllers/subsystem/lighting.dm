@@ -160,4 +160,6 @@ SUBSYSTEM_DEF(lighting)
 
 /datum/controller/subsystem/lighting/Recover()
 	initialized = SSlighting.initialized
+	if(rd_native) // VOIDCREW EDIT: preserve the renderer cadence after MC recovery.
+		wait = 1 // VOIDCREW EDIT
 	..()
