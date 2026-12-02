@@ -8,7 +8,6 @@ writes the distribution tables. See --help for arguments.
 from __future__ import annotations
 
 import argparse
-import collections
 import hashlib
 import json
 import math
@@ -240,15 +239,20 @@ def report(args):
         plans = [r for r in rows if r["mode"] == "compare_plan"]
         for size in (123, 255):
             sample = [r["gen_ms"] for r in plans if r["size"] == size]
+            complete &= len(sample) >= args.reps
             if sample:
-                times.append((planet,size,len(sample),statistics.median(sample),min(sample),max(sample)))
+                times.append((planet, size, len(sample), statistics.median(sample), min(sample), max(sample)))
         plans = [r for r in plans if r["size"] == 123]
         live = [r for r in rows if r["mode"] == "compare_dm"]
+        if len({row["terrain_seed"] for row in live}) != len(live):
+            raise ValueError(f"{planet} repeated a native terrain seed across materialized builds")
+        if len({row["hash"] for row in plans}) != len(plans):
+            raise ValueError(f"{planet} repeated a complete worker plan")
         complete &= min(len(plans), len(live)) >= args.reps
         if not plans:
             report_lines.append(f"## {planet}\n\n{len(live)} live, 0 worker builds.\n")
             continue
-        tables = {k: set(v) for k,v in plans[0]["object_tables"].items()}
+        tables = {k: set(v) for k, v in plans[0]["object_tables"].items()}
         tables["special"] = {line.split("\t")[1] for r in plans for line in r["dump"].splitlines()
                              if line.startswith("special_ore\t")}
         ms = [[extract(r, tables) for r in group] for group in (live, plans)]
@@ -263,26 +267,58 @@ def report(args):
             if not a or not b:
                 report_lines.append(f"| {metric} | {len(a)}/{len(b)} | {format_mean(a)} | {format_mean(b)} | — | — | Insufficient sites |")
                 continue
-            ma,mb = statistics.mean(a),statistics.mean(b)
-            se = math.sqrt(sum(statistics.variance(g)/len(g) for g in (a,b) if len(g)>1))
-            limit = max(0.5 if metric.startswith("spacing/") else 1, 0.2*ma, 3*se)
-            verdict = "outside" if abs(mb-ma)>limit else "within"
-            full.append({"planet":planet,"metric":metric,"dm_n":len(a),"plan_n":len(b),"dm_mean":ma,"plan_mean":mb,
-                         "dm_min":min(a),"dm_max":max(a),"plan_min":min(b),"plan_max":max(b),"delta":mb-ma,"tolerance":limit,"result":verdict})
+            ma, mb = statistics.mean(a), statistics.mean(b)
+            se = math.sqrt(sum(statistics.variance(g) / len(g) for g in (a, b) if len(g) > 1))
+            limit = max(0.5 if metric.startswith("spacing/") else 1, 0.2 * ma, 3 * se)
+            verdict = "outside" if abs(mb - ma) > limit else "within"
+            full.append({"planet": planet, "metric": metric, "dm_n": len(a), "plan_n": len(b),
+                         "dm_mean": ma, "plan_mean": mb, "dm_min": min(a), "dm_max": max(a),
+                         "plan_min": min(b), "plan_max": max(b), "delta": mb - ma, "tolerance": limit,
+                         "result": verdict})
             report_lines.append(f"| {metric} | {len(a)}/{len(b)} | {ma:.2f} | {mb:.2f} | {mb-ma:+.2f} | {limit:.2f} | {verdict} |")
         report_lines.append("")
     report_lines.extend(["## Full worker generation time", "", "Times are engine-reported generation milliseconds, including hashing. The sample excludes export, waiting for a tick and VM list conversion.",
                          "", "| Planet | Side | n | Median ms | Min ms | Max ms |", "|---|---:|---:|---:|---:|---:|"])
-    for planet,size,n,md,lo,hi in times:
+    for planet, size, n, md, lo, hi in times:
         report_lines.append(f"| {planet} | {size} | {n} | {md:.2f} | {lo:.2f} | {hi:.2f} |")
-    write_json(args.out/"metrics.json", full)
-    (args.out/"tables.md").write_text("\n".join(report_lines)+"\n",encoding="utf-8")
+    write_json(args.out / "metrics.json", full)
+    stage_effects(args.out, full, all_rows)
+    (args.out / "tables.md").write_text("\n".join(report_lines) + "\n", encoding="utf-8")
     print(f"Wrote {args.out/'tables.md'}, {sum(r['result']=='outside' for r in full)} outside tolerance.")
     return 0 if complete else 1
 
 
 def format_mean(group):
     return f"{statistics.mean(group):.2f}" if group else "—"
+
+
+
+def stage_effects(out, metrics, records_by_key):
+    """Show how observed outliers change through the real landing stages."""
+    lines = ["# Intermediate stage counts for outliers", "",
+             "Counts are per-build means. Initial rock initialization has already run before ruins. "
+             "The paired worker column uses the terrain seed actually drawn by WP-09 for each materialized build.",
+             "", "| Planet | Metric | DM before ruins | DM before rivers | DM before population | DM final | Final in ruin rectangles | Worker, paired seed | Worker, independent |",
+             "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for metric in metrics:
+        planet, label = metric["planet"], metric["metric"]
+        group, path = label.split("/", 1)
+        if metric["result"] != "outside" or group not in ("ore", "turf", "special"):
+            continue
+        category = "turf" if group == "special" else group
+        live = [row for row in records_by_key.values() if row["planet"] == planet and row["mode"] == "compare_dm"
+                and row.get("paired_dump") and set(row.get("before_stage", {})) >= {"ruins", "rivers", "populate"}]
+        if not live:
+            continue
+        stages = [statistics.mean(dict(row["before_stage"][name][category]).get(path, 0) for row in live)
+                  for name in ("ruins", "rivers", "populate")]
+        final = statistics.mean(dict(row[category]).get(path, 0) for row in live)
+        in_ruins = format_mean([dict(row["ruin_turfs"]).get(path, 0) for row in live]) if category == "turf" else "—"
+        prefix = ("special_ore" if group == "special" else group) + "\t" + path + "\t"
+        paired = statistics.mean(next((int(line[len(prefix):]) for line in row["paired_dump"].splitlines()
+                                       if line.startswith(prefix)), 0) for row in live)
+        lines.append(f"| {planet} | {label} | {stages[0]:.2f} | {stages[1]:.2f} | {stages[2]:.2f} | {final:.2f} | {in_ruins} | {paired:.2f} | {metric['plan_mean']:.2f} |")
+    (out / "stage-effects.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main():
