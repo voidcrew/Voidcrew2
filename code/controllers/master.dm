@@ -830,15 +830,18 @@ ADMIN_VERB(cmd_controller_view_ui, R_SERVER|R_DEBUG, "Controller Overview", "Vie
 	var/bg_calc //have we swtiched current_tick_budget to background mode yet?
 	var/tick_usage
 
+	// VOIDCREW EDIT ADDITION START - reserve pending RustDream planet work inside both queue limits.
+	var/rd_reserve = rd_queue_reserve()
+	// VOIDCREW EDIT ADDITION END
 	//keep running while we have stuff to run and we haven't gone over a tick
 	// this is so subsystems paused eariler can use tick time that later subsystems never used
-	while (ran && queue_head && TICK_USAGE < TICK_LIMIT_MC)
+	while (ran && queue_head && TICK_USAGE < TICK_LIMIT_MC - rd_reserve) // VOIDCREW EDIT - planet reservation.
 		ran = FALSE
 		bg_calc = FALSE
 		current_tick_budget = queue_priority_count
 		queue_node = queue_head
 		while (queue_node)
-			if (ran && TICK_USAGE > TICK_LIMIT_RUNNING)
+			if (ran && TICK_USAGE > TICK_LIMIT_RUNNING - rd_reserve) // VOIDCREW EDIT - planet reservation.
 				break
 			queue_node_flags = queue_node.flags
 			queue_node_priority = queue_node.queued_priority
@@ -860,7 +863,7 @@ ADMIN_VERB(cmd_controller_view_ui, R_SERVER|R_DEBUG, "Controller Overview", "Vie
 				bg_calc = FALSE
 
 
-			tick_remaining = TICK_LIMIT_RUNNING - TICK_USAGE
+			tick_remaining = TICK_LIMIT_RUNNING - rd_reserve - TICK_USAGE // VOIDCREW EDIT - allocate the reduced pool.
 
 			if (queue_node_priority >= 0 && current_tick_budget > 0 && current_tick_budget >= queue_node_priority)
 				//Give the subsystem a precentage of the remaining tick based on the remaining priority
@@ -886,9 +889,23 @@ ADMIN_VERB(cmd_controller_view_ui, R_SERVER|R_DEBUG, "Controller Overview", "Vie
 			if(queue_node.profiler_focused)
 				world.Profile(PROFILE_START)
 
+			// VOIDCREW EDIT ADDITION START: measure synchronous subsystem service in the concurrent landing fixture.
+#ifdef RUSTDREAM_BENCH
+			var/rd_build_before
+			if(SSrustdream_bench?.landing_subsystem_ms)
+				SSrustdream_bench.landing_meter_owner = null
+				rd_build_before = SSrustdream_bench.cur_tick_build_ms
+#endif
+			// VOIDCREW EDIT ADDITION END
 			tick_usage = TICK_USAGE
 			var/state = queue_node.ignite(queue_node_paused)
 			tick_usage = TICK_USAGE - tick_usage
+			// VOIDCREW EDIT ADDITION START: use each dispatch's raw time before the rolling average.
+#ifdef RUSTDREAM_BENCH
+			if(!isnull(rd_build_before))
+				SSrustdream_bench.landing_subsystem_slice(queue_node, tick_usage * world.tick_lag, rd_build_before)
+#endif
+			// VOIDCREW EDIT ADDITION END
 
 			if(use_rolling_usage)
 				queue_node.prune_rolling_usage()
@@ -1000,7 +1017,7 @@ ADMIN_VERB(cmd_controller_view_ui, R_SERVER|R_DEBUG, "Controller Overview", "Vie
 
 /datum/controller/master/StartLoadingMap()
 	//disallow more than one map to load at once, multithreading it will just cause race conditions
-	while(map_loading || rd_ruin_reader) // VOIDCREW EDIT: a live ruin owns only the reader, not subsystem map-loading state.
+	while(map_loading || rd_map_reader) // VOIDCREW EDIT: let the active preloader slice finish before ordinary map hooks run.
 		stoplag()
 	for(var/S in subsystems)
 		var/datum/controller/subsystem/SS = S

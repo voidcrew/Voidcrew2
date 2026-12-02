@@ -9,8 +9,10 @@
 	var/base_lighting_alpha = 0
 	///The colour of the light acting on this area
 	var/base_lighting_color = COLOR_WHITE
+	// VOIDCREW EDIT ADDITION START - stack deep-area lighting (planet_stack.dm).
 	/// A single-depth area's own overlay can use its actual lighting plane.
 	var/base_lighting_plane_offset = 0
+	// VOIDCREW EDIT ADDITION END
 
 /area/proc/set_base_lighting(new_base_lighting_color = -1, new_alpha = -1)
 	if(base_lighting_alpha == new_alpha && base_lighting_color == new_base_lighting_color)
@@ -63,7 +65,7 @@
 
 /area/proc/add_base_lighting()
 	lighting_effects = list()
-	for(var/offset in base_lighting_plane_offset to (base_lighting_plane_offset || SSmapping.max_plane_offset))
+	for(var/offset in base_lighting_plane_offset to (base_lighting_plane_offset || SSmapping.max_plane_offset)) // VOIDCREW EDIT - use the area-owned lighting plane.
 		var/mutable_appearance/light
 		if(base_lighting_color == COLOR_STARLIGHT)
 			light = new(GLOB.starlight_overlays[offset + 1])
@@ -88,7 +90,7 @@
 		light.appearance_flags = RESET_TRANSFORM | RESET_ALPHA | RESET_COLOR
 		light.color = GLOB.starlight_color
 		light.alpha = base_lighting_alpha
-		SET_PLANE_W_SCALAR(light, LIGHTING_PLANE, base_lighting_plane_offset)
+		SET_PLANE_W_SCALAR(light, LIGHTING_PLANE, base_lighting_plane_offset) // VOIDCREW EDIT - use the area-owned lighting plane.
 		lighting_effects[1] = light
 		RegisterSignal(SSdcs, COMSIG_STARLIGHT_COLOR_CHANGED, PROC_REF(starlight_changed))
 
@@ -116,7 +118,7 @@
 	old_star_effect.appearance_flags = RESET_TRANSFORM | RESET_ALPHA | RESET_COLOR
 	old_star_effect.color = old_star
 	old_star_effect.alpha = base_lighting_alpha
-	SET_PLANE_W_SCALAR(old_star_effect, LIGHTING_PLANE, base_lighting_plane_offset)
+	SET_PLANE_W_SCALAR(old_star_effect, LIGHTING_PLANE, base_lighting_plane_offset) // VOIDCREW EDIT - use the area-owned lighting plane.
 	cut_overlay(old_star_effect)
 	var/mutable_appearance/new_star_effect = mutable_appearance('icons/effects/alphacolors.dmi', "white")
 	new_star_effect.layer = LIGHTING_PRIMARY_LAYER
@@ -124,6 +126,6 @@
 	new_star_effect.appearance_flags = RESET_TRANSFORM | RESET_ALPHA | RESET_COLOR
 	new_star_effect.color = new_star
 	new_star_effect.alpha = base_lighting_alpha
-	SET_PLANE_W_SCALAR(new_star_effect, LIGHTING_PLANE, base_lighting_plane_offset)
+	SET_PLANE_W_SCALAR(new_star_effect, LIGHTING_PLANE, base_lighting_plane_offset) // VOIDCREW EDIT - use the area-owned lighting plane.
 	add_overlay(new_star_effect)
 	lighting_effects[1] = new_star_effect

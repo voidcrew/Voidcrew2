@@ -137,8 +137,7 @@
 				continue
 			for(var/obj/machinery/atmospherics/considered_device in result)
 				if(!istype(considered_device, /obj/machinery/atmospherics/pipe))
-					considered_device.set_pipenet(src, borderline)
-					add_machinery_member(considered_device)
+					add_machinery_member(considered_device, borderline) // VOIDCREW EDIT: require the receiving port.
 					continue
 				var/obj/machinery/atmospherics/pipe/item = considered_device
 				if(members.Find(item))
@@ -179,7 +178,11 @@
 	 *	This parents list is populated when a machinery calls update_parents and is then added into the queue by the controller.
 	 */
 
-/datum/pipeline/proc/add_machinery_member(obj/machinery/atmospherics/components/considered_component)
+/datum/pipeline/proc/add_machinery_member(obj/machinery/atmospherics/components/considered_component, obj/machinery/atmospherics/via)
+	// VOIDCREW EDIT ADDITION START: stacked pipes can offer a one-way edge during a template rebuild.
+	if(via && !considered_component.set_pipenet(src, via))
+		return
+	// VOIDCREW EDIT ADDITION END
 	other_atmos_machines |= considered_component
 	if(considered_component.custom_reconcilation)
 		require_custom_reconcilation |= considered_component
@@ -191,8 +194,7 @@
 
 /datum/pipeline/proc/add_member(obj/machinery/atmospherics/reference_device, obj/machinery/atmospherics/device_to_add)
 	if(!istype(reference_device, /obj/machinery/atmospherics/pipe))
-		reference_device.set_pipenet(src, device_to_add)
-		add_machinery_member(reference_device)
+		add_machinery_member(reference_device, device_to_add) // VOIDCREW EDIT: require the receiving port.
 	else
 		var/obj/machinery/atmospherics/pipe/reference_pipe = reference_device
 		if(reference_pipe.parent)

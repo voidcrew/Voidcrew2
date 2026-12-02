@@ -22,27 +22,21 @@ SUBSYSTEM_DEF(icon_smooth)
 		return
 
 	var/list/smooth_queue_cache = smooth_queue
-	// VOIDCREW EDIT: a sliced ruin releases global mapload state between ticks.
-	// A wall in its footprint can still see a neighbour's unparsed smoothing groups.
-	var/obj/structure/overmap/planet/ruin_owner = SSovermap?.worldgen_owner
-	var/datum/map_footprint/ruin_site = istype(ruin_owner) ? (ruin_owner.rd_ruin_budget?.site || ruin_owner.rd_build?.site) : null
 	while(length(smooth_queue_cache))
 		var/atom/smoothing_atom = smooth_queue_cache[length(smooth_queue_cache)]
 		smooth_queue_cache.len--
 		if(QDELETED(smoothing_atom) || !(smoothing_atom.smoothing_flags & SMOOTH_QUEUED))
 			continue
-		// VOIDCREW EDIT ADDITION START - committed neighbours await Initialize in slices.
+		// VOIDCREW EDIT ADDITION START - each unfinished terrain or ruin footprint owns its smoothers.
 		if(length(GLOB.rd_initializing_planets))
-			var/datum/rd_planet_plan/hold = rd_pending_smoothing(smoothing_atom)
+			var/datum/hold = rd_pending_smoothing(smoothing_atom)
 			if(hold)
 				LAZYADD(deferred_by_source[hold], smoothing_atom)
 				if(MC_TICK_CHECK)
 					return
 				continue
 		// VOIDCREW EDIT ADDITION END
-		if(ruin_site?.contains_turf(get_turf(smoothing_atom)))
-			LAZYADD(deferred_by_source[SSovermap], smoothing_atom)
-		else if(smoothing_atom.flags_1 & INITIALIZED_1)
+		if(smoothing_atom.flags_1 & INITIALIZED_1)
 			smoothing_atom.smooth_icon()
 		else
 			deferred += smoothing_atom

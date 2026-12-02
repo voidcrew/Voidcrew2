@@ -1,3 +1,58 @@
+/// The green wasteland worker plan from the failed landing, with a standing co-tenant.
+/datum/unit_test/rd_lost_engine_landing
+	priority = TEST_LONGER
+	var/obj/structure/overmap/planet/resident
+	var/obj/structure/overmap/planet/wasteland/target
+
+/datum/unit_test/rd_lost_engine_landing/Destroy()
+	for(var/obj/structure/overmap/planet/contact in list(target, resident))
+		contact.preserve_level = FALSE
+		contact.cancel_despawn_timer()
+		if(contact.mapzone)
+			contact.unload_level()
+	return ..()
+
+/datum/unit_test/rd_lost_engine_landing/Run()
+	if(!rd_has("planet", 2))
+		return
+	resident = allocate(/obj/structure/overmap/planet/jungle, SSovermap.get_unused_overmap_square())
+	if(resident.load_level() || !resident.loaded)
+		return TEST_FAIL("The resident jungle must stand before placing the wasteland.")
+	resident.cancel_despawn_timer()
+	target = allocate(/obj/structure/overmap/planet/wasteland, SSovermap.get_unused_overmap_square())
+	target.zone_band = 1
+	TEST_ASSERT_NOTNULL(target.rd_prepare_plan(411096), "Could not submit the wasteland worker plan.")
+	if(target.load_level() || !target.rd_built)
+		return TEST_FAIL("The Lost Engine landing failed.")
+	var/datum/map_footprint/site = target.footprint
+	if(site.z_value != resident.footprint.z_value || site.slot_index != 2)
+		return TEST_FAIL("Expected the wasteland in slot 2 alongside the resident jungle.")
+	if(!site.contains_turf(target.reserve_dock?.loc) || !resident.footprint.contains_turf(resident.reserve_dock?.loc))
+		return TEST_FAIL("Both planets must remain dockable.")
+	var/list/placements = list(
+		list(/datum/map_template/ruin/wasteland/abductor_crash, 48, 80),
+		list(/datum/map_template/ruin/wasteland/seed_vault, 49, 59),
+		list(/datum/map_template/ruin/wasteland/heirophant, 24, 57),
+		list(/datum/map_template/ruin/wasteland/youreinsane, 87, 84),
+	)
+	for(var/list/placement as anything in placements)
+		var/found = FALSE
+		for(var/obj/effect/landmark/ruin/mark as anything in GLOB.ruin_landmarks)
+			var/datum/map_template/ruin/ruin = mark.ruin_template
+			if(ruin?.type == placement[1] && site.contains_turf(get_turf(mark)) && mark.x == site.low_x + placement[2] + round(ruin.width / 2) && mark.y == site.low_y + placement[3] + round(ruin.height / 2))
+				found = TRUE
+				break
+		if(!found)
+			return TEST_FAIL("Missing or misplaced [placement[1]].")
+	var/turf/scrubber_tile = locate(site.low_x + 92, site.low_y + 87, site.z_value)
+	var/obj/machinery/atmospherics/components/unary/vent_scrubber/scrubber = locate() in scrubber_tile
+	TEST_ASSERT_NOTNULL(scrubber, "Lost Engine is missing its south-facing scrubber.")
+	var/obj/machinery/atmospherics/pipe/connected = scrubber.nodes[1]
+	if(!connected?.parent?.air || connected.parent != scrubber.parents[1] || !(scrubber in connected.parent.other_atmos_machines))
+		return TEST_FAIL("The reciprocal scrubber port must own a working pipeline.")
+	if(scrubber.rd_template_atmos_pending)
+		return TEST_FAIL("Scrubber still held after the stamp.")
+
 /// Structural invariants that every generated planet must hold on both the
 /// RustDream engine terrain path and the original DM PlanetGenerator path.
 /datum/unit_test/rustdream_planet_invariants
@@ -80,6 +135,19 @@
 	var/datum/map_footprint/fp = test_planet.footprint
 	var/datum/space_level/surface_level = test_planet.mapzone.z_levels[1]
 	TEST_ASSERT_NOTNULL(surface_level, "[planet_key] ([path_label]) has no surface space_level.")
+	if(test_planet.rd_native_ground && !surface_level.cordon_breached)
+		for(var/list/strip as anything in surface_level.cordon_strips)
+			var/turf/boundary = locate(strip[1], strip[2], fp.z_value)
+			if(boundary.type != /turf/cordon)
+				return TEST_FAIL("Missing planet boundary at ([boundary.x],[boundary.y]).")
+			if(!(boundary.flags_1 & INITIALIZED_1))
+				return TEST_FAIL("Uninitialized planet boundary.")
+			if(!(boundary.turf_flags & NO_RUINS))
+				return TEST_FAIL("Planet boundary lost its ruin exclusion.")
+			if(boundary.baseturfs != /turf/cordon)
+				return TEST_FAIL("Planet boundary has the wrong baseturf.")
+			if(boundary.directional_opacity != ALL_CARDINALS)
+				return TEST_FAIL("Planet boundary does not block light.")
 
 	var/list/turf/block_turfs = fp.get_block()
 	if(!length(block_turfs))
@@ -228,6 +296,16 @@
 		var/is_spawner_scraped = !!spawner_scraped_turfs[tile]
 		var/is_anomaly_rewritten = !!anomaly_rewritten_turfs[tile]
 
+		if(test_planet.rd_native_ground && is_gen_cave && tile_area.static_lighting && !tile.space_lit && !in_ruin_rect)
+			var/datum/lighting_object/light = tile.lighting_object
+			if(!(light && light.affected_turf == tile))
+				return TEST_FAIL("Missing cave lighting object at ([tile.x],[tile.y]).")
+			if(light && !light.needs_update && !tile.lighting_corner_NE && !tile.lighting_corner_SE && !tile.lighting_corner_SW && !tile.lighting_corner_NW)
+				if(light.current_underlay.icon_state != "lighting_dark")
+					return TEST_FAIL("Unlit cave has a stale underlay.")
+				if(tile.luminosity != !!tile_area.area_has_base_lighting)
+					return TEST_FAIL("Unlit cave has incorrect visibility.")
+
 		if(is_gen_surface)
 			surface_count++
 		else if(is_gen_cave)
@@ -262,6 +340,24 @@
 		if((is_gen_surface || is_gen_cave) && is_anomaly_rewritten)
 			anomaly_rewritten_count++
 			continue
+
+		if(test_planet.rd_native_ground && !in_ruin_rect && (is_gen_surface || is_gen_cave) && tile.generating_biome && rd_local_image_classes()[tile.type])
+			if(!(tile.flags_1 & INITIALIZED_1))
+				return TEST_FAIL("Missing terrain initialization at ([tile.x],[tile.y])")
+			if(tile.baseturfs != rd_image_baseturfs(tile.type))
+				return TEST_FAIL("Terrain baseturf stack differs on [tile.type].")
+			if(ismineralturf(tile) && !(tile.smoothing_flags & SMOOTH_QUEUED))
+				if(tile.directional_opacity != ALL_CARDINALS)
+					return TEST_FAIL("Mineral [tile.type] has incomplete directional opacity.")
+				if(tile.icon_state != "[tile.base_icon_state]-[tile.smoothing_junction]")
+					return TEST_FAIL("Mineral [tile.type] has a stale smoothed appearance.")
+
+		if(test_planet.rd_native_ground && tile.type == /turf/open/lava/smooth/lava_land_surface/planetary && tile.planet_river && !(tile.smoothing_flags & SMOOTH_QUEUED))
+			var/turf/open/lava/river_tile = tile
+			if(river_tile.mask_state != river_tile.icon_state)
+				return TEST_FAIL("Lava mask differs from its rendered junction.")
+			if(river_tile.icon_state != "[river_tile.base_icon_state]-[river_tile.smoothing_junction]")
+				return TEST_FAIL("Lava image differs from its worker junction.")
 
 		// Invariant: palette check on generated surface and cave areas.
 		if(is_gen_surface)
@@ -351,7 +447,7 @@
 				var/reverse = !!LAZYACCESS(neighbor.atmos_adjacent_turfs, sample_tile)
 				if(forward && reverse)
 					adj_open_edges++
-				else if(forward != reverse)
+				else if(forward != reverse || (test_planet.rd_built && isopenturf(sample_tile) && isopenturf(neighbor) && !length(sample_tile.contents) && !length(neighbor.contents) && sample_tile.generating_biome && neighbor.generating_biome && rd_simple_air_classes()[sample_tile.type] && rd_simple_air_classes()[neighbor.type] && !sample_tile.blocks_air && !neighbor.blocks_air))
 					adj_violations++
 					if(length(adj_samples) < 5)
 						adj_samples += "([sx],[sy])->([neighbor.x],[neighbor.y]) fwd=[forward] rev=[reverse] types=[sample_tile.type]/[neighbor.type]"

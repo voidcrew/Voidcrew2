@@ -46,12 +46,17 @@
 
 /// Creates whatever mob the spawner makes. Return FALSE if we want to exit from here without doing that, returning NULL will be logged to admins.
 /obj/effect/mob_spawn/proc/create(mob/mob_possessor, newname)
-	var/mob/living/spawned_mob = new mob_type(get_turf(src)) //living mobs only
+	var/mob/living/spawned_mob = create_spawn_body() // VOIDCREW EDIT: let receipt-owned corpses use their prepared anatomy.
 	name_mob(spawned_mob, newname)
 	special(spawned_mob, mob_possessor)
 	equip(spawned_mob)
 	spawned_mob_ref = WEAKREF(spawned_mob)
 	return spawned_mob
+
+// VOIDCREW EDIT ADDITION START: constructor hook for human_corpse_spawning.dm.
+/obj/effect/mob_spawn/proc/create_spawn_body()
+	return new mob_type(get_turf(src))
+// VOIDCREW EDIT ADDITION END
 
 /obj/effect/mob_spawn/proc/special(mob/living/spawned_mob)
 	SHOULD_CALL_PARENT(TRUE)
@@ -65,7 +70,14 @@
 		spawned_human.underwear = "Nude"
 		spawned_human.undershirt = "Nude"
 		spawned_human.socks = "Nude"
-		randomize_human_normie(spawned_human)
+		// VOIDCREW EDIT CHANGE START: a corpse's final look is drawn below, after its mapped overrides.
+		if(istype(src, /obj/effect/mob_spawn/corpse/human) && !istype(spawned_human, /mob/living/carbon/human/dummy))
+			randomize_human_normie(spawned_human, update_body = FALSE)
+			spawned_human.updateappearance(icon_update = FALSE, mutcolor_update = TRUE)
+			spawned_human.sync_spawn_limbs()
+		else
+			randomize_human_normie(spawned_human)
+		// VOIDCREW EDIT CHANGE END
 		if(hairstyle)
 			spawned_human.set_hairstyle(hairstyle, update = FALSE)
 		if(facial_hairstyle)
@@ -99,7 +111,12 @@
 				if(!ispath(outfit_override[outfit_var]) && !isnull(outfit_override[outfit_var]))
 					CRASH("outfit_override var on [mob_name] spawner has incorrect values! it must be an assoc list with outfit \"var\" = path | null")
 				outfit.vars[outfit_var] = outfit_override[outfit_var]
-		spawned_human.equipOutfit(outfit)
+		// VOIDCREW EDIT CHANGE START: batch the appearance of newly dressed corpses.
+		if(istype(src, /obj/effect/mob_spawn/corpse/human) && !istype(spawned_human, /mob/living/carbon/human/dummy))
+			spawned_human.equip_spawn_outfit(outfit)
+		else
+			spawned_human.equipOutfit(outfit)
+		// VOIDCREW EDIT CHANGE END
 
 ///these mob spawn subtypes do not trigger until attacked by a ghost.
 /obj/effect/mob_spawn/ghost_role
@@ -291,10 +308,12 @@
 		return
 	// VOIDCREW EDIT: the live planet loader finishes these markers before returning the template.
 	if(mapload && istype(src, /obj/effect/mob_spawn/corpse/human) && (spawn_when == CORPSE_INSTANT || spawn_when == CORPSE_ROUNDSTART))
-		var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(src))
-		if(!isnull(budget?.template_corpses))
-			budget.template_corpses += src
+		// VOIDCREW EDIT ADDITION START: only the owning load finishes this corpse.
+		var/datum/rd_template_load/receipt = rd_deferred_load(get_turf(src))
+		if(!isnull(receipt?.corpses))
+			receipt.corpses += src
 			return
+		// VOIDCREW EDIT ADDITION END
 	switch(spawn_when)
 		if(CORPSE_INSTANT)
 			INVOKE_ASYNC(src, PROC_REF(create))
@@ -340,7 +359,10 @@
 		spawned_human.cure_husk()
 
 /obj/effect/mob_spawn/corpse/human/equip(mob/living/carbon/human/spawned_human)
-	rd_spawn_budget?.check_budget() // VOIDCREW EDIT: body and species are complete before equipping.
+	// VOIDCREW EDIT ADDITION START: staged bodies took their last budget check before construction.
+	if(rd_spawn_budget && !prepared_anatomy)
+		rd_spawn_budget.check_budget()
+	// VOIDCREW EDIT ADDITION END
 	. = ..()
 	if(conceal_presence)
 		// We don't want corpse PDAs to show up in the messenger list.

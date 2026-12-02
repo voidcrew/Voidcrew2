@@ -58,10 +58,12 @@ GLOBAL_LIST_EMPTY(dynamic_human_appearances)
 ///This exists to apply the icons async, as that cannot be done in Initialize because of possible sleeps.
 /proc/apply_dynamic_human_appearance(atom/target, outfit_path, species_path = /datum/species/human, mob_spawn_path, r_hand, l_hand, bloody_slots = NONE)
 	// VOIDCREW EDIT: do not construct a second human inside the NPC constructor.
-	var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(target))
-	if(!isnull(budget?.template_appearances))
-		budget.template_appearances += list(list(target, outfit_path, species_path, mob_spawn_path, r_hand, l_hand, bloody_slots))
+	// VOIDCREW EDIT ADDITION START: defer only to this template's initialization receipt.
+	var/datum/rd_template_load/receipt = rd_deferred_load(get_turf(target))
+	if(!isnull(receipt?.appearances))
+		receipt.appearances += list(list(target, outfit_path, species_path, mob_spawn_path, r_hand, l_hand, bloody_slots))
 		return
+	// VOIDCREW EDIT ADDITION END
 	INVOKE_ASYNC(GLOBAL_PROC, GLOBAL_PROC_REF(set_dynamic_human_appearance), args)
 
 ///This proc gets an argument of a target and runs

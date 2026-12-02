@@ -6,6 +6,9 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 	init_stage = INITSTAGE_MAX
 	dependencies = list(/datum/controller/subsystem/air, /datum/controller/subsystem/mapping)
 	var/ready = FALSE
+	/// Exact class tables for the DM portion of a native commit receipt.
+	var/list/eager_image_classes
+	var/list/horizontal_air_classes
 
 /datum/controller/subsystem/rd_planet_tiles/Initialize()
 	if(!rd_has("level", 2) || !rd_has("vars") || !rd_has("planet", 2) || !rd_has("job"))
@@ -21,8 +24,11 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 			list(/turf/closed/mineral, "turf_type", "tile", "palette8"), \
 			list(/turf, "smoothing_junction", "tile", "u8"), \
 			list(/turf, "atmos_adjacent_turfs", "tile", "val")))
-		for(var/turf/open/path as anything in rd_reviewed_turfs())
+		for(var/turf/path as anything in rd_reviewed_turfs())
 			rd_register_image_context(path, rd_tile_class_spec(path, null))
+		// Older engines finish additional reviewed classes on the DM side.
+		eager_image_classes = rd_local_image_classes()
+		horizontal_air_classes = rd_simple_air_classes()
 		ready = TRUE
 	catch(var/exception/error)
 		log_mapping("RustDream planet tile registration declined: [error]")

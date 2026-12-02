@@ -56,8 +56,15 @@
 ///Grab a random appearance datum (thats not locked)
 /datum/bodypart_overlay/mutant/proc/get_random_appearance() as /datum/sprite_accessory
 	RETURN_TYPE(/datum/sprite_accessory)
-	var/list/valid_restyles = list()
+	// VOIDCREW EDIT ADDITION START: accessory lists are built in SSaccessories.PreInit.
+	var/static/list/natural_by_catalog = list()
 	var/list/feature_list = get_global_feature_list()
+	var/list/valid_restyles = natural_by_catalog[feature_list]
+	if(valid_restyles)
+		return pick(valid_restyles)
+	valid_restyles = list()
+	natural_by_catalog[feature_list] = valid_restyles
+	// VOIDCREW EDIT ADDITION END
 	for(var/accessory in feature_list)
 		var/datum/sprite_accessory/accessory_datum = feature_list[accessory]
 		if(initial(accessory_datum.locked)) //locked is for stuff that shouldn't appear here

@@ -44,7 +44,7 @@ SUBSYSTEM_DEF(atoms)
 	return SS_INIT_SUCCESS
 
 // VOIDCREW EDIT START - PR #123: ship systems and overmap integration.
-/datum/controller/subsystem/atoms/proc/InitializeAtoms(list/atoms, list/atoms_to_return, datum/rd_planet_plan/rd_budget)
+/datum/controller/subsystem/atoms/proc/InitializeAtoms(list/atoms, list/atoms_to_return, datum/rd_planet_plan/rd_budget, datum/rd_template_load/rd_receipt)
 	if(initialized == INITIALIZATION_INSSATOMS)
 		return
 
@@ -55,23 +55,30 @@ SUBSYSTEM_DEF(atoms)
 	set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, source)
 
 	// This may look a bit odd, but if the actual atom creation runtimes for some reason, we absolutely need to set initialized BACK
-	var/list/planet_late
-	if(rd_budget)
-		planet_late = list()
-		rd_init_batches[source] = list("late" = planet_late, "created" = atoms_to_return)
-	CreateAtoms(atoms, atoms_to_return, source, rd_budget) // VOIDCREW EDIT: reuse existing mapload-state handoff at each budget yield.
-	if(rd_budget)
+	if(!rd_receipt && rd_budget)
+		rd_receipt = new(atoms_to_return)
+	var/exception/failure
+	if(rd_receipt)
+		rd_init_batches[source] = rd_receipt
+		try
+			CreateAtoms(atoms, null, source, rd_budget)
+		catch(var/exception/error)
+			failure = error
 		rd_init_batches -= source
+	else
+		CreateAtoms(atoms, atoms_to_return, source)
 	clear_tracked_initalize(source)
 	SSicon_smooth.free_deferred(source)
+	if(failure)
+		throw failure
 
 	// VOIDCREW EDIT START: Give nested live template loads separate late-initialization queues.
-	while(length(rd_budget ? planet_late : late_loaders))
+	while(length(rd_receipt ? rd_receipt.late : late_loaders))
 		// Late callbacks can load another map. Give that load its own queue so it
 		// cannot repeat or clear the callbacks this invocation is still processing.
-		var/list/current_late_loaders = rd_budget ? planet_late : late_loaders
-		if(rd_budget)
-			planet_late = null
+		var/list/current_late_loaders = rd_receipt ? rd_receipt.late : late_loaders
+		if(rd_receipt)
+			rd_receipt.late = null
 		else
 			late_loaders = list()
 		for(var/atom/A as anything in current_late_loaders)
@@ -84,14 +91,20 @@ SUBSYSTEM_DEF(atoms)
 			var/rd_start_tick = world.time
 			var/rd_start_usage = TICK_USAGE_REAL
 #endif
-			A.LateInitialize()
+			// VOIDCREW EDIT ADDITION START: only the owning template may lend its plan to a yielding spawn.
+			if(rd_budget && istype(A, /obj/effect/zone_mobs))
+				var/obj/effect/zone_mobs/marker = A
+				marker.spawn_for_plan(rd_budget)
+			else
+				A.LateInitialize()
+			// VOIDCREW EDIT ADDITION END
 #ifdef RUSTDREAM_BENCH
 			rd_budget?.profile_eager_step("LateInitialize", A?.type, rd_start_tick, rd_start_usage)
 #endif
 		// VOIDCREW EDIT: Give nested live template loads separate late-initialization queues.
 		testing("Late initialized [length(current_late_loaders)] atoms")
 
-	if (!rd_budget && created_atoms)
+	if (!rd_receipt && created_atoms)
 		atoms_to_return += created_atoms
 		created_atoms = null
 
@@ -126,11 +139,10 @@ SUBSYSTEM_DEF(atoms)
 			var/atom/A = atoms[I]
 			// VOIDCREW EDIT: count already-initialized turfs too. Drop the mapload
 			// source while asleep and re-read the atom afterwards.
-			if(rd_budget && (TICK_CHECK || rd_budget.budget_due()))
+			var/reserve_ms = rd_budget && isliving(A) && !(A.flags_1 & INITIALIZED_1) ? rd_budget.mob_reserve_ms : 0 // VOIDCREW EDIT: leave room for cold mob initializers.
+			if(rd_budget && rd_budget.budget_due(reserve_ms))
 				clear_tracked_initalize(mapload_source)
-				do
-					sleep(world.tick_lag)
-				while(Master.map_loading)
+				rd_budget.yield_budget(reserve_ms) // VOIDCREW EDIT: restore the source after the shared budget yields.
 				set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
 				A = atoms[I]
 			if((!rd_budget || !QDELETED(A)) && !(A.flags_1 & INITIALIZED_1))

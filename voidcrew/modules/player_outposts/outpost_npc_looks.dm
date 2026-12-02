@@ -161,8 +161,21 @@ GLOBAL_LIST_EMPTY(outpost_npc_looks)
 			continue
 		gear.visor_toggling()
 		changed = TRUE
-	if(changed)
+	if(!changed)
+		return
+	if(!wearer.spawn_anatomy)
 		wearer.regenerate_icons()
+		return
+	var/was_batching = wearer.batching_outfit_body
+	wearer.batching_outfit_body = TRUE
+	try
+		wearer.regenerate_icons()
+	catch(var/exception/error)
+		wearer.finish_outfit_body()
+		wearer.batching_outfit_body = was_batching
+		throw error
+	wearer.finish_outfit_body()
+	wearer.batching_outfit_body = was_batching
 
 /**
  * Dresses `target` as person `look_number` of `gender` wearing `outfit_path`, the way

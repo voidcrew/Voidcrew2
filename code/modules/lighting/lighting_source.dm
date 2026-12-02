@@ -520,7 +520,10 @@ GLOBAL_LIST_EMPTY(lighting_sheets)
 	var/list/datum/lighting_corner/corners = impacted_corners()
 	SETUP_CORNERS_CACHE(src)
 
-	var/list/datum/lighting_corner/new_corners = (corners - src.effect_str)
+	// VOIDCREW EDIT ADDITION START: a newly lit source reaches every corner for the first time.
+	var/had_corners = length(src.effect_str)
+	var/list/datum/lighting_corner/new_corners = had_corners ? (corners - src.effect_str) : corners
+	// VOIDCREW EDIT ADDITION END
 	LAZYINITLIST(src.effect_str)
 	for (var/datum/lighting_corner/corner as anything in new_corners)
 		APPLY_CORNER(corner)
@@ -537,11 +540,14 @@ GLOBAL_LIST_EMPTY(lighting_sheets)
 				LAZYREMOVE(corner.affecting, src)
 				effect_str -= corner
 
-	var/list/datum/lighting_corner/gone_corners = effect_str - corners
-	for (var/datum/lighting_corner/corner as anything in gone_corners)
-		REMOVE_CORNER(corner)
-		LAZYREMOVE(corner.affecting, src)
-	effect_str -= gone_corners
+	// VOIDCREW EDIT ADDITION START: only a previously lit source can lose corners.
+	if(had_corners)
+		var/list/datum/lighting_corner/gone_corners = effect_str - corners
+		for (var/datum/lighting_corner/corner as anything in gone_corners)
+			REMOVE_CORNER(corner)
+			LAZYREMOVE(corner.affecting, src)
+		effect_str -= gone_corners
+	// VOIDCREW EDIT ADDITION END
 
 	applied_lum_r = lum_r
 	applied_lum_g = lum_g

@@ -8,18 +8,6 @@
 /datum/planet/proc/rd_level_specs()
 	return null
 
-/// This exact wall uses only its eight turf neighbours. The worker has already
-/// baked their mask. A zero can also mean an unsupported neighbour filter, and
-/// a footprint edge needs real neighbours outside the plan. Leave those queued.
-/proc/rd_apply_stack_rock_junction(turf/tile)
-	if(tile.type != /turf/closed/mineral/random/snow || !tile.smoothing_junction || tile.smoothing_flags != (SMOOTH_BITMASK | SMOOTH_BORDER))
-		return FALSE
-	var/datum/map_footprint/layer = map_footprint_containing_turf(tile)
-	if(!layer || layer.stack_depth <= 1 || tile.x <= layer.low_x || tile.x >= layer.high_x || tile.y <= layer.low_y || tile.y >= layer.high_y)
-		return FALSE
-	tile.set_smoothed_icon_state(tile.smoothing_junction)
-	return TRUE
-
 /// Native rectangle replacement installs class defaults without calling New or Initialize.
 /// This invisible, impassable band is only installed over empty space in the default area.
 /turf/cordon/planet_stack
@@ -46,16 +34,24 @@
 	var/area/space_area = GLOB.areas_by_type[world.area]
 	var/static/list/planes = list(/turf/cordon/planet_stack, /turf/cordon/planet_stack/middle, /turf/cordon/planet_stack/deep)
 	var/index = 1 + GET_Z_PLANE_OFFSET(z_value)
-	if(index > length(planes))
+	if(index < 1 || index > length(planes) || SSatoms.initialized != INITIALIZATION_INNEW_REGULAR || GLOB.use_preloader)
 		return FALSE
 	try
-		if(!space_area?.area_has_base_lighting || RD_CALL("rd_area_turf_count")(space_area, z_value) != world.maxx * world.maxy)
+		if(!space_area?.area_has_base_lighting || space_area._listen_lookup?[COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON] || SSdcs._listen_lookup?[COMSIG_GLOB_ATOM_AFTER_POST_INIT])
+			return FALSE
+		if(RD_CALL("rd_area_turf_count")(space_area, z_value) != world.maxx * world.maxy)
 			return FALSE
 		if(length(RD_CALL("rd_region_touched")(z_value, 1, 1, world.maxx, world.maxy)) || length(RD_CALL("rd_region_contents")(z_value, 1, 1, world.maxx, world.maxy)))
 			return FALSE
+		// Sparse state excludes class and reservation flags stored in native columns.
+		for(var/list/strip as anything in strips)
+			for(var/turf/tile as anything in block(strip[1], strip[2], z_value, strip[3], strip[4], z_value))
+				if(tile.type != /turf/open/space/basic || tile.turf_flags & (NO_RUINS | RESERVATION_TURF | UNUSED_RESERVATION_TURF) || length(tile.atmos_adjacent_turfs))
+					return FALSE
 		// No yields between checking the substrate and replacing all nine empty strips.
 		for(var/list/strip as anything in strips)
-			RD_CALL("rd_level_release")(z_value, strip[1], strip[2], strip[3] - strip[1] + 1, strip[4] - strip[2] + 1, planes[index], space_area)
+			if(!RD_CALL("rd_level_release")(z_value, strip[1], strip[2], strip[3] - strip[1] + 1, strip[4] - strip[2] + 1, planes[index], space_area))
+				return FALSE
 	catch(var/exception/error)
 		log_mapping("Native stack cordon on z[z_value] fell back to guarded paint: [error]")
 		return FALSE
@@ -92,7 +88,9 @@
 	/// Project the same appearance on the upper z only at coordinates visible through a shaft.
 	var/obj/effect/abstract/projected_wash
 
-/area/overmap_encounter/planetoid/cave/stack_deep/New(loc, plane_offset)
+/area/overmap_encounter/planetoid/cave/stack_deep/New(loc, plane_offset, defer_wash = FALSE)
+	if(defer_wash)
+		base_lighting_alpha = 0
 	base_lighting_plane_offset = plane_offset || 0
 	return ..()
 
@@ -176,10 +174,6 @@
 /// in one tick. Smoothing may resume only after the last depth's eager tiles are initialized.
 /datum/rd_planet_plan/proc/install_stack_terrain()
 	var/list/layers = site.get_stack_footprints()
-	for(var/datum/map_footprint/layer as anything in layers)
-		if(!can_replace_substrate(layer))
-			qdel(surface)
-			throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
 
 	var/datum/planet/definition = new recipe
 	var/list/areas_by_depth = list()
@@ -189,7 +183,7 @@
 		if(depth > 1)
 			cave_type = depth == stack_levels ? /area/overmap_encounter/planetoid/cave/stack_deep : /area/overmap_encounter/planetoid/cave/stack_mid
 		var/datum/map_footprint/layer = layers[depth]
-		var/area/overmap_encounter/planetoid/cave/cavern = new cave_type(null, GET_Z_PLANE_OFFSET(layer.z_value))
+		var/area/overmap_encounter/planetoid/cave/cavern = new cave_type(null, GET_Z_PLANE_OFFSET(layer.z_value), TRUE)
 		var/list/areas = list(ground, cavern)
 		for(var/area/overmap_encounter/planetoid/region as anything in areas)
 			if(istype(region.planet_type, /datum/planet))
@@ -202,11 +196,15 @@
 	cave = areas_by_depth[1][2]
 
 	var/list/receipts = list()
-	// Include area publication in the reserve. Schedule the wake two ticks ahead
-	// so it precedes work that requeues every tick in the FIFO sleeper queue.
-	// Retrying one tick at a time can repeatedly wake behind the master controller.
-	check_budget(RD_PLANET_NATIVE_RESERVE_MS * (min(stack_levels, PLANET_STACK_DEPTH) + 1), retry_ticks = 2)
+	// Reserve before the batch. A budget check inside it could expose a partial stack.
 	try
+		for(var/datum/map_footprint/layer as anything in layers)
+			if(!prepare_dense_substrate(layer))
+				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
+		check_budget(RD_PLANET_NATIVE_RESERVE_MS * stack_levels)
+		for(var/datum/map_footprint/layer as anything in layers)
+			if(!can_replace_substrate(layer))
+				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
 		for(var/depth in 1 to stack_levels)
 			var/list/receipt = commit_terrain_level(depth, layers[depth], areas_by_depth[depth])
 			if(!islist(receipt))
@@ -239,6 +237,11 @@
 		var/datum/map_footprint/layer = layers[depth]
 		var/list/receipt = receipts[depth]
 		var/list/area_tiles = receipt["area_tiles"]
+		// The deep wash belongs to this area. Enabling it before its membership
+		// is published keeps the native image free of a second, per-tile wash.
+		var/area/overmap_encounter/planetoid/cave/stack_deep/deep = areas_by_depth[depth][2]
+		if(istype(deep) && area_tiles[deep])
+			deep.set_base_lighting(new_alpha = initial(deep.base_lighting_alpha))
 		publish_committed_areas(receipt, layer.z_value)
 		for(var/area/region as anything in areas_by_depth[depth])
 			if(area_tiles[region])
@@ -249,18 +252,15 @@
 				qdel(region)
 	// All layers now have their final area indices, including when a later initializer fails.
 	GLOB.rd_initializing_planets += src
-	// Publish membership and hold smoothing before yielding. Start eager DM work on a new tick.
-	sleep(world.tick_lag)
-	check_budget()
 	for(var/depth in 1 to stack_levels)
 		var/datum/map_footprint/layer = layers[depth]
 		var/list/receipt = receipts[depth]
 		stack_commit_ms += receipt["ms"]
 		stack_convert_ms += receipt["convert_ms"]
 		stack_eager_counts += length(receipt["eager_tiles"])
-		var/timer = "rd_eager_[layer.z_value]_[site.slot_index]"
+		var/timer = "rd_eager_[layer.z_value]_[layer.slot_index]"
 		rustg_time_reset(timer)
-		initialize_committed_turfs(receipt, GET_Z_PLANE_OFFSET(layer.z_value), layer)
+		initialize_committed_turfs(receipt, layer, areas_by_depth[depth][1], areas_by_depth[depth][2], depth)
 		stack_eager_wall_ms += rustg_time_milliseconds(timer)
 	finish_terrain_smoothing()
 

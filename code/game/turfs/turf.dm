@@ -157,9 +157,9 @@ GLOBAL_LIST_EMPTY(station_turfs)
 
 	SETUP_SMOOTHING()
 
-	if (smoothing_flags & USES_SMOOTHING)
-		if(src != GLOB.rd_installing_mineral || !rd_apply_stack_rock_junction(src))
-			QUEUE_SMOOTH(src)
+	// VOIDCREW EDIT - the committed river applies its worker junction after Initialize.
+	if ((smoothing_flags & USES_SMOOTHING) && GLOB.rd_baked_lava != src)
+		QUEUE_SMOOTH(src)
 
 	for(var/atom/movable/content as anything in src)
 		Entered(content, null)

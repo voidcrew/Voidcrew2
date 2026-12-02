@@ -45,7 +45,7 @@
 	return ..()
 
 /// Mirrors /datum/map_template/proc/initTemplateBounds() step for step.
-/datum/map_template/shuttle/voidcrew/commissioned/checkpoint/proc/init_bounds_spread(list/bounds)
+/datum/map_template/shuttle/voidcrew/commissioned/checkpoint/proc/init_bounds_spread(list/bounds, datum/rd_template_load/receipt)
 	if(!bounds)
 		stack_trace("[name] template failed to initialize correctly!")
 		return
@@ -74,7 +74,7 @@
 	SSmapping.reg_in_areas_in_z(areas)
 	if(!SSatoms.initialized)
 		return
-	initialize_atoms_spread(areas + turfs + movables)
+	initialize_atoms_spread(areas + turfs + movables, receipt)
 	for(var/turf/unlit as anything in turfs)
 		CHECK_TICK
 		if(unlit.space_lit)
@@ -105,24 +105,25 @@
  * starts only after every atom of the copy has run Initialize(), and deferred smoothing is still
  * released once, after all of them.
  */
-/datum/map_template/shuttle/voidcrew/commissioned/checkpoint/proc/initialize_atoms_spread(list/atoms)
+/datum/map_template/shuttle/voidcrew/commissioned/checkpoint/proc/initialize_atoms_spread(list/atoms, datum/rd_template_load/receipt)
 	if(SSatoms.initialized == INITIALIZATION_INSSATOMS)
 		return
-	var/source = "checkpoint load [REF(src)]"
+	if(!receipt)
+		receipt = new
+	var/source = "checkpoint load [REF(receipt)]"
+	SSatoms.rd_init_batches[source] = receipt
 	SSatoms.set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, source)
 	// Pauses on its own whenever the tick runs out.
 	SSatoms.CreateAtoms(atoms, null, source)
 	SSatoms.clear_tracked_initalize(source)
+	SSatoms.rd_init_batches -= source
 	SSicon_smooth.free_deferred(source)
 	mark_phase("initialize")
-	while(length(SSatoms.late_loaders))
-		var/list/current_late_loaders = SSatoms.late_loaders
-		SSatoms.late_loaders = list()
-		for(var/atom/late as anything in current_late_loaders)
-			CHECK_TICK
-			if(QDELETED(late))
-				continue
-			late.LateInitialize()
+	for(var/atom/late as anything in receipt.late)
+		CHECK_TICK
+		if(QDELETED(late))
+			continue
+		late.LateInitialize()
 	for(var/queued_deletion in SSatoms.queued_deletions)
 		qdel(queued_deletion)
 	SSatoms.queued_deletions.Cut()

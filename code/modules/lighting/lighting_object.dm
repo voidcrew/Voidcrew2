@@ -11,7 +11,7 @@
 // Global list of lighting underlays, indexed by z level
 GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 
-/datum/lighting_object/New(turf/source, mutable_appearance/settled_dark)
+/datum/lighting_object/New(turf/source, planned_interior = FALSE) // VOIDCREW EDIT: native planet terrain handles its own ambient boundary.
 	if(!isturf(source))
 		qdel(src, force=TRUE)
 		stack_trace("a lighting object was assigned to [source], a non turf! ")
@@ -19,21 +19,27 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 
 	. = ..()
 
+	current_underlay = new(GLOB.default_lighting_underlays_by_z[source.z])
+
 	affected_turf = source
 	if (affected_turf.lighting_object)
 		qdel(affected_turf.lighting_object, force = TRUE)
 		stack_trace("a lighting object was assigned to a turf that already had a lighting object!")
 
 	affected_turf.lighting_object = src
-	// A cave-only interior has no space or daylight neighbours to wake. With no
-	// corners its first update is already known. Later lights update this object normally.
-	if(settled_dark)
-		current_underlay = new(settled_dark)
-		affected_turf.underlays += current_underlay
-		var/area/ground = affected_turf.loc
-		affected_turf.luminosity = ground.area_has_base_lighting
+	// VOIDCREW EDIT ADDITION START: the committed footprint already knows its cave boundaries.
+	if(planned_interior)
+		if(source.lighting_corner_NE || source.lighting_corner_SE || source.lighting_corner_SW || source.lighting_corner_NW)
+			update()
+		else
+			// No source has reached this vertex yet. Future sources create and share
+			// their corners normally and enqueue this same object when the light changes.
+			current_underlay.icon_state = "lighting_dark"
+			var/area/ground = source.loc
+			source.luminosity = !!ground.area_has_base_lighting
+			source.underlays += current_underlay
 		return
-	current_underlay = new(GLOB.default_lighting_underlays_by_z[source.z])
+	// VOIDCREW EDIT ADDITION END
 	// Default to fullbright, so things can "see" if they use view() before we update
 	affected_turf.luminosity = 1
 

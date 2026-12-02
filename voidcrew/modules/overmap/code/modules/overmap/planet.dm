@@ -231,6 +231,8 @@
 		// a minute - say what is going on. The helm is NOT held anymore (the ship keeps
 		// flying and the approach resumes on its own); this is why the wait exists.
 		var/survey_message = "Orbital survey of [display_name || name] underway. Mapping a surface takes about a minute; the approach resumes on its own when it finishes."
+		if(rd_build) // A worker-built surface stands in seconds.
+			survey_message = "Orbital survey of [display_name || name] underway."
 		if(waiting_ship)
 			waiting_ship.ship_notify(survey_message, "SURVEY", SHIP_NOTIFY_NOTICE)
 		else if(user)
@@ -411,6 +413,7 @@
 		surface_traits[ZTRAIT_BASETURF] = ground_baseturf
 
 	var/datum/space_level/surface_level
+	var/fresh_level = FALSE
 	// Claimed here, before anything below is allowed to sleep, and not after the level
 	// is minted. add_new_zlevel() blocks on its own spinlock whenever another level is
 	// being made, and an unclaimed slot held across that sleep is exactly what
@@ -480,6 +483,7 @@
 		surface_level = SSmapping.add_new_zlevel("Planet surface", surface_traits, mint_reason = "planet '[display_name || name]' claimed [footprint.describe()] of a fresh zone - [SSovermap.describe_zone_occupancy(zone)]")
 		zone.add_space_level(surface_level)
 		zone.rd_minting = FALSE
+		fresh_level = TRUE
 	footprint.attach_level(surface_level)
 
 	if(!apply_planet_level_traits(surface_level, surface_traits, weather_trait, level_first_tenant))
@@ -532,7 +536,7 @@
 	// Once per level, from the complement of the whole lattice - a second tenant arriving
 	// finds the band already painted and never repaints over live ground.
 	for(var/datum/space_level/layer as anything in zone.z_levels)
-		layer.place_cordon(rd_build || TRUE)
+		layer.place_cordon(rd_build || TRUE, fresh_level && rd_build?.use_level_commit)
 
 	// Terrain first: this lays biome turfs down and tags each one with the biome it came
 	// from, which everything below reads.
@@ -542,6 +546,7 @@
 			rd_build.install(surface_area, footprint)
 		catch(var/exception/error)
 			GLOB.rd_installing_mineral = null
+			GLOB.rd_baked_lava = null
 			log_mapping("Planet [name] terrain install aborted: [error]")
 			worldgen_end(stage_probe, "failed")
 			worldgen_end(build_probe, "failed")
@@ -577,14 +582,7 @@
 		weather_site.set_owned_areas(storm_areas)
 
 	stage_probe = worldgen_begin("stage", "ruins", build_probe.id)
-	// The DM loader still shares atom-init queues and the footprint smoothing hold.
-	if(rd_build && !SSovermap.worldgen_claim(src, "planet ruins ([name])"))
-		worldgen_end(stage_probe, "queue-timeout")
-		worldgen_end(build_probe, "queue-timeout")
-		return FALSE
 	var/ruins_ok = seed_planet_ruins(surface_level, planet_type, surface_area_type, owned_planet_areas)
-	if(rd_build)
-		SSovermap.worldgen_release(src)
 	if(!isnull(ruins_ok) && !ruins_ok)
 		worldgen_end(stage_probe, "ruin-load-failed")
 		worldgen_end(build_probe, "ruin-load-failed")
@@ -999,11 +997,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 /obj/structure/overmap/planet/proc/seed_planet_ruins(datum/space_level/surface_level, planet_type, area/surface_area_type, list/owned_areas)
 	// A bridge-off build already holds the queue. Give its templates the same
 	// footprint-local budget without fabricating a worker job.
-	if(!rd_build && footprint)
-		rd_ruin_budget = new
-		rd_ruin_budget.site = footprint
-		rd_ruin_budget.legacy_ruin_budget = TRUE
-	planet_ruin_area_instancing_begin(surface_level.z_value)
+	var/datum/rd_planet_plan/load
+	if(footprint)
+		load = rd_begin_ruins()
+	else
+		planet_ruin_area_instancing_begin(surface_level.z_value)
 	var/success = TRUE
 	try
 		if(rd_build?.info?["ruins"])
@@ -1015,8 +1013,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	catch(var/exception/error)
 		log_mapping("Planet [name] ruin load failed: [error]")
 		success = FALSE
-	planet_ruin_area_instancing_end(surface_level.z_value)
-	QDEL_NULL(rd_ruin_budget)
+	if(load)
+		if(rd_ruin_budget == load)
+			rd_end_ruins()
+	else
+		planet_ruin_area_instancing_end(surface_level.z_value)
 	return success
 
 /**
@@ -1052,7 +1053,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
  * "green ungenerated turf" tiles ringing the ruin.
  */
 /obj/structure/overmap/planet/proc/generate_ruin_terrain(datum/space_level/level)
-	var/list/block_turfs = rd_build?.committed_areas ? rd_build.ruin_turfs : (footprint?.get_block() || level?.get_block())
+	var/list/block_turfs = rd_build?.ruin_turfs || (footprint?.get_block() || level?.get_block())
 	if(!block_turfs)
 		return
 	/// area instance -> the turfs of it that lie inside OUR footprint
@@ -1205,7 +1206,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	// yards in OUR daylight colour - and whichever planet built first would win, since the
 	// light_range test below skips anything already lit. Same scoping generate_ruin_terrain()
 	// uses directly above, and for the same reason.
-	var/list/block_turfs = rd_build?.committed_areas ? rd_build.ruin_turfs : (footprint?.get_block() || level?.get_block())
+	var/list/block_turfs = rd_build?.ruin_turfs || (footprint?.get_block() || level?.get_block())
 	if(!block_turfs)
 		return
 	var/daylight_power = RUIN_DAYLIGHT_POWER(surface_area.base_lighting_alpha)

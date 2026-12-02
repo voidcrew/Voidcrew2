@@ -1,10 +1,217 @@
 /// Use the verified WP-41 native stamps for planned placements when explicitly enabled.
 /datum/config_entry/flag/rustdream_native_ruins
 
-/// Mutually exclusive with Master.map_loading, without broadcasting subsystem map hooks.
-/datum/controller/master/var/datum/parsed_map/rd_ruin_reader
+/// The parsed map currently holding the global preloader and its SSatoms source.
+/datum/controller/master/var/datum/parsed_map/rd_map_reader
 
 /obj/structure/overmap/planet/var/datum/rd_planet_plan/rd_ruin_budget
+
+/// A retained template caches the immutable map definition. Each stamp gets fresh
+/// bounds, blacklist, area instances and reader state, even when two use the same DMM.
+/datum/map_template/proc/rd_reader_for_load(datum/rd_planet_plan/budget)
+	var/datum/parsed_map/definition = cached_map
+	if(!definition)
+		definition = new(file(mappath), rd_parse_budget = budget)
+	if(!keep_cached_map)
+		cached_map = null
+		return definition
+	cached_map = definition
+	var/datum/parsed_map/reader = new
+	reader.original_path = definition.original_path
+	reader.map_format = definition.map_format
+	reader.key_len = definition.key_len
+	reader.line_len = definition.line_len
+	reader.grid_models = definition.grid_models
+	reader.gridSets = definition.gridSets
+	reader.parsed_bounds = definition.parsed_bounds?.Copy()
+	reader.bounds = reader.parsed_bounds
+	reader.modelCache = definition.modelCache
+	return reader
+
+/// Swap all three fields as a unit. While active these slots hold the ambient
+/// values to restore. While asleep they hold only this reader's pending edit.
+/datum/parsed_map
+	var/rd_use_preloader = FALSE
+	var/list/rd_preloader_attributes
+	var/rd_preloader_path
+	var/datum/rd_template_load/rd_receipt
+
+/datum/parsed_map/proc/rd_swap_preloader()
+	var/enabled = GLOB.use_preloader
+	var/list/attributes = GLOB._preloader_attributes
+	var/path = GLOB._preloader_path
+	GLOB.use_preloader = rd_use_preloader
+	GLOB._preloader_attributes = rd_preloader_attributes
+	GLOB._preloader_path = rd_preloader_path
+	rd_use_preloader = enabled
+	rd_preloader_attributes = attributes
+	rd_preloader_path = path
+
+/datum/parsed_map/proc/rd_begin_slice()
+	if(rd_budget && !rd_budget.build_owner_valid())
+		throw EXCEPTION("Planet footprint released before reader slice")
+	while(Master.rd_map_reader || (rd_budget?.legacy_ruin_budget && Master.map_loading))
+		if(rd_budget && Master.rd_service_owner == rd_budget)
+			Master.rd_end_service()
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.landing_budget_stop(rd_budget, "reader")
+#endif
+		sleep(0)
+		while(Master.rd_map_reader || (rd_budget?.legacy_ruin_budget && Master.map_loading))
+			if(rd_budget && !rd_budget.build_owner_valid())
+				throw EXCEPTION("Planet footprint released before reader slice")
+			sleep(world.tick_lag)
+		if(rd_budget && !rd_budget.build_owner_valid())
+			throw EXCEPTION("Planet footprint released before reader slice")
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.landing_wait(rd_budget, null)
+#endif
+		rd_budget?.check_budget()
+		// check_budget can yield. Recheck ownership before installing the preloader.
+	Master.rd_map_reader = src
+	rd_swap_preloader()
+	SSatoms.map_loader_begin(REF(src))
+	if(rd_receipt)
+		SSatoms.rd_init_batches[REF(src)] = rd_receipt
+	loading = TRUE
+
+/datum/parsed_map/proc/rd_end_slice()
+	if(rd_receipt)
+		SSatoms.rd_init_batches -= REF(src)
+	SSatoms.map_loader_stop(REF(src))
+	rd_swap_preloader()
+	loading = FALSE
+	Master.rd_map_reader = null
+
+/// Only called between model entries, completed atom creations, or coordinates.
+/// build_cache() can also run independently before a load installs any globals.
+/datum/parsed_map/proc/rd_yield_slice()
+	var/resume_read = loading
+#ifdef RUSTDREAM_BENCH
+	if(resume_read && rd_budget)
+		SSrustdream_bench?.landing_reader_yield(rd_budget)
+#endif
+	if(resume_read)
+		rd_end_slice()
+	if(rd_budget)
+		rd_budget.yield_budget()
+	else
+		stoplag()
+	if(resume_read)
+		rd_begin_slice()
+
+/// The same receipt follows immediate initializers in New, ordinary initializers
+/// and the late pass. Nested loads and two calls on one template have distinct receipts.
+/datum/rd_template_load
+	var/list/late = list()
+	var/list/created
+	var/datum/rd_planet_plan/budget
+	var/list/bounds
+	var/list/corpses
+	var/list/appearances
+
+/datum/rd_template_load/New(list/collect)
+	created = collect
+
+/datum/rd_planet_plan/proc/hold_stamp_smoothing(datum/rd_template_load/load, turf/corner, width, height)
+	if(isnull(ruin_smoothing))
+		return
+	load.bounds = list(corner.x, corner.y, corner.z, corner.x + width - 1, corner.y + height - 1, corner.z)
+	ruin_smoothing += load
+
+/datum/rd_planet_plan/proc/release_stamp_smoothing(datum/rd_template_load/load)
+	if(isnull(ruin_smoothing))
+		return
+	ruin_smoothing -= load
+	if(SSicon_smooth.deferred_by_source[load])
+		SSicon_smooth.free_deferred(load)
+
+/datum/rd_template_load/proc/begin_deferred(datum/rd_planet_plan/plan, list/template_bounds)
+	budget = plan
+	bounds = template_bounds
+	corpses = list()
+	appearances = list()
+	LAZYADD(plan.template_loads, src)
+
+/datum/rd_template_load/proc/end_deferred()
+	LAZYREMOVE(budget.template_loads, src)
+	budget = null
+
+/// Late callbacks run after SSatoms restores its source. Resolve those by their
+/// own template rectangle (innermost first), including on a packed z-level.
+/proc/rd_deferred_load(turf/tile)
+	var/datum/rd_planet_plan/plan = rd_template_budget(tile)
+	if(!length(plan?.template_loads))
+		return
+	var/datum/rd_template_load/active = SSatoms.rd_init_batches[SSatoms.get_initialized_source()]
+	if(active)
+		return active.budget == plan ? active : null
+	for(var/i in length(plan.template_loads) to 1 step -1)
+		var/datum/rd_template_load/load = plan.template_loads[i]
+		var/list/bounds = load.bounds
+		if(tile.x >= bounds[MAP_MINX] && tile.x <= bounds[MAP_MAXX] && tile.y >= bounds[MAP_MINY] && tile.y <= bounds[MAP_MAXY] && tile.z >= bounds[MAP_MINZ] && tile.z <= bounds[MAP_MAXZ])
+			return load
+
+/datum/map_template/proc/rd_initialize_bounds_atoms(list/atoms, list/bounds, datum/rd_planet_plan/budget, datum/rd_template_load/receipt)
+	if(!receipt && budget)
+		receipt = new(returns_created_atoms ? created_atoms : null)
+	if(!budget)
+		SSatoms.InitializeAtoms(atoms, returns_created_atoms ? created_atoms : null, rd_receipt = receipt)
+		return
+	receipt.begin_deferred(budget, bounds)
+	try
+		SSatoms.InitializeAtoms(atoms, rd_budget = budget, rd_receipt = receipt)
+		var/list/markers = receipt.corpses
+		receipt.corpses = null
+		budget.create_template_corpses(markers)
+		var/list/requests = receipt.appearances
+		receipt.appearances = null
+		budget.finish_template_appearances(requests)
+	catch(var/exception/error)
+		receipt.end_deferred()
+		throw error
+	receipt.end_deferred()
+
+/// Only a footprint currently stamping ruins lends its budget to template work.
+/proc/rd_template_budget(turf/origin)
+	if(!length(GLOB.rd_initializing_planets))
+		return
+	var/datum/map_footprint/site = map_footprint_containing_turf(origin)
+	var/obj/structure/overmap/planet/owner = site?.owner
+	if(istype(owner))
+		return owner.rd_ruin_budget
+
+/obj/structure/overmap/planet/proc/rd_begin_ruins()
+	rd_ruin_budget = rd_build || new /datum/rd_planet_plan
+	rd_ruin_budget.site = footprint
+	if(rd_ruin_budget.job)
+		rd_ruin_budget.ruin_smoothing = list()
+		// Row-installed terrain also replaced every cell with surface or cave ground.
+		// Only stamps can introduce a ruin area; keep a full scan if terrain itself
+		// can leave genturfs for fill_orphaned_genturf().
+		var/list/info = rd_ruin_budget.info
+		if(isnull(rd_ruin_budget.ruin_turfs) && info?["ruins"] && info["terrain"] == footprint.get_width() * footprint.get_height() && length(info["turf_types"]))
+			rd_ruin_budget.ruin_turfs = list()
+			for(var/path in info["turf_types"])
+				if(ispath(path, /turf/open/genturf))
+					rd_ruin_budget.ruin_turfs = null
+					break
+	if(!rd_build)
+		rd_ruin_budget.legacy_ruin_budget = TRUE
+	GLOB.rd_initializing_planets |= rd_ruin_budget
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.landing_ruins_begin(src)
+#endif
+	return rd_ruin_budget
+
+/obj/structure/overmap/planet/proc/rd_end_ruins()
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.landing_ruins_end(src)
+#endif
+	rd_ruin_budget.finish_terrain_smoothing()
+	if(rd_ruin_budget != rd_build)
+		qdel(rd_ruin_budget)
+	rd_ruin_budget = null
 
 /// The native cache returns area paths on success and a per-template fallback reason otherwise.
 /datum/map_template/ruin
@@ -122,6 +329,7 @@
 /// envelope here. The worker has already checked occupancy and reserved the rectangle.
 /datum/rd_planet_plan/proc/stamp_ruins(obj/structure/overmap/planet/owner)
 	var/count = info["ruins"]
+	var/consumed = 0
 	var/placed = 0
 	var/list/templates = list()
 	for(var/name in SSmapping.ruins_templates)
@@ -130,37 +338,55 @@
 	var/turf/origin = locate(site.low_x, site.low_y, site.z_value)
 	var/strip_top = owner.get_dock_strip_top_y(site.level)
 	// Planet settings use the lavaland ore preset in seedRuins as well.
-	SSore_generation.ore_vent_minerals = expand_weights(GLOB.ore_vent_minerals_lavaland)
-	while(placed < count)
-		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - placed, 8))
-		if(!length(rows) || length(rows) > count - placed)
-			log_mapping("Invalid worker ruin count after [placed]/[count] on [owner].")
+	ruin_minerals = expand_weights(GLOB.ore_vent_minerals_lavaland)
+	while(consumed < count)
+		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - consumed, 8))
+		if(!length(rows) || length(rows) > count - consumed)
+			log_mapping("Invalid worker ruin count after [consumed]/[count] on [owner].")
 			return FALSE
 		for(var/list/row as anything in rows)
 			check_budget()
+			consumed++
 			var/datum/map_template/ruin/ruin = length(row) == 4 ? templates[row[4]] : null
 			if(!ruin || !ruin.rd_corner_fits(row, site, strip_top))
-				log_mapping("Invalid worker ruin [placed + 1] on [owner]: [json_encode(row)]")
+				log_mapping("Invalid worker ruin [consumed] on [owner]: [json_encode(row)]")
 				return FALSE
 			var/turf/corner = locate(origin.x + row[1], origin.y + row[2], origin.z)
-			var/list/affected_turfs = ruin.get_affected_turfs(corner)
-			ruin.clear_ruin_footprint(affected_turfs, src)
 			var/list/bounds
-			if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
-				bounds = ruin.rd_load_planned(job, placed + 1, origin, row)
-			else
-				bounds = ruin.load(corner)
+			try
+				ruin.clear_ruin_footprint(ruin.get_affected_turfs(corner), src)
+				if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
+					bounds = ruin.rd_load_planned(job, consumed, origin, row)
+				else
+					bounds = ruin.load(corner)
+			catch(var/exception/error)
+				if(QDELETED(src) || QDELETED(site) || site.owner != owner)
+					throw error
+				log_mapping("Skipping [ruin.mappath] at ([corner.x],[corner.y],[corner.z]) on [owner]: [error] ([error.file]:[error.line]).")
+				// A reader can fail after changing tiles. Include its rectangle in the ordinary
+				// post-stamp terrain and lighting pass. Never stamp a partially loaded map twice.
+				if(!isnull(ruin_turfs))
+					record_ruin_bounds(list(corner.x, corner.y, corner.z, corner.x + ruin.width - 1, corner.y + ruin.height - 1, corner.z))
+				for(var/datum/rd_template_load/hold as anything in ruin_smoothing?.Copy())
+					release_stamp_smoothing(hold)
+				continue
 			if(!bounds)
 				log_mapping("Failed planned ruin [ruin.mappath] at ([corner.x],[corner.y],[corner.z]).")
-				return FALSE
+				continue
 			ruin.loaded++
-			for(var/turf/tile as anything in affected_turfs)
+			// The template can replace the turfs cleared before the read. Reserve its live result.
+			var/turf/placed_corner = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
+			var/turf/far_corner = locate(bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ])
+			for(var/turf/tile as anything in block(placed_corner, far_corner))
 				tile.turf_flags |= NO_RUINS
 				check_budget()
-			var/turf/center = locate(corner.x + round(ruin.width / 2), corner.y + round(ruin.height / 2), corner.z)
+			var/turf/center = locate(placed_corner.x + round(ruin.width / 2), placed_corner.y + round(ruin.height / 2), placed_corner.z)
 			new /obj/effect/landmark/ruin(center, ruin)
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.landing_stamp(owner, ruin, corner, bounds)
+#endif
 			placed++
-	log_mapping("Placed [placed] worker-planned ruins on [owner].")
+	log_mapping("Placed [placed]/[count] worker-planned ruins on [owner].")
 	return TRUE
 
 /datum/map_template/ruin/proc/rd_corner_fits(list/row, datum/map_footprint/site, strip_top)
@@ -205,35 +431,87 @@
 			neighbor.atmos_adjacent_turfs?.Remove(border)
 		border.atmos_adjacent_turfs?.Cut()
 	var/list/bindings = list("origin" = origin)
-	var/source = "ruin [job]/[index]"
 	var/result
-	SSatoms.map_loader_begin(source)
+	var/datum/rd_template_load/receipt = new
+	var/datum/parsed_map/reader = new
+	reader.rd_budget = budget
+	reader.rd_receipt = receipt
+	reader.rd_begin_slice()
+	budget?.hold_stamp_smoothing(receipt, corner, width, height)
 	try
 		for(var/area_type in rd_area_paths)
 			var/area/instance = GLOB.areas_by_type[area_type]
-			if(ispath(area_type, /area/ruin) && planet_ruin_area_instancing_on_z(corner.z) && instance?.has_contained_turfs())
+			if(ispath(area_type, /area/ruin) && (budget?.job || (planet_ruin_area_instancing_on_z(corner.z) && instance?.has_contained_turfs())))
 				instance = new_planet_ruin_area(area_type)
 			if(!instance)
 				instance = new area_type(null)
 			bindings[area_type] = instance
 		result = RD_CALL("rd_ruin_spawn")(job, index, bindings)
 	catch(var/exception/error)
-		SSatoms.map_loader_stop(source)
+		reader.rd_end_slice()
+		budget?.release_stamp_smoothing(receipt)
 		throw error
-	SSatoms.map_loader_stop(source)
+	reader.rd_end_slice()
 	if(istext(result))
+		budget?.release_stamp_smoothing(receipt)
 		return load(corner)
 	if(!islist(result))
+		budget?.release_stamp_smoothing(receipt)
 		CRASH("Invalid spawn result for [mappath]")
 	for(var/turf/tile as anything in block(corner, locate(bounds[MAP_MAXX], bounds[MAP_MAXY], corner.z)))
 		budget?.check_budget()
 		tile.AfterChange(CHANGETURF_IGNORE_AIR)
 	require_area_resort()
+	if(!isnull(budget?.ruin_turfs))
+		budget.record_ruin_bounds(bounds)
 	// Includes pre-existing movables, areas, turfs, late loaders, power, pipes and border air.
-	initTemplateBounds(bounds, budget)
+	initTemplateBounds(bounds, budget, receipt)
+	budget?.release_stamp_smoothing(receipt)
 	if(has_ceiling)
 		generate_ceiling(get_affected_turfs(corner), budget)
 #ifdef RUSTDREAM_BENCH
 	rd_native_loads++
 #endif
 	return bounds
+
+/// The native region index iterates the same row-major coordinates and each turf's contents
+/// in insertion order. Existing pipes and cables still participate in network setup.
+/datum/rd_planet_plan/proc/collect_template_atoms(list/bounds, list/turfs, list/areas, list/cables, list/atmos_machines)
+	var/list/pending = list()
+	var/scanned = 0
+	for(var/turf/tile as anything in turfs)
+		if(!(scanned++ % 16))
+			check_budget()
+		areas |= tile.loc
+		if(!(tile.flags_1 & INITIALIZED_1))
+			pending += tile
+	var/list/fixtures = RD_CALL("rd_region_contents")(bounds[MAP_MINZ], bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MAXX] - bounds[MAP_MINX] + 1, bounds[MAP_MAXY] - bounds[MAP_MINY] + 1)
+	for(var/atom/movable/member in fixtures)
+		if(!(scanned++ % 16))
+			check_budget()
+		if(QDELETED(member) || istype(member, /obj/docking_port/mobile))
+			continue
+		if(!(member.flags_1 & INITIALIZED_1))
+			pending += member
+		if(istype(member, /obj/structure/cable))
+			cables += member
+		else if(istype(member, /obj/machinery/atmospherics))
+			atmos_machines += member
+			var/obj/machinery/atmospherics/machine = member
+			machine.rd_template_atmos_pending++
+	return areas + pending
+
+/// Mirror the two neighbouring-source wakeups from lighting_object/New for reused overlays.
+/// Only the template and its one-tile border can contain such a source.
+/turf/proc/rd_wake_ruin_edge_light(list/reused_lights)
+	for(var/turf/neighbor as anything in RANGE_TURFS(1, src))
+		if(!reused_lights[neighbor])
+			continue
+		if(isspaceturf(src))
+			var/turf/open/space/space_tile = src
+			space_tile.enable_starlight()
+			return
+		var/area/dark_area = neighbor.loc
+		if(!dark_area.ambient_lighting && !istype(neighbor, /turf/cordon))
+			enable_ambient_bleed(loc)
+			return

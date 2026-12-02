@@ -119,9 +119,11 @@ GLOBAL_LIST_EMPTY(pillars_by_z)
 	sources = list()
 	turf_sources[to_display] = sources
 	sources |= source
+	// VOIDCREW EDIT ADDITION START - project the deep cave wash through shafts.
 	if(map_footprint_containing_turf(to_display)?.stack_index > 1)
 		RegisterSignal(to_display, COMSIG_TURF_AREA_CHANGED, PROC_REF(update_stack_wash))
 		update_stack_wash(to_display)
+	// VOIDCREW EDIT ADDITION END
 
 	var/turf/visual_target = GET_TURF_ABOVE(to_display)
 	if(istransparentturf(visual_target) || isopenspaceturf(visual_target))
@@ -141,9 +143,11 @@ GLOBAL_LIST_EMPTY(pillars_by_z)
 		return
 
 	turf_sources -= to_hide
+	// VOIDCREW EDIT ADDITION START - project the deep cave wash through shafts.
 	if(to_hide._listen_lookup?[COMSIG_TURF_AREA_CHANGED])
 		UnregisterSignal(to_hide, COMSIG_TURF_AREA_CHANGED)
 		update_stack_wash(to_hide, to_hide.loc)
+	// VOIDCREW EDIT ADDITION END
 	var/obj/effect/abstract/z_holder/holding = drawing_object[to_hide]
 	if(holding)
 		qdel(holding)
@@ -167,8 +171,10 @@ GLOBAL_LIST_EMPTY(pillars_by_z)
 	var/list/sources = turf_sources[orphan]
 	if(!length(sources))
 		return
+	// VOIDCREW EDIT ADDITION START - project the deep cave wash through shafts.
 	if(istype(orphan.loc, /area/overmap_encounter/planetoid/cave/stack_deep))
 		update_stack_wash(orphan)
+	// VOIDCREW EDIT ADDITION END
 
 	var/obj/effect/abstract/z_holder/holding = drawing_object[orphan]
 	if(holding)

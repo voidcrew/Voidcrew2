@@ -58,6 +58,8 @@ GLOBAL_LIST_EMPTY(overmap_planets)
  */
 /obj/structure/overmap/planet/Destroy()
 	rd_drop_prewarm()
+	if(rd_ruin_budget)
+		rd_end_ruins()
 	rd_courses = null
 	QDEL_NULL(rd_build)
 	GLOB.overmap_planets -= src
