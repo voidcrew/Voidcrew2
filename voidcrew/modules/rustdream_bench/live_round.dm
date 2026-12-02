@@ -75,11 +75,15 @@
 		errors += "The two landings did not occupy slots 1 and 2 of the same level"
 		return
 	boundary["after_neighbor"] = landing_boundary(home, rect)
+	var/first_native = neighbor.rd_native_ground
+	report["slot_release_marker"] = "RD_LEVEL_RELEASE z=[home.z_value] x=[rect[1]] y=[rect[2]] tiles=[(rect[3]-rect[1]+1)*(rect[4]-rect[2]+1)] "
 	neighbor.preserve_level = FALSE
 	if(!neighbor.unload_level())
 		errors += "Slot 2 unload failed: [neighbor.get_interior_release_blocker()]"
 		return
 	report["after_unload"] = substrate_census(rect, home.z_value, check_vacancy = TRUE)
+	if(!first_native)
+		report["after_legacy"] = report["after_unload"]
 	boundary["after_unload"] = landing_boundary(home, rect)
 	report["idle_before_reload"] = landing_idle_baseline()
 	report["reload"] = measure_resident_or_neighbor(neighbor, errors)
@@ -88,18 +92,23 @@
 		errors += "Reload did not regain the same slot"
 		return
 	boundary["after_reload"] = landing_boundary(home, rect)
+	// If the first build used rows, its teardown already exercised the sweep.
+	// Allow a native reload to take normal slot release in that case.
+	neighbor.preserve_level = FALSE
+	if(first_native)
+		neighbor.rd_native_ground = FALSE
+	if(!neighbor.unload_level())
+		errors += "Second slot unload failed"
+		return
+	report["after_second_unload"] = substrate_census(rect, home.z_value, check_vacancy = TRUE)
+	if(first_native)
+		report["after_legacy"] = report["after_second_unload"]
+	boundary["after_second_unload"] = landing_boundary(home, rect)
 	var/list/baseline = boundary["before_neighbor"]
 	for(var/checkpoint in boundary)
 		var/list/observed = boundary[checkpoint]
 		if(observed["cordons"] != baseline["cordons"] || observed["structure"] != baseline["structure"] || observed["air"] != baseline["air"] || observed["lighting"] != baseline["lighting"])
 			errors += "Resident boundary changed at [checkpoint]"
-	// Exercise the actual legacy fallback with the same slot and resident.
-	neighbor.preserve_level = FALSE
-	neighbor.rd_native_ground = FALSE
-	if(!neighbor.unload_level())
-		errors += "Legacy slot unload failed"
-		return
-	report["after_legacy"] = substrate_census(rect, home.z_value, check_vacancy = TRUE)
 	var/z = home.z_value
 	var/list/home_rect = list(home.low_x, home.low_y, home.high_x, home.high_y)
 	if(!ship.despawn_derelict())
@@ -110,9 +119,17 @@
 		errors += "Whole-level unload failed: [resident.get_interior_release_blocker()]"
 		return
 	report["after_whole"] = substrate_census(home_rect, z, check_vacancy = TRUE)
-	for(var/checkpoint in list("after_unload", "after_legacy", "after_whole"))
+	for(var/checkpoint in list("after_unload", "after_second_unload", "after_whole"))
 		if(!report[checkpoint]["admissible"])
 			errors += "Returned space failed native substrate inspection at [checkpoint]"
+
+/datum/controller/subsystem/rustdream_bench/proc/record_admission_census(datum/map_footprint/site, checkpoint = "at_admission")
+	var/list/record = landing_records?[site.owner]
+	if(record)
+		var/start = rustg_time_milliseconds("bench_build")
+		var/list/census = substrate_census(list(site.low_x, site.low_y, site.high_x, site.high_y), site.z_value)
+		census["census_ms"] = rustg_time_milliseconds("bench_build") - start
+		record[checkpoint] = census
 
 /// The old predicate read unbound fields in engine order, then direct contents.
 /// Take its snapshot before inspecting appearances (special list reads can allocate).
@@ -132,6 +149,17 @@
 		if(tile._listen_lookup)
 			reason ||= "listener"
 			result["listeners"]++
+			if(!result["first_listeners"])
+				var/list/details = list()
+				for(var/signal in tile._listen_lookup)
+					var/entry = tile._listen_lookup[signal]
+					var/list/receivers = islist(entry) ? entry : list(entry)
+					for(var/datum/receiver as anything in receivers)
+						var/datum/component/connect_range/watch = receiver?.GetComponent(/datum/component/connect_range)
+						var/turf/origin = get_turf(watch?.tracked)
+						details += list(list("signal" = signal, "receiver" = "[receiver?.type]", "tracked" = "[watch?.tracked?.type]", "origin" = origin ? list(origin.x, origin.y, origin.z) : null))
+				result["first_listeners"] = details
+				result["first_watched_tile"] = list(tile.x, tile.y, z)
 		if(tile._datum_components)
 			reason ||= "component"
 			result["components"]++

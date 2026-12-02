@@ -1,6 +1,14 @@
 /// A corner belongs to four coordinates. Keep its identity through both native
 /// swaps so a source on the other side of a slot boundary keeps its contribution.
 /datum/rd_planet_plan/var/list/substrate_corners
+/datum/rd_planet_plan/var/list/substrate_watches
+
+/// Turf identity follows the coordinate. Keep the exact receiver-side signal
+/// table (including dispatch order) paired with the subscribers' _signal_procs.
+/// Only toggle it around a synchronous bridge call that creates no movables.
+/proc/rd_set_substrate_watches(list/watches, suspended)
+	for(var/turf/tile as anything in watches)
+		tile._listen_lookup = suspended ? null : watches[tile]
 
 /proc/rd_restore_substrate_corners(list/saved)
 	for(var/turf/tile as anything in saved)
@@ -12,9 +20,32 @@
 	WRITE_LOG(GLOB.worldgen_log, "RD_SUBSTRATE_REFUSED [layer.describe()] tile=([tile.x],[tile.y],[tile.z]) type=[tile.type] area=[tile.loc?.type] reason=[reason]")
 	return FALSE
 
-/// Only an empty space tile's own starlight may bring a signal registration.
-/// A foreign source or a second subscriber on the same signal still needs callbacks.
-/turf/open/space/proc/rd_substrate_blocker()
+/// A connect_range on a different coordinate can watch empty space across a
+/// cordon. Verify ownership and both halves of each registration. These three
+/// signals describe contents changes, none of which occur in an empty raw swap.
+/turf/open/space/proc/rd_substrate_listener_blocker(datum/map_footprint/layer)
+	var/static/list/location_signals = list(COMSIG_ATOM_ENTERED, COMSIG_ATOM_EXITED, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
+	for(var/signal in _listen_lookup)
+		var/entry = _listen_lookup[signal]
+		if(light && signal == COMSIG_TURF_NO_LONGER_BLOCK_LIGHT && entry == light)
+			continue
+		var/list/receivers = islist(entry) ? entry : list(entry)
+		if(!entry || !length(receivers))
+			return "empty listener registration for [signal]"
+		for(var/datum/receiver as anything in receivers)
+			if(!(signal in location_signals) || QDELETED(receiver))
+				return "listener [signal] from [receiver?.type]"
+			var/datum/component/connect_range/watch = receiver.GetComponent(/datum/component/connect_range)
+			if(QDELETED(watch) || watch.parent != receiver || QDELETED(watch.tracked) || !(src in watch.turfs))
+				return "unverified range listener [signal] from [receiver.type]"
+			var/turf/origin = get_turf(watch.tracked)
+			if(!origin || layer.contains_turf(origin))
+				return "local range listener [signal] from [receiver.type]"
+			if(!watch.connections[signal] || receiver._signal_procs?[src]?[signal] != watch.connections[signal])
+				return "unpaired range listener [signal] from [receiver.type]"
+	return null
+
+/turf/open/space/proc/rd_substrate_blocker(datum/map_footprint/layer)
 	if(length(_datum_components))
 		return "component"
 	if(length(_signal_procs) || length(_status_traits) || length(_active_timers))
@@ -24,8 +55,10 @@
 			return "foreign light source"
 	if(length(light_sources) && (length(light_sources) != 1 || light_sources[1] != light))
 		return "attached light source"
-	if(length(_listen_lookup) && (!light || length(_listen_lookup) != 1 || _listen_lookup[COMSIG_TURF_NO_LONGER_BLOCK_LIGHT] != light))
-		return "listener [jointext(_listen_lookup, ",")]"
+	if(length(_listen_lookup))
+		var/listener_blocker = rd_substrate_listener_blocker(layer)
+		if(listener_blocker)
+			return listener_blocker
 	if(lighting_object && lighting_object.affected_turf != src)
 		return "foreign lighting object"
 	if(length(overlays))
@@ -67,6 +100,10 @@
 	check_substrate_bounds(layer)
 	if(length(RD_CALL("rd_region_touched")(layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), TRUE)) <= 512)
 		return TRUE
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.mode == "live_round")
+		SSrustdream_bench.record_admission_census(layer, "before_dense_preparation")
+#endif
 	for(var/prepare in list(FALSE, TRUE))
 		for(var/y = layer.low_y; y <= layer.high_y; y += 4)
 			check_budget()
@@ -86,6 +123,10 @@
 	var/x = layer.low_x
 	var/w = layer.get_width()
 	var/area/space_area = GLOB.areas_by_type[world.area]
+#ifdef RUSTDREAM_BENCH
+	if(final_check && SSrustdream_bench?.mode == "live_round")
+		SSrustdream_bench.record_admission_census(layer)
+#endif
 	var/list/members = RD_CALL("rd_region_contents")(z, x, y, w, h)
 	if(length(members))
 		var/atom/movable/member = members[1]
@@ -100,33 +141,53 @@
 			needs_release = TRUE
 		if(tile.turf_flags & (NO_RUINS | RESERVATION_TURF | UNUSED_RESERVATION_TURF))
 			return substrate_refused(layer, tile, "reserved turf")
+		// Adjacency can live in a bound column without a sparse DM entry.
+		// Native replacement unlinks external endpoints, including vertical ones.
+		for(var/turf/other as anything in tile.atmos_adjacent_turfs)
+			if(!layer.contains_turf(other))
+				return substrate_refused(layer, tile, "air link to ([other.x],[other.y],[other.z])")
 	var/list/touched = RD_CALL("rd_region_touched")(z, x, y, w, h, TRUE)
 	var/list/saved
 	var/list/lit
+	var/list/watches
 	for(var/turf/open/space/tile as anything in touched)
-		var/reason = tile.rd_substrate_blocker()
+		var/reason = tile.rd_substrate_blocker(layer)
 		if(reason)
 			return substrate_refused(layer, tile, reason)
 		if(tile.light_on || tile.lighting_object)
 			LAZYADD(lit, tile)
 		if((tile.flags_1 & INITIALIZED_1) || length(tile.overlays))
 			needs_release = TRUE
-		if(tile.lighting_corner_NE || tile.lighting_corner_SE || tile.lighting_corner_SW || tile.lighting_corner_NW || tile.dynamic_lumcount)
-			LAZYSET(saved, tile, list(tile.lighting_corner_NE, tile.lighting_corner_SE, tile.lighting_corner_SW, tile.lighting_corner_NW, tile.dynamic_lumcount, tile.lighting_corners_initialised))
 	if(!prepare)
 		return TRUE
-	if(needs_release || length(lit))
-		for(var/turf/open/space/tile as anything in lit)
-			tile.release_light_for_raw_swap()
-		if(length(lit))
-			GLOB.starlight -= lit
-		var/list/receipt = RD_CALL("rd_level_release")(z, x, y, w, h, /turf/open/space/basic, space_area)
+	for(var/turf/open/space/tile as anything in lit)
+		tile.release_light_for_raw_swap()
+	if(length(lit))
+		GLOB.starlight -= lit
+	// Retiring a source can unregister its signal and idle shared corners on
+	// another touched tile. Save the surviving state after every source retires.
+	for(var/turf/open/space/tile as anything in touched)
+		if(length(tile._listen_lookup))
+			LAZYSET(watches, tile, tile._listen_lookup)
+		if(tile.lighting_corner_NE || tile.lighting_corner_SE || tile.lighting_corner_SW || tile.lighting_corner_NW || tile.dynamic_lumcount)
+			LAZYSET(saved, tile, list(tile.lighting_corner_NE, tile.lighting_corner_SE, tile.lighting_corner_SW, tile.lighting_corner_NW, tile.dynamic_lumcount, tile.lighting_corners_initialised))
+	if(needs_release || length(lit) || length(watches))
+		var/list/receipt
+		rd_set_substrate_watches(watches, TRUE)
+		try
+			receipt = RD_CALL("rd_level_release")(z, x, y, w, h, /turf/open/space/basic, space_area)
+		catch(var/exception/error)
+			rd_set_substrate_watches(watches, FALSE)
+			throw error
+		rd_set_substrate_watches(watches, FALSE)
 		if(receipt?["tiles"] != w * h)
 			throw EXCEPTION("Incomplete native planet substrate release")
 		rd_restore_substrate_corners(saved)
 #ifdef RUSTDREAM_BENCH
-		WRITE_LOG(GLOB.worldgen_log, "RD_SUBSTRATE_RELEASE z=[z] x=[x] y=[y] tiles=[receipt["tiles"]] touched=[length(touched)] lighting=[length(lit)] ms=[receipt["ms"]]")
+		WRITE_LOG(GLOB.worldgen_log, "RD_SUBSTRATE_RELEASE z=[z] x=[x] y=[y] tiles=[receipt["tiles"]] touched=[length(touched)] lighting=[length(lit)] watched=[length(watches)] ms=[receipt["ms"]]")
 #endif
 	if(final_check && length(saved))
 		LAZYSET(substrate_corners, layer, saved)
+	if(final_check && length(watches))
+		LAZYSET(substrate_watches, layer, watches)
 	return TRUE

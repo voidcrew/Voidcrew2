@@ -216,7 +216,15 @@
 		ruin_turfs |= block(x1, y1, site.z_value, x2, y2, site.z_value)
 
 /datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas)
-	. = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
+	var/list/watches = substrate_watches?[layer]
+	rd_set_substrate_watches(watches, TRUE)
+	try
+		. = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
+	catch(var/exception/error)
+		rd_set_substrate_watches(watches, FALSE)
+		throw error
+	rd_set_substrate_watches(watches, FALSE)
+	LAZYREMOVE(substrate_watches, layer)
 	rd_restore_substrate_corners(substrate_corners?[layer])
 	LAZYREMOVE(substrate_corners, layer)
 

@@ -38,6 +38,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	template_loads = null
 	committed_areas = null
 	substrate_corners = null
+	substrate_watches = null
 	ruin_turfs = null
 	ruin_minerals = null
 	site = null
@@ -271,17 +272,19 @@ GLOBAL_VAR(rd_parent_mineral)
 			install_stack_terrain()
 			return
 		var/eligible = rd_can_commit_planet() && prepare_dense_substrate(site)
+		if(eligible)
+			cave = new
+			cave.planet_type = surface.planet_type
+			cave.prepare_planet_definition()
+			cave.map_generator = generator
 		check_budget(RD_PLANET_NATIVE_RESERVE_MS)
 		if(!eligible || !can_replace_substrate())
+			QDEL_NULL(cave)
 			use_level_commit = FALSE
 			if(!info["terrain"])
 				// The old parent bridge has no callback-preserving terrain rows.
 				throw EXCEPTION("Parent terrain plan cannot replace this substrate")
 	if(use_level_commit)
-		cave = new
-		cave.planet_type = surface.planet_type
-		cave.prepare_planet_definition()
-		cave.map_generator = generator
 		install_committed_terrain()
 	else if(!info["terrain"])
 		var/datum/planet/definition = surface.planet_type

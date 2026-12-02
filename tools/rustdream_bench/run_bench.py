@@ -411,6 +411,12 @@ def exec_single_run(spec_path: Path) -> int:
                 f"ruins={stages.get('ruins', {}).get('dur_ms')}ms", flush=True,
             )
         errors = list(summary_data.get("errors", []))
+        release_marker = summary_data.get("slot_release_marker")
+        if release_marker:
+            worldgen = dest_raw_dir / "game_worldgen.log"
+            receipts = worldgen.read_text(encoding="utf-8", errors="replace").count(release_marker) if worldgen.is_file() else 0
+            if receipts != 1:
+                errors.append(f"Expected one native slot-only release receipt, found {receipts}")
         if not summary_data.get("reload") and not errors:
             errors.append("Missing occupied-slot reload")
         if errors:
