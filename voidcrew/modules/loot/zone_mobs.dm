@@ -122,7 +122,7 @@
 	var/datum/rd_planet_plan/spawn_budget = budget?.committed_areas && !wave ? budget : null
 	var/list/open_turfs = get_scatter_turfs(spawn_budget)
 	for(var/_ in 1 to amount)
-		budget?.check_budget(wave ? 0 : RD_PLANET_MOB_RESERVE_MS)
+		budget?.check_budget()
 		var/mob_path = pick_weight(table)
 		if(!mob_path)
 			continue
@@ -130,8 +130,8 @@
 		var/datum/npc_spawn_context/context = new(src, zone_type, npc_role)
 		// A nonhuman's entire New/Initialize chain owns the synchronous construction context.
 		// Suspend before entering it, after pinning this roll, location and zone.
-		if(spawn_budget && !ispath(mob_path, /mob/living/carbon/human/npc))
-			spawn_budget.check_budget(6)
+		if(budget && !wave && !ispath(mob_path, /mob/living/carbon/human/npc))
+			budget.check_budget(RD_PLANET_MOB_RESERVE_MS)
 			if(QDELETED(src))
 				return
 #ifdef RUSTDREAM_BENCH
