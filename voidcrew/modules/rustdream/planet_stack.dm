@@ -202,8 +202,10 @@
 	cave = areas_by_depth[1][2]
 
 	var/list/receipts = list()
-	// Reserve before the batch. A budget check inside it could expose a partial stack.
-	check_budget(RD_PLANET_NATIVE_RESERVE_MS * stack_levels)
+	// Include area publication in the reserve. Schedule the wake two ticks ahead
+	// so it precedes work that requeues every tick in the FIFO sleeper queue.
+	// Retrying one tick at a time can repeatedly wake behind the master controller.
+	check_budget(RD_PLANET_NATIVE_RESERVE_MS * (min(stack_levels, PLANET_STACK_DEPTH) + 1), retry_ticks = 2)
 	try
 		for(var/depth in 1 to stack_levels)
 			var/list/receipt = commit_terrain_level(depth, layers[depth], areas_by_depth[depth])

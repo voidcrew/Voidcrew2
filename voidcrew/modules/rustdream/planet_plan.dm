@@ -231,11 +231,11 @@ GLOBAL_VAR(rd_parent_mineral)
 #endif
 	return TRUE
 
-/datum/rd_planet_plan/proc/check_budget(reserve_ms = 0)
+/datum/rd_planet_plan/proc/check_budget(reserve_ms = 0, retry_ticks = 1)
 	if(!budget_due(reserve_ms) && !Master.map_loading)
 		return
 	do
-		sleep(world.tick_lag)
+		sleep(retry_ticks * world.tick_lag)
 		if(QDELETED(src) || (site && (QDELETED(site) || !site.owner)))
 			throw EXCEPTION("Planet footprint released during build")
 	// Other tasks can run first on wake. In particular, do not resume a native
