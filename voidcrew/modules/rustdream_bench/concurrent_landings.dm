@@ -4,6 +4,45 @@
 	var/list/landing_records
 	var/list/landing_errors
 	var/landings_pending = 0
+	var/list/landing_plan_records
+	var/datum/rd_planet_plan/landing_meter_owner
+	var/landing_meter_tick
+	var/landing_meter_ms
+	var/landing_tick_first_ms
+
+/// Sum intervals between checkpoints on the same continuation and tick. A hand-off,
+/// lock wait, completion or tick boundary closes the interval.
+/datum/controller/subsystem/rustdream_bench/proc/landing_budget_sample(datum/rd_planet_plan/plan, now_ms)
+	if(!landings_pending)
+		return
+	if(landing_meter_owner == plan && landing_meter_tick == world.time)
+		cur_tick_build_ms += now_ms - landing_meter_ms
+	else
+		var/list/record = landing_plan_records[REF(plan)]
+		if(!record)
+			landing_meter_owner = null
+			return
+		if(isnull(record["first_budget_wt"]))
+			record["first_budget_wt"] = world.time
+		landing_meter_owner = plan
+		landing_meter_tick = world.time
+	if(isnull(landing_tick_first_ms))
+		landing_tick_first_ms = now_ms
+	landing_meter_ms = now_ms
+
+/datum/controller/subsystem/rustdream_bench/proc/landing_budget_stop(datum/rd_planet_plan/plan, reason)
+	if(!landings_pending || !plan)
+		return
+	if(landing_meter_owner == plan)
+		if(landing_meter_tick == world.time)
+			cur_tick_build_ms += TICK_USAGE_REAL * world.tick_lag - landing_meter_ms
+		landing_meter_owner = null
+	if(reason)
+		var/list/record = landing_plan_records[REF(plan)]
+		if(record)
+			var/list/waits = record["budget_waits"]
+			waits[reason]++
+			cur_tick_yields++
 
 /datum/controller/subsystem/rustdream_bench/proc/landing_ruins_begin(obj/structure/overmap/planet/owner)
 	var/list/record = landing_records?[owner]
@@ -101,6 +140,7 @@
 /datum/controller/subsystem/rustdream_bench/proc/run_concurrent_landings()
 	landing_errors = list()
 	landing_records = list()
+	landing_plan_records = list()
 	var/list/summary = list("planets" = list(), "errors" = landing_errors, "log_directory" = GLOB.log_directory)
 	rand_seed(base_seed)
 	for(var/key in list("lava", "ice", "jungle", "wasteland"))
@@ -113,7 +153,9 @@
 		if(!plan?.job)
 			landing_errors += "Missing [key] worker plan"
 		var/launch = (key == "lava" || key == "jungle") ? "approach" : "arrival"
-		var/list/record = list("planet" = key, "launch" = launch, "seed" = plan?.seed, "reader_yields_ms" = list(), "stamps" = list())
+		var/list/record = list("planet" = key, "launch" = launch, "seed" = plan?.seed, "reader_yields_ms" = list(), "stamps" = list(), "budget_waits" = list())
+		if(plan)
+			landing_plan_records[REF(plan)] = record
 		landing_records[owner] = record
 		summary["planets"] += list(record)
 		RegisterSignal(owner, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(landing_finished))
@@ -183,6 +225,8 @@
 	tick_monitor_active = FALSE
 	var/list/build_ticks = tick_samples.Copy(1, final_tick - launch_tick + 2)
 	summary["tick_summary"] = summarize_ticks(build_ticks)
+	if(!summary["tick_summary"]["max_build_ms"])
+		landing_errors += "The landing build meter did not record service"
 	summary["build_ticks"] = build_ticks
 	summary["build_runtimes"] = runtimes_end - runtimes_before
 	if(summary["build_runtimes"])

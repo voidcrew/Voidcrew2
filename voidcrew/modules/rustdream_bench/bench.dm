@@ -270,6 +270,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/cpu = world.cpu
 	var/build_tu = cur_tick_build_tu
 	var/build_ms = cur_tick_build_ms
+	if(landing_records)
+		build_tu = build_ms / world.tick_lag
 	var/yields = cur_tick_yields
 	cur_tick_build_tu = 0
 	cur_tick_build_ms = 0
@@ -287,6 +289,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"yields" = yields,
 		"stage" = current_stage,
 	))
+	if(landing_records)
+		var/list/sample = tick_samples[length(tick_samples)]
+		sample["first_budget_ms"] = landing_tick_first_ms
+		landing_tick_first_ms = null
 
 /datum/controller/subsystem/rustdream_bench/proc/on_worldgen_slice_start()
 	if(!measuring_active)

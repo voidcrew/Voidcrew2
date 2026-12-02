@@ -1,11 +1,8 @@
 /// Use the verified WP-41 native stamps for planned placements when explicitly enabled.
 /datum/config_entry/flag/rustdream_native_ruins
 
-/// Set only during a planet reader's active slice. Master map loads can enter at its next yield.
-/datum/controller/master/var/datum/parsed_map/rd_ruin_reader
-/// Ordinary readers retain their subsystem map hooks while sleeping. Their
-/// preloader and atom source are available to a live planet during that gap.
-/datum/controller/master/var/datum/parsed_map/rd_paused_map_reader
+/// The parsed map currently holding the global preloader and its SSatoms source.
+/datum/controller/master/var/datum/parsed_map/rd_map_reader
 
 /obj/structure/overmap/planet/var/datum/rd_planet_plan/rd_ruin_budget
 
@@ -51,16 +48,19 @@
 	rd_preloader_path = path
 
 /datum/parsed_map/proc/rd_begin_slice()
-	if(rd_budget)
-		if(QDELETED(rd_budget) || (rd_budget.site && (QDELETED(rd_budget.site) || !rd_budget.site.owner)))
-			throw EXCEPTION("Planet footprint released before reader slice")
-		if(Master.rd_ruin_reader || (Master.map_loading && !(rd_budget.job && Master.rd_paused_map_reader)))
-			rd_budget.yield_budget(reader = TRUE)
-		Master.rd_ruin_reader = src
-	else if(Master.rd_paused_map_reader == src)
-		while(Master.rd_ruin_reader)
+	rd_budget?.check_build_owner()
+	while(Master.rd_map_reader || (rd_budget?.legacy_ruin_budget && Master.map_loading))
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.landing_budget_stop(rd_budget, "reader")
+#endif
+		sleep(0)
+		while(Master.rd_map_reader || (rd_budget?.legacy_ruin_budget && Master.map_loading))
+			rd_budget?.check_build_owner()
 			sleep(world.tick_lag)
-		Master.rd_paused_map_reader = null
+		rd_budget?.check_build_owner()
+		rd_budget?.check_budget()
+		// check_budget can yield. Recheck ownership before installing the preloader.
+	Master.rd_map_reader = src
 	rd_swap_preloader()
 	SSatoms.map_loader_begin(REF(src))
 	if(rd_receipt)
@@ -73,8 +73,7 @@
 	SSatoms.map_loader_stop(REF(src))
 	rd_swap_preloader()
 	loading = FALSE
-	if(rd_budget)
-		Master.rd_ruin_reader = null
+	Master.rd_map_reader = null
 
 /// Only called between model entries, completed atom creations, or coordinates.
 /// build_cache() can also run independently before a load installs any globals.
@@ -86,10 +85,8 @@
 #endif
 	if(resume_read)
 		rd_end_slice()
-		if(!rd_budget && Master.map_loading)
-			Master.rd_paused_map_reader = src
 	if(rd_budget)
-		rd_budget.yield_budget(reader = resume_read)
+		rd_budget.yield_budget()
 	else
 		stoplag()
 	if(resume_read)

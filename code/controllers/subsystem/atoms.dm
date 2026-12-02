@@ -133,7 +133,7 @@ SUBSYSTEM_DEF(atoms)
 			var/atom/A = atoms[I]
 			// VOIDCREW EDIT: count already-initialized turfs too. Drop the mapload
 			// source while asleep and re-read the atom afterwards.
-			if(rd_budget && (rd_budget.budget_due() || TICK_CHECK))
+			if(rd_budget && rd_budget.budget_due())
 				clear_tracked_initalize(mapload_source)
 				rd_budget.yield_budget() // VOIDCREW EDIT: restore the source after the shared budget yields.
 				set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)

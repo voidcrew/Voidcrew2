@@ -334,7 +334,7 @@
 
 // VOIDCREW EDIT START: return the preloader and atom source before sleeping.
 #define MAPLOADING_CHECK_TICK \
-	if(rd_budget?.budget_due() || TICK_CHECK) { rd_yield_slice(); }
+	if(rd_budget ? rd_budget.budget_due() : TICK_CHECK) { rd_yield_slice(); }
 // VOIDCREW EDIT END
 
 // Do not call except via load() above.
