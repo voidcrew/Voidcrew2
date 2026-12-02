@@ -33,6 +33,13 @@
 /turf/cordon/planet_stack/deep
 	plane = GAME_PLANE - 2 * PLANE_RANGE
 
+/// Admin placement and ChangeTurf still run the normal turf initialization chain.
+/// Native fills skip New entirely and retain the baked defaults above.
+/turf/cordon/planet_stack/New()
+	flags_1 &= ~INITIALIZED_1
+	plane = /turf/cordon::plane
+	return ..()
+
 /// The default area retains its membership. A reused level with a hull, live air,
 /// lights or other DM state takes the ordinary guarded paint and edge-repair path.
 /datum/space_level/proc/rd_place_stack_cordon(list/strips)
