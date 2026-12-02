@@ -229,8 +229,14 @@ GLOBAL_VAR(rd_parent_mineral)
 #endif
 	if(budget_tick != world.time)
 		open_budget_tick(now_ms)
-	if(now_ms + reserve_ms >= tick_end_ms)
+	// An indivisible unit larger than a normal tick share can start early
+	// enough to fit under the hard ceiling, including on its first request.
+	if(now_ms >= tick_end_ms)
 		return TRUE
+	if(reserve_ms)
+		var/reserve_end_ms = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag ? RD_PLANET_WALL_CEILING_MS : tick_end_ms
+		if(now_ms + reserve_ms >= reserve_end_ms)
+			return TRUE
 	if(turn_tick != world.time)
 		turn_tick = world.time
 		turn_end_ms = now_ms + RD_PLANET_QUANTUM_MS
@@ -256,10 +262,12 @@ GLOBAL_VAR(rd_parent_mineral)
 	open_budget_tick(now_ms)
 	var/start_tick = world.time
 	budget_waiters |= src
+	var/large_unit = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag
+	var/handoff = now_ms < tick_end_ms && now_ms + reserve_ms < (large_unit ? RD_PLANET_WALL_CEILING_MS : tick_end_ms)
 #ifdef RUSTDREAM_BENCH
-	SSrustdream_bench?.landing_budget_stop(src, now_ms + reserve_ms < tick_end_ms ? "peer" : (reserve_ms ? "native" : "tick"))
+	SSrustdream_bench?.landing_budget_stop(src, handoff ? "peer" : (reserve_ms ? "headroom" : "tick"))
 #endif
-	if(now_ms + reserve_ms < tick_end_ms)
+	if(handoff)
 		sleep(0)
 	// A large atomic operation may exceed the soft target on a fresh turn,
 	// but its full reserve must still fit under the hard wall ceiling.
@@ -267,7 +275,8 @@ GLOBAL_VAR(rd_parent_mineral)
 		check_build_owner()
 		now_ms = TICK_USAGE_REAL * world.tick_lag
 		open_budget_tick(now_ms)
-		if(now_ms < tick_end_ms && (now_ms + reserve_ms < tick_end_ms || (world.time != start_tick && now_ms + reserve_ms < RD_PLANET_WALL_CEILING_MS)))
+		var/reserve_end_ms = (large_unit || world.time != start_tick) ? RD_PLANET_WALL_CEILING_MS : tick_end_ms
+		if(now_ms < tick_end_ms && now_ms + reserve_ms < reserve_end_ms)
 			break
 		sleep(world.tick_lag)
 	budget_waiters -= src

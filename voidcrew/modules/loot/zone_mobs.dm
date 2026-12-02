@@ -122,7 +122,7 @@
 	var/list/open_turfs = get_scatter_turfs()
 	var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(src))
 	for(var/_ in 1 to amount)
-		budget?.check_budget()
+		budget?.check_budget(wave ? 0 : RD_PLANET_MOB_RESERVE_MS)
 		var/mob_path = pick_weight(table)
 		if(!mob_path)
 			continue
