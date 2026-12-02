@@ -41,6 +41,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/mem_ack_path = "data/rustdream_bench_out/default/mem_ack.txt"
 	var/profile_capture_flag = ""
 	var/profile_terrain_target = ""
+	var/profile_stage = "terrain"
 	var/profile_procs_mode = FALSE
 	var/profile_procs_pre_sleep_ds = 120
 	var/run_microbench = TRUE
@@ -156,6 +157,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 		profile_capture_flag = "[cfg["profile_capture_flag"]]"
 	if(cfg["profile_terrain_target"])
 		profile_terrain_target = "[cfg["profile_terrain_target"]]"
+	if(cfg["profile_stage"])
+		profile_stage = cfg["profile_stage"]
 	if(!isnull(cfg["profile_procs_mode"]))
 		profile_procs_mode = !!cfg["profile_procs_mode"]
 	if(!isnull(cfg["profile_procs_pre_sleep_ds"]))
@@ -299,7 +302,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		distribution_stages[probe.label] = distribution_counts(distribution_contact.footprint)
 	if(!measuring_active || !probe)
 		return
-	var/is_profile_terrain = profiling_this_build && probe.event_type == "stage" && probe.label == "terrain"
+	var/is_profile_terrain = profiling_this_build && probe.event_type == "stage" && probe.label == profile_stage
 	if(is_profile_terrain)
 		if(profile_capture_flag)
 			rustg_file_write("1", profile_capture_flag)
@@ -368,7 +371,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		else if(probe.label == "populate")
 			current_stage = "post_populate"
 
-	var/is_profile_terrain = profiling_this_build && probe.event_type == "stage" && probe.label == "terrain"
+	var/is_profile_terrain = profiling_this_build && probe.event_type == "stage" && probe.label == profile_stage
 	if(is_profile_terrain)
 		profile_terrain_ended_wt = world.time
 		profile_terrain_ended_tick = GLOB.rustdream_bench_ticks
@@ -391,6 +394,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"run_id" = run_id,
 		"mode" = mode,
 		"planet" = profile_terrain_target,
+		"stage" = profile_stage,
+		"events" = stage_records,
 		"terrain_start_wt" = profile_terrain_started_wt,
 		"terrain_end_wt" = profile_terrain_ended_wt,
 		"terrain_start_tick" = profile_terrain_started_tick,
@@ -762,6 +767,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	if(mode == "compare_dm" || mode == "compare_plan")
 		run_planet_distributions()
+		return
+	if(mode == "ruin_native" || mode == "ruin_dm")
+		rd_compare_ruins(mode == "ruin_native")
 		return
 
 	var/init_world_time = world.time

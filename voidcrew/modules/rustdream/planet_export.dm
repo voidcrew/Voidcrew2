@@ -191,6 +191,14 @@
 		rd_population_band(ZONE_PLANET_MOB_CHANCE_MULT_RED, ZONE_PLANET_MOB_UPGRADE_PROB_RED, ZONE_PLANET_SPAWNER_BUDGET_RED, ZONE_PLANET_ANOMALY_BUDGET_RED, TRUE, anomalies))
 	// get_dock_strip_top_y() is inclusive of both the anchor row and the top row.
 	spec["dock_strip_rows"] = 1 + RESERVE_DOCK_DEFAULT_PADDING + RESERVE_DOCK_MAX_SIZE_SHORT + PLANET_DOCK_HOSTILE_CLEARANCE
+	if(rd_has("ruin") && ispath(ruin_settings, /datum/planet_ruins))
+		var/datum/planet_ruins/settings = new ruin_settings
+		var/enabled = settings.enabled
+		if(enabled)
+			spec["ruins"] = settings.rd_pool()
+		qdel(settings)
+		if(enabled && isnull(spec["ruins"]))
+			return FALSE
 	return TRUE
 
 /proc/rd_population_band(multiplier, upgrade, spawners, anomalies, bosses_allowed, list/anomaly_types)
