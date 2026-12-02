@@ -34,10 +34,14 @@
 	landing_records = list()
 	rustg_time_reset("rd_landings")
 	report["fresh"] = measure_resident_or_neighbor(resident, errors)
+	rustg_file_write(json_encode(report), "[out_dir]/landings.json")
 	if(!resident?.loaded)
 		return
 	if(resident.footprint.slot_index != 1)
 		errors += "Fresh landing missed slot 1"
+	var/datum/map_footprint/home = resident.footprint
+	var/list/rect = map_slot_rect(home.tenant_class, 2)
+	report["before_ship"] = substrate_census(rect, home.z_value)
 	var/obj/structure/overmap/ship/ship = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/goon)
 	if(ship?.shuttle)
 		adjust_reserve_dock_to_shuttle(resident.reserve_dock, ship.shuttle)
@@ -53,8 +57,6 @@
 		SSplanet_mobs.spawn_planet_mobs(tracker)
 	report["managed_mobs"] = tracker?.spawned_count
 	live_resident_mobs(resident, wake = TRUE)
-	var/datum/map_footprint/home = resident.footprint
-	var/list/rect = map_slot_rect(home.tenant_class, 2)
 	report["before_neighbor"] = substrate_census(rect, home.z_value)
 	var/list/boundary = list()
 	report["boundary"] = boundary
@@ -65,6 +67,7 @@
 	report["active_weather"] = resident.weather_site?.active_weather?.type
 	var/obj/structure/overmap/planet/neighbor = find_or_spawn_planet(planets[1])
 	report["neighbor"] = measure_resident_or_neighbor(neighbor, errors)
+	rustg_file_write(json_encode(report), "[out_dir]/landings.json")
 	report["awake_after"] = live_resident_mobs(resident)
 	if(!report["awake_before"] || !report["awake_after"])
 		errors += "No awake resident AI at one or both landing boundaries"
@@ -80,6 +83,7 @@
 	boundary["after_unload"] = landing_boundary(home, rect)
 	report["idle_before_reload"] = landing_idle_baseline()
 	report["reload"] = measure_resident_or_neighbor(neighbor, errors)
+	rustg_file_write(json_encode(report), "[out_dir]/landings.json")
 	if(neighbor.footprint?.slot_index != 2 || neighbor.footprint?.z_value != home.z_value)
 		errors += "Reload did not regain the same slot"
 		return
@@ -149,8 +153,8 @@
 	WRITE_LOG(GLOB.worldgen_log, "RD_SUBSTRATE_CENSUS ([x],[y],[z]) [json_encode(result)]")
 	return result
 
-/// One coordinate-ordered signature per property group across the resident's
-/// facing edge AND all five columns of the shared gutter.
+/// Check the structure of all five gutter columns. Air and lighting belong
+/// to the resident's facing edge. Sources on the new planet can light the gutter.
 /datum/controller/subsystem/rustdream_bench/proc/landing_boundary(datum/map_footprint/home, list/rect)
 	var/list/structure = list()
 	var/list/air = list()
@@ -161,6 +165,8 @@
 	for(var/turf/tile as anything in block(home.high_x, home.low_y, home.z_value, rect[1]-1, home.high_y, home.z_value))
 		cordons += istype(tile, /turf/cordon)
 		structure += "[tile.type] \ref[tile.loc] [tile.turf_flags]"
+		if(tile.x != home.high_x)
+			continue
 		var/list/adjacent = list()
 		for(var/turf/other as anything in tile.atmos_adjacent_turfs)
 			adjacent += "[other.x],[other.y],[other.z]=[tile.atmos_adjacent_turfs[other]]"
@@ -170,7 +176,7 @@
 		air += "\ref[mix] [mix?.temperature] [mix?.return_pressure()] [jointext(sort_list(adjacent), "|")]"
 		objects += !!tile.lighting_object
 		lighting += "\ref[tile.lighting_object] \ref[tile.light] \ref[tile.lighting_corner_NE] \ref[tile.lighting_corner_NW] \ref[tile.lighting_corner_SE] \ref[tile.lighting_corner_SW] [tile.get_lumcount()] [tile.dynamic_lumcount]"
-	return list("tiles" = length(structure), "cordons" = cordons, "links" = links, "lighting_objects" = objects, "structure" = md5(jointext(structure, "\n")), "air" = md5(jointext(air, "\n")), "lighting" = md5(jointext(lighting, "\n")))
+	return list("tiles" = length(structure), "resident_tiles" = length(air), "cordons" = cordons, "links" = links, "lighting_objects" = objects, "structure" = md5(jointext(structure, "\n")), "air" = md5(jointext(air, "\n")), "lighting" = md5(jointext(lighting, "\n")))
 
 /datum/controller/subsystem/rustdream_bench/proc/measure_resident_or_neighbor(obj/structure/overmap/planet/contact, list/errors)
 	if(!contact)
@@ -184,8 +190,10 @@
 	var/runtimes = GLOB.total_runtimes
 	rand_seed(base_seed)
 	begin_measurement("load_start")
+	on_worldgen_slice_start()
 	var/datum/rd_planet_plan/plan = contact.rd_prepare_plan(base_seed)
 	var/worker_seed = plan?.seed
+	on_worldgen_slice_yield()
 	var/load_error = contact.load_level()
 	record["total_ms"] = end_measurement()
 	record["runtimes"] = GLOB.total_runtimes - runtimes

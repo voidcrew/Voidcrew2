@@ -28,6 +28,16 @@
 		return "listener [jointext(_listen_lookup, ",")]"
 	if(lighting_object && lighting_object.affected_turf != src)
 		return "foreign lighting object"
+	if(length(overlays))
+		var/mutable_appearance/stars = GLOB.starlight_overlays[GET_TURF_PLANE_OFFSET(src) + 1]
+		for(var/overlay as anything in overlays)
+			if(overlay != stars && overlay != stars?.appearance)
+				return "foreign overlay"
+	if(length(underlays))
+		var/mutable_appearance/lighting = lighting_object?.current_underlay
+		for(var/underlay as anything in underlays)
+			if(underlay != lighting && underlay != lighting?.appearance)
+				return "foreign underlay"
 	if(excited || excited_group || requires_activation || (air && air != space_gas))
 		return "active atmosphere"
 	if(destination_z || changing_turf || length(vis_contents) || length(vis_locs))
@@ -41,6 +51,10 @@
 	if(!layer.owner || layer.zone?.slots?[layer.slot_index] != layer.get_stack_root() || layer.low_x < rect[1] || layer.low_y < rect[2] || layer.high_x > rect[3] || layer.high_y > rect[4])
 		substrate_refused(layer, locate(layer.low_x, layer.low_y, layer.z_value), "outside claimed slot")
 		throw EXCEPTION("Planet substrate is outside its claimed slot")
+	for(var/datum/map_footprint/other as anything in layer.level.footprints)
+		if(other != layer && other.low_x <= layer.high_x && other.high_x >= layer.low_x && other.low_y <= layer.high_y && other.high_y >= layer.low_y)
+			substrate_refused(layer, locate(max(other.low_x, layer.low_x), max(other.low_y, layer.low_y), layer.z_value), "neighbour footprint")
+			throw EXCEPTION("Planet substrate overlaps another tenant")
 	for(var/list/strip as anything in layer.level.cordon_strips)
 		if(strip[1] <= layer.high_x && strip[3] >= layer.low_x && strip[2] <= layer.high_y && strip[4] >= layer.low_y)
 			substrate_refused(layer, locate(max(strip[1], layer.low_x), max(strip[2], layer.low_y), layer.z_value), "shared cordon")
