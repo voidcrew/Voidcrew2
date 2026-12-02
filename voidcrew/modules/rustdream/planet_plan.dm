@@ -385,6 +385,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	a.rd_remove_course(src, arrived = TRUE)
 	TEST_ASSERT_NOTNULL(a.rd_prewarm, "Autopilot arrival freed its job before asynchronous docking.")
 	b.rd_add_course(src)
+	var/lava_job = a.rd_prewarm.job
+	var/ice_job = b.rd_prewarm?.job
 	INVOKE_ASYNC(src, PROC_REF(build_one), a)
 	INVOKE_ASYNC(src, PROC_REF(build_one), b)
 	var/overlapped = FALSE
@@ -392,6 +394,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	while(pending && world.time < timeout)
 		if(a.rd_build?.site && b.rd_build?.site)
 			overlapped = TRUE
+			TEST_ASSERT(a.rd_build.job == lava_job && b.rd_build.job == ice_job, "Arrival discarded a prewarmed job.")
 		sleep(world.tick_lag)
 	TEST_ASSERT(!pending && !length(errors), "Concurrent builds failed: [jointext(errors, ", ")]")
 	TEST_ASSERT(overlapped, "The two builds never owned active terrain plans at the same time.")
