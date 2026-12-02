@@ -22,6 +22,7 @@
 		for(var/turf/tile as anything in turfs)
 			if(!site.contains_turf(tile) || !isspaceturf(tile))
 				return FALSE
+			SSovermap.worldgen_yield(generator.throttled)
 		var/handle = definition.rd_type_handle()
 		if(!handle)
 			return FALSE
@@ -52,6 +53,7 @@
 /area/overmap_encounter/planetoid/proc/rd_install_terrain(job, datum/map_footprint/site, throttled)
 	var/area/overmap_encounter/planetoid/cave/cave
 	var/list/original_types = list()
+	var/list/original_flags = list()
 	var/list/info = RD_CALL("rd_planet_info")(job)
 	var/list/bindings = list()
 	for(var/key in info["biomes"])
@@ -64,6 +66,9 @@
 	var/list/options = list("surface" = src, "cave" = cave || src, "biomes" = bindings, "biome_var" = "generating_biome")
 	var/width = site.get_width()
 	var/height = site.get_height()
+	// A full row already contains more than the queue's per-turf progress floor.
+	// Mid-round, check the slice budget after each row.
+	var/batch_rows = throttled && SSovermap.worldgen_throttled ? 1 : RD_TERRAIN_ROWS
 #ifdef RUSTDREAM_BENCH
 	var/apply_ms = 0
 	var/finalise_ms = 0
@@ -72,8 +77,8 @@
 	var/list/stripe
 	var/list/saved
 	try
-		for(var/row = 0; row < height; row += RD_TERRAIN_ROWS)
-			var/count = min(RD_TERRAIN_ROWS, height - row)
+		for(var/row = 0; row < height; row += batch_rows)
+			var/count = min(batch_rows, height - row)
 #ifdef RUSTDREAM_BENCH
 			var/start = rustg_time_milliseconds("bench_build")
 #endif
@@ -86,8 +91,11 @@
 					GLOB.starlight -= tile
 				if(SSlighting.initialized)
 					tile.release_light_for_raw_swap()
+				var/flags = tile.turf_flags & (RESERVATION_TURF | UNUSED_RESERVATION_TURF | NO_RUINS)
+				if(flags)
+					original_flags[tile] = flags
 				saved[tile] = list(tile.lighting_corner_NE, tile.lighting_corner_SE, tile.lighting_corner_SW, tile.lighting_corner_NW,
-					tile.dynamic_lumcount, tile.turf_flags & (RESERVATION_TURF | UNUSED_RESERVATION_TURF | NO_RUINS), old_object)
+					tile.dynamic_lumcount, flags, old_object)
 #ifdef RUSTDREAM_BENCH
 			var/prepared = rustg_time_milliseconds("bench_build")
 			prepare_ms += prepared - start
@@ -110,21 +118,30 @@
 			finalise_ms += rustg_time_milliseconds("bench_build") - applied
 #endif
 			if(row + count < height)
-				SSovermap.worldgen_yield(throttled)
+				SSovermap.worldgen_yield(throttled, 1)
 	catch(var/exception/error)
 		// Apply may throw after it changes classes. Put the claimed space back in
 		// its surface area before the caller regenerates the original list in DM.
+		var/list/published = list()
+		for(var/turf/member as anything in cave?.get_turfs_by_zlevel(site.z_value))
+			published[member] = TRUE
 		for(var/turf/tile as anything in original_types)
 			var/list/state = saved?[tile]
 			if(tile.loc == cave && cave)
-				tile.change_area(cave, src)
+				if(published[tile])
+					tile.change_area(cave, src)
+				else
+					// Only the engine has published this move. The DM indexes
+					// still list the tile here, so undo only the native membership.
+					contents += tile
 			if(tile.type != original_types[tile])
+				if(state && !(tile.flags_1 & INITIALIZED_1))
+					tile.adopt_lighting_from_raw_swap(state[1], state[2], state[3], state[4], state[5])
 				tile.ChangeTurf(original_types[tile], flags = CHANGETURF_IGNORE_AIR)
 			else if(isspaceturf(tile) && tile.light_on)
 				GLOB.starlight |= tile
 				tile.update_light()
-			if(state)
-				tile.turf_flags |= state[6]
+			tile.turf_flags |= original_flags[tile] || 0
 			SSovermap.worldgen_yield(throttled)
 		if(cave)
 			qdel(cave)
@@ -176,18 +193,34 @@
 #undef RD_TERRAIN_ROWS
 
 #ifdef UNIT_TESTS
+// Expire a real handle between stripes. This exercises the bridge exception and
+// recovery with both an already published stripe and a prepared but rejected one.
+/area/overmap_encounter/planetoid/beach/rd_terrain_test
+	var/expire_job
+	var/interrupt_finalise = FALSE
+
+/area/overmap_encounter/planetoid/beach/rd_terrain_test/rd_finalise_terrain_tile(turf/tile, old_type, flags, datum/lighting_object/old_object, area/cave)
+	if(interrupt_finalise)
+		interrupt_finalise = FALSE
+		throw EXCEPTION("Interrupt finalisation after native area membership changed")
+	. = ..()
+	if(expire_job)
+		RD_CALL("rd_job_free")(expire_job)
+		expire_job = null
+
 /datum/unit_test/rustdream_planet_build/Run()
 	if(!rd_has("planet"))
 		if(world.GetConfig("env", "RUSTDREAM_TEST_PLANET") == "1")
 			TEST_FAIL("The terrain parity run requires the native planet bridge.")
 		return
-	var/area/overmap_encounter/planetoid/beach/surface = allocate(/area/overmap_encounter/planetoid/beach)
+	var/area/overmap_encounter/planetoid/beach/rd_terrain_test/surface = allocate(/area/overmap_encounter/planetoid/beach/rd_terrain_test)
 	surface.prepare_planet_definition()
 	var/datum/map_generator/planet_generator/generator = allocate(/datum/map_generator/planet_generator)
 	surface.map_generator = generator
 	var/datum/map_footprint/site = allocate(/datum/map_footprint)
-	var/turf/a = locate(run_loc_floor_bottom_left.x + 1, run_loc_floor_bottom_left.y + 1, run_loc_floor_bottom_left.z)
-	var/turf/b = locate(a.x + 5, a.y, a.z)
+	// Two patches of unused space on the unit-test Z, away from the test-room wall and landmarks.
+	var/turf/a = locate(10, 10, run_loc_floor_bottom_left.z)
+	var/turf/b = locate(20, 10, a.z)
 	site.low_x = b.x
 	site.high_x = b.x
 	site.low_y = b.y
@@ -245,11 +278,54 @@
 			a.change_area(target, surface)
 			b.change_area(target, surface)
 			qdel(target)
+			check_recovery(surface, handle, b)
 	for(var/turf/tile as anything in pads)
 		var/list/state = previous[tile]
 		tile.change_area(surface, state[1])
 		tile.ChangeTurf(state[2], state[3], CHANGETURF_IGNORE_AIR)
 		tile.turf_flags = state[4]
+
+/datum/unit_test/rustdream_planet_build/proc/check_recovery(area/overmap_encounter/planetoid/beach/rd_terrain_test/surface, handle, turf/middle)
+	var/datum/map_footprint/site = allocate(/datum/map_footprint)
+	site.low_x = middle.x
+	site.high_x = middle.x
+	site.low_y = middle.y - 1
+	site.high_y = middle.y + 1
+	site.z_value = middle.z
+	for(var/turf/tile as anything in site.get_block())
+		tile.ChangeTurf(/turf/open/space/basic, flags = CHANGETURF_IGNORE_AIR)
+		tile.turf_flags |= NO_RUINS | RESERVATION_TURF
+	var/original_count = length(surface.get_turfs_by_zlevel(middle.z))
+	for(var/expire_handle in list(TRUE, FALSE))
+		var/job = RD_CALL("rd_planet_submit")(handle, list("seed" = 313, "width" = 1, "height" = 3, "band" = 0, "deadline" = null))
+		if(!job || rd_job_wait(job) != RD_JOB_DONE)
+			if(job)
+				RD_CALL("rd_job_free")(job)
+			return TEST_FAIL("Recovery fixture could not generate three cave rows.")
+		if(expire_handle)
+			surface.expire_job = job
+		else
+			surface.interrupt_finalise = TRUE
+		var/rejected = FALSE
+		try
+			surface.rd_install_terrain(job, site, FALSE)
+		catch(var/exception/error)
+			rejected = !isnull(error)
+		if(!expire_handle || surface.expire_job)
+			RD_CALL("rd_job_free")(job)
+			surface.expire_job = null
+		if(!rejected)
+			TEST_FAIL("Expected partial-install recovery.")
+		if(length(surface.get_turfs_by_zlevel(middle.z)) != original_count)
+			TEST_FAIL("Rollback duplicated or lost a surface area entry.")
+		for(var/turf/tile as anything in site.get_block())
+			if(tile.type != /turf/open/space/basic || tile.loc != surface || !(tile in surface.contents))
+				TEST_FAIL("Rollback left a native tile or cave area behind.")
+			if((tile.turf_flags & (NO_RUINS | RESERVATION_TURF)) != (NO_RUINS | RESERVATION_TURF))
+				TEST_FAIL("Rollback lost placement flags.")
+	for(var/turf/tile as anything in site.get_block())
+		tile.turf_flags &= ~(NO_RUINS | RESERVATION_TURF)
+		tile.ChangeTurf(/turf/open/misc/asteroid/sand/beach, flags = CHANGETURF_IGNORE_AIR)
 
 /// Each tile owns distinct light datums. Compare their attachment and state in
 /// tile-relative coordinates. Unrecognised reference differences fail the test.
