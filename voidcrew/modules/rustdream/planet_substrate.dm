@@ -109,7 +109,7 @@
 			return substrate_refused(layer, tile, reason)
 		if(tile.light_on || tile.lighting_object)
 			LAZYADD(lit, tile)
-		if(tile.flags_1 & INITIALIZED_1)
+		if((tile.flags_1 & INITIALIZED_1) || length(tile.overlays))
 			needs_release = TRUE
 		if(tile.lighting_corner_NE || tile.lighting_corner_SE || tile.lighting_corner_SW || tile.lighting_corner_NW || tile.dynamic_lumcount)
 			LAZYSET(saved, tile, list(tile.lighting_corner_NE, tile.lighting_corner_SE, tile.lighting_corner_SW, tile.lighting_corner_NW, tile.dynamic_lumcount, tile.lighting_corners_initialised))

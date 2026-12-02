@@ -37,6 +37,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		job = null
 	template_loads = null
 	committed_areas = null
+	substrate_corners = null
 	ruin_turfs = null
 	ruin_minerals = null
 	site = null
