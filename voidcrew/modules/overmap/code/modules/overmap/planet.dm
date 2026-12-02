@@ -391,9 +391,6 @@
 	// Every scrape, dig, explosion and floor break inside this rectangle bottoms out here
 	// for the rest of the planet's life, whoever else is on the level.
 	footprint.baseturf = ground_baseturf
-	// Stamped before terrain or ruins initialize so every mineral wall inside this slot
-	// resolves its ore profile in O(1) without scanning the global overmap lists.
-	footprint.zone_band = ore_zone()
 	var/datum/map_zone/zone = footprint.zone
 	mapzone = zone
 	// Whether WE are the tenant that publishes this level's traits, decided here rather than
@@ -454,9 +451,6 @@
 			footprint,
 		)
 	var/area/surface_area = surface_level.fill_in(area_override = surface_area_type, footprint = footprint)
-	if(istype(surface_area, /area/overmap_encounter/planetoid))
-		var/area/overmap_encounter/planetoid/planetoid_surface = surface_area
-		planetoid_surface.zone_band = zone_band
 	// Scope the weather site to our surface the moment that surface exists, rather than
 	// waiting for the full owned-areas list further down. Until this line the site owns
 	// nothing, and an area-scoped site that owns nothing is held out of the scheduler

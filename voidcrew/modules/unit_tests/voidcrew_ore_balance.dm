@@ -642,69 +642,28 @@
 		TEST_ASSERT(get_turf(field) != here, "Visit [visit]: the field did not move")
 		TEST_ASSERT_EQUAL(SSovermap.get_zone_band_for_turf(get_turf(field)), 1, "Visit [visit]: the field left its zone band")
 
-/// Fast-path ore zone resolution via planetoid area and attached footprints without overmap scans.
-/datum/unit_test/voidcrew_ore_balance/zone_fast_paths
-	var/datum/space_level/attached_level
-	var/list/attached_footprints
-
-/datum/unit_test/voidcrew_ore_balance/zone_fast_paths/Destroy()
-	if(attached_level && length(attached_footprints))
-		for(var/datum/map_footprint/fp as anything in attached_footprints)
-			attached_level.footprints -= fp
-	attached_footprints = null
-	attached_level = null
-	return ..()
-
+/// A queued builder may answer only for rock in the footprint it has published.
 /datum/unit_test/voidcrew_ore_balance/zone_fast_paths/Run()
-	var/turf/green_tile = run_loc_floor_bottom_left
-	var/turf/red_tile = get_step(green_tile, EAST)
-	var/turf/outside_tile = get_step(red_tile, EAST)
-
-	var/turf/closed/mineral/green_rock = change(green_tile, /turf/closed/mineral)
-	var/turf/closed/mineral/red_rock = change(red_tile, /turf/closed/mineral)
-	var/turf/closed/mineral/outside_rock = change(outside_tile, /turf/closed/mineral)
-	TEST_ASSERT_EQUAL(outside_rock.ore_profile_zone(), 1, "Non-planet rock did not default to green")
-
-	// Two packed footprints on the same z-level with distinct zone bands and no overmap holder.
-	attached_level = SSmapping.get_level(green_tile.z)
-	TEST_ASSERT_NOTNULL(attached_level, "Test room z-level missing from SSmapping")
-	attached_footprints = list()
-
-	var/datum/map_footprint/green_fp = allocate(/datum/map_footprint)
-	green_fp.z_value = green_tile.z
-	green_fp.set_rect(green_tile.x, green_tile.y, 1, 1)
-	green_fp.zone_band = 1
-	attached_level.footprints |= green_fp
-	attached_footprints += green_fp
-
-	var/datum/map_footprint/red_fp = allocate(/datum/map_footprint)
-	red_fp.z_value = red_tile.z
-	red_fp.set_rect(red_tile.x, red_tile.y, 1, 1)
-	red_fp.zone_band = 3
-	attached_level.footprints |= red_fp
-	attached_footprints += red_fp
-
-	TEST_ASSERT_EQUAL(footprint_zone_band_for_turf(green_rock), 1, "Green attached footprint did not resolve its zone band")
-	TEST_ASSERT_EQUAL(footprint_zone_band_for_turf(red_rock), 3, "Red attached footprint did not resolve its zone band")
-	TEST_ASSERT_NULL(footprint_zone_band_for_turf(outside_rock), "Outside rock matched a neighbour's attached footprint")
-	TEST_ASSERT_EQUAL(green_rock.ore_profile_zone(), 1, "Green rock failed attached-footprint ore lookup")
-	TEST_ASSERT_EQUAL(red_rock.ore_profile_zone(), 3, "Red rock failed attached-footprint ore lookup")
-	TEST_ASSERT_EQUAL(outside_rock.ore_profile_zone(), 1, "Outside rock inherited a neighbour's ore profile")
-
-	// Stamped planetoid area resolves directly during terrain generation, before footprints or overmap scans.
+	var/turf/first = run_loc_floor_bottom_left
+	var/turf/second = get_step(first, EAST)
+	var/obj/structure/overmap/planet/builder = planet_at(first, get_step(first, NORTH), 3)
+	planet_at(second, get_step(second, NORTH), 2)
+	var/turf/closed/mineral/build_rock = change(first, /turf/closed/mineral)
+	var/turf/closed/mineral/neighbour = change(second, /turf/closed/mineral)
+	var/turf/closed/mineral/outside = change(get_step(second, EAST), /turf/closed/mineral)
 	var/area/overmap_encounter/planetoid/surface = new
 	allocated += surface
-	original_areas[outside_rock] = get_area(outside_rock)
-	outside_rock.change_area(original_areas[outside_rock], surface)
-	surface.zone_band = 3
-	TEST_ASSERT_EQUAL(outside_rock.ore_profile_zone(), 3, "Stamped planetoid area did not resolve red ore profile")
-
-	// Unstamped planetoid area falls through to its attached footprint rather than clamping to green.
-	surface.zone_band = null
-	var/datum/map_footprint/yellow_fp = allocate(/datum/map_footprint)
-	yellow_fp.z_value = outside_tile.z
-	yellow_fp.set_rect(outside_tile.x, outside_tile.y, 1, 1)
-	yellow_fp.zone_band = 2
-	attached_level.footprints |= yellow_fp
-	attached_footprints += yellow_fp
-	TEST_ASSERT_EQUAL(outside_rock.ore_profile_zone(), 2, "Unstamped planetoid area did not fall through to attached footprint")
+	surface.zone_band = 1
+	original_areas[build_rock] = get_area(build_rock)
+	build_rock.change_area(original_areas[build_rock], surface)
+	builder.loading = TRUE
+	TEST_ASSERT(SSovermap.worldgen_claim(builder, "ore lookup test"), "Could not claim the build queue")
+	var/build_band = build_rock.ore_profile_zone()
+	var/neighbour_band = neighbour.ore_profile_zone()
+	var/outside_band = outside.ore_profile_zone()
+	SSovermap.worldgen_release(builder)
+	builder.loading = FALSE
+	TEST_ASSERT_EQUAL(build_band, 3, "The building planet must take precedence over the area")
+	TEST_ASSERT_EQUAL(neighbour_band, 2, "A packed neighbour inherited the active builder's ore")
+	TEST_ASSERT_EQUAL(outside_band, 1, "Rock outside both footprints must retain the green fallback")
+	TEST_ASSERT_EQUAL(build_rock.ore_profile_zone(), 3, "The published owner must also win after the build")

@@ -152,10 +152,6 @@
 		cave_area.planet_type = planet_type
 		cave_area.prepare_planet_definition()
 		cave_area.map_generator = src
-		if(isnull(cave_area.zone_band) && length(turfs))
-			var/area/overmap_encounter/planetoid/invoking_planetoid = get_area(turfs[1])
-			if(istype(invoking_planetoid))
-				cave_area.zone_band = invoking_planetoid.zone_band
 	// This is needed because planet surfaces start as /area/overmap_encounter/planetoid/planet_type
 	// If we're starting with an /area/overmap_encounter/planetoid/cave, we want to ignore overworld_biomes
 	if(!is_cave)

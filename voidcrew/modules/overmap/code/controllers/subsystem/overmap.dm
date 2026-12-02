@@ -1362,14 +1362,6 @@ SUBSYSTEM_DEF(overmap)
 	// single authority every /turf/baseturf_bottom resolution goes through - the level trait
 	// below stays as the fallback and is still what an unpacked level answers with.
 	footprint.baseturf = ground_baseturf
-	if(istype(tenant_owner, /obj/structure/overmap/planet))
-		var/obj/structure/overmap/planet/owner_planet = tenant_owner
-		footprint.zone_band = owner_planet.ore_zone()
-	else if(istype(tenant_owner, /obj/structure/overmap))
-		var/turf/owner_chart = get_turf(tenant_owner)
-		footprint.zone_band = istype(owner_chart, /turf/open/overmap) ? ordinary_ore_zone(SSovermap_zones ? SSovermap_zones.resolve_zone_for_overmap_turf(owner_chart) : get_zone_band_for_turf(owner_chart)) : ZONE_GREEN
-	else if(!isnull(zone_band))
-		footprint.zone_band = ordinary_ore_zone(zone_band)
 	var/datum/map_zone/mapzone = footprint.zone
 
 	// length() guard, not [1]: a fresh zone from create_map_zone() has an EMPTY z_levels

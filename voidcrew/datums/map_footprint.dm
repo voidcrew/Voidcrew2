@@ -63,13 +63,6 @@
 	 * keeps separate planets independent even when they share a packed z-level.
 	 */
 	var/planetary_faction
-	/**
-	 * Overmap danger zone band (ZONE_GREEN / ZONE_YELLOW / ZONE_RED) this tenant belongs
-	 * to, stamped at build time before any turfs initialize. Lets mineral walls inside the
-	 * footprint resolve their ore profile directly via footprint_zone_band_for_turf()
-	 * instead of scanning the global overmap object lists on every rock.
-	 */
-	var/zone_band
 	/// The map zone that dealt this slot.
 	var/datum/map_zone/zone
 	/// The space level this footprint is registered on, once attached.
@@ -87,7 +80,6 @@
 	detach_level()
 	set_owner(null)
 	planetary_faction = null
-	zone_band = null
 	zone = null
 	return ..()
 
@@ -321,39 +313,6 @@
 		if(check_y < footprint.low_y || check_y > footprint.high_y)
 			continue
 		return footprint.baseturf
-	return null
-
-/**
- * The overmap zone band for `checked_turf`, taken from whichever attached footprint on its
- * z-level contains it. Null when no attached footprint covers the turf or the one that does
- * has no zone band recorded.
- *
- * Mirrors footprint_baseturf_for_turf(): allocation-free, one list index and at most
- * MAP_SLOT_LATTICE_CAPACITY rectangle tests, avoiding a linear scan over the global
- * overmap lists during mineral wall initialization.
- */
-/proc/footprint_zone_band_for_turf(turf/checked_turf)
-	if(isnull(checked_turf))
-		return null
-	var/z_value = checked_turf.z
-	if(z_value < 1 || z_value > length(SSmapping.z_list))
-		return null
-	var/datum/space_level/level = SSmapping.z_list[z_value]
-	var/list/footprints = level?.footprints
-	if(!length(footprints))
-		return null
-	var/check_x = checked_turf.x
-	var/check_y = checked_turf.y
-	for(var/datum/map_footprint/footprint as anything in footprints)
-		if(isnull(footprint?.zone_band))
-			continue
-		if(footprint.z_value != z_value)
-			continue
-		if(check_x < footprint.low_x || check_x > footprint.high_x)
-			continue
-		if(check_y < footprint.low_y || check_y > footprint.high_y)
-			continue
-		return footprint.zone_band
 	return null
 
 /**

@@ -42,12 +42,11 @@
 
 /// Resolve the wall's own site, including during terrain generation. Never cache by z.
 /turf/closed/mineral/proc/ore_profile_zone()
-	var/area/overmap_encounter/planetoid/planetoid_area = loc
-	if(istype(planetoid_area) && !isnull(planetoid_area.zone_band))
-		return ordinary_ore_zone(planetoid_area.zone_band)
-	var/footprint_band = footprint_zone_band_for_turf(src)
-	if(!isnull(footprint_band))
-		return ordinary_ore_zone(footprint_band)
+	// build_planet publishes its interior before terrain generation. During that build
+	// the queue already identifies the planet the holder scan would find for this rock.
+	var/obj/structure/overmap/planet/builder = SSovermap?.worldgen_owner
+	if(SSovermap_zones && istype(builder) && builder.loading && builder.mapzone && builder.footprint?.contains_turf(src))
+		return builder.ore_zone()
 	var/obj/structure/overmap/holder = SSovermap_zones?.get_overmap_object_for_turf(src)
 	if(istype(holder, /obj/structure/overmap/planet))
 		var/obj/structure/overmap/planet/planet = holder
