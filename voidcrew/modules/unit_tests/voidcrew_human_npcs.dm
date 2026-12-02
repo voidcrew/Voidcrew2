@@ -222,7 +222,22 @@
 		allocated += built
 
 	var/datum/human_npc_order/cancelled = spawn_human_npc(/mob/living/carbon/human/npc/sample/swashbuckler, run_loc_floor_bottom_left)
+	var/humans_before = length(GLOB.human_list)
+	cancelled.advance()
+	TEST_ASSERT_NULL(cancelled.spawned_ref, "Preparing anatomy published a partial NPC")
+	TEST_ASSERT_EQUAL(length(GLOB.human_list), humans_before, "A staged NPC was visible to human processors")
+	TEST_ASSERT_NOTNULL(cancelled.anatomy, "The first turn did not prepare anatomy")
+	var/list/parts = list()
+	for(var/path in cancelled.anatomy.limbs)
+		parts += cancelled.anatomy.limbs[path]
+	for(var/path in cancelled.anatomy.organs)
+		parts += cancelled.anatomy.organs[path]
+	TEST_ASSERT(length(parts), "The first preparation turn did no work")
+	for(var/atom/movable/part as anything in parts)
+		TEST_ASSERT_NULL(get_turf(part), "Unclaimed [part.type] was on a map")
 	qdel(cancelled)
+	for(var/atom/movable/part as anything in parts)
+		TEST_ASSERT(QDELETED(part), "Cancelling the order leaked [part]")
 	TEST_ASSERT_EQUAL(SShuman_npcs.process_spawns(5), 0, "A cancelled order was built")
 
 	// An order's overrides reach the body, and a spawner path dresses it.

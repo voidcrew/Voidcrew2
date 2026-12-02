@@ -1,9 +1,8 @@
 /**
  * # Making human NPCs, and clearing their bodies away
  *
- * A human costs about 11 ms to build (spike measurement), so a boarding wave of eight built in one
- * tick stalls the server for two. Every human NPC goes through spawn_human_npc(), which queues an
- * order; SShuman_npcs builds HUMAN_NPC_SPAWNS_PER_FIRE of them per fire.
+ * Queued humans prepare their detached anatomy over budgeted fires. The final constructor runs
+ * at the destination with the usual gear, zone and AI setup before any caller receives the mob.
  *
  * The same subsystem cleans up corpses so they don't pile up over a 6 hour round: a body dead for
  * its npc_corpse_lifetime is deleted the first time a sweep finds no player near it, with the limbs
@@ -177,6 +176,7 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 /datum/human_npc_order
 	var/npc_type
 	var/datum/human_spawn_anatomy/anatomy
+	var/anatomy_ready = FALSE
 	var/turf/where
 	var/datum/callback/on_spawned
 	var/look
@@ -316,15 +316,17 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 /datum/human_npc_order/proc/advance()
 	if(done)
 		return spawned_ref?.resolve()
+	if(anatomy_ready)
+		return fulfil()
 	if(!anatomy)
 		anatomy = new
 	var/started = TICK_USAGE_REAL
 	while(!anatomy.prepare_step())
 		if(MC_TICK_CHECK || TICK_USAGE_TO_MS(started) >= 10)
 			return null
-	if(MC_TICK_CHECK || TICK_USAGE_TO_MS(started) >= 10)
-		return null
-	return fulfil()
+	// Start the final constructor with a fresh dispatch budget.
+	anatomy_ready = TRUE
+	return null
 
 /// Marks a human NPC as admin-spawned (spawn_human_npcs verb).
 /proc/human_npc_mark_admin_spawned(mob/living/carbon/human/npc/npc)

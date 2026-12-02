@@ -22,7 +22,7 @@
 /// Default for how far a human NPC spots hostiles, in tiles (BB_AGGRO_RANGE).
 #define HUMAN_NPC_SIGHT_RANGE 9
 
-/// Human NPCs the spawn queue makes per fire of SShuman_npcs. One human costs about 11 ms to make.
+/// Maximum completed orders per synchronous drain by default. Live fires advance one order.
 #define HUMAN_NPC_SPAWNS_PER_FIRE 1
 /// How often SShuman_npcs looks over the corpses it tracks.
 #define HUMAN_NPC_CORPSE_SWEEP_INTERVAL (30 SECONDS)
