@@ -379,6 +379,7 @@ def exec_single_run(spec_path: Path) -> int:
     # Copy game runtime.log & worldgen.log if summary tells us log_directory.
     summary_file = dest_raw_dir / "summary.json"
     game_log_dir = None
+    summary_data = {}
     if summary_file.is_file():
         try:
             summary_data = json.loads(summary_file.read_text(encoding="utf-8"))
@@ -394,10 +395,26 @@ def exec_single_run(spec_path: Path) -> int:
 
     if game_log_dir:
         gld = GAME_ROOT / game_log_dir
-        for log_name in ("runtime.log", "worldgen.log", "dd.log", "mapping.log"):
+        for log_name in ("runtime.log", "worldgen.log", "dd.log", "mapping.log", "debug.log"):
             src_log = gld / log_name
             if src_log.is_file():
                 shutil.copy2(src_log, dest_raw_dir / f"game_{log_name}")
+
+    if job_config["mode"] == "live_round":
+        for fixture, baseline in (("fresh", "idle_before_fresh"), ("neighbor", "idle_before_neighbor")):
+            landing = summary_data.get(fixture) or {}
+            idle = summary_data.get(baseline) or {}
+            stages = extract_stage_map(landing.get("stages", []))
+            print(
+                f"[bench] {fixture} idle mean={idle.get('mean_wall_ms')}ms "
+                f"load={landing.get('total_ms')}ms terrain={stages.get('terrain', {}).get('dur_ms')}ms "
+                f"ruins={stages.get('ruins', {}).get('dur_ms')}ms", flush=True,
+            )
+        errors = list(summary_data.get("errors", []))
+        if not summary_data.get("neighbor") and not errors:
+            errors.append("Missing occupied-slot landing")
+        if errors:
+            abort_reason = abort_reason or ", ".join(errors)
 
     post_init_wall = next((e["wall_s"] for e in mem_events if e["tag"] == "post_init"), None)
     runner_meta = {
@@ -899,6 +916,8 @@ def main() -> int:
     ap.add_argument("--rustdream-bin", type=Path, default=DEFAULT_RUSTDREAM_BIN)
     ap.add_argument("--heavy-script", type=Path, default=DEFAULT_HEAVY_SCRIPT)
     ap.add_argument("--skip-compile", action="store_true")
+    ap.add_argument("--shared-unload", action="store_true",
+                    help="Run one RustDream round with normal and failed shared-slot teardown.")
     ap.add_argument("--no-profile", action="store_true")
     ap.add_argument("--only-profile", action="store_true")
     ap.add_argument("--only-summarize", action="store_true")
@@ -984,6 +1003,21 @@ def main() -> int:
             [sys.executable, str(Path(__file__).resolve()), "--_exec-single", str(spec_path)],
             GAME_ROOT,
         )
+
+    if args.shared_unload:
+        run_id = "rustdream_shared_unload"
+        out_rel = f"data/rustdream_bench_out/{run_id}"
+        config = {
+            "run_id": run_id, "mode": "shared_unload", "out_dir": out_rel,
+            "base_seed": args.base_seed, "zone_band": args.zone_band,
+            "mem_req_path": f"{out_rel}/mem_req.txt", "mem_ack_path": f"{out_rel}/mem_ack.txt",
+        }
+        rc = launch_via_heavy(run_id, "rustdream", config, {"RUSTYOND_BRIDGE": "1", "RUSTYOND_TILES": "all"})
+        if rc:
+            return rc
+        summary = json.loads((raw_root / run_id / "summary.json").read_text(encoding="utf-8"))
+        print(f"[bench] shared unload errors: {summary['errors']}", flush=True)
+        return 0 if summary["passed"] else 1
 
     if not args.only_profile:
         for mode in modes:
