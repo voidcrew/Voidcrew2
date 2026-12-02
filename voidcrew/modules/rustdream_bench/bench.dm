@@ -933,6 +933,13 @@ SUBSYSTEM_DEF(rustdream_bench)
 	sleep(2)
 	shutdown()
 
+/// A is a standing control for teardown. An unrelated random jungle template
+/// must not prevent the ice contact and the failed contact from being exercised.
+/obj/structure/overmap/planet/jungle/bench_shared_resident/seed_planet_ruins(datum/space_level/surface_level, planet_type, area/surface_area_type, list/owned_areas)
+	if(SSrustdream_bench.mode == "shared_unload")
+		return TRUE
+	return ..()
+
 /// The failed contact takes the production build failure branch immediately
 /// after its terrain and weather ownership have been published.
 /obj/structure/overmap/planet/wasteland/bench_failed_slot/seed_planet_ruins(datum/space_level/surface_level, planet_type, area/surface_area_type, list/owned_areas)
@@ -1019,7 +1026,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/list/runs = list()
 	var/list/summary = list("log_directory" = GLOB.log_directory, "runs" = runs, "errors" = shared_errors)
 	summary["initial_runtimes"] = GLOB.total_runtimes
-	shared_resident = find_or_spawn_planet("jungle")
+	shared_resident = new /obj/structure/overmap/planet/jungle/bench_shared_resident(SSovermap.get_unused_overmap_square())
 	var/obj/structure/overmap/planet/ice = find_or_spawn_planet("ice")
 	var/obj/structure/overmap/planet/failed = new /obj/structure/overmap/planet/wasteland/bench_failed_slot(SSovermap.get_unused_overmap_square())
 	for(var/obj/structure/overmap/planet/target in list(shared_resident, ice, failed))
