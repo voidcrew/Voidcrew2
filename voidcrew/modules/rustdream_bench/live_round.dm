@@ -27,6 +27,7 @@
 	if(client_wait_sec > 0)
 		seat_bench_client()
 	wait_for_post_init_quiet()
+	report["subsystem_init_total_ms"] = subsystem_init_total_ms(collect_subsystem_init_times())
 	report["round_started"] = SSticker.HasRoundStarted()
 	report["clients"] = length(GLOB.clients)
 	report["idle_before_fresh"] = landing_idle_baseline()
@@ -62,11 +63,21 @@
 	report["boundary"] = boundary
 	boundary["before_neighbor"] = landing_boundary(home, rect)
 	report["idle_before_neighbor"] = landing_idle_baseline()
+	// Put both subscribers outside the slot and keep them stationary until tested.
+	var/turf/watched = locate(rect[1], rect[2] + 15, home.z_value)
+	var/obj/effect/abstract/rd_range_witness/witness = new(locate(watched.x - 1, watched.y, watched.z))
+	witness.arm(watched)
 	report["awake_before"] = live_resident_mobs(resident)
 	report["weather_site"] = !!resident.weather_site
+	if(resident.weather_site && !resident.weather_site.has_active_weather())
+		resident.weather_site.active_weather = SSweather.run_weather(/datum/weather/sand_storm/harmless, home.z_value, null, resident.weather_site)
 	report["active_weather"] = resident.weather_site?.active_weather?.type
+	if(!resident.weather_site?.has_active_weather())
+		errors += "Resident had no active weather at the neighbor landing"
 	var/obj/structure/overmap/planet/neighbor = find_or_spawn_planet(planets[1])
 	report["neighbor"] = measure_resident_or_neighbor(neighbor, errors)
+	report["listener_check"] = witness.check_delivery(errors)
+	qdel(witness)
 	rustg_file_write(json_encode(report), "[out_dir]/landings.json")
 	report["awake_after"] = live_resident_mobs(resident)
 	if(!report["awake_before"] || !report["awake_after"])
@@ -255,6 +266,70 @@
 		errors += "Native terrain declined for [record["footprint"]]"
 	contact.cancel_despawn_timer()
 	return record
+
+/// Two independent subscribers watch the same coordinate. One exercises the
+/// normal proximity monitor through HasProximity. The other uses connect_range
+/// directly and distinguishes all three supported location signals.
+/obj/effect/abstract/rd_range_witness
+	var/turf/watched
+	var/datum/proximity_monitor/monitor
+	var/original_type
+	var/proximities = 0
+	var/entries = 0
+	var/exits = 0
+	var/creations = 0
+
+/obj/effect/abstract/rd_range_witness/proc/arm(turf/target)
+	watched = target
+	original_type = target.type
+	monitor = new(src, 1)
+	AddComponent(/datum/component/connect_range, src, list(
+		COMSIG_ATOM_ENTERED = PROC_REF(on_entry),
+		COMSIG_ATOM_EXITED = PROC_REF(on_exit),
+		COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON = PROC_REF(on_creation),
+	), 1)
+
+/obj/effect/abstract/rd_range_witness/Destroy()
+	QDEL_NULL(monitor)
+	watched = null
+	return ..()
+
+/obj/effect/abstract/rd_range_witness/HasProximity(atom/movable/other)
+	if(istype(other, /obj/effect/abstract/rd_range_marker) && other.loc == watched)
+		proximities++
+
+/obj/effect/abstract/rd_range_witness/proc/on_entry(turf/source, atom/movable/other)
+	SIGNAL_HANDLER
+	if(source == watched && istype(other, /obj/effect/abstract/rd_range_marker))
+		entries++
+
+/obj/effect/abstract/rd_range_witness/proc/on_exit(turf/source, atom/movable/other)
+	SIGNAL_HANDLER
+	if(source == watched && istype(other, /obj/effect/abstract/rd_range_marker))
+		exits++
+
+/obj/effect/abstract/rd_range_witness/proc/on_creation(turf/source, atom/other)
+	SIGNAL_HANDLER
+	if(source == watched && istype(other, /obj/effect/abstract/rd_range_marker))
+		creations++
+
+/obj/effect/abstract/rd_range_witness/proc/check_delivery(list/errors)
+	var/runtimes = GLOB.total_runtimes
+	var/obj/effect/abstract/rd_range_marker/marker = new(watched)
+	var/proximity_on_creation = proximities
+	var/previous_entries = entries
+	marker.forceMove(locate(watched.x - 3, watched.y, watched.z))
+	marker.forceMove(watched)
+	var/list/result = list("tile" = list(watched.x, watched.y, watched.z), "before" = original_type, "after" = watched.type,
+		"init" = creations, "exit" = exits, "reentry" = entries - previous_entries,
+		"proximity_on_creation" = proximity_on_creation, "proximity_on_reentry" = proximities - proximity_on_creation)
+	qdel(marker)
+	result["runtimes"] = GLOB.total_runtimes - runtimes
+	if(watched.type == original_type || result["init"] != 1 || result["exit"] != 1 || result["reentry"] != 1 || proximity_on_creation < 1 || result["proximity_on_reentry"] != 1 || result["runtimes"])
+		errors += "Listener delivery failed on replaced tile: [json_encode(result)]"
+	return result
+
+/obj/effect/abstract/rd_range_marker
 
 /// Use normal AI processing lists when the resident has no connected player.
 /datum/controller/subsystem/rustdream_bench/proc/live_resident_mobs(obj/structure/overmap/planet/resident, wake = FALSE)
