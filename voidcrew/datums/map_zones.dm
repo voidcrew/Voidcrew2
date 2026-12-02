@@ -652,6 +652,10 @@
 	// falling back to the whole z-level - see cordon_strips and get_cordon_band_block().
 	cordon_strips = strips
 
+	var/datum/rd_planet_plan/plan = throttled
+	if(istype(plan) && plan.stack_levels > 1 && plan.use_level_commit && rd_place_stack_cordon(strips))
+		return
+
 	var/skipped_ship_turfs = 0
 	for(var/list/strip as anything in strips)
 		for(var/turf/cordon_turf as anything in block(locate(strip[1], strip[2], z_value), locate(strip[3], strip[4], z_value)))

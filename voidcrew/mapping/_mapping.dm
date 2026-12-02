@@ -195,7 +195,7 @@
  * Returns a list of /datum/space_level ordered surface-first ([1] = top/surface,
  * [depth] = bottom/deepest), or null if headroom is insufficient (without growing maxz).
  */
-/datum/controller/subsystem/mapping/proc/add_new_zlevel_stack(level_names, level_traits, depth = PLANET_STACK_DEPTH, z_type = /datum/space_level, contain_turfs = TRUE, mint_reason = null)
+/datum/controller/subsystem/mapping/proc/add_new_zlevel_stack(level_names, level_traits, depth = PLANET_STACK_DEPTH, z_type = /datum/space_level, contain_turfs = TRUE, mint_reason = null, native_planet = FALSE)
 	if(!isnum(depth) || depth < 1)
 		return null
 	UNTIL(!adding_new_zlevel)
@@ -209,6 +209,9 @@
 	var/list/datum/space_level/minted = new /list(depth)
 	var/has_per_layer_traits = islist(level_traits) && length(level_traits) && islist(level_traits[1])
 	for(var/layer = depth; layer >= 1; layer--)
+		// Keep a cold offset's HUD construction and map growth out of the preceding level's tick.
+		if(native_planet)
+			sleep(world.tick_lag)
 		var/layer_name
 		if(islist(level_names) && length(level_names) >= layer && level_names[layer])
 			layer_name = level_names[layer]
@@ -239,7 +242,10 @@
 			world.incrementMaxZ()
 			CHECK_TICK
 		var/datum/space_level/level = new z_type(new_z, layer_name, traits)
-		manage_z_level(level, filled_with_space = TRUE, contain_turfs = contain_turfs)
+		manage_z_level(level, filled_with_space = TRUE, contain_turfs = contain_turfs && !native_planet)
+		if(contain_turfs && native_planet)
+			var/area/default_area = GLOB.areas_by_type[world.area]
+			default_area.rd_refresh_turfs(new_z)
 		generate_linkages_for_z_level(new_z)
 		calculate_z_level_gravity(new_z)
 		minted[layer] = level

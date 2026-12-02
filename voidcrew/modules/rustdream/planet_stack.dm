@@ -8,6 +8,30 @@
 /datum/planet/proc/rd_level_specs()
 	return null
 
+/// Native rectangle replacement installs class defaults without calling New or Initialize.
+/// This invisible, impassable band is only installed over empty space in the default area.
+/turf/cordon/planet_stack
+	turf_flags = NOJAUNT | NO_RUINS
+	flags_1 = INITIALIZED_1
+	directional_opacity = ALL_CARDINALS
+
+/// The default area retains its membership. A reused level with a hull, live air,
+/// lights or other DM state takes the ordinary guarded paint and edge-repair path.
+/datum/space_level/proc/rd_place_stack_cordon(list/strips)
+	var/area/space_area = GLOB.areas_by_type[world.area]
+	try
+		if(!space_area?.area_has_base_lighting || RD_CALL("rd_area_turf_count")(space_area, z_value) != world.maxx * world.maxy)
+			return FALSE
+		if(length(RD_CALL("rd_region_touched")(z_value, 1, 1, world.maxx, world.maxy)) || length(RD_CALL("rd_region_contents")(z_value, 1, 1, world.maxx, world.maxy)))
+			return FALSE
+		// No yields between checking the substrate and replacing all nine empty strips.
+		for(var/list/strip as anything in strips)
+			RD_CALL("rd_level_release")(z_value, strip[1], strip[2], strip[3] - strip[1] + 1, strip[4] - strip[2] + 1, /turf/cordon/planet_stack, space_area)
+	catch(var/exception/error)
+		log_mapping("Native stack cordon on z[z_value] fell back to guarded paint: [error]")
+		return FALSE
+	return TRUE
+
 /// Returns the number of consecutive z-levels this overmap planet requires.
 /obj/structure/overmap/planet/proc/get_planet_levels()
 	if(!is_terrain_planet())

@@ -460,7 +460,7 @@
 		surface_level = zone.z_levels[1]
 	else if(stacked)
 		zone.rd_minting = TRUE
-		var/list/minted = SSmapping.add_new_zlevel_stack(list("Planet surface", "Planet caverns", "Planet deep caverns"), surface_traits, rd_build.stack_levels, mint_reason = "stacked planet '[name]'")
+		var/list/minted = SSmapping.add_new_zlevel_stack(list("Planet surface", "Planet caverns", "Planet deep caverns"), surface_traits, rd_build.stack_levels, mint_reason = "stacked planet '[name]'", native_planet = rd_build.use_level_commit)
 		zone.rd_minting = FALSE
 		if(zone.add_space_level_stack(minted))
 			surface_level = zone.z_levels[1]
