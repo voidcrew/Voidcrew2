@@ -8,6 +8,9 @@
 /// SSlighting still holding the whole map's boot backlog (70,000 sources, not fired once 3 minutes in).
 /datum/unit_test/proc/stealth_settle_light(atom/movable/target)
 	sleep(1)
+	if(SSlighting.rd_native)
+		stealth_land_cone(target)
+		return
 	for(var/i in 1 to 50)
 		if(!length(SSlighting.sources_queue) && !length(SSlighting.current_sources))
 			stealth_land_cone(target)
@@ -22,6 +25,11 @@
 /// Applies `lamp`'s queued light now, without waiting, as SSlighting would: for checks that a beam's short timers
 /// would outrun.
 /datum/unit_test/proc/stealth_apply_light(atom/movable/lamp)
+	if(SSlighting.rd_native)
+		if(lamp?.rd_light_waiting())
+			sleep(world.tick_lag)
+		stealth_land_cone(lamp)
+		return
 	var/datum/light_source/source = lamp?.light
 	if(source?.needs_update)
 		source.update_corners()
@@ -224,7 +232,7 @@
 	// It follows the beam through a turn, and facing away the lamp's glow is hidden by the body. It never moves ahead
 	// of the light on the floor: until the lamp's turn is applied, it still points the old way.
 	guard.setDir(NORTH)
-	TEST_ASSERT(stealth_ai.torch.light?.needs_update, "A turn didn't queue the lamp's light")
+	TEST_ASSERT(stealth_ai.torch.rd_light_waiting(), "A turn didn't queue the lamp's light")
 	TEST_ASSERT_EQUAL(beam.shown_dir, EAST, "The cone turned before the light on the floor did")
 	stealth_apply_light(stealth_ai.torch)
 	TEST_ASSERT_EQUAL(beam.shown_dir, NORTHEAST, "The cone didn't pass through the diagonal with the beam")
@@ -283,7 +291,7 @@
 	TEST_ASSERT_EQUAL(beam.icon_state, "beam_15", "The cone doesn't stop on a wall four tiles ahead")
 	// One step on toward it, the lamp not yet applied: the old aim waits, cut at the wall from the new tile.
 	guard.forceMove(stealth_at(block, 3, 3))
-	TEST_ASSERT(stealth_ai.torch.light?.needs_update, "A step didn't queue the lamp's light")
+	TEST_ASSERT(stealth_ai.torch.rd_light_waiting(), "A step didn't queue the lamp's light")
 	TEST_ASSERT_EQUAL(beam.icon_state, "beam_11", "The waiting cone runs through the wall it walked toward")
 	stealth_apply_light(stealth_ai.torch)
 	TEST_ASSERT_EQUAL(beam.icon_state, "beam_11", "The cone isn't cut at the wall once the light lands")
@@ -291,7 +299,7 @@
 	var/turf/side_wall = stealth_at(block, 4, 4)
 	side_wall.ChangeTurf(/turf/closed/wall)
 	guard.forceMove(stealth_at(block, 3, 4))
-	TEST_ASSERT(stealth_ai.torch.light?.needs_update, "A step didn't queue the lamp's light")
+	TEST_ASSERT(stealth_ai.torch.rd_light_waiting(), "A step didn't queue the lamp's light")
 	TEST_ASSERT_EQUAL(beam.shown_dir, EAST, "Test fixture: the cone turned before the light did")
 	TEST_ASSERT_EQUAL(beam.icon_state, "beam_3", "The waiting cone runs through the wall beside its new tile")
 	stealth_apply_light(stealth_ai.torch)

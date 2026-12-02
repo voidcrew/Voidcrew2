@@ -288,19 +288,19 @@ GLOBAL_LIST_EMPTY(light_debugged_atoms)
 /// Hides all the lights around a source temporarially, for the sake of figuring out how bad a light bleeds
 /// (Except for turf lights, because they're a part of the "scene" and rarely modified)
 /proc/isolate_light(atom/source, delay = 7 SECONDS)
-	// VOIDCREW EDIT START: lighting v1 only publishes the combined corner colors.
-	if(SSlighting.rd_native)
-		to_chat(usr, span_notice("Isolating a light needs source overlap data. Use the DM lighting backend for this editor action."))
-		return
-	// VOIDCREW EDIT END
-	var/list/datum/lighting_corner/interesting_corners = source.light?.effect_str
-
 	var/list/atom/sources = list()
-	for(var/datum/lighting_corner/corner as anything in interesting_corners)
-		for(var/datum/light_source/target_spotted as anything in corner.affecting)
-			if(isturf(target_spotted.source_atom))
-				continue
-			sources[target_spotted.source_atom] = TRUE
+	// VOIDCREW EDIT START: the native editor computes shared lit vertices on demand.
+	if(SSlighting.rd_native)
+		sources = rd_editor_overlapping_lights(source)
+	else
+		var/list/datum/lighting_corner/interesting_corners = source.light?.effect_str
+
+		for(var/datum/lighting_corner/corner as anything in interesting_corners)
+			for(var/datum/light_source/target_spotted as anything in corner.affecting)
+				if(isturf(target_spotted.source_atom))
+					continue
+				sources[target_spotted.source_atom] = TRUE
+	// VOIDCREW EDIT END
 
 	sources -= source // Please don't disable yourself
 	if(!length(sources))
@@ -315,9 +315,9 @@ GLOBAL_LIST_EMPTY(light_debugged_atoms)
 	// Now we sleep until the lighting system has processed them
 	var/current_tick = SSlighting.times_fired
 
-	UNTIL(SSlighting.times_fired > current_tick || QDELETED(source) || !source.light)
+	UNTIL(SSlighting.times_fired > current_tick || QDELETED(source) || !(source.light || source.rd_light_registered)) // VOIDCREW EDIT: native emitter
 
-	if(QDELETED(source) || !source.light)
+	if(QDELETED(source) || !(source.light || source.rd_light_registered)) // VOIDCREW EDIT: native emitter
 		repopulate_lights(sources)
 		return
 

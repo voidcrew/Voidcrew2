@@ -353,33 +353,7 @@
 		return 0
 	if(rd_view_tick != world.time)
 		rd_view_tick = world.time
-		rd_visible_tiles = list()
-		var/old_lum = origin.luminosity
-		origin.luminosity = reach
-		var/list/visible = view(reach, origin)
-		origin.luminosity = old_lum
-		for(var/turf/seen in visible)
-			if(IS_OPAQUE_TURF(seen))
-				continue
-			rd_visible_tiles[seen] = TRUE
-			if(!GET_LOWEST_STACK_OFFSET(origin.z))
-				continue
-			// A shifted reservation can cycle. Stop at a repeated turf.
-			var/list/chain = list(seen)
-			var/turf/step = seen
-			while(istransparentturf(step))
-				step = GET_TURF_BELOW(step)
-				if(!step || IS_OPAQUE_TURF(step) || (step in chain))
-					break
-				chain += step
-				rd_visible_tiles[step] = TRUE
-			step = seen
-			while(TRUE)
-				step = GET_TURF_ABOVE(step)
-				if(!step || !istransparentturf(step) || IS_OPAQUE_TURF(step) || (step in chain))
-					break
-				chain += step
-				rd_visible_tiles[step] = TRUE
+		rd_visible_tiles = rd_light_visible_turfs(origin, reach)
 
 	var/sum = 0
 	for(var/dx in list(-1, 1))
@@ -389,6 +363,82 @@
 			sum += lighting_falloff_at_coord(tile.x + dx * 0.5 - origin.x + beam_x, tile.y + dy * 0.5 - origin.y + beam_y, tile.z - origin.z, light_range, light_dir, light_angle, light_height)
 	var/list/rgb = rgb2num(light_color || COLOR_WHITE)
 	return sum * light_power * (rgb[1] + rgb[2] + rgb[3]) / (255 * 12)
+
+/// The legacy source's view and transparent vertical links before its falloff is applied.
+/proc/rd_light_visible_turfs(turf/origin, reach)
+	var/list/visible_tiles = list()
+	var/old_lum = origin.luminosity
+	origin.luminosity = reach
+	var/list/visible = view(reach, origin)
+	origin.luminosity = old_lum
+	for(var/turf/seen in visible)
+		if(IS_OPAQUE_TURF(seen))
+			continue
+		visible_tiles[seen] = TRUE
+		if(!GET_LOWEST_STACK_OFFSET(origin.z))
+			continue
+		// A shifted reservation can cycle. Stop at a repeated turf.
+		var/list/chain = list(seen)
+		var/turf/step = seen
+		while(istransparentturf(step))
+			step = GET_TURF_BELOW(step)
+			if(!step || IS_OPAQUE_TURF(step) || (step in chain))
+				break
+			chain += step
+			visible_tiles[step] = TRUE
+		step = seen
+		while(TRUE)
+			step = GET_TURF_ABOVE(step)
+			if(!step || !istransparentturf(step) || IS_OPAQUE_TURF(step) || (step in chain))
+				break
+			chain += step
+			visible_tiles[step] = TRUE
+	return visible_tiles
+
+/// The editor's isolation command disables movables that illuminate at least one of the same vertices.
+/proc/rd_editor_overlapping_lights(atom/selected)
+	var/list/matches = list()
+	var/list/vertices = list()
+	if(!selected.rd_light_registered)
+		return matches
+	selected.rd_editor_light_vertices(vertices)
+	if(!length(vertices))
+		return matches
+	var/atom/selected_top = ismovable(selected.loc) ? selected.loc : selected
+	var/turf/center = isturf(selected_top) ? selected_top : selected_top.loc
+	var/list/offset = calculate_light_offset(selected_top)
+	var/radius = CEILING(selected.light_range + max(abs(offset[1]), abs(offset[2])), 1) + 1
+	for(var/datum/weakref/lamp_ref as anything in GLOB.light_debugged_atoms.Copy())
+		CHECK_TICK
+		var/atom/movable/lamp = lamp_ref.resolve()
+		if(!QDELETED(lamp) && lamp != selected && lamp.rd_light_registered && lamp.rd_editor_light_vertices(vertices, center, radius))
+			matches[lamp] = TRUE
+	return matches
+
+/// Without a center, collect shared corner keys. With a center, stop at the first intersection.
+/atom/proc/rd_editor_light_vertices(list/vertices, turf/center, radius)
+	var/atom/top = ismovable(loc) ? loc : src
+	var/turf/origin = isturf(top) ? top : top.loc
+	if(!isturf(origin))
+		return FALSE
+	var/list/offset = calculate_light_offset(top)
+	var/reach = CEILING(light_range + max(CEILING(abs(offset[1]), 1), CEILING(abs(offset[2]), 1)), 1)
+	if(reach < 0 || (center && (abs(origin.x - center.x) > radius + reach + 1 || abs(origin.y - center.y) > radius + reach + 1)))
+		return FALSE
+	for(var/turf/tile as anything in rd_light_visible_turfs(origin, reach))
+		for(var/dx in 0 to 1)
+			for(var/dy in 0 to 1)
+				var/x = tile.x - dx
+				var/y = tile.y - dy
+				var/key = "[x],[y],[tile.z]"
+				if(center ? !vertices[key] : vertices[key])
+					continue
+				if(!lighting_falloff_at_coord(x + 0.5 - origin.x + offset[1], y + 0.5 - origin.y + offset[2], tile.z - origin.z, light_range, light_dir, light_angle, light_height))
+					continue
+				if(center)
+					return TRUE
+				vertices[key] = TRUE
+	return FALSE
 
 /// Reconcile the live occupants after a base color, alpha or static policy edit.
 /area/proc/rd_refresh_area_light()

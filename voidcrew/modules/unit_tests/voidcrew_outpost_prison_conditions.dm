@@ -19,6 +19,10 @@
  */
 /datum/unit_test/voidcrew_outpost_management/proc/conditions_draw_lights(datum/outpost_prison/prison)
 	prison.refresh_fixtures()
+	if(SSlighting.rd_native)
+		if(prison.lighting_pending())
+			sleep(world.tick_lag)
+		return !prison.lighting_pending()
 	for(var/obj/machinery/light/fixture as anything in prison.wing_lights)
 		var/datum/light_source/source = fixture.light
 		if(!source?.needs_update)

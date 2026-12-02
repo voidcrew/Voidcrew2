@@ -50,7 +50,7 @@
 		return "component"
 	if(length(_signal_procs) || length(_status_traits) || length(_active_timers))
 		return "live datum registration"
-	if(light_on || light)
+	if(light_on || light || rd_light_registered)
 		if(!light_on || !(src in GLOB.starlight) || (light && (light.source_atom != src || light.top_atom != src)))
 			return "foreign light source"
 	if(length(light_sources) && (length(light_sources) != 1 || light_sources[1] != light))
