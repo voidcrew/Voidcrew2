@@ -39,7 +39,7 @@
 	var/first = 0
 	var/last = -1
 	switch(atom_type)
-		if(/turf/open/misc/asteroid/snow/breathable, /turf/open/misc/asteroid/planetary_basalt/lava_land_surface, /turf/open/misc/dirt/jungle/wasteland)
+		if(/turf/open/misc/asteroid/snow/breathable, /turf/open/misc/asteroid/snow/icemoon/breathable, /turf/open/misc/asteroid/planetary_basalt/lava_land_surface, /turf/open/misc/dirt/jungle/wasteland)
 			domain += initial(atom_type.icon_state)
 			last = 12
 		if(/turf/open/misc/wasteland)
@@ -272,6 +272,8 @@
 		evidence.reasons += "source: maploaded floors can call MakeDirty"
 	if(ispath(atom_type, /turf/closed/mineral/random))
 		evidence.reasons += "source: ore roll may replace this turf or spread to mineral neighbours"
+	if(ispath(atom_type, /turf/open/misc/asteroid/basalt))
+		evidence.reasons += "source: basalt icon rolls can construct a per-tile light"
 	if(ispath(atom_type, /obj/effect/turf_decal))
 		evidence.reasons += "source: attaches an element to the host turf and requests deletion"
 	else if(ispath(atom_type, /obj/effect/decal/cleanable))
