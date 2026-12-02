@@ -880,6 +880,12 @@ SUBSYSTEM_DEF(overmap)
 					band_counts["[band]"]++
 					break
 				open_bands -= band
+
+	// Opt-in three-level stacked planet contact (WP-45); disabled in normal rounds unless
+	// enable_stacked_planets is set in config or stacked_planets=1 is passed via world params.
+	if(CONFIG_GET(flag/enable_stacked_planets) || world.params["stacked_planets"] == "1")
+		spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep, 1, ZONE_GREEN, layout)
+
 	qdel(layout)
 
 /**
@@ -1590,6 +1596,11 @@ SUBSYSTEM_DEF(overmap)
 /datum/controller/subsystem/overmap/proc/create_map_zone(new_name)
 	return new /datum/map_zone(new_name)
 
+/datum/controller/subsystem/overmap/proc/create_stack_map_zone(depth = PLANET_STACK_DEPTH, new_name = "Planet Stack")
+	var/datum/map_zone/zone = new(new_name)
+	zone.stack_depth = depth
+	return zone
+
 /**
  * One line describing why the pool could not deal a slot, for the z-mint log: every other
  * zone, grouped by tenant class, with used/capacity slot counts. "8 other zones: planet 4
@@ -1635,6 +1646,8 @@ SUBSYSTEM_DEF(overmap)
 /datum/controller/subsystem/overmap/proc/find_free_slot(tenant_class)
 	var/datum/map_zone/empty_zone = null
 	for(var/datum/map_zone/mapzone as anything in map_zones)
+		if(mapzone.stack_depth != 1)
+			continue
 		var/occupants = mapzone.used_slot_count()
 		if(occupants)
 			if(mapzone.tenant_class == tenant_class && mapzone.has_free_slot(tenant_class))
@@ -1645,6 +1658,53 @@ SUBSYSTEM_DEF(overmap)
 	if(empty_zone)
 		return list(empty_zone, 1)
 	return null
+
+/**
+ * Finds a stacked map zone of exact depth `depth` that can deal a slot of `tenant_class`,
+ * as list(zone, slot_index). Prefers a partially filled stack zone over an empty one, and
+ * among empty stack zones prefers one that already owns its `depth` z-levels so reuse at
+ * the z-ceiling succeeds without minting. Never returns a single-level zone.
+ */
+/datum/controller/subsystem/overmap/proc/find_free_stack(depth = PLANET_STACK_DEPTH, tenant_class = MAP_TENANT_CLASS_PLANET_STACK)
+	if(depth < 2)
+		return find_free_slot(tenant_class)
+	var/datum/map_zone/empty_zone = null
+	for(var/datum/map_zone/mapzone as anything in map_zones)
+		if(mapzone.stack_depth != depth)
+			continue
+		var/occupants = mapzone.used_slot_count()
+		if(occupants)
+			if(mapzone.tenant_class == tenant_class && mapzone.has_free_slot(tenant_class, depth))
+				return list(mapzone, mapzone.first_free_slot_index())
+			continue
+		if(!mapzone.has_free_slot(tenant_class, depth))
+			continue
+		if(isnull(empty_zone) || (length(mapzone.z_levels) >= depth && length(empty_zone.z_levels) < depth))
+			empty_zone = mapzone
+	if(empty_zone)
+		return list(empty_zone, 1)
+	return null
+
+/**
+ * Atomically finds and claims one stacked footprint slot spanning `depth` consecutive
+ * z-levels, obeying SSmapping.z_headroom(depth) whenever fresh z-levels will be needed.
+ * Returns the surface root /datum/map_footprint, or null if no stack slot fits under the
+ * ceiling. Nothing here sleeps.
+ */
+/datum/controller/subsystem/overmap/proc/claim_free_stack(depth = PLANET_STACK_DEPTH, tenant_class = MAP_TENANT_CLASS_PLANET_STACK, atom/new_owner, create_zone = TRUE, zone_name = "Planet Stack")
+	if(depth < 2)
+		return claim_free_slot(tenant_class, new_owner, create_zone, zone_name)
+	var/list/found = find_free_stack(depth, tenant_class)
+	var/datum/map_zone/mapzone = length(found) ? found[1] : null
+	if(isnull(mapzone))
+		if(!create_zone)
+			return null
+		if(!SSmapping.z_headroom(depth))
+			return null
+		mapzone = create_stack_map_zone(depth, zone_name)
+	else if(length(mapzone.z_levels) < depth && !mapzone.rd_minting && !SSmapping.z_headroom(depth - length(mapzone.z_levels)))
+		return null
+	return mapzone.claim_stack_slot(tenant_class, new_owner, depth)
 
 /**
  * Finds AND claims a slot in one go, returning the /datum/map_footprint.

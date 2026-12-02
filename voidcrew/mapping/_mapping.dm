@@ -181,6 +181,79 @@
 	return (world.maxz + levels_needed) <= ceiling
 
 /**
+ * Mints `depth` consecutive z-levels as one vertically linked stack, holding
+ * `adding_new_zlevel` across all of them so no concurrent caller can interleave a level
+ * in the middle and the headroom gate is re-checked atomically under the lock.
+ *
+ * Levels are minted bottom-up (lowest z first, surface last) because manage_z_level()
+ * and update_plane_tracking() walk downward from each new level via ZTRAIT_DOWN.
+ * Vertical traits are enforced unconditionally:
+ *   - top level (index 1, highest z): ZTRAIT_DOWN only (above is closed)
+ *   - middle levels (2..depth-1): ZTRAIT_UP and ZTRAIT_DOWN
+ *   - bottom level (index depth, lowest z): ZTRAIT_UP only (below is closed)
+ *
+ * Returns a list of /datum/space_level ordered surface-first ([1] = top/surface,
+ * [depth] = bottom/deepest), or null if headroom is insufficient (without growing maxz).
+ */
+/datum/controller/subsystem/mapping/proc/add_new_zlevel_stack(level_names, level_traits, depth = PLANET_STACK_DEPTH, z_type = /datum/space_level, contain_turfs = TRUE, mint_reason = null)
+	if(!isnum(depth) || depth < 1)
+		return null
+	UNTIL(!adding_new_zlevel)
+	adding_new_zlevel = TRUE
+
+	var/needed_new = max(0, (length(z_list) + depth) - world.maxz)
+	if(needed_new > 0 && !z_headroom(needed_new))
+		adding_new_zlevel = FALSE
+		return null
+
+	var/list/datum/space_level/minted = new /list(depth)
+	var/has_per_layer_traits = islist(level_traits) && length(level_traits) && islist(level_traits[1])
+	for(var/layer = depth; layer >= 1; layer--)
+		var/layer_name
+		if(islist(level_names) && length(level_names) >= layer && level_names[layer])
+			layer_name = level_names[layer]
+		else if(istext(level_names))
+			layer_name = depth > 1 ? "[level_names] (depth [layer])" : level_names
+		else
+			layer_name = "Planet Stack Level [layer]"
+
+		var/list/traits
+		if(has_per_layer_traits && length(level_traits) >= layer && islist(level_traits[layer]))
+			var/list/src_traits = level_traits[layer]
+			traits = src_traits.Copy()
+		else if(islist(level_traits) && !has_per_layer_traits)
+			var/list/flat_traits = level_traits
+			traits = flat_traits.Copy()
+		else
+			traits = list()
+
+		traits -= ZTRAIT_UP
+		traits -= ZTRAIT_DOWN
+		if(layer > 1)
+			traits[ZTRAIT_UP] = TRUE
+		if(layer < depth)
+			traits[ZTRAIT_DOWN] = TRUE
+
+		var/new_z = length(z_list) + 1
+		if(world.maxz < new_z)
+			world.incrementMaxZ()
+			CHECK_TICK
+		var/datum/space_level/level = new z_type(new_z, layer_name, traits)
+		manage_z_level(level, filled_with_space = TRUE, contain_turfs = contain_turfs)
+		generate_linkages_for_z_level(new_z)
+		calculate_z_level_gravity(new_z)
+		minted[layer] = level
+
+	adding_new_zlevel = FALSE
+
+	for(var/layer = depth; layer >= 1; layer--)
+		var/datum/space_level/level = minted[layer]
+		SEND_GLOBAL_SIGNAL(COMSIG_GLOB_NEW_Z, level)
+		report_z_mint(level.name, mint_reason, level.z_value)
+
+	return minted
+
+/**
  * Reports a z-level mint that has already happened, from inside add_new_zlevel() itself.
  *
  * The gate (at_z_level_ceiling / z_headroom) is a predicate a caller has to remember to
@@ -197,12 +270,13 @@
  *
  * Kept cheap - it runs on every mint, including the boot-time ones.
  */
-/datum/controller/subsystem/mapping/proc/report_z_mint(name, mint_reason)
+/datum/controller/subsystem/mapping/proc/report_z_mint(name, mint_reason, z_value = null)
 	if(!config) // boot-time mints, before there is anything to compare against
 		return
 
+	var/reported_z = isnull(z_value) ? world.maxz : z_value
 	var/ceiling = effective_z_ceiling()
-	log_mapping("SSmapping: minted z-level \"[name]\" as z[world.maxz] - [mint_reason || "no reason given (caller passed no mint_reason)"]. \
+	log_mapping("SSmapping: minted z-level \"[name]\" as z[reported_z] - [mint_reason || "no reason given (caller passed no mint_reason)"]. \
 		world.maxz now [world.maxz][ceiling > 0 ? " of [describe_z_ceiling(ceiling)]" : ""].")
 
 	if(ceiling > 0 && world.maxz > ceiling)

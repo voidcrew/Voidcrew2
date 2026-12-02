@@ -21,6 +21,11 @@
 /datum/config_entry/flag/free_ships
 	default = FALSE
 
+/// Spawns one three-level Deep Frozen Planet contact on the overmap at roundstart when enabled.
+/// Off by default so normal rounds keep the five existing single-level planets unchanged.
+/datum/config_entry/flag/enable_stacked_planets
+	default = FALSE
+
 /// Discord invite the lobby terminal's DISCORD key opens. Empty hides the key.
 /datum/config_entry/string/discordurl
 	default = "https://discord.gg/eWP9gwT3NQ"
