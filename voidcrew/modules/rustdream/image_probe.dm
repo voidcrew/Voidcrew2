@@ -236,6 +236,24 @@
 		if(!QDELETED(leftover) && leftover != tile.lighting_object)
 			qdel(leftover, force = TRUE)
 
+/// Give this template's children their own late queue, as InitializeAtoms
+/// does during nested real template loads. All queue bookkeeping is outside
+/// the store observation and the Initialize stopwatch.
+/proc/rd_probe_start_mapload(source)
+	var/list/previous = SSatoms.late_loaders
+	SSatoms.late_loaders = list()
+	SSatoms.set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, source)
+	return previous
+
+/proc/rd_probe_finish_mapload(source, list/previous)
+	SSatoms.clear_tracked_initalize(source)
+	SSicon_smooth.free_deferred(source)
+	var/list/batch = SSatoms.late_loaders
+	SSatoms.late_loaders = previous
+	for(var/atom/target in batch)
+		if(!QDELETED(target))
+			target.LateInitialize()
+
 /// Measure the direct subtype call on a second, uninitialized instance. The real New
 /// observation above includes InitAtom, signal delivery and allocation. None of that
 /// instrumentation, placement or teardown is in this stopwatch interval.
@@ -272,6 +290,9 @@
 	var/start = rustg_time_microseconds("rd_image_probe")
 	var/empty = rustg_time_microseconds("rd_image_probe") - start
 	var/hint
+	var/list/previous_late
+	if(mapload)
+		previous_late = rd_probe_start_mapload("rd_probe_timed_init")
 	try
 		start = rustg_time_microseconds("rd_image_probe")
 		hint = created.Initialize(mapload)
@@ -286,7 +307,11 @@
 			evidence.reasons |= "Initialize timing sample signalled a runtime or returned no initialization hint"
 	catch(var/exception/timing_error)
 		evidence.reasons |= "Initialize timing sample failed: [timing_error]"
-	if(hint == INITIALIZE_HINT_LATELOAD && !QDELETED(created))
+	if(mapload)
+		if(hint == INITIALIZE_HINT_LATELOAD && !QDELETED(created))
+			SSatoms.late_loaders += created
+		rd_probe_finish_mapload("rd_probe_timed_init", previous_late)
+	else if(hint == INITIALIZE_HINT_LATELOAD && !QDELETED(created))
 		created.LateInitialize()
 	if(ismovable(created) && !QDELETED(created))
 		qdel(created, force = TRUE)
@@ -359,8 +384,9 @@
 		var/list/report
 		var/atom/subject
 		var/token
+		var/list/previous_late
 		if(mapload)
-			SSatoms.set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, "rd_probe_class")
+			previous_late = rd_probe_start_mapload("rd_probe_class")
 		try
 			token = RD_CALL("rd_probe_begin")(atom_type)
 			if(token)
@@ -373,12 +399,9 @@
 			catch(var/exception/end_error)
 				evidence.reasons |= "end failed: [end_error]"
 		if(mapload)
-			SSatoms.clear_tracked_initalize("rd_probe_class")
-			SSicon_smooth.free_deferred("rd_probe_class")
 			if(subject && subject in SSatoms.late_loaders)
 				evidence.reasons |= "requested mapload LateInitialize"
-				SSatoms.late_loaders -= subject
-				subject.LateInitialize()
+			rd_probe_finish_mapload("rd_probe_class", previous_late)
 		if(GLOB.total_runtimes != errors_before)
 			evidence.reasons |= "runtime during traced creation"
 		evidence.record(subject, atom_type, report, domain, cold)
