@@ -14,6 +14,14 @@
 	var/list/recipe = definition.rd_spec(2)
 	if(!recipe)
 		CRASH("Could not export lava recipe")
+	var/full_handle = RD_CALL("rd_planet_define")(recipe)
+	var/full_job = RD_CALL("rd_planet_submit")(full_handle, list("seed"=42101, "width"=123, "height"=123, "band"=1, "deadline"=null))
+	if(!full_job || rd_job_wait(full_job) != RD_JOB_DONE)
+		CRASH("Full lava placement job failed")
+	var/list/info = RD_CALL("rd_planet_info")(full_job)
+	var/list/placements = RD_CALL("rd_planet_take")(full_job, "ruins", 10000)
+	rustg_file_write(json_encode(list("count"=info["ruins"], "plan_ms"=info["ruin_plan_ms"], "gen_ms"=info["gen_ms"], "rows"=placements)), "[out_dir]/lava-plan.json")
+	RD_CALL("rd_job_free")(full_job)
 	recipe["dock_strip_rows"] = 0
 	recipe["tile_classes"] = list()
 	recipe["rivers"] = null
