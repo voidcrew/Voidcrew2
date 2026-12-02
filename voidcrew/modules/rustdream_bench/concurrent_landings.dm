@@ -31,12 +31,25 @@
 		var/turf/low = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
 		var/turf/high = locate(bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ])
 		stamps += list(list("template" = "[ruin.type]", "corner" = list(corner.x, corner.y, corner.z), "bounds" = bounds.Copy(),
-			"reserved_at_stamp" = !!((low.turf_flags & NO_RUINS) && (high.turf_flags & NO_RUINS))))
+			"reserved_at_stamp" = landing_yard_reserved(low, high)))
 
-/datum/controller/subsystem/rustdream_bench/proc/build_concurrent_landing(obj/structure/overmap/planet/owner)
-	var/error = owner.load_level()
-	if(error || !owner.rd_built)
-		landing_errors += "[owner.type] build failed ([error])"
+/datum/controller/subsystem/rustdream_bench/proc/landing_yard_reserved(turf/low, turf/high)
+	for(var/turf/tile as anything in block(low, high))
+		if(!(tile.turf_flags & NO_RUINS))
+			return FALSE
+	return TRUE
+
+/datum/controller/subsystem/rustdream_bench/proc/landing_finished(obj/structure/overmap/planet/owner, success)
+	SIGNAL_HANDLER
+	var/list/record = landing_records[owner]
+	record["finished_ms"] = rustg_time_milliseconds("rd_landings")
+	record["finished_tick"] = GLOB.rustdream_bench_ticks
+	record["total_runtimes_at_finish"] = GLOB.total_runtimes
+	if(success && owner.rd_built && owner.loaded && owner.footprint?.contains_turf(owner.reserve_dock?.loc) && owner.footprint.contains_turf(owner.reserve_dock_secondary?.loc))
+		record["dockable_ms"] = record["finished_ms"]
+	else
+		landing_errors += "[owner.type] build finished without two usable docks"
+	UnregisterSignal(owner, COMSIG_VOIDCREW_SITE_LOAD_FINISHED)
 	owner.cancel_despawn_timer()
 	landings_pending--
 
@@ -77,7 +90,9 @@
 			landing_errors += "[owner.type] missing [stamp["template"]] landmark at [COORD(center)]"
 		if(!stamp["reserved_at_stamp"])
 			landing_errors += "[owner.type] placed [stamp["template"]] without yard flags at [json_encode(bounds)]"
-		stamp["reserved_at_dock"] = !!((low.turf_flags & NO_RUINS) && (high.turf_flags & NO_RUINS))
+		stamp["reserved_at_dock"] = landing_yard_reserved(low, high)
+		if(!stamp["reserved_at_dock"])
+			landing_errors += "[owner.type] lost [stamp["template"]] yard flags at [json_encode(bounds)]"
 	for(var/obj/structure/overmap/planet/other as anything in landing_records)
 		var/datum/map_footprint/neighbor = other.footprint
 		if(other != owner && neighbor?.z_value == site.z_value && neighbor.low_x <= site.high_x && site.low_x <= neighbor.high_x && neighbor.low_y <= site.high_y && site.low_y <= neighbor.high_y)
@@ -97,9 +112,11 @@
 		var/datum/rd_planet_plan/plan = owner.rd_prepare_plan()
 		if(!plan?.job)
 			landing_errors += "Missing [key] worker plan"
-		var/list/record = list("planet" = key, "seed" = plan?.seed, "reader_yields_ms" = list(), "stamps" = list())
+		var/launch = (key == "lava" || key == "jungle") ? "approach" : "arrival"
+		var/list/record = list("planet" = key, "launch" = launch, "seed" = plan?.seed, "reader_yields_ms" = list(), "stamps" = list())
 		landing_records[owner] = record
 		summary["planets"] += list(record)
+		RegisterSignal(owner, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(landing_finished))
 
 	// Reserve a destination before the clock starts. This is an ordinary space-ruin
 	// template and exercises Master.StartLoadingMap while planet readers are asleep.
@@ -111,11 +128,22 @@
 	var/datum/turf_reservation/pad
 	if(visitor)
 		pad = SSmapping.request_turf_block_reservation(visitor.width, visitor.height, requester = "Concurrent landing fixture")
+	// Capture complete Tick-to-Tick intervals, including the boundaries that enclose the launches and final signal.
+	rustg_time_reset("bench_tick_wall")
+	tick_monitor_active = TRUE
+	while(!length(tick_samples))
+		sleep(world.tick_lag)
+	tick_samples.Cut()
+	var/launch_tick = GLOB.rustdream_bench_ticks
 	var/runtimes_before = GLOB.total_runtimes
 	rustg_time_reset("rd_landings")
 	landings_pending = length(landing_records)
 	for(var/obj/structure/overmap/planet/owner as anything in landing_records)
-		INVOKE_ASYNC(src, PROC_REF(build_concurrent_landing), owner)
+		var/list/record = landing_records[owner]
+		if(record["launch"] == "approach")
+			owner.rd_add_course(src)
+		else
+			owner.start_level_load()
 	var/timeout = world.time + 5 MINUTES
 	while(landings_pending && world.time < timeout)
 		if(pad && isnull(summary["visitor_start_ms"]))
@@ -134,7 +162,29 @@
 		landing_errors += "The independent space ruin never ran"
 	if(landings_pending)
 		landing_errors += "[landings_pending] landings timed out"
-	summary["build_runtimes"] = GLOB.total_runtimes - runtimes_before
+	var/final_tick = launch_tick
+	var/runtimes_end = runtimes_before
+	var/ready_count = 0
+	var/last_ready_ms = 0
+	for(var/obj/structure/overmap/planet/owner as anything in landing_records)
+		var/list/record = landing_records[owner]
+		if(!isnull(record["dockable_ms"]))
+			ready_count++
+			last_ready_ms = max(last_ready_ms, record["dockable_ms"])
+		final_tick = max(final_tick, record["finished_tick"])
+		runtimes_end = max(runtimes_end, record["total_runtimes_at_finish"])
+	if(ready_count == 4)
+		summary["all_dockable_ms"] = last_ready_ms
+	if(landings_pending)
+		final_tick = GLOB.rustdream_bench_ticks
+		runtimes_end = GLOB.total_runtimes
+	while(GLOB.rustdream_bench_ticks <= final_tick)
+		sleep(world.tick_lag)
+	tick_monitor_active = FALSE
+	var/list/build_ticks = tick_samples.Copy(1, final_tick - launch_tick + 2)
+	summary["tick_summary"] = summarize_ticks(build_ticks)
+	summary["build_ticks"] = build_ticks
+	summary["build_runtimes"] = runtimes_end - runtimes_before
 	if(summary["build_runtimes"])
 		landing_errors += "[summary["build_runtimes"]] runtimes during concurrent landings"
 	var/shared_start = 0
