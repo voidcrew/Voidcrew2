@@ -681,8 +681,8 @@
 
 	if(first_tenant)
 		// WP-45: stacked z-levels keep permanent vertical links across recycles.
-		var/preserved_up = level.traits[ZTRAIT_UP]
-		var/preserved_down = level.traits[ZTRAIT_DOWN]
+		var/preserved_up = level.map_zone?.stack_depth > 1 && level.traits[ZTRAIT_UP]
+		var/preserved_down = level.map_zone?.stack_depth > 1 && level.traits[ZTRAIT_DOWN]
 		for(var/old_trait in level.traits)
 			var/list/trait_levels = SSmapping.z_trait_levels[old_trait]
 			if(trait_levels)

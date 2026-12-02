@@ -131,7 +131,6 @@
 	stack_eager_counts = list()
 	stack_eager_wall_ms = list()
 	info = RD_CALL("rd_planet_info")(job)
-	GLOB.rd_initializing_planets += src
 	for(var/depth in 1 to stack_levels)
 		var/datum/map_footprint/layer = layers[depth]
 		var/list/receipt = receipts[depth]
@@ -144,6 +143,11 @@
 				if(region == cave)
 					cave = null
 				qdel(region)
+	// All layers now have their final area indices, including when a later initializer fails.
+	GLOB.rd_initializing_planets += src
+	for(var/depth in 1 to stack_levels)
+		var/datum/map_footprint/layer = layers[depth]
+		var/list/receipt = receipts[depth]
 		stack_commit_ms += receipt["ms"]
 		stack_convert_ms += receipt["convert_ms"]
 		stack_eager_counts += length(receipt["eager_tiles"])

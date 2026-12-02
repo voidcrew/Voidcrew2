@@ -79,6 +79,7 @@
 			body.ghostize(can_reenter_corpse = FALSE)
 			body.key = null
 	var/list/observers = list()
+	var/list/shafts = list()
 	var/list/receipt
 	try
 		var/list/members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
@@ -112,6 +113,9 @@
 		for(var/turf/tile as anything in touched)
 			budget.check_budget()
 			if(isopenspaceturf(tile))
+				var/turf/below = GET_TURF_BELOW(tile)
+				if(below)
+					shafts[tile] = below
 				tile.UnregisterSignal(tile, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
 			tile.scrub_lighting_for_teardown()
 			tile.scrub_datum_state_for_raw_swap()
@@ -133,6 +137,8 @@
 			ghost.moveToNullspace()
 		rd_scrub_release_air(rect)
 		receipt = RD_CALL("rd_level_release")(z_value, x1, y1, w, h, /turf/open/space/basic, reset_area)
+		if(receipt)
+			rd_unlink_released_shafts(shafts)
 	catch(var/exception/error)
 		log_mapping("Native planet release on z[z_value] at ([x1],[y1]) declined: [error]")
 	for(var/mob/dead/ghost as anything in observers)
@@ -175,3 +181,10 @@
 			SSair.active_super_conductivity -= sc_tile
 			if(SSair.currentpart == SSAIR_SUPERCONDUCTIVITY)
 				SSair.currentrun -= sc_tile
+
+/// The v2 bridge unlinks horizontal boundary air. Until the next depth is released,
+/// the floor below each shaft still exists and must forget its former upstairs neighbour.
+/datum/space_level/proc/rd_unlink_released_shafts(list/shafts)
+	for(var/turf/opening as anything in shafts)
+		var/turf/below = shafts[opening]
+		LAZYREMOVE(below.atmos_adjacent_turfs, opening)

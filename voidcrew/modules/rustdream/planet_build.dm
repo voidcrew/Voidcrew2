@@ -477,7 +477,7 @@ GLOBAL_LIST_EMPTY(rd_initializing_planets)
 	var/turf/tile = get_turf(subject)
 	for(var/datum/rd_planet_plan/plan as anything in GLOB.rd_initializing_planets)
 		var/datum/map_footprint/site = plan.site
-		if(tile && (tile.z == site.z_value || (plan.stack_levels > 1 && site.footprint_for_z(tile.z))) && tile.x >= site.low_x - 1 && tile.x <= site.high_x + 1 && tile.y >= site.low_y - 1 && tile.y <= site.high_y + 1)
+		if(tile && ISINRANGE(tile.z, site.z_value - plan.stack_levels + 1, site.z_value) && tile.x >= site.low_x - 1 && tile.x <= site.high_x + 1 && tile.y >= site.low_y - 1 && tile.y <= site.high_y + 1)
 			return plan
 
 /datum/rd_planet_plan/proc/finish_terrain_smoothing()
