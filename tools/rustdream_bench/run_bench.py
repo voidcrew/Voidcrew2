@@ -379,6 +379,7 @@ def exec_single_run(spec_path: Path) -> int:
     # Copy game runtime.log & worldgen.log if summary tells us log_directory.
     summary_file = dest_raw_dir / "summary.json"
     game_log_dir = None
+    summary_data = {}
     if summary_file.is_file():
         try:
             summary_data = json.loads(summary_file.read_text(encoding="utf-8"))
@@ -398,6 +399,22 @@ def exec_single_run(spec_path: Path) -> int:
             src_log = gld / log_name
             if src_log.is_file():
                 shutil.copy2(src_log, dest_raw_dir / f"game_{log_name}")
+
+    if job_config["mode"] == "live_round":
+        for fixture, baseline in (("fresh", "idle_before_fresh"), ("neighbor", "idle_before_neighbor")):
+            landing = summary_data.get(fixture) or {}
+            idle = summary_data.get(baseline) or {}
+            stages = extract_stage_map(landing.get("stages", []))
+            print(
+                f"[bench] {fixture} idle mean={idle.get('mean_wall_ms')}ms "
+                f"load={landing.get('total_ms')}ms terrain={stages.get('terrain', {}).get('dur_ms')}ms "
+                f"ruins={stages.get('ruins', {}).get('dur_ms')}ms", flush=True,
+            )
+        errors = list(summary_data.get("errors", []))
+        if not summary_data.get("neighbor") and not errors:
+            errors.append("Missing occupied-slot landing")
+        if errors:
+            abort_reason = abort_reason or ", ".join(errors)
 
     post_init_wall = next((e["wall_s"] for e in mem_events if e["tag"] == "post_init"), None)
     runner_meta = {
