@@ -267,6 +267,7 @@
 				for(var/i in 1 to number)
 					user.equip_to_storage(SSwardrobe.provide_type(path, user), ITEM_SLOT_BELT, indirect_action = TRUE, del_on_fail = TRUE)
 
+	user.finish_outfit_body() // VOIDCREW EDIT: publish batched NPC layers before outfit hooks take photos.
 	post_equip(user, visuals_only)
 
 	if(!visuals_only)

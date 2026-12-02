@@ -48,6 +48,10 @@ SUBSYSTEM_DEF(ambient_npcs)
 	var/list/site_kinds
 	/// Shared /datum/ambient_outpost_role instances, built on first use
 	var/list/outpost_roles
+	/// Retain iteration order and the shared settlement allowance across MC pauses.
+	var/list/outpost_run
+	var/outpost_cursor
+	var/outpost_settle_remaining
 	/// It listens for storms
 	var/weather_hooked = FALSE
 #ifdef UNIT_TESTS
@@ -59,20 +63,27 @@ SUBSYSTEM_DEF(ambient_npcs)
 #endif
 
 /datum/controller/subsystem/ambient_npcs/fire(resumed)
-	fold_ai_cost()
+	if(!resumed)
+		fold_ai_cost()
 	if(!ambient_auto)
 		return
-	hook_weather()
-	// People are made in place a few a tick, all outposts together, and not in the round's first busy moments
-	var/settle_budget = (world.time >= SSticker.round_start_time + AMBIENT_OUTPOST_SETTLE_DELAY) ? AMBIENT_OUTPOST_SETTLE_PER_FIRE : 0
-	for(var/obj/structure/overmap/trader_outpost/outpost as anything in GLOB.trader_outposts)
+	if(!resumed)
+		hook_weather()
+		outpost_run = GLOB.trader_outposts.Copy()
+		outpost_cursor = 1
+		outpost_settle_remaining = (world.time >= SSticker.round_start_time + AMBIENT_OUTPOST_SETTLE_DELAY) ? AMBIENT_OUTPOST_SETTLE_PER_FIRE : 0
+	while(outpost_cursor <= length(outpost_run))
+		var/obj/structure/overmap/trader_outpost/outpost = outpost_run[outpost_cursor++]
 		if(QDELETED(outpost) || !outpost.loaded)
 			continue
 		var/datum/ambient_place/outpost/place = outpost_place(outpost)
 		if(!place)
 			continue
-		settle_budget -= update_outpost(place, length(outpost_players(outpost)), null, settle_budget)
+		outpost_settle_remaining -= update_outpost(place, length(outpost_players(outpost)), null, outpost_settle_remaining, queued = TRUE)
 		check_shootout(place)
+		if(MC_TICK_CHECK)
+			return
+	outpost_run = null
 	prune_field_sites()
 
 /datum/controller/subsystem/ambient_npcs/stat_entry(msg)
@@ -182,7 +193,7 @@ SUBSYSTEM_DEF(ambient_npcs)
  * `roles` overrides the roles (tests); null for all of them. Returns how many people were made in
  * place this tick.
  */
-/datum/controller/subsystem/ambient_npcs/proc/update_outpost(datum/ambient_place/outpost/place, players, list/roles, settle_budget = AMBIENT_OUTPOST_SETTLE_PER_FIRE)
+/datum/controller/subsystem/ambient_npcs/proc/update_outpost(datum/ambient_place/outpost/place, players, list/roles, settle_budget = AMBIENT_OUTPOST_SETTLE_PER_FIRE, queued = FALSE)
 	var/obj/structure/overmap/trader_outpost/outpost = place?.outpost()
 	if(!outpost)
 		return 0
@@ -190,7 +201,7 @@ SUBSYSTEM_DEF(ambient_npcs)
 	if(place.players)
 		if(!place.occupied)
 			wake_outpost(place)
-		if(world.time >= place.arrivals_at && arrive_next(place, roles))
+		if(world.time >= place.arrivals_at && !place.pending_spawn && arrive_next(place, roles, queued))
 			place.arrivals_at = world.time + AMBIENT_OUTPOST_ARRIVAL_EVERY
 		return 0
 	if(place.occupied)
@@ -199,7 +210,7 @@ SUBSYSTEM_DEF(ambient_npcs)
 	if(place.refill_at && world.time >= place.refill_at)
 		place.refill_at = 0
 		place.needs_settling = TRUE
-	return settle_outpost(place, roles, settle_budget)
+	return settle_outpost(place, roles, settle_budget, queued)
 
 /// A player reached `place`'s concourse: everyone there carries on from where they stopped
 /datum/controller/subsystem/ambient_npcs/proc/wake_outpost(datum/ambient_place/outpost/place)
@@ -229,7 +240,7 @@ SUBSYSTEM_DEF(ambient_npcs)
  * AMBIENT_OUTPOST_TRANSIENT_CAP and the lift has room. Only while players are there
  * (update_outpost()). Returns the NPC, or null.
  */
-/datum/controller/subsystem/ambient_npcs/proc/arrive_next(datum/ambient_place/outpost/place, list/roles)
+/datum/controller/subsystem/ambient_npcs/proc/arrive_next(datum/ambient_place/outpost/place, list/roles, queued = FALSE)
 	var/obj/structure/overmap/trader_outpost/outpost = place?.outpost()
 	if(!outpost || length(place.living_npcs()) >= AMBIENT_OUTPOST_TRANSIENT_CAP)
 		return null
@@ -249,6 +260,8 @@ SUBSYSTEM_DEF(ambient_npcs)
 		return null
 	var/datum/ambient_outpost_role/chosen = pick_weight(due)
 	place.role_next_at[chosen.type] = world.time + rand(chosen.gap_low, chosen.gap_high)
+	if(queued)
+		return queue_outpost_spawn(chosen, place, arrival, from_lift = TRUE)
 	return chosen.arrive(place, arrival)
 
 /**
@@ -258,9 +271,9 @@ SUBSYSTEM_DEF(ambient_npcs)
  * until someone comes. `roles` overrides the roles (tests); null for all of them. Returns how many
  * were made.
  */
-/datum/controller/subsystem/ambient_npcs/proc/settle_outpost(datum/ambient_place/outpost/place, list/roles, budget = AMBIENT_OUTPOST_SETTLE_PER_FIRE)
+/datum/controller/subsystem/ambient_npcs/proc/settle_outpost(datum/ambient_place/outpost/place, list/roles, budget = AMBIENT_OUTPOST_SETTLE_PER_FIRE, queued = FALSE)
 	var/obj/structure/overmap/trader_outpost/outpost = place?.outpost()
-	if(!outpost || place.occupied || !place.needs_settling || budget <= 0)
+	if(!outpost || place.occupied || place.pending_spawn || !place.needs_settling || budget <= 0)
 		return 0
 	var/made = 0
 	var/living = length(place.living_npcs())
@@ -274,6 +287,12 @@ SUBSYSTEM_DEF(ambient_npcs)
 			if(made >= budget)
 				// More next tick
 				return made
+			if(queued)
+				var/turf/start = place.settle_turf()
+				if(!start)
+					break
+				queue_outpost_spawn(role, place, start)
+				return 1
 			if(!role.settle(place))
 				break
 			made++
@@ -283,6 +302,47 @@ SUBSYSTEM_DEF(ambient_npcs)
 	place.needs_settling = FALSE
 	place.refill_at = place.next_slot_opening()
 	return made
+
+/// Reserve one arrival for this outpost until its body is ready or the reservation is cancelled.
+/datum/controller/subsystem/ambient_npcs/proc/queue_outpost_spawn(datum/ambient_outpost_role/role, datum/ambient_place/outpost/place, turf/where, from_lift = FALSE)
+	var/datum/human_npc_order/outpost/order = new(role.npc_type, where)
+	order.place = place
+	order.role = role
+	order.from_lift = from_lift
+	order.on_spawned = from_lift ? CALLBACK(role, TYPE_PROC_REF(/datum/ambient_outpost_role, on_arrival), place) : CALLBACK(role, TYPE_PROC_REF(/datum/ambient_outpost_role, on_settled), place)
+	place.pending_spawn = order
+	SShuman_npcs.queue += order
+	return order
+
+/datum/human_npc_order/outpost
+	var/datum/ambient_place/outpost/place
+	var/datum/ambient_outpost_role/role
+	var/from_lift
+
+/datum/human_npc_order/outpost/spot_still_valid()
+	if(!..() || QDELETED(place) || place.pending_spawn != src)
+		return FALSE
+	var/obj/structure/overmap/trader_outpost/outpost = place.outpost()
+	if(!outpost?.loaded || place.open_slots(role) <= 0 || length(place.living_npcs()) >= AMBIENT_OUTPOST_TRANSIENT_CAP)
+		return FALSE
+	var/occupied = !!length(SSambient_npcs.outpost_players(outpost))
+	if(occupied != from_lift || occupied != place.occupied)
+		return FALSE
+	if(!from_lift)
+		return place.settle_free(where, outpost)
+	if(!(where in outpost.lobby_alcove_turfs) || where.is_blocked_turf(exclude_mobs = FALSE))
+		return FALSE
+	for(var/turf/alcove as anything in outpost.lobby_alcove_turfs)
+		if(locate(/mob/living) in alcove)
+			return FALSE
+	return TRUE
+
+/datum/human_npc_order/outpost/release()
+	if(place?.pending_spawn == src)
+		place.pending_spawn = null
+	place = null
+	role = null
+	return ..()
 
 /// Sends everyone at `place` for cover while the kingpin's crew fights there, and back when it is over
 /datum/controller/subsystem/ambient_npcs/proc/check_shootout(datum/ambient_place/outpost/place)
@@ -634,6 +694,7 @@ SUBSYSTEM_DEF(ambient_npcs)
 	RegisterSignal(outpost, COMSIG_QDELETING, PROC_REF(on_outpost_deleted))
 
 /datum/ambient_place/outpost/Destroy()
+	QDEL_NULL(pending_spawn)
 	var/obj/structure/overmap/trader_outpost/outpost = outpost()
 	if(outpost)
 		UnregisterSignal(outpost, list(COMSIG_TRADER_OUTPOST_VIOLENCE, COMSIG_TRADER_OUTPOST_CONVOY, COMSIG_QDELETING))
@@ -776,7 +837,7 @@ SUBSYSTEM_DEF(ambient_npcs)
 	var/obj/structure/overmap/trader_outpost/outpost = outpost()
 	var/list/passages = list()
 	for(var/turf/tile as anything in floor)
-		if(ambient_open_span(tile, floor) <= AMBIENT_PASSAGE_WIDTH)
+		if(ambient_open_span(tile, floor, AMBIENT_PASSAGE_WIDTH + 1) <= AMBIENT_PASSAGE_WIDTH)
 			passages[tile] = TRUE
 	for(var/turf/tile as anything in floor)
 		if(passages[tile] || (locate(/obj/machinery/door) in tile))
@@ -1074,12 +1135,15 @@ SUBSYSTEM_DEF(ambient_npcs)
 	if(!npc_type)
 		return null
 	var/mob/living/carbon/human/npc/ambient_npc/npc = new npc_type(where)
+	on_arrival(place, npc)
+	return npc
+
+/datum/ambient_outpost_role/proc/on_arrival(datum/ambient_place/outpost/place, mob/living/carbon/human/npc/ambient_npc/npc)
 	npc.role = type
 	npc.set_place(place)
 	npc.fade_in()
 	// Off the lift on the lobby side of the weapons checkpoint: through it first (outpost_checkpoint_npcs.dm)
 	ambient_cross_checkpoint_on_arrival(npc, place?.outpost())
-	return npc
 
 /**
  * One of it who was here all along: made on the concourse floor while nobody is there to see, and
@@ -1094,10 +1158,13 @@ SUBSYSTEM_DEF(ambient_npcs)
 	if(!start)
 		return null
 	var/mob/living/carbon/human/npc/ambient_npc/npc = new npc_type(start)
+	on_settled(place, npc)
+	return npc
+
+/datum/ambient_outpost_role/proc/on_settled(datum/ambient_place/outpost/place, mob/living/carbon/human/npc/ambient_npc/npc)
 	npc.role = type
 	npc.set_place(place)
 	npc.settle_in()
-	return npc
 
 // =========================================================================
 // HELPERS
@@ -1133,25 +1200,29 @@ SUBSYSTEM_DEF(ambient_npcs)
 
 /**
  * How wide the open run across `tile` is on `floor` (turf = TRUE): the smaller of its x and y run,
- * each counted up to 4 steps either way and including `tile` itself. Used to find passages.
+ * each counted up to 4 steps either way and including `tile` itself. A caller looking for
+ * narrow passages can stop counting as soon as both runs reach its cutoff.
  */
-/proc/ambient_open_span(turf/tile, list/floor)
+/proc/ambient_open_span(turf/tile, list/floor, cutoff = 9)
 	if(!floor[tile])
 		return 0
-	var/x_run = ambient_open_run(tile, floor, EAST) + ambient_open_run(tile, floor, WEST) - 1
-	var/y_run = ambient_open_run(tile, floor, NORTH) + ambient_open_run(tile, floor, SOUTH) - 1
-	return min(x_run, y_run)
+	var/x_run = ambient_open_axis(tile, floor, EAST, WEST, cutoff)
+	return ambient_open_axis(tile, floor, NORTH, SOUTH, x_run)
 
-/// `tile` itself, plus up to 4 more steps of `floor` in `dir`
-/proc/ambient_open_run(turf/tile, list/floor, dir)
-	var/turf/current = tile
+/// Count the tile and consecutive floor on both sides until the requested width is known.
+/proc/ambient_open_axis(turf/tile, list/floor, forward_dir, reverse_dir, cutoff)
 	var/steps = 1
-	for(var/i in 1 to 4)
-		var/turf/next = get_step(current, dir)
-		if(!next || !floor[next])
-			break
-		current = next
-		steps++
+	var/direction = forward_dir
+	for(var/side in 1 to 2)
+		var/turf/current = tile
+		for(var/i in 1 to 4)
+			if(steps >= cutoff)
+				return steps
+			current = get_step(current, direction)
+			if(!current || !floor[current])
+				break
+			steps++
+		direction = reverse_dir
 	return steps
 
 /// Whether `tile` is within `distance` of any turf in `others`

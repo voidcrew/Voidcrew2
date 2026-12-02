@@ -4,12 +4,82 @@
 	var/list/landing_records
 	var/list/landing_errors
 	var/landings_pending = 0
+	var/list/landing_plan_records
+	var/datum/rd_planet_plan/landing_meter_owner
+	var/landing_meter_tick
+	var/landing_meter_ms
+	var/landing_tick_first_ms
+	var/landing_last_build_ms
+	var/list/landing_subsystem_ms
+	var/list/landing_long_dispatches
+	var/landing_last_subsystem
+	var/landing_last_subsystem_end_ms
+
+/// Sum intervals between checkpoints on the same continuation and tick. A hand-off,
+/// lock wait, completion or tick boundary closes the interval.
+/datum/controller/subsystem/rustdream_bench/proc/landing_budget_sample(datum/rd_planet_plan/plan, now_ms)
+	if(!landings_pending && !(meter_all_plans && landing_subsystem_ms))
+		return
+	if(landing_meter_owner == plan && landing_meter_tick == world.time)
+		cur_tick_build_ms += now_ms - landing_meter_ms
+		landing_last_build_ms = now_ms
+	else
+		var/list/record = landing_plan_records?[REF(plan)]
+		if(!record && !meter_all_plans)
+			landing_meter_owner = null
+			return
+		if(record && isnull(record["first_budget_wt"]))
+			record["first_budget_wt"] = world.time
+		landing_meter_owner = plan
+		landing_meter_tick = world.time
+	if(isnull(landing_tick_first_ms))
+		landing_tick_first_ms = now_ms
+	landing_meter_ms = now_ms
+
+/datum/controller/subsystem/rustdream_bench/proc/landing_budget_stop(datum/rd_planet_plan/plan, reason)
+	if((!landings_pending && !(meter_all_plans && landing_subsystem_ms)) || !plan)
+		return
+	if(landing_meter_owner == plan)
+		if(landing_meter_tick == world.time)
+			landing_last_build_ms = TICK_USAGE_REAL * world.tick_lag
+			cur_tick_build_ms += landing_last_build_ms - landing_meter_ms
+		landing_meter_owner = null
+	landing_wait(plan, reason)
+
+/// ignite returns at the first suspension. Remove any metered synchronous build
+/// inside that dispatch so the build and subsystem columns are exclusive.
+/datum/controller/subsystem/rustdream_bench/proc/landing_subsystem_slice(datum/controller/subsystem/subsystem, elapsed_ms, build_before)
+	var/exclusive_ms = max(0, elapsed_ms - (cur_tick_build_ms - build_before))
+	landing_subsystem_ms[subsystem.name] += exclusive_ms
+	landing_last_subsystem = subsystem.name
+	landing_last_subsystem_end_ms = TICK_USAGE_REAL * world.tick_lag
+	if(exclusive_ms > 60)
+		LAZYADD(landing_long_dispatches, list(list("name" = subsystem.name, "ms" = exclusive_ms, "end_ms" = landing_last_subsystem_end_ms)))
+
+/datum/controller/subsystem/rustdream_bench/proc/landing_wait(datum/rd_planet_plan/plan, reason)
+	if(!landings_pending || !plan)
+		return
+	var/list/record = landing_plan_records[REF(plan)]
+	if(!record || record["waiting_for"] == reason)
+		return
+	var/now_ms = rustg_time_milliseconds("rd_landings")
+	var/previous = record["waiting_for"]
+	if(previous)
+		var/list/durations = record["budget_wait_ms"]
+		durations[previous] += now_ms - record["wait_start_ms"]
+	record["waiting_for"] = reason
+	if(reason)
+		record["wait_start_ms"] = now_ms
+		var/list/waits = record["budget_waits"]
+		waits[reason]++
+		cur_tick_yields++
 
 /datum/controller/subsystem/rustdream_bench/proc/landing_ruins_begin(obj/structure/overmap/planet/owner)
 	var/list/record = landing_records?[owner]
 	if(record)
 		record["start_ms"] = rustg_time_milliseconds("rd_landings")
 		record["planned"] = owner.rd_build?.info?["ruins"]
+		record["eager"] = owner.rd_build?.info?["eager"]
 
 /datum/controller/subsystem/rustdream_bench/proc/landing_ruins_end(obj/structure/overmap/planet/owner)
 	var/list/record = landing_records?[owner]
@@ -101,7 +171,9 @@
 /datum/controller/subsystem/rustdream_bench/proc/run_concurrent_landings()
 	landing_errors = list()
 	landing_records = list()
+	landing_plan_records = list()
 	var/list/summary = list("planets" = list(), "errors" = landing_errors, "log_directory" = GLOB.log_directory)
+	summary["subsystem_init_total_ms"] = subsystem_init_total_ms(collect_subsystem_init_times())
 	rand_seed(base_seed)
 	for(var/key in list("lava", "ice", "jungle", "wasteland"))
 		var/obj/structure/overmap/planet/owner = find_or_spawn_planet(key)
@@ -113,7 +185,9 @@
 		if(!plan?.job)
 			landing_errors += "Missing [key] worker plan"
 		var/launch = (key == "lava" || key == "jungle") ? "approach" : "arrival"
-		var/list/record = list("planet" = key, "launch" = launch, "seed" = plan?.seed, "reader_yields_ms" = list(), "stamps" = list())
+		var/list/record = list("planet" = key, "launch" = launch, "seed" = plan?.seed, "reader_yields_ms" = list(), "stamps" = list(), "budget_waits" = list(), "budget_wait_ms" = list())
+		if(plan)
+			landing_plan_records[REF(plan)] = record
 		landing_records[owner] = record
 		summary["planets"] += list(record)
 		RegisterSignal(owner, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(landing_finished))
@@ -129,8 +203,8 @@
 	if(visitor)
 		pad = SSmapping.request_turf_block_reservation(visitor.width, visitor.height, requester = "Concurrent landing fixture")
 	// Capture complete Tick-to-Tick intervals, including the boundaries that enclose the launches and final signal.
-	rustg_time_reset("bench_tick_wall")
-	tick_monitor_active = TRUE
+	begin_measurement("landings")
+	landing_subsystem_ms = list()
 	while(!length(tick_samples))
 		sleep(world.tick_lag)
 	tick_samples.Cut()
@@ -180,9 +254,13 @@
 		runtimes_end = GLOB.total_runtimes
 	while(GLOB.rustdream_bench_ticks <= final_tick)
 		sleep(world.tick_lag)
-	tick_monitor_active = FALSE
+	summary["build_meter_enabled"] = measuring_active
+	end_measurement()
+	landing_subsystem_ms = null
 	var/list/build_ticks = tick_samples.Copy(1, final_tick - launch_tick + 2)
 	summary["tick_summary"] = summarize_ticks(build_ticks)
+	if(!summary["tick_summary"]["max_build_ms"])
+		landing_errors += "The landing build meter did not record service"
 	summary["build_ticks"] = build_ticks
 	summary["build_runtimes"] = runtimes_end - runtimes_before
 	if(summary["build_runtimes"])
@@ -200,6 +278,27 @@
 		landing_errors += "The four ruin stages did not overlap"
 	for(var/obj/structure/overmap/planet/owner as anything in landing_records)
 		check_landing(owner, shared_start, shared_end)
+	if(measure_landing_unloads && ready_count == 4)
+		// The fixture is the requester on the two approach paths. Finish its
+		// courses and expire their synthetic grace before timing normal unloads.
+		for(var/obj/structure/overmap/planet/owner as anything in landing_records)
+			if(LAZYACCESS(owner.rd_courses, REF(src)))
+				owner.rd_remove_course(src, arrived = TRUE)
+				owner.rd_approach_release_at = world.time
+				owner.cancel_despawn_timer()
+		meter_all_plans = TRUE
+		mc_windows = list()
+		begin_measurement("teardown")
+		var/before_unload = GLOB.total_runtimes
+		for(var/obj/structure/overmap/planet/owner as anything in landing_records)
+			var/list/record = landing_records[owner]
+			var/start = rustg_time_milliseconds("bench_build")
+			if(!owner.unload_level())
+				landing_errors += "Could not unload [owner.type]"
+			record["unload_ms"] = rustg_time_milliseconds("bench_build") - start
+		summary["teardown_ms"] = end_measurement()
+		summary["teardown_runtimes"] = GLOB.total_runtimes - before_unload
+		summary["teardown_ticks"] = tick_samples
 	summary["passed"] = !length(landing_errors)
 	rustg_file_write(json_encode(summary), "[out_dir]/summary.json")
 	rustg_file_write("done", "[out_dir]/done.txt")
