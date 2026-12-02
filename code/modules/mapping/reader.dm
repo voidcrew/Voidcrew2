@@ -819,7 +819,7 @@ GLOBAL_LIST_EMPTY(map_model_default)
 		)
 			set_space = TRUE
 			.[SPACE_KEY] = model_key
-			continue
+			// VOIDCREW EDIT: a later live copy of this cache may need to stamp this model.
 
 		.[model_key] = list(members, members_attributes)
 	modelCache = . // VOIDCREW EDIT: publish only complete model dictionaries.
@@ -903,7 +903,7 @@ GLOBAL_LIST_EMPTY(map_model_default)
 			&& (world.turf in members))
 			set_space = TRUE
 			.[SPACE_KEY] = model_key
-			continue
+			// VOIDCREW EDIT: retain the actual model for copies loading onto live ground.
 
 		.[model_key] = list(members, members_attributes)
 	modelCache = . // VOIDCREW EDIT: publish only complete model dictionaries.

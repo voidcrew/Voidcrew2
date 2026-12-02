@@ -3,6 +3,12 @@
 
 /// Set only during a planet reader's active slice. Master map loads can enter at its next yield.
 /datum/controller/master/var/datum/parsed_map/rd_ruin_reader
+/// Ordinary readers retain their subsystem map hooks while sleeping. Their
+/// preloader and atom source are available to a live planet during that gap.
+/datum/controller/master/var/datum/parsed_map/rd_paused_map_reader
+
+GLOBAL_LIST_EMPTY(rd_waiting_readers)
+GLOBAL_VAR_INIT(rd_last_reader_tick, -1)
 
 /obj/structure/overmap/planet/var/datum/rd_planet_plan/rd_ruin_budget
 
@@ -49,11 +55,24 @@
 
 /datum/parsed_map/proc/rd_begin_slice()
 	if(rd_budget)
-		while(Master.map_loading || Master.rd_ruin_reader)
+		// Keep the next reader at the head if the previous grant used this tick.
+		// Otherwise the first sleeper to wake would take the useful part of every tick.
+		GLOB.rd_waiting_readers += src
+		while(TRUE)
+			if(QDELETED(rd_budget) || (rd_budget.site && (QDELETED(rd_budget.site) || !rd_budget.site.owner)))
+				GLOB.rd_waiting_readers -= src
+				throw EXCEPTION("Planet footprint released during map read")
+			if(!Master.rd_ruin_reader && (!Master.map_loading || (rd_budget.job && Master.rd_paused_map_reader)) && GLOB.rd_waiting_readers[1] == src)
+				if(GLOB.rd_last_reader_tick != world.time || !rd_budget.budget_due(0))
+					break
 			sleep(world.tick_lag)
-		if(QDELETED(rd_budget) || (rd_budget.site && (QDELETED(rd_budget.site) || !rd_budget.site.owner)))
-			throw EXCEPTION("Planet footprint released during map read")
+		GLOB.rd_waiting_readers -= src
+		GLOB.rd_last_reader_tick = world.time
 		Master.rd_ruin_reader = src
+	else if(Master.rd_paused_map_reader == src)
+		while(Master.rd_ruin_reader)
+			sleep(world.tick_lag)
+		Master.rd_paused_map_reader = null
 	rd_swap_preloader()
 	SSatoms.map_loader_begin(REF(src))
 	if(rd_receipt)
@@ -73,8 +92,14 @@
 /// build_cache() can also run independently before a load installs any globals.
 /datum/parsed_map/proc/rd_yield_slice()
 	var/resume_read = loading
+#ifdef RUSTDREAM_BENCH
+	if(resume_read && rd_budget)
+		SSrustdream_bench?.landing_reader_yield(rd_budget)
+#endif
 	if(resume_read)
 		rd_end_slice()
+		if(!rd_budget && Master.map_loading)
+			Master.rd_paused_map_reader = src
 	if(rd_budget)
 		sleep(world.tick_lag)
 	else
@@ -156,9 +181,15 @@
 	if(!rd_build)
 		rd_ruin_budget.deadline = world.time
 	GLOB.rd_initializing_planets |= rd_ruin_budget
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.landing_ruins_begin(src)
+#endif
 	return rd_ruin_budget
 
 /obj/structure/overmap/planet/proc/rd_end_ruins()
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.landing_ruins_end(src)
+#endif
 	rd_ruin_budget.finish_terrain_smoothing()
 	if(rd_ruin_budget != rd_build)
 		qdel(rd_ruin_budget)
@@ -317,6 +348,9 @@
 				check_budget()
 			var/turf/center = locate(corner.x + round(ruin.width / 2), corner.y + round(ruin.height / 2), corner.z)
 			new /obj/effect/landmark/ruin(center, ruin)
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.landing_stamp(owner, ruin, corner, bounds)
+#endif
 			placed++
 	log_mapping("Placed [placed] worker-planned ruins on [owner].")
 	return TRUE
