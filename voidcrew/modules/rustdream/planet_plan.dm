@@ -20,6 +20,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/list/courses = list()
 	/// Local to the current template's InitializeAtoms call. Nested loads replace and restore it.
 	var/list/template_corpses
+	/// Actual visual requests from this ruin. The loader finishes them outside NPC construction.
+	var/list/template_appearances
 	var/deadline
 	var/work_left
 
@@ -36,6 +38,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	template_corpses = null
 	committed_areas = null
 	ruin_turfs = null
+	template_appearances = null
 	site = null
 	surface = null
 	cave = null
@@ -392,6 +395,11 @@ GLOBAL_VAR(rd_parent_mineral)
 		marker.rd_spawn_budget = src
 		marker.create()
 
+/datum/rd_planet_plan/proc/finish_template_appearances(list/requests)
+	for(var/list/request as anything in requests)
+		check_budget()
+		set_dynamic_human_appearance(request, src)
+
 #ifdef RUSTDREAM_BENCH
 /// One synchronous call, measured only if control returned in its starting tick.
 /datum/rd_planet_plan/proc/profile_eager_step(step, class, start_tick, start_usage)
@@ -433,9 +441,17 @@ GLOBAL_VAR(rd_parent_mineral)
 	planet_ruin_area_instancing_begin(fp.z_value)
 	var/placed = station.load(center, centered = TRUE)
 	planet_ruin_area_instancing_end(fp.z_value)
+	// Drive the same deferred appearance path even when the chosen ruins contain no undead.
+	owner.rd_build.template_appearances = list()
+	var/mob/living/basic/zombie/zombie = new(center)
+	var/list/requests = owner.rd_build.template_appearances
+	owner.rd_build.template_appearances = null
+	owner.rd_build.finish_template_appearances(requests)
+	var/zombie_ready = length(requests) && zombie.icon == 'icons/mob/human/human.dmi' && length(zombie.overlays)
+	qdel(zombie)
 	QDEL_NULL(owner.rd_build)
 	SSovermap.worldgen_release(owner)
-	if(!placed)
+	if(!placed || !zombie_ready)
 		return FALSE
 	var/connected = 0
 	for(var/turf/tile as anything in station.get_affected_turfs(center, TRUE))
@@ -506,7 +522,7 @@ GLOBAL_VAR(rd_parent_mineral)
 			return TEST_FAIL("Missing ore or river on [owner.type].")
 		TEST_NOTICE(src, "[owner.type]: [ore] ore walls, [rivers] river tiles, [length(tracker.surface_spawn_turfs)] mob candidates.")
 	if(!(check_gas_station(a)))
-		return TEST_FAIL("The live gas-station stamp left its pump offline or without an output pipeline.")
+		return TEST_FAIL("The gas-station fixture failed to connect its pump or finish the zombie appearance.")
 	// A hot spring in a lava ruin continues a filter animation during Initialize.
 	var/turf/spring = locate(a.footprint.low_x + 2, a.footprint.low_y + 2, a.footprint.z_value)
 	spring = spring.ChangeTurf(/turf/open/water/hot_spring/lavaland_atmos)

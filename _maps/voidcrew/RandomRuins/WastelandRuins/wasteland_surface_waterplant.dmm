@@ -1989,7 +1989,6 @@
 /obj/structure/sign/poster/official/random{
 	pixel_x = 32
 	},
-/obj/effect/decal/cleanable/dirt,
 /turf/closed/wall,
 /area/ruin/powered)
 "WF" = (
