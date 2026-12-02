@@ -382,6 +382,8 @@
 		if (!(R.ruin_type in themed_ruins))
 			themed_ruins[R.ruin_type] = list()
 		themed_ruins[R.ruin_type][R.name] = R
+		if((R.ruin_type in list(ZTRAIT_LAVA_RUINS, ZTRAIT_ICE_RUINS, ZTRAIT_JUNGLE_RUINS, ZTRAIT_BEACH_RUINS, ZTRAIT_WASTELAND_RUINS)) && rd_has("ruin"))
+			R.rd_register()
 
 		/* Custom code below. */
 		if(istype(R, /datum/map_template/ruin/lavaland))
