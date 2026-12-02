@@ -237,3 +237,45 @@
 	rd_native_loads++
 #endif
 	return bounds
+
+/// The native region index iterates the same row-major coordinates and each turf's contents
+/// in insertion order. Existing pipes and cables still participate in network setup.
+/datum/rd_planet_plan/proc/collect_template_atoms(list/bounds, list/turfs, list/areas, list/cables, list/atmos_machines)
+	var/list/pending = list()
+	var/scanned = 0
+	for(var/turf/tile as anything in turfs)
+		if(!(scanned++ % 16))
+			check_budget()
+		areas |= tile.loc
+		if(!(tile.flags_1 & INITIALIZED_1))
+			pending += tile
+	var/list/fixtures = RD_CALL("rd_region_contents")(bounds[MAP_MINZ], bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MAXX] - bounds[MAP_MINX] + 1, bounds[MAP_MAXY] - bounds[MAP_MINY] + 1)
+	for(var/atom/movable/member in fixtures)
+		if(!(scanned++ % 16))
+			check_budget()
+		if(QDELETED(member) || istype(member, /obj/docking_port/mobile))
+			continue
+		if(!(member.flags_1 & INITIALIZED_1))
+			pending += member
+		if(istype(member, /obj/structure/cable))
+			cables += member
+		else if(istype(member, /obj/machinery/atmospherics))
+			atmos_machines += member
+			var/obj/machinery/atmospherics/machine = member
+			machine.rd_template_atmos_pending++
+	return areas + pending
+
+/// Mirror the two neighbouring-source wakeups from lighting_object/New for reused overlays.
+/// Only the template and its one-tile border can contain such a source.
+/turf/proc/rd_wake_ruin_edge_light(list/reused_lights)
+	for(var/turf/neighbor as anything in RANGE_TURFS(1, src))
+		if(!reused_lights[neighbor])
+			continue
+		if(isspaceturf(src))
+			var/turf/open/space/space_tile = src
+			space_tile.enable_starlight()
+			return
+		var/area/dark_area = neighbor.loc
+		if(!dark_area.ambient_lighting && !istype(neighbor, /turf/cordon))
+			enable_ambient_bleed(loc)
+			return

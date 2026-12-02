@@ -1144,7 +1144,7 @@ GLOBAL_LIST_EMPTY(bounty_mafia_rooms)
 		var/datum/npc_spawn_context/context = new(src, zone_type, "ordinary")
 		. += spawn_human_npc(mob_path, spot, context = context)
 
-/obj/effect/zone_mobs/mafia/get_scatter_turfs()
+/obj/effect/zone_mobs/mafia/get_scatter_turfs(datum/rd_planet_plan/budget)
 	var/area/room = get_area(src)
 	. = list()
 	for(var/turf/spot as anything in ..())

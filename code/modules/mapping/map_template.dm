@@ -64,7 +64,14 @@
 		bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ],
 		bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ]
 	)
-	for(var/turf/current_turf as anything in turfs)
+	// VOIDCREW EDIT ADDITION START: a committed rectangle has a native direct-contents index.
+	var/list/rd_init_atoms
+	var/list/turfs_to_scan = turfs
+	if(rd_budget?.committed_areas && SSatoms.initialized && bounds[MAP_MINZ] == bounds[MAP_MAXZ])
+		rd_init_atoms = rd_budget.collect_template_atoms(bounds, turfs, areas, cables, atmos_machines)
+		turfs_to_scan = null
+	// VOIDCREW EDIT ADDITION END
+	for(var/turf/current_turf as anything in turfs_to_scan) // VOIDCREW EDIT: legacy discovery.
 		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
 		var/area/current_turfs_area = current_turf.loc
 		areas |= current_turfs_area
@@ -102,7 +109,7 @@
 		corpses = list()
 		rd_budget.template_corpses = corpses
 		rd_budget.template_appearances = list()
-	SSatoms.InitializeAtoms(areas + turfs + movables, returns_created_atoms ? created_atoms : null, rd_budget)
+	SSatoms.InitializeAtoms(rd_init_atoms || (areas + turfs + movables), returns_created_atoms ? created_atoms : null, rd_budget) // VOIDCREW EDIT: consume pending atoms in map order.
 	if(rd_budget)
 		rd_budget.template_corpses = outer_corpses
 		rd_budget.create_template_corpses(corpses)
@@ -110,6 +117,7 @@
 		rd_budget.template_appearances = outer_appearances
 		rd_budget.finish_template_appearances(appearances)
 
+	var/list/reused_lights = rd_init_atoms ? list() : null // VOIDCREW EDIT: wake edge lights once per source turf.
 	for(var/turf/unlit as anything in turfs)
 		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
 		if(unlit.space_lit)
@@ -123,6 +131,14 @@
 			if(!loc_area.ambient_lighting || unlit.skips_lighting_object())
 				continue
 			// END VOIDCREW EDIT (was: continue)
+		// VOIDCREW EDIT ADDITION START: ChangeTurf already preserved or built this overlay.
+		var/datum/lighting_object/light = unlit.lighting_object
+		if(reused_lights && !QDELETED(light) && light.affected_turf == unlit)
+			reused_lights[unlit] = TRUE
+			if(!light.needs_update)
+				light.update()
+			continue
+		// VOIDCREW EDIT ADDITION END
 		unlit.lighting_build_overlay()
 
 	// NOTE, now that Initialize and LateInitialize run correctly, do we really
@@ -137,6 +153,14 @@
 	)
 	for(var/turf/affected_turf as anything in template_and_bordering_turfs)
 		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
+		// VOIDCREW EDIT ADDITION START: settle the normal queued update now; preserve activation requests.
+		if(rd_init_atoms)
+			if(SSair.initialized && SSair.adjacent_rebuild[affected_turf] == NORMAL_TURF)
+				SSair.adjacent_rebuild -= affected_turf
+			if(length(reused_lights))
+				if(isspaceturf(affected_turf) || affected_turf.ambient_bleed_area())
+					affected_turf.rd_wake_ruin_edge_light(reused_lights)
+		// VOIDCREW EDIT ADDITION END
 		affected_turf.air_update_turf(TRUE, TRUE)
 		affected_turf.levelupdate()
 
