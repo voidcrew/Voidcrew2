@@ -322,7 +322,7 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 		anatomy = new
 	var/started = TICK_USAGE_REAL
 	while(!anatomy.prepare_step())
-		if(MC_TICK_CHECK || TICK_USAGE_TO_MS(started) >= 10)
+		if(SShuman_npcs.spawn_budget_due(started))
 			return null
 	// Start the final constructor with a fresh dispatch budget.
 	anatomy_ready = TRUE
@@ -388,6 +388,10 @@ SUBSYSTEM_DEF(human_npcs)
 			deleted++
 		if(deleted >= HUMAN_NPC_CORPSE_DELETES_PER_FIRE || MC_TICK_CHECK)
 			return
+
+/// Both the MC allocation and the local preparation slice apply to this dispatch.
+/datum/controller/subsystem/human_npcs/proc/spawn_budget_due(started)
+	return MC_TICK_CHECK || TICK_USAGE_TO_MS(started) >= 10
 
 /// Builds up to `budget` queued NPCs, oldest first, passing over orders still waiting for their zone.
 /// Returns how many it built.
