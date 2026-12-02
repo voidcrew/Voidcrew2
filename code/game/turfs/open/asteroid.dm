@@ -46,6 +46,12 @@
 /turf/open/misc/asteroid/Initialize(mapload)
 	var/proper_name = name
 	. = ..()
+// VOIDCREW EDIT ADDITION START: seed the lighting census at this roll.
+#ifdef RUSTDREAM_BENCH
+	if(GLOB.rd_census_seed)
+		rd_census_seed_roll(src, 73)
+#endif
+// VOIDCREW EDIT ADDITION END
 	name = proper_name
 	if(has_floor_variance && prob(floor_variance))
 		icon_state = "[base_icon_state][rand(0,12)]"

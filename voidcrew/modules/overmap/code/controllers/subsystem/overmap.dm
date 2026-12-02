@@ -1167,6 +1167,10 @@ SUBSYSTEM_DEF(overmap)
 		CRASH("No modular hulls are eligible to spawn for free.")
 
 	var/list/unused = pool - spent_roundstart_hulls
+#ifdef RUSTDREAM_BENCH
+	if(GLOB.rd_census_seed)
+		rand_seed(GLOB.rd_census_seed + 157)
+#endif
 	var/datum/map_template/shuttle/voidcrew/hull = pick(length(unused) ? unused : pool)
 
 	var/datum/ship_theme/theme = roll_random_ship_theme(hull.type)

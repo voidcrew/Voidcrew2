@@ -124,6 +124,12 @@
 /obj/machinery/light/post_machine_initialize()
 	. = ..()
 #ifndef MAP_TEST
+// VOIDCREW EDIT ADDITION START: seed the lighting census at this roll.
+#ifdef RUSTDREAM_BENCH
+	if(GLOB.rd_census_seed)
+		rd_census_seed_roll(src, 211 + dir)
+#endif
+// VOIDCREW EDIT ADDITION END
 	switch(fitting)
 		if("tube")
 			if(prob(2))
@@ -248,6 +254,12 @@
 		// VOIDCREW EDIT END
 		if(!matching)
 			switchcount++
+// VOIDCREW EDIT ADDITION START: seed the lighting census at this roll.
+#ifdef RUSTDREAM_BENCH
+			if(GLOB.rd_census_seed)
+				rd_census_seed_roll(src, 733 + dir + switchcount * 311)
+#endif
+// VOIDCREW EDIT ADDITION END
 			if( prob( min(60, (switchcount**2)*0.01) ) )
 				if(trigger)
 					burn_out()
