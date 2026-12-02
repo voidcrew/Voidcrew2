@@ -126,9 +126,10 @@ def run_world(spec_path):
 
 
 def trials(args, mode):
-    for planet in (["wasteland"] if mode == "compare_origins" else args.planets):
-        for size in ([123, 255] if mode == "compare_plan" else [123]):
-            for rep in range(1, args.reps + 1):
+    planets = ["wasteland"] if mode == "compare_origins" else args.planets
+    for rep in range(1, args.reps + 1):
+        for planet in planets:
+            for size in ([123, 255] if mode == "compare_plan" else [123]):
                 yield {"mode": mode, "size": size, "rep": rep, "planet": planet,
                        "seed": 410000 + 1000 * DEFAULT_PLANETS.index(planet) + rep}
 
