@@ -330,7 +330,7 @@
 /datum/controller/subsystem/overmap/proc/worldgen_yield(throttled = TRUE, min_iterations = WORLDGEN_MIN_ITERATIONS_PER_TICK)
 	if(istype(throttled, /datum/rd_planet_plan))
 		var/datum/rd_planet_plan/plan = throttled
-		plan.check_build_slice()
+		plan.check_budget()
 		return
 	if(!throttled || !worldgen_throttled || !worldgen_owner)
 #ifdef RUSTDREAM_BENCH

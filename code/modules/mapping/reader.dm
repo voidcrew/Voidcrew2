@@ -278,7 +278,7 @@
 			bounds[MAP_MAXX] = max(bounds[MAP_MAXX], maxx)
 		// VOIDCREW EDIT: charge a runtime planet's map text parsing to the same budget as its stamp.
 		if(rd_parse_budget)
-			rd_parse_budget.check_build_slice()
+			rd_parse_budget.check_budget()
 		else
 			CHECK_TICK
 
@@ -334,7 +334,7 @@
 
 // VOIDCREW EDIT START: return the preloader and atom source before sleeping.
 #define MAPLOADING_CHECK_TICK \
-	if(TICK_CHECK || rd_budget?.budget_due()) { rd_yield_slice(); }
+	if(rd_budget?.budget_due() || TICK_CHECK) { rd_yield_slice(); }
 // VOIDCREW EDIT END
 
 // Do not call except via load() above.
@@ -368,7 +368,7 @@
 		)
 		for(var/turf/T as anything in turfs)
 			//we do this after we load everything in. if we don't, we'll have weird atmos bugs regarding atmos adjacent turfs
-			rd_budget?.check_build_slice() // VOIDCREW EDIT: charge deferred turf changes to this ruin.
+			rd_budget?.check_budget() // VOIDCREW EDIT: charge deferred turf changes to this ruin.
 			T.AfterChange(CHANGETURF_IGNORE_AIR)
 
 	if(expanded_x || expanded_y)

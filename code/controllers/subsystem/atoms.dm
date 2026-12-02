@@ -84,7 +84,7 @@ SUBSYSTEM_DEF(atoms)
 		for(var/atom/A as anything in current_late_loaders)
 	// VOIDCREW EDIT END
 			//I hate that we need this
-			rd_budget?.check_build_slice() // VOIDCREW EDIT: check liveness after yielding.
+			rd_budget?.check_budget() // VOIDCREW EDIT: check liveness after yielding.
 			if(QDELETED(A))
 				continue
 #ifdef RUSTDREAM_BENCH
@@ -133,13 +133,9 @@ SUBSYSTEM_DEF(atoms)
 			var/atom/A = atoms[I]
 			// VOIDCREW EDIT: count already-initialized turfs too. Drop the mapload
 			// source while asleep and re-read the atom afterwards.
-			if(rd_budget && (TICK_CHECK || rd_budget.budget_due()))
+			if(rd_budget && (rd_budget.budget_due() || TICK_CHECK))
 				clear_tracked_initalize(mapload_source)
-				do
-					sleep(world.tick_lag)
-				while(Master.map_loading)
-				if(rd_budget.job) // VOIDCREW EDIT: wait for a turn before reinstalling this init source.
-					rd_budget.await_build_turn()
+				rd_budget.yield_budget() // VOIDCREW EDIT: restore the source after the shared budget yields.
 				set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
 				A = atoms[I]
 			if((!rd_budget || !QDELETED(A)) && !(A.flags_1 & INITIALIZED_1))

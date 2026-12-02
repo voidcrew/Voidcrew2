@@ -225,7 +225,7 @@
 	for(var/turf/tile as anything in touched)
 		if((tile.flags_1 & INITIALIZED_1) || tile._listen_lookup || tile._datum_components || tile.light || tile.lighting_object)
 			return FALSE
-		check_build_slice()
+		check_budget()
 	return !length(RD_CALL("rd_region_contents")(z_level, site.low_x, site.low_y, w, h))
 
 /datum/rd_planet_plan/proc/install_committed_terrain()
@@ -248,7 +248,6 @@
 		QDEL_NULL(cave)
 	info = RD_CALL("rd_planet_info")(job)
 	var/list/eager = receipt["eager_tiles"]
-	work_left = length(eager) + info["objects"] + info["bleed"] + info["mobs"]
 #ifdef RUSTDREAM_BENCH
 	var/start = rustg_time_milliseconds("bench_build")
 	var/active_ms = 0
@@ -270,7 +269,7 @@
 		var/start_tick = world.time
 		var/before = rustg_time_milliseconds("bench_build")
 #endif
-		check_build_slice()
+		check_budget()
 #ifdef RUSTDREAM_BENCH
 		if(start_tick != world.time)
 			active_ms += before - slice_start

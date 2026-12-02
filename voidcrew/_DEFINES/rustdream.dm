@@ -6,3 +6,11 @@
 #define RD_JOB_DONE 2
 #define RD_JOB_FAILED 3
 #define RD_JOB_CANCELLED 4
+
+/// Share of the whole tick available to worldgen, including work already done by the server.
+#define RD_PLANET_TICK_CEILING 75
+/// Leave room below a 100 ms tick for an indivisible step and the remaining server work.
+#define RD_PLANET_WALL_CEILING_MS 75
+#define RD_PLANET_MIN_SLICE_MS 1
+/// Native whole-footprint commit and release take about 14-15 ms on a cold lava landing.
+#define RD_PLANET_NATIVE_RESERVE_MS 16
