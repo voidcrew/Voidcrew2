@@ -8029,6 +8029,7 @@
 #if defined(UNIT_TESTS) || defined(SPACEMAN_DMM)
 #include "voidcrew\modules\unit_tests\rustdream_bridge.dm"
 #include "voidcrew\modules\unit_tests\rustdream_planet_export.dm"
+#include "voidcrew\modules\unit_tests\rustdream_planet_invariants.dm"
 #endif
 #include "voidcrew\modules\vehicles\atv.dm"
 #include "voidcrew\modules\vending\_vending.dm"
