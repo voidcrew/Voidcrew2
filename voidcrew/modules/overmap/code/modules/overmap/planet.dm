@@ -563,6 +563,8 @@
 			planet_ruin_area_instancing_end(surface_level.z_value)
 			if(!placed)
 				SSovermap.worldgen_release(src)
+				worldgen_end(stage_probe, "invalid-plan")
+				worldgen_end(build_probe, "invalid-plan")
 				return FALSE
 		else
 			seed_planet_ruins(surface_level, planet_type, surface_area_type, owned_planet_areas)
@@ -584,7 +586,10 @@
 
 	stage_probe = worldgen_begin("stage", "populate", build_probe.id)
 	if(rd_build)
-		rd_build.populate(src, owned_planet_areas)
+		if(!rd_build.populate(src, owned_planet_areas))
+			worldgen_end(stage_probe, "invalid-plan")
+			worldgen_end(build_probe, "invalid-plan")
+			return FALSE
 		rd_build.finish_lighting()
 	else
 		populate_planet_level(surface_level)

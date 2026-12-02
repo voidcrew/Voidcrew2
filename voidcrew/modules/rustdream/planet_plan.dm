@@ -272,7 +272,8 @@ GLOBAL_VAR(rd_parent_mineral)
 		while(remaining > 0)
 			var/list/rows = RD_CALL("rd_planet_take")(job, kind, min(remaining, 32))
 			if(!length(rows))
-				throw EXCEPTION("Incomplete [kind] plan")
+				log_mapping("Incomplete worker [kind] plan for [owner].")
+				return FALSE
 			remaining -= length(rows)
 			for(var/list/row as anything in rows)
 				check_budget()
@@ -310,6 +311,7 @@ GLOBAL_VAR(rd_parent_mineral)
 #endif
 	var/datum/planet_mob_tracker/tracker = SSplanet_mobs.tracked_planets[owner.planet_key]
 	tracker.surface_spawn_turfs = candidates
+	return TRUE
 
 /// A v2 placement is level-local and its fourth field is a template type.
 /// Until WP-41 exists the parent has no placements and still seeds real ruins.
@@ -323,13 +325,15 @@ GLOBAL_VAR(rd_parent_mineral)
 	while(remaining)
 		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(remaining, 8))
 		if(!length(rows))
-			throw EXCEPTION("Incomplete ruin plan")
+			log_mapping("Incomplete worker ruin plan for [owner].")
+			return FALSE
 		remaining -= length(rows)
 		for(var/list/row as anything in rows)
 			var/datum/map_template/ruin/ruin = templates[row[4]]
 			var/turf/center = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
 			if(!ruin || row[3] != 1 || !site.contains_turf(center) || !ruin.try_to_place(site.z_value, null, center, TRUE, bounds, areas))
-				throw EXCEPTION("Invalid worker ruin at ([row[1]], [row[2]])")
+				log_mapping("Invalid worker ruin at ([row[1]], [row[2]]) for [owner].")
+				return FALSE
 			check_budget()
 	return TRUE
 

@@ -7,7 +7,7 @@
 	for(var/turf/tile as anything in turfs)
 		region[tile] = TRUE
 		for(var/atom/movable/member as anything in tile.contents.Copy())
-			if(!isobserver(member))
+			if(member != tile.lighting_object && !isobserver(member))
 				members += member
 			budget.check_budget()
 		budget.check_budget()
