@@ -299,9 +299,11 @@ SUBSYSTEM_DEF(rustdream_bench)
 		sample["first_budget_ms"] = landing_tick_first_ms
 		sample["last_build_ms"] = landing_last_build_ms
 		sample["subsystem_ms"] = landing_subsystem_ms
+		sample["dispatches_over_60_ms"] = landing_long_dispatches
 		sample["last_subsystem"] = landing_last_subsystem
 		sample["last_subsystem_end_ms"] = landing_last_subsystem_end_ms
 		landing_subsystem_ms = list()
+		landing_long_dispatches = null
 		landing_last_subsystem = null
 		landing_last_subsystem_end_ms = null
 		landing_last_build_ms = null
@@ -809,6 +811,12 @@ SUBSYSTEM_DEF(rustdream_bench)
 			out[k] = data[k]
 	return out
 
+/datum/controller/subsystem/rustdream_bench/proc/subsystem_init_total_ms(list/init_times)
+	var/total_ms = 0
+	for(var/name in init_times)
+		total_ms += init_times[name]
+	return round(total_ms, 0.01)
+
 /datum/controller/subsystem/rustdream_bench/proc/wait_for_post_init_quiet(max_wait_sec = 25)
 	var/quiet_windows = 0
 	for(var/sec in 1 to max_wait_sec)
@@ -857,9 +865,6 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/init_world_time = world.time
 	var/init_runtimes = GLOB.total_runtimes
 	var/list/ss_init_ms = collect_subsystem_init_times()
-	var/ss_init_total_ms = 0
-	for(var/k in ss_init_ms)
-		ss_init_total_ms += ss_init_ms[k]
 
 	request_memory_sample("post_init", "", 0)
 
@@ -932,7 +937,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"init_world_time" = init_world_time,
 		"init_runtimes" = init_runtimes,
 		"total_runtimes_end" = GLOB.total_runtimes,
-		"subsystem_init_total_ms" = round(ss_init_total_ms, 0.01),
+		"subsystem_init_total_ms" = subsystem_init_total_ms(ss_init_ms),
 		"subsystem_init_ms" = ss_init_ms,
 		"idle_tick_summary" = idle_tick_summary,
 		"idle_ticks" = idle_ticks,

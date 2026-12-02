@@ -11,6 +11,7 @@
 	var/landing_tick_first_ms
 	var/landing_last_build_ms
 	var/list/landing_subsystem_ms
+	var/list/landing_long_dispatches
 	var/landing_last_subsystem
 	var/landing_last_subsystem_end_ms
 
@@ -48,9 +49,12 @@
 /// ignite returns at the first suspension. Remove any metered synchronous build
 /// inside that dispatch so the build and subsystem columns are exclusive.
 /datum/controller/subsystem/rustdream_bench/proc/landing_subsystem_slice(datum/controller/subsystem/subsystem, elapsed_ms, build_before)
-	landing_subsystem_ms[subsystem.name] += max(0, elapsed_ms - (cur_tick_build_ms - build_before))
+	var/exclusive_ms = max(0, elapsed_ms - (cur_tick_build_ms - build_before))
+	landing_subsystem_ms[subsystem.name] += exclusive_ms
 	landing_last_subsystem = subsystem.name
 	landing_last_subsystem_end_ms = TICK_USAGE_REAL * world.tick_lag
+	if(exclusive_ms > 60)
+		LAZYADD(landing_long_dispatches, list(list("name" = subsystem.name, "ms" = exclusive_ms, "end_ms" = landing_last_subsystem_end_ms)))
 
 /datum/controller/subsystem/rustdream_bench/proc/landing_wait(datum/rd_planet_plan/plan, reason)
 	if(!landings_pending || !plan)
@@ -169,6 +173,7 @@
 	landing_records = list()
 	landing_plan_records = list()
 	var/list/summary = list("planets" = list(), "errors" = landing_errors, "log_directory" = GLOB.log_directory)
+	summary["subsystem_init_total_ms"] = subsystem_init_total_ms(collect_subsystem_init_times())
 	rand_seed(base_seed)
 	for(var/key in list("lava", "ice", "jungle", "wasteland"))
 		var/obj/structure/overmap/planet/owner = find_or_spawn_planet(key)
