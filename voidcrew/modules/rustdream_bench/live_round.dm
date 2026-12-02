@@ -104,7 +104,7 @@
 			if(wake)
 				mob.ai_controller.set_ai_status(AI_STATUS_ON)
 			awake += (mob.ai_controller.ai_status == AI_STATUS_ON)
-		else if(issimpleanimal(mob))
+		else if(istype(mob, /mob/living/simple_animal))
 			var/mob/living/simple_animal/animal = mob
 			if(wake)
 				animal.toggle_ai(AI_ON)
