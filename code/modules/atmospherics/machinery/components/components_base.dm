@@ -203,6 +203,10 @@
 	var/port_index = nodes.Find(target_component)
 	// Stacked pipes may both see this component, but its port only chose one.
 	if(!port_index)
+#ifdef RUSTDREAM_BENCH
+		if(SSrustdream_bench?.mode == "live_round" && SSrustdream_bench.measuring_active)
+			WRITE_LOG(GLOB.worldgen_log, "RD_UNMATCHED_PORT [type] [COORD(src)] via [target_component.type] [COORD(target_component)]")
+#endif
 		return FALSE
 	var/datum/pipeline/previous_parent = parents[port_index]
 	if(previous_parent == reference)
