@@ -280,10 +280,6 @@
 /obj/structure/sign/poster/contraband/clown,
 /turf/closed/wall/r_wall/rust,
 /area/ruin/powered)
-"bG" = (
-/obj/effect/decal/cleanable/dirt/dust,
-/turf/closed/wall/r_wall/rust,
-/area/ruin/powered)
 "bH" = (
 /obj/effect/decal/cleanable/food/tomato_smudge,
 /turf/open/floor/plating,
@@ -432,11 +428,6 @@
 /obj/structure/sign/poster/contraband/eat,
 /turf/closed/wall/r_wall/rust,
 /area/ruin/powered)
-"dn" = (
-/obj/effect/decal/cleanable/dirt/dust,
-/obj/effect/decal/cleanable/dirt/dust,
-/turf/closed/wall/r_wall/rust,
-/area/ruin/powered)
 "dp" = (
 /obj/structure/headpike,
 /obj/effect/decal/cleanable/generic,
@@ -455,7 +446,6 @@
 /turf/open/floor/plating,
 /area/ruin/powered)
 "dI" = (
-/obj/effect/decal/cleanable/dirt/dust,
 /obj/structure/sign/poster/contraband/have_a_puff,
 /turf/closed/wall/rust,
 /area/ruin/powered)
@@ -536,10 +526,6 @@
 /obj/item/paper_bin,
 /obj/item/poster/random_contraband,
 /turf/open/floor/plating/rust,
-/area/ruin/powered)
-"et" = (
-/obj/effect/decal/cleanable/dirt,
-/turf/closed/wall/r_wall/rust,
 /area/ruin/powered)
 "ev" = (
 /obj/effect/decal/cleanable/dirt/dust,
@@ -1305,7 +1291,6 @@
 /turf/open/floor/plating/rust,
 /area/ruin/powered)
 "mv" = (
-/obj/effect/decal/cleanable/dirt/dust,
 /obj/structure/sign/poster/contraband/missing_gloves,
 /turf/closed/wall/r_wall/rust,
 /area/ruin/powered)
@@ -2891,11 +2876,6 @@
 /obj/effect/decal/cleanable/blood,
 /turf/open/floor/plating,
 /area/ruin/powered)
-"Dc" = (
-/obj/effect/decal/cleanable/dirt,
-/obj/structure/sign/poster/contraband/random,
-/turf/closed/wall/r_wall/rust,
-/area/ruin/powered)
 "Dg" = (
 /obj/effect/decal/cleanable/dirt/dust,
 /obj/effect/decal/cleanable/generic,
@@ -3510,7 +3490,6 @@
 /turf/open/floor/plating/rust,
 /area/ruin/powered)
 "Jz" = (
-/obj/effect/decal/cleanable/dirt,
 /obj/structure/sign/poster/contraband/bountyhunters,
 /turf/closed/wall/r_wall/rust,
 /area/ruin/powered)
@@ -3915,11 +3894,6 @@
 /obj/effect/decal/cleanable/blood/old,
 /turf/open/floor/plating,
 /area/ruin/powered)
-"NS" = (
-/obj/effect/decal/cleanable/dirt/dust,
-/obj/effect/decal/cleanable/dirt,
-/turf/closed/wall/r_wall/rust,
-/area/ruin/powered)
 "NT" = (
 /obj/structure/bed,
 /obj/item/bedsheet,
@@ -4318,10 +4292,6 @@
 /obj/structure/table/wood/poker,
 /turf/open/floor/plating/rust,
 /area/ruin/powered)
-"RY" = (
-/obj/effect/decal/cleanable/dirt/dust,
-/turf/closed/wall/rust,
-/area/ruin/powered)
 "Sa" = (
 /obj/effect/decal/cleanable/dirt/dust,
 /obj/effect/decal/cleanable/ash,
@@ -4600,11 +4570,6 @@
 /obj/structure/cable,
 /turf/open/floor/plating,
 /area/ruin/powered)
-"Ul" = (
-/obj/effect/decal/cleanable/dirt/dust,
-/obj/structure/sign/poster/contraband/the_griffin,
-/turf/closed/wall/r_wall/rust,
-/area/ruin/powered)
 "Uo" = (
 /obj/item/spear,
 /obj/machinery/light,
@@ -4681,11 +4646,6 @@
 	},
 /obj/structure/cable,
 /turf/open/floor/carpet/royalblack,
-/area/ruin/powered)
-"Ve" = (
-/obj/structure/sign/poster/official/twelve_gauge,
-/obj/effect/decal/cleanable/dirt/dust,
-/turf/closed/wall/r_wall/rust,
 /area/ruin/powered)
 "Vf" = (
 /obj/effect/decal/cleanable/dirt/dust,
@@ -5041,10 +5001,6 @@
 /obj/structure/bed,
 /turf/open/floor/plating,
 /area/ruin/powered)
-"YP" = (
-/obj/effect/decal/cleanable/dirt,
-/turf/closed/wall/rust,
-/area/ruin/powered)
 "YT" = (
 /obj/machinery/atmospherics/pipe/smart/simple/scrubbers/hidden/layer4{
 	dir = 1
@@ -5065,11 +5021,6 @@
 /area/ruin/powered)
 "YZ" = (
 /obj/structure/sign/poster/contraband/the_griffin,
-/turf/closed/wall/r_wall/rust,
-/area/ruin/powered)
-"Zb" = (
-/obj/effect/decal/cleanable/dirt/dust,
-/obj/structure/sign/poster/contraband/random,
 /turf/closed/wall/r_wall/rust,
 /area/ruin/powered)
 "Ze" = (
@@ -5166,7 +5117,7 @@ xx
 fi
 xx
 xx
-et
+xx
 xx
 xx
 xx
@@ -5225,7 +5176,7 @@ xx
 xx
 xx
 xx
-bG
+xx
 xx
 xx
 xx
@@ -5306,15 +5257,15 @@ zV
 xx
 Bd
 Xe
-dn
-dn
+xx
+xx
 xx
 xx
 bC
 VN
 bC
 xx
-bG
+xx
 hW
 av
 Vf
@@ -5378,7 +5329,7 @@ lk
 Jz
 bz
 kS
-Ul
+YZ
 lv
 Bm
 Fm
@@ -5394,7 +5345,7 @@ sl
 ub
 Jj
 vh
-bG
+xx
 jn
 KR
 WN
@@ -5422,7 +5373,7 @@ hW
 na
 Tc
 ad
-bG
+xx
 Nd
 Vo
 mk
@@ -5448,10 +5399,10 @@ bC
 Xe
 Xe
 fJ
-bG
-RY
-bG
-RY
+xx
+Xe
+xx
+Xe
 xx
 xx
 in
@@ -5466,7 +5417,7 @@ zV
 ST
 nh
 SF
-bG
+xx
 UU
 sH
 rY
@@ -5477,7 +5428,7 @@ Br
 dK
 Mm
 oB
-et
+xx
 XK
 mM
 jl
@@ -5492,7 +5443,7 @@ zh
 ed
 xx
 ve
-bG
+xx
 lL
 dU
 Cf
@@ -5507,12 +5458,12 @@ kd
 fI
 xx
 Yy
-bG
+xx
 ee
 pR
-RY
+Xe
 fU
-bG
+xx
 Xe
 So
 xx
@@ -5521,7 +5472,7 @@ zD
 xx
 Xe
 PT
-YP
+Xe
 cD
 WZ
 fj
@@ -5536,7 +5487,7 @@ yd
 gL
 bC
 KC
-bG
+xx
 Sv
 vy
 OQ
@@ -5549,12 +5500,12 @@ in
 xx
 av
 KB
-bG
+xx
 hW
 xx
 IU
 av
-bG
+xx
 Xt
 Nd
 Nd
@@ -5592,11 +5543,11 @@ in
 (11,1,1) = {"
 xx
 VO
-dn
+xx
 xx
 Et
 xx
-RY
+Xe
 oR
 MA
 kO
@@ -5642,7 +5593,7 @@ hW
 av
 dC
 kS
-bG
+xx
 NR
 oM
 YC
@@ -5686,15 +5637,15 @@ mW
 is
 iI
 wb
-bG
-bG
+xx
+xx
 Xe
 fi
-bG
+xx
 xx
 xx
 Xe
-RY
+Xe
 xx
 xx
 Xe
@@ -5712,7 +5663,7 @@ bC
 xx
 xx
 zV
-bG
+xx
 av
 XF
 bR
@@ -5730,7 +5681,7 @@ hW
 pE
 DY
 Jm
-dn
+xx
 Xe
 nv
 YT
@@ -5756,7 +5707,7 @@ ED
 uS
 ED
 he
-RY
+Xe
 fr
 zE
 kf
@@ -5768,23 +5719,23 @@ in
 (15,1,1) = {"
 xx
 xx
-bG
+xx
 xx
 aD
 xx
 xx
 xx
-bG
-bG
+xx
+xx
 XQ
 xx
 xx
 xx
-bG
-bG
+xx
+xx
 xx
 Bd
-bG
+xx
 xx
 xx
 xx
@@ -5818,7 +5769,7 @@ vG
 OA
 tY
 av
-bG
+xx
 aY
 hW
 Ox
@@ -5849,7 +5800,7 @@ xx
 Bw
 zf
 eM
-bG
+xx
 in
 in
 "}
@@ -5862,7 +5813,7 @@ ec
 kS
 vl
 IP
-bG
+xx
 cE
 JW
 ZN
@@ -5906,34 +5857,34 @@ cf
 XF
 Qm
 QT
-bG
+xx
 XQ
-bG
+xx
 xx
 Xe
-bG
 xx
-dn
-RY
+xx
+xx
+Xe
 av
 FG
 Xe
-dn
-Dc
+xx
+fi
 xx
 Xe
 ZZ
-bG
-NS
+xx
+xx
 hW
 Xe
 Xe
 xx
-bG
-bG
+xx
+xx
 zg
 Nt
-RY
+Xe
 tf
 so
 tF
@@ -5950,7 +5901,7 @@ Vd
 XF
 Pq
 Hp
-bG
+xx
 eT
 jD
 pW
@@ -5961,14 +5912,14 @@ rn
 Xe
 gr
 pR
-bG
+xx
 ep
 dC
 av
 av
 nS
 GF
-RY
+Xe
 ve
 vw
 av
@@ -5997,10 +5948,10 @@ Uo
 xx
 YF
 xx
-bG
-Zb
 xx
-bG
+fi
+xx
+xx
 CF
 jU
 av
@@ -6046,10 +5997,10 @@ rl
 NV
 Xe
 Lv
-bG
+xx
 av
 IG
-dn
+xx
 qi
 XF
 Bp
@@ -6084,7 +6035,7 @@ bs
 wb
 xx
 vD
-RY
+Xe
 cF
 Fn
 xu
@@ -6126,7 +6077,7 @@ AN
 av
 iK
 OB
-bG
+xx
 TH
 Vp
 TF
@@ -6134,9 +6085,9 @@ jF
 Qf
 Xe
 oU
-bG
-bG
-bG
+xx
+xx
+xx
 Xe
 xx
 bt
@@ -6144,7 +6095,7 @@ Xe
 Xe
 xx
 xx
-RY
+Xe
 oj
 HY
 lz
@@ -6176,7 +6127,7 @@ xx
 Cc
 va
 Ey
-RY
+Xe
 vD
 fi
 vE
@@ -6188,7 +6139,7 @@ Ld
 pR
 Pf
 RU
-bG
+xx
 CF
 sR
 wb
@@ -6222,7 +6173,7 @@ zv
 Qd
 xx
 CF
-RY
+Xe
 Ot
 Hp
 Ha
@@ -6240,7 +6191,7 @@ Ub
 Xs
 xx
 OY
-RY
+Xe
 xx
 RJ
 ll
@@ -6264,16 +6215,16 @@ xx
 pR
 kj
 lX
-YP
+Xe
 Cu
 Xe
 xx
-dn
-bG
-RY
+xx
+xx
+Xe
 dg
 iE
-et
+xx
 bN
 xx
 xx
@@ -6352,7 +6303,7 @@ xx
 vM
 Yr
 ZC
-bG
+xx
 bT
 Fs
 iI
@@ -6370,7 +6321,7 @@ rJ
 mh
 pR
 an
-et
+xx
 Gw
 WL
 kb
@@ -6410,7 +6361,7 @@ YL
 tA
 xx
 iw
-Ve
+WO
 av
 pD
 UF
@@ -6444,7 +6395,7 @@ xx
 lm
 xx
 xx
-dn
+xx
 xx
 xx
 Xe
@@ -6452,7 +6403,7 @@ Xe
 Ik
 xx
 xx
-et
+xx
 UJ
 xx
 xx
@@ -6480,7 +6431,7 @@ DW
 av
 xx
 SC
-et
+xx
 xx
 xx
 xx
@@ -6576,7 +6527,7 @@ zV
 dC
 xx
 xx
-bG
+xx
 xx
 xx
 Zi
@@ -6612,13 +6563,13 @@ xx
 xx
 xx
 xx
-bG
 xx
-YP
-bG
+xx
+Xe
+xx
 Th
-RY
-bG
+Xe
+xx
 wz
 SD
 xC
@@ -6633,7 +6584,7 @@ Ni
 Wn
 lA
 Xt
-RY
+Xe
 OV
 yj
 Jp
@@ -6702,7 +6653,7 @@ xx
 xx
 xx
 zK
-bG
+xx
 Nl
 ga
 ph
@@ -6750,10 +6701,10 @@ xx
 gQ
 fJ
 Zg
-bG
+xx
 kT
 Kg
-bG
+xx
 xy
 DW
 dH
@@ -6765,8 +6716,8 @@ Xt
 TX
 bS
 KF
-bG
-bG
+xx
+xx
 RG
 xx
 xx
@@ -6795,9 +6746,9 @@ pP
 zV
 dC
 xx
-dn
-bG
-NS
+xx
+xx
+xx
 xx
 xx
 xx
@@ -6805,7 +6756,7 @@ kE
 Xe
 xx
 xx
-bG
+xx
 xx
 Xe
 xx
@@ -6884,7 +6835,7 @@ vM
 bR
 xx
 xx
-Dc
+fi
 xx
 xx
 xx
@@ -6893,7 +6844,7 @@ xx
 cj
 xx
 yZ
-bG
+xx
 xx
 xx
 xx
@@ -6901,7 +6852,7 @@ fi
 xm
 OM
 pp
-bG
+xx
 in
 in
 in
@@ -6936,7 +6887,7 @@ xx
 xx
 Hw
 xx
-bG
+xx
 xx
 xx
 xx
@@ -6945,7 +6896,7 @@ xx
 xu
 AE
 mc
-bG
+xx
 in
 in
 in
@@ -6964,7 +6915,7 @@ av
 XS
 OQ
 ar
-bG
+xx
 zK
 xx
 av
@@ -6989,7 +6940,7 @@ kX
 ED
 Px
 av
-bG
+xx
 in
 in
 in
@@ -7032,8 +6983,8 @@ xx
 xx
 xx
 xx
-bG
-bG
+xx
+xx
 in
 in
 in
