@@ -161,8 +161,8 @@
 	var/datum/own_region = map_region_for_turf(middle)
 	var/static/list/unlit = list(1, 1, 1)
 	var/side = reach * 2 * grain
-	// every pixel, top row first
-	var/list/cells = new /list(side * side)
+	// A large berth can cover millions of pixels. Keep each scanline in its own list.
+	var/list/scanlines = new /list(side)
 	var/low_x = mid_x - reach
 	var/low_y = mid_y - reach
 	// tiles with something standing on them, north to south, so what stands nearer is drawn over what is behind
@@ -171,6 +171,8 @@
 	var/list/fringed = list()
 	for(var/tile_y = mid_y + reach - 1, tile_y >= low_y, tile_y--)
 		var/cell_y = (tile_y - low_y) * grain
+		for(var/row in 1 to grain)
+			scanlines[side - cell_y - row + 1] = new /list(side)
 		for(var/tile_x in low_x to mid_x + reach - 1)
 			var/turf/ground = locate(tile_x, tile_y, z)
 			var/list/tones
@@ -199,16 +201,16 @@
 				var/from_row = row - shift_y
 				var/list/line = (from_row >= 1 && from_row <= tone_rows) ? tones[from_row] : null
 				var/line_length = length(line)
-				var/base = (side - cell_y - row) * side + cell_x
+				var/list/pixels = scanlines[side - cell_y - row + 1]
 				for(var/col in 1 to grain)
 					var/from_col = col - shift_x
-					cells[base + col] = (from_col >= 1 && from_col <= line_length && line[from_col]) || fill_tone
+					pixels[cell_x + col] = (from_col >= 1 && from_col <= line_length && line[from_col]) || fill_tone
 		if(TICK_CHECK)
 			stoplag()
 	// the fringes, over the tiles beside them
 	for(var/turf/ground as anything in fringed)
 		var/list/fringe = fringed[ground]
-		landing_view_stamp(cells, side, fringe[1], (ground.x - low_x) * grain + fringe[2], (ground.y - low_y) * grain + fringe[3])
+		landing_view_stamp(scanlines, side, fringe[1], (ground.x - low_x) * grain + fringe[2], (ground.y - low_y) * grain + fringe[3])
 		if(TICK_CHECK)
 			stoplag()
 	for(var/turf/ground as anything in occupied)
@@ -236,13 +238,17 @@
 			var/list/tones = landing_view_tones(thing.icon, thing.icon_state, thing.dir, thing.color, unlit, grain)
 			var/shift_x = (ground.x - low_x) * grain + round((thing.pixel_x + thing.pixel_w) * grain / ICON_SIZE_X, 1)
 			var/shift_y = (ground.y - low_y) * grain + round((thing.pixel_y + thing.pixel_z) * grain / ICON_SIZE_Y, 1)
-			landing_view_stamp(cells, side, tones, shift_x, shift_y)
+			landing_view_stamp(scanlines, side, tones, shift_x, shift_y)
 		if(TICK_CHECK)
 			stoplag()
 	var/path = "data/landing_view/[z]_[mid_x]_[mid_y]_[grain].png"
 	if(!fexists("data/landing_view/made"))
 		text2file("", "data/landing_view/made") // makes the folder
-	var/failed = rustg_dmi_create_png(path, "[side]", "[side]", cells.Join(""))
+	for(var/row in 1 to side)
+		var/list/pixels = scanlines[row]
+		scanlines[row] = pixels.Join("")
+		CHECK_TICK
+	var/failed = rustg_dmi_create_png(path, "[side]", "[side]", scanlines.Join(""))
 	if(failed)
 		stack_trace("No picture of the ground for a landing view: [failed]")
 		return null
@@ -254,19 +260,19 @@
 	landing_view_sheet(forget = TRUE)
 	return aerial
 
-/// Draws [tones] (see landing_view_tones()) into a picture's [cells], its lower left corner [shift_x] cells in and [shift_y] up
-/proc/landing_view_stamp(list/cells, side, list/tones, shift_x, shift_y)
+/// Draws tones into the scanlines with the sprite's lower left corner at (shift_x, shift_y).
+/proc/landing_view_stamp(list/scanlines, side, list/tones, shift_x, shift_y)
 	for(var/row in 1 to length(tones))
 		var/at_y = shift_y + row - 1
 		if(at_y < 0 || at_y >= side)
 			continue
 		var/list/line = tones[row]
-		var/base = (side - 1 - at_y) * side + shift_x
+		var/list/pixels = scanlines[side - at_y]
 		for(var/col in 1 to length(line))
 			var/tone = line[col]
 			if(!tone || shift_x + col < 1 || shift_x + col > side)
 				continue
-			cells[base + col] = tone
+			pixels[shift_x + col] = tone
 
 /// The kind of ground a hull standing on [ground] landed on, if one stands there
 /proc/landing_view_ground_under(turf/ground)

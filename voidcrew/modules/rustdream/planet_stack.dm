@@ -156,6 +156,23 @@
 
 /obj/structure/overmap/planet/var/list/rd_stack_last_metrics
 
+/// A cold plane has only its default area. With no per-coordinate fields (including
+/// bound columns) or occupants, admission only needs to check the underlying classes.
+/// Reused planes and live registrations still go through the shared substrate handler.
+/datum/rd_planet_plan/proc/can_replace_stack_layer(datum/map_footprint/layer)
+	if(rd_has("level_image", 3))
+		check_substrate_bounds(layer)
+		var/z = layer.z_value
+		var/area/space_area = GLOB.areas_by_type[world.area]
+		var/w = layer.get_width()
+		var/h = layer.get_height()
+		if(RD_CALL("rd_area_turf_count")(space_area, z) == world.maxx * world.maxy && !length(RD_CALL("rd_region_touched")(z, layer.low_x, layer.low_y, w, h)) && !length(RD_CALL("rd_region_contents")(z, layer.low_x, layer.low_y, w, h)))
+			for(var/turf/tile as anything in layer.get_block())
+				if(tile.type != /turf/open/space/basic)
+					return can_replace_substrate(layer)
+			return TRUE
+	return can_replace_substrate(layer)
+
 /datum/rd_planet_plan/proc/stack_metrics()
 	return list(
 		"seed" = seed,
@@ -203,7 +220,7 @@
 				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
 		check_budget(RD_PLANET_NATIVE_RESERVE_MS * stack_levels)
 		for(var/datum/map_footprint/layer as anything in layers)
-			if(!can_replace_substrate(layer))
+			if(!can_replace_stack_layer(layer))
 				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
 		for(var/depth in 1 to stack_levels)
 			var/list/receipt = commit_terrain_level(depth, layers[depth], areas_by_depth[depth])
