@@ -117,14 +117,14 @@
 			corner_sw = gen_turf.lighting_corner_SW
 			corner_nw = gen_turf.lighting_corner_NW
 			old_dynamic_lumcount = gen_turf.dynamic_lumcount
+		var/yard_flag = gen_turf.turf_flags & NO_RUINS // VOIDCREW EDIT: snapshot before the turf reference retargets.
 		var/turf/new_turf = new turf_type(gen_turf)
+		if(yard_flag)
+			new_turf.turf_flags |= yard_flag
 		if(lighting_live)
 			new_turf.adopt_lighting_from_raw_swap(corner_ne, corner_se, corner_sw, corner_nw, old_dynamic_lumcount)
 		// VOIDCREW EDIT END
 		new_turfs += new_turf
-
-		if(gen_turf.turf_flags & NO_RUINS)
-			new_turf.turf_flags |= NO_RUINS
 
 		// VOIDCREW EDIT: mid-round generation over live turfs - a closed turf laid by
 		// raw `new` never scrubs itself out of its neighbours' atmos_adjacent_turfs.

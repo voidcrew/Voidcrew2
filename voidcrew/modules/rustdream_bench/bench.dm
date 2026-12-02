@@ -111,7 +111,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	load_job_config()
 
-	if(mode == "throttled")
+	if(mode in list("throttled", "concurrent_landings"))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -810,6 +810,11 @@ SUBSYSTEM_DEF(rustdream_bench)
 	UNTIL(Master.init_stage_completed >= INITSTAGE_MAX && SSticker.current_state >= GAME_STATE_PREGAME)
 	SSticker.delay_end = TRUE
 	SSticker.roundend_check_paused = TRUE
+	if(mode == "concurrent_landings")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		sleep(5 SECONDS)
+		run_concurrent_landings()
+		return
 	if(mode != "throttled")
 		SSticker.timeLeft = -1
 

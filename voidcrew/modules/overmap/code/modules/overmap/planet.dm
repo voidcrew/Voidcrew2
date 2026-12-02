@@ -577,14 +577,7 @@
 		weather_site.set_owned_areas(storm_areas)
 
 	stage_probe = worldgen_begin("stage", "ruins", build_probe.id)
-	// The DM loader still shares atom-init queues and the footprint smoothing hold.
-	if(rd_build && !SSovermap.worldgen_claim(src, "planet ruins ([name])"))
-		worldgen_end(stage_probe, "queue-timeout")
-		worldgen_end(build_probe, "queue-timeout")
-		return FALSE
 	var/ruins_ok = seed_planet_ruins(surface_level, planet_type, surface_area_type, owned_planet_areas)
-	if(rd_build)
-		SSovermap.worldgen_release(src)
 	if(!isnull(ruins_ok) && !ruins_ok)
 		worldgen_end(stage_probe, "ruin-load-failed")
 		worldgen_end(build_probe, "ruin-load-failed")
@@ -999,11 +992,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 /obj/structure/overmap/planet/proc/seed_planet_ruins(datum/space_level/surface_level, planet_type, area/surface_area_type, list/owned_areas)
 	// A bridge-off build already holds the queue. Give its templates the same
 	// footprint-local budget without fabricating a worker job.
-	if(!rd_build && footprint)
-		rd_ruin_budget = new
-		rd_ruin_budget.site = footprint
-		rd_ruin_budget.legacy_ruin_budget = TRUE
-	planet_ruin_area_instancing_begin(surface_level.z_value)
+	var/datum/rd_planet_plan/load
+	if(footprint)
+		load = rd_begin_ruins()
+	else
+		planet_ruin_area_instancing_begin(surface_level.z_value)
 	var/success = TRUE
 	try
 		if(rd_build?.info?["ruins"])
@@ -1015,8 +1008,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	catch(var/exception/error)
 		log_mapping("Planet [name] ruin load failed: [error]")
 		success = FALSE
-	planet_ruin_area_instancing_end(surface_level.z_value)
-	QDEL_NULL(rd_ruin_budget)
+	if(load)
+		if(rd_ruin_budget == load)
+			rd_end_ruins()
+	else
+		planet_ruin_area_instancing_end(surface_level.z_value)
 	return success
 
 /**

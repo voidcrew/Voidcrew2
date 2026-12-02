@@ -241,6 +241,13 @@
 	if(GLOB.rustdream_bench_counting)
 		GLOB.rustdream_bench_changeturfs++
 #endif
+	// Ruin yards belong to the site even when a neighbouring spawner scrapes the ground.
+	var/yard_flag = NONE
+	if((turf_flags & NO_RUINS) && SSmapping?.z_list)
+		var/datum/map_footprint/site = map_footprint_containing_turf(src)
+		var/obj/structure/overmap/planet/planet = site?.owner
+		if(istype(planet) && !planet.unloading && (planet.rd_build?.job || planet.rd_built))
+			yard_flag = NO_RUINS
 	if(flags & CHANGETURF_SKIP)
 		// VOIDCREW EDIT: CHANGETURF_SKIP is documented "used for uninitialized turfs NOTHING
 		// ELSE", and on an uninitialized turf the call below costs two null checks. It is not
@@ -249,7 +256,10 @@
 		// cycle. See /turf/proc/release_light_for_raw_swap().
 		if(SSlighting.initialized)
 			release_light_for_raw_swap()
-		return new path(src)
+		var/turf/replacement = new path(src)
+		if(yard_flag)
+			replacement.turf_flags |= yard_flag
+		return replacement
 
 	var/old_lighting_object = lighting_object
 	var/old_lighting_corner_NE = lighting_corner_NE
@@ -287,7 +297,7 @@
 	var/list/old_signal_procs = _signal_procs?.Copy()
 	var/carryover_turf_flags = (RESERVATION_TURF | UNUSED_RESERVATION_TURF) & turf_flags
 	var/turf/new_turf = new path(src)
-	new_turf.turf_flags |= carryover_turf_flags
+	new_turf.turf_flags |= carryover_turf_flags | yard_flag
 
 	// WARNING WARNING
 	// Turfs DO NOT lose their signals when they get replaced, REMEMBER THIS

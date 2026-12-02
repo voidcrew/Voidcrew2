@@ -150,7 +150,8 @@
 	return material
 
 /obj/structure/ore_vent/proc/select_vent_mineral(map_loading)
-	var/list/pool = SSore_generation.ore_vent_minerals
+	var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(src))
+	var/list/pool = budget?.ruin_minerals || SSore_generation.ore_vent_minerals
 	for(var/material in pool.Copy())
 		if(pool[material] <= 0)
 			pool -= material

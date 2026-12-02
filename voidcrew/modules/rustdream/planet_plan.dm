@@ -16,10 +16,11 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/use_level_commit = FALSE
 	var/list/committed_areas
 	var/list/ruin_turfs
-	/// Local to the current template's InitializeAtoms call. Nested loads replace and restore it.
-	var/list/template_corpses
-	/// Actual visual requests from this ruin. The loader finishes them outside NPC construction.
-	var/list/template_appearances
+	var/list/ruin_minerals
+	/// Active initialization receipts, in entry order for nested loads on this footprint.
+	var/list/template_loads
+	/// Null during terrain initialization. During worker ruins each active stamp owns its halo.
+	var/list/ruin_smoothing
 	/// Ordinary DM ruin loading keeps its original 35% slice and MC yield check.
 	var/legacy_ruin_budget = FALSE
 	var/budget_tick = -1
@@ -34,10 +35,10 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(job)
 		RD_CALL("rd_job_free")(job)
 		job = null
-	template_corpses = null
+	template_loads = null
 	committed_areas = null
 	ruin_turfs = null
-	template_appearances = null
+	ruin_minerals = null
 	site = null
 	surface = null
 	cave = null
@@ -232,24 +233,19 @@ GLOBAL_VAR(rd_parent_mineral)
 	return TRUE
 
 /datum/rd_planet_plan/proc/check_budget(reserve_ms = 0)
-	if(!budget_due(reserve_ms) && !Master.map_loading)
-		return
+	if(budget_due(reserve_ms) || Master.map_loading)
+		yield_budget(reserve_ms)
+
+/// A reader has already returned its globals before it sleeps. Only another reader
+/// can borrow the gap while an ordinary map still holds its subsystem hooks.
+/datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, reader = FALSE)
 	do
 		sleep(world.tick_lag)
 		if(QDELETED(src) || (site && (QDELETED(site) || !site.owner)))
 			throw EXCEPTION("Planet footprint released during build")
 	// Other tasks can run first on wake. In particular, do not resume a native
 	// release on an already long tick just because it yielded on the previous one.
-	while(Master.map_loading || (!legacy_ruin_budget && TICK_USAGE_REAL * world.tick_lag + reserve_ms >= RD_PLANET_WALL_CEILING_MS))
-
-/// Resolve once at template entry. Templates loaded elsewhere keep their own
-/// scheduling even if a planet is simultaneously holding the ruin queue.
-/proc/rd_template_budget(turf/origin)
-	var/obj/structure/overmap/planet/owner = SSovermap?.worldgen_owner
-	if(istype(owner))
-		var/datum/rd_planet_plan/budget = owner.rd_ruin_budget || owner.rd_build
-		if(budget?.site?.contains_turf(origin))
-			return budget
+	while(Master.rd_ruin_reader || (Master.map_loading && !(reader && job && Master.rd_paused_map_reader)) || (!legacy_ruin_budget && TICK_USAGE_REAL * world.tick_lag + reserve_ms >= RD_PLANET_WALL_CEILING_MS))
 
 /// Claim the empty terrain rectangle using the strongest available bridge.
 /datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)
@@ -480,27 +476,27 @@ GLOBAL_VAR(rd_parent_mineral)
 		if(istype(ruin, /datum/map_template/ruin/lavaland/lizgas))
 			station = ruin
 			break
-	if(!station || !SSovermap.worldgen_claim(owner, "planet gas-station test"))
+	if(!station)
 		return FALSE
 	var/datum/map_footprint/fp = owner.footprint
 	var/turf/center = locate(fp.low_x + 30, fp.low_y + 30, fp.z_value)
 	var/datum/rd_planet_plan/ruin_reader_test/budget = new
 	owner.rd_build = budget
 	owner.rd_build.site = fp
-	planet_ruin_area_instancing_begin(fp.z_value)
+	owner.rd_begin_ruins()
 	var/placed = station.load(center, centered = TRUE)
 	var/reader_yielded = budget.reader_slices && !budget.took_map_loading && !Master.rd_ruin_reader
-	planet_ruin_area_instancing_end(fp.z_value)
 	// Drive the same deferred appearance path even when the chosen ruins contain no undead.
-	owner.rd_build.template_appearances = list()
+	var/datum/rd_template_load/receipt = new
+	receipt.begin_deferred(budget, list(center.x, center.y, center.z, center.x, center.y, center.z))
 	var/mob/living/basic/zombie/zombie = new(center)
-	var/list/requests = owner.rd_build.template_appearances
-	owner.rd_build.template_appearances = null
+	var/list/requests = receipt.appearances
+	receipt.end_deferred()
 	owner.rd_build.finish_template_appearances(requests)
 	var/zombie_ready = length(requests) && zombie.icon == 'icons/mob/human/human.dmi' && length(zombie.overlays)
 	qdel(zombie)
+	owner.rd_end_ruins()
 	QDEL_NULL(owner.rd_build)
-	SSovermap.worldgen_release(owner)
 	if(!placed || !reader_yielded || !zombie_ready)
 		return FALSE
 	var/connected = 0
