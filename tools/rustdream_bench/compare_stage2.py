@@ -52,10 +52,17 @@ def prepare(args):
         (stage / ".staged").touch()
     if args.stage_only:
         return
-    dmb = GAME_ROOT / "bench_check.dmb" if args.skip_compile else compile_bench_dmb(args.byond_bin, args.gate, args.owner, args.out)
+    stem = "origin_check" if args.side == "origins" else "bench_check"
+    dmb = GAME_ROOT / (stem + ".dmb")
+    if not args.skip_compile:
+        if args.side == "origins":
+            dmb = compile_bench_dmb(args.byond_bin, args.gate, args.owner, args.out / "origin-build",
+                                    stem, "RUSTDREAM_FLORA_ORIGINS", r"tools\rustdream_bench\flora_origins.dm")
+        else:
+            dmb = compile_bench_dmb(args.byond_bin, args.gate, args.owner, args.out)
     for suffix in (".dmb", ".rsc"):
-        shutil.copy2(dmb.with_suffix(suffix), stage / ("bench_check" + suffix))
-    write_json(args.out / "bench-build.json", {"sha256": digest(dmb), "game": str(GAME_ROOT)})
+        shutil.copy2(dmb.with_suffix(suffix), stage / (stem + suffix))
+    write_json(args.out / (stem + "-build.json"), {"sha256": digest(dmb), "game": str(GAME_ROOT)})
 
 
 def read_rows(path):
@@ -77,7 +84,8 @@ def run_world(spec_path):
     cfg = {"mode": spec["mode"], "trials": spec["trials"], "out_dir": "data/distribution/" + raw.name,
            "zone_band": 2, "warmup": False}
     write_json(stage / "data/rustdream_bench_job.json", cfg)
-    cmd = [spec["engine"], "bench_check.dmb", "--auto", "--quiet", "-trusted", "--listen",
+    dmb_name = "origin_check.dmb" if spec["mode"] == "compare_origins" else "bench_check.dmb"
+    cmd = [spec["engine"], dmb_name, "--auto", "--quiet", "-trusted", "--listen",
            "127.0.0.1:" + str(spec["port"]), "--jobs", "4", "--boot-max-rss-mib", "6144",
            "--boot-wall-limit", str(spec["timeout"])]
     with socket.socket() as portcheck:
@@ -111,14 +119,14 @@ def run_world(spec_path):
         if (game_dir / name).is_file():
             shutil.copy2(game_dir / name, raw / name)
     write_json(raw / "receipt.json", {"pid": proc.pid, "exit": proc.returncode, "seconds": round(time.monotonic() - start, 2),
-                                      "exe_sha256": digest(Path(spec["engine"])), "dmb_sha256": digest(stage / "bench_check.dmb")})
+                                      "exe_sha256": digest(Path(spec["engine"])), "dmb_sha256": digest(stage / dmb_name)})
     if (raw / "error.txt").exists():
         print((raw / "error.txt").read_text(), flush=True)
     return 0 if (raw / "done.txt").is_file() else 1
 
 
 def trials(args, mode):
-    for planet in args.planets:
+    for planet in (["wasteland"] if mode == "compare_origins" else args.planets):
         for size in ([123, 255] if mode == "compare_plan" else [123]):
             for rep in range(1, args.reps + 1):
                 yield {"mode": mode, "size": size, "rep": rep, "planet": planet,
@@ -138,7 +146,8 @@ def records(out):
 def run(args):
     if args.reps < 1 or args.batch < 1 or args.timeout < 1:
         raise ValueError("reps, batch, and timeout must be positive")
-    if not (args.out / "runtime/bench_check.dmb").exists():
+    dmb = "origin_check.dmb" if args.side == "origins" else "bench_check.dmb"
+    if not (args.out / "runtime" / dmb).exists():
         raise ValueError("Run prepare first")
     for mode in (["compare_plan", "compare_dm"] if args.side == "both" else ["compare_" + args.side]):
         missing = [row for row in trials(args, mode) if key(row) not in records(args.out)]
@@ -181,7 +190,7 @@ def spacing(points):
     return statistics.mean(nearest(x, y) for x, y in coords)
 
 
-def extract(row, tables):
+def extract(row, tables, origin=None, exact=False):
     raw = row["sites"]
     dm = row["mode"] == "compare_dm"
     if dm:
@@ -214,16 +223,31 @@ def extract(row, tables):
     sites = {k: raw[k] for k in ("mobs", "spawners", "megafauna", "anomalies")}
     objects = (raw["flora"] + raw["features"]) if dm else raw["objects"]
     sites.update({"flora": [], "features": [], "ambiguous": [], "objects": objects})
-    for point in objects:
+    tagged = origin["objects"] if origin else None
+    if tagged is not None and (len(tagged) != len(objects) or origin["seed"] != row["seed"]):
+        raise ValueError(f"Tagged replay size or seed differs at {key(row)}")
+    overlap = tables["flora"] & tables["features"]
+    for i, point in enumerate(objects):
         t = point[2]
         flower, feature = t in tables["flora"], t in tables["features"]
         if not flower and not feature:
             raise ValueError(f"{t} outside live tables for {key(row)}")
-        group = "ambiguous" if flower and feature else "flora" if flower else "features"
-        sites[group].append(point)
+        if tagged is not None:
+            x, y, tagged_type = tagged[i]
+            decoded = tagged_type.removesuffix("/rd_flora_origin")
+            if (x, y, decoded) != tuple(point) or (decoded != tagged_type and decoded not in overlap):
+                raise ValueError(f"Tagged replay changed placement {i} at {key(row)}")
+        if flower and feature:
+            sites["ambiguous"].append(point)
+            if tagged is not None:
+                sites["flora" if tagged_type != decoded else "features"].append(point)
+        else:
+            sites["flora" if flower else "features"].append(point)
     if dm:
         values["origin/flora"] = len(raw["flora"])
         values["origin/features"] = len(raw["features"])
+        if exact:
+            sites["flora"], sites["features"] = raw["flora"], raw["features"]
     for group, points in sites.items():
         values["count/" + group] = len(points)
         values["spacing/" + group] = spacing(points)
@@ -234,7 +258,7 @@ def report(args):
     all_rows = records(args.out)
     report_lines = ["# Planet generator distributions", "",
                     "Yellow band. Counts are per 123×123 planet. Spacing is the per-build mean nearest-neighbour Chebyshev distance, averaged over builds with two or more sites. The n column gives DM/worker sample counts for that row.",
-                    "", "The tolerance on a mean difference is the largest of 1 count (0.5 tiles for spacing), 20% of the DM mean, or three estimated standard errors of the difference. Absent types count as zero on every build. Flora and feature counts and spacing use paths exclusive to their respective live tables for this planet. Paths in both tables are shown as ambiguous. DM roll-origin means provide an additional check.", ""]
+                    "", "The tolerance on a mean difference is the largest of 1 count (0.5 tiles for spacing), 20% of the DM mean, or three estimated standard errors of the difference. Absent types count as zero on every build. The ambiguous row counts object types appearing in both live tables. Each planet section states how their roll origins were resolved.", ""]
     full = []
     times = []
     complete = True
@@ -259,8 +283,20 @@ def report(args):
         tables = {k: set(v) for k, v in plans[0]["object_tables"].items()}
         tables["special"] = {line.split("\t")[1] for r in plans for line in r["dump"].splitlines()
                              if line.startswith("special_ore\t")}
-        ms = [[extract(r, tables) for r in group] for group in (live, plans)]
-        report_lines.extend([f"## {planet}", "", f"{len(live)} materialized and {len(plans)} worker builds.", "",
+        origins = {r["rep"]: r for r in rows if r["mode"] == "compare_origins"}
+        ambiguous = tables["flora"] & tables["features"]
+        has_replays = all(r["rep"] in origins for r in plans)
+        exact = not ambiguous or has_replays
+        complete &= exact
+        if not ambiguous:
+            method = "Flora and feature tables are disjoint."
+        elif has_replays:
+            method = "A second same-seed plan tagged the shared paths only on the flora roll. Every decoded object matched the original path and coordinates in placement order."
+        else:
+            method = "The flora and feature rows exclude shared types pending their tagged replay."
+        ms = [[extract(r, tables, origins.get(r["rep"]) if group is plans and has_replays else None, exact)
+               for r in group] for group in (live, plans)]
+        report_lines.extend([f"## {planet}", "", f"{len(live)} materialized and {len(plans)} worker builds. {method}", "",
                              "| Metric | n | DM mean | Worker mean | Delta | Tolerance | Result |", "|---|---:|---:|---:|---:|---:|---|"])
         for metric in sorted({m for group in ms for row in group for m in row}):
             a, b = [[v for row in group if (v := row.get(metric, 0)) is not None] for group in ms]
@@ -336,7 +372,7 @@ def main():
     parser.add_argument("--byond-bin", type=Path, default=DEFAULT_BYOND_BIN)
     parser.add_argument("--skip-compile", action="store_true", help="Stage an existing bench_check.dmb and its RSC")
     parser.add_argument("--stage-only", action="store_true", help="Copy the runtime while the build runs")
-    parser.add_argument("--side", choices=("plan","dm","both"), default="both")
+    parser.add_argument("--side", choices=("plan", "dm", "both", "origins"), default="both")
     parser.add_argument("--planets", nargs="+", choices=DEFAULT_PLANETS, default=DEFAULT_PLANETS)
     parser.add_argument("--reps", type=int, default=10)
     parser.add_argument("--batch", type=int, default=2, help="Trials per fresh world")

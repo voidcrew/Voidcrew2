@@ -110,20 +110,24 @@ def run_via_heavy(heavy_script: Path, kind: str, owner: str, cmd: list[str], cwd
     )
 
 
-def compile_bench_dmb(byond_bin: Path, heavy_script: Path, owner: str, raw_dir: Path) -> Path:
+def compile_bench_dmb(byond_bin: Path, heavy_script: Path, owner: str, raw_dir: Path,
+                      stem: str = SCRATCH_STEM, define: str = "RUSTDREAM_BENCH", include: str = "") -> Path:
     dm_exe = byond_bin / "dm.exe"
     if not dm_exe.is_file():
         raise FileNotFoundError(f"dm.exe not found at {dm_exe}")
     src_dme = GAME_ROOT / "tgstation.dme"
-    scratch_dme = GAME_ROOT / f"{SCRATCH_STEM}.dme"
-    scratch_dmb = GAME_ROOT / f"{SCRATCH_STEM}.dmb"
+    scratch_dme = GAME_ROOT / f"{stem}.dme"
+    scratch_dmb = GAME_ROOT / f"{stem}.dmb"
     if scratch_dmb.exists():
         scratch_dmb.unlink()
     shutil.copyfile(src_dme, scratch_dme)
+    if include:
+        with scratch_dme.open("ab") as source:
+            source.write(f'\n#include "{include}"\n'.encode("ascii"))
     compile_log = raw_dir / "compile.log"
     raw_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
-    print(f"[bench] compiling {scratch_dme.name} with -DCBT -DRUSTDREAM_BENCH via heavy.py ...", flush=True)
+    print(f"[bench] compiling {scratch_dme.name} with -DCBT -D{define} via heavy.py ...", flush=True)
     try:
         full_cmd = [
             sys.executable,
@@ -135,7 +139,7 @@ def compile_bench_dmb(byond_bin: Path, heavy_script: Path, owner: str, raw_dir: 
             "--",
             str(dm_exe),
             "-DCBT",
-            "-DRUSTDREAM_BENCH",
+            "-D" + define,
             str(scratch_dme),
         ]
         with compile_log.open("w", encoding="utf-8", errors="replace") as logf:
