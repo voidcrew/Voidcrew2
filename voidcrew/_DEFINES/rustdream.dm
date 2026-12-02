@@ -7,11 +7,14 @@
 #define RD_JOB_FAILED 3
 #define RD_JOB_CANCELLED 4
 
-/// Share of the whole tick available to worldgen, including work already done by the server.
+/// Combined build/unload service reserved inside the master controller's allowance, in milliseconds.
+#define RD_PLANET_GUARANTEE_MS 10
+/// After this many ticks waiting, give the continuation first claim on a fresh tick.
+#define RD_PLANET_SKIP_LIMIT 2
+/// Soft ceiling for spending spare time, as a percentage of the whole tick including other work.
 #define RD_PLANET_TICK_CEILING 75
 /// Leave room below a 100 ms tick for an indivisible step and the remaining server work.
 #define RD_PLANET_WALL_CEILING_MS 75
-#define RD_PLANET_MIN_SLICE_MS 1
 /// Contending plans offer their continuation to other ready work after this much service.
 #define RD_PLANET_QUANTUM_MS 6
 /// Shared progress on a busy tick with a backlog, capped at half a nominal tick.

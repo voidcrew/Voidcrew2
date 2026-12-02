@@ -51,6 +51,8 @@
 	if(rd_budget && !rd_budget.build_owner_valid())
 		throw EXCEPTION("Planet footprint released before reader slice")
 	while(Master.rd_map_reader || (rd_budget?.legacy_ruin_budget && Master.map_loading))
+		if(rd_budget && Master.rd_service_owner == rd_budget)
+			Master.rd_end_service()
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_budget_stop(rd_budget, "reader")
 #endif
