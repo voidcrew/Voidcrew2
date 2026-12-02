@@ -216,21 +216,19 @@
 	if(x1 <= x2 && y1 <= y2)
 		ruin_turfs |= block(x1, y1, site.z_value, x2, y2, site.z_value)
 
-/// A recycled slot may have an observer or ground with live registrations.
-/// Preserve its ordinary ChangeTurf and area-change callbacks on the row path.
-/datum/rd_planet_plan/proc/can_replace_substrate(datum/map_footprint/layer = site)
-	var/z_level = layer.z_value
-	var/w = layer.get_width()
-	var/h = layer.get_height()
-	var/list/touched = RD_CALL("rd_region_touched")(z_level, layer.low_x, layer.low_y, w, h, TRUE)
-	for(var/turf/tile as anything in touched)
-		if((tile.flags_1 & INITIALIZED_1) || tile._listen_lookup || tile._datum_components || tile.light || tile.lighting_object)
-			return FALSE
-		check_budget()
-	return !length(RD_CALL("rd_region_contents")(z_level, layer.low_x, layer.low_y, w, h))
-
 /datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas)
-	var/list/receipt = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
+	var/list/receipt
+	var/list/watches = substrate_watches?[layer]
+	rd_set_substrate_watches(watches, TRUE)
+	try
+		receipt = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
+	catch(var/exception/error)
+		rd_set_substrate_watches(watches, FALSE)
+		throw error
+	rd_set_substrate_watches(watches, FALSE)
+	LAZYREMOVE(substrate_watches, layer)
+	rd_restore_substrate_corners(substrate_corners?[layer])
+	LAZYREMOVE(substrate_corners, layer)
 	// Source references have no generation-checked cursor. Use the rolled state
 	// while the placement is current, before this depth can yield to ChangeTurf.
 #ifdef RUSTDREAM_BENCH

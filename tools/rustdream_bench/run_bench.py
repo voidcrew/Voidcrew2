@@ -401,7 +401,7 @@ def exec_single_run(spec_path: Path) -> int:
                 shutil.copy2(src_log, dest_raw_dir / f"game_{log_name}")
 
     if job_config["mode"] == "live_round":
-        for fixture, baseline in (("fresh", "idle_before_fresh"), ("neighbor", "idle_before_neighbor")):
+        for fixture, baseline in (("fresh", "idle_before_fresh"), ("neighbor", "idle_before_neighbor"), ("reload", "idle_before_reload")):
             landing = summary_data.get(fixture) or {}
             idle = summary_data.get(baseline) or {}
             stages = extract_stage_map(landing.get("stages", []))
@@ -411,8 +411,14 @@ def exec_single_run(spec_path: Path) -> int:
                 f"ruins={stages.get('ruins', {}).get('dur_ms')}ms", flush=True,
             )
         errors = list(summary_data.get("errors", []))
-        if not summary_data.get("neighbor") and not errors:
-            errors.append("Missing occupied-slot landing")
+        release_marker = summary_data.get("slot_release_marker")
+        if release_marker:
+            worldgen = dest_raw_dir / "game_worldgen.log"
+            receipts = worldgen.read_text(encoding="utf-8", errors="replace").count(release_marker) if worldgen.is_file() else 0
+            if receipts != 1:
+                errors.append(f"Expected one native slot-only release receipt, found {receipts}")
+        if not summary_data.get("reload") and not errors:
+            errors.append("Missing occupied-slot reload")
         if errors:
             abort_reason = abort_reason or ", ".join(errors)
 
