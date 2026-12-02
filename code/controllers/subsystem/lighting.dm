@@ -6,10 +6,12 @@ SUBSYSTEM_DEF(lighting)
 	)
 	wait = 2
 	flags = SS_TICKER
-	var/static/list/sources_queue /* VOIDCREW EDIT: allocated on the DM lighting path */ // List of lighting sources queued for update.
-	var/static/list/corners_queue /* VOIDCREW EDIT: allocated on the DM lighting path */ // List of lighting corners queued for update.
-	var/static/list/objects_queue /* VOIDCREW EDIT: allocated on the DM lighting path */ // List of lighting objects queued for update.
-	var/static/list/current_sources /* VOIDCREW EDIT: allocated on the DM lighting path */
+	// VOIDCREW EDIT START: only the DM backend allocates these queues.
+	var/static/list/sources_queue
+	var/static/list/corners_queue
+	var/static/list/objects_queue
+	var/static/list/current_sources
+	// VOIDCREW EDIT END
 #ifdef VISUALIZE_LIGHT_UPDATES
 	var/allow_duped_values = FALSE
 	var/allow_duped_corners = FALSE
@@ -57,9 +59,11 @@ SUBSYSTEM_DEF(lighting)
 		CHECK_TICK
 
 /datum/controller/subsystem/lighting/fire(resumed, init_tick_checks)
-	if(rd_native) // VOIDCREW EDIT: one bounded reader of the native lighting cursor.
+	// VOIDCREW EDIT START: one bounded reader of the native lighting cursor.
+	if(rd_native)
 		rd_render()
 		return
+	// VOIDCREW EDIT END
 	MC_SPLIT_TICK_INIT(3)
 	if(!init_tick_checks)
 		MC_SPLIT_TICK

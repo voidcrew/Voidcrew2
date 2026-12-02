@@ -3,6 +3,8 @@
 	GLOB.light_debug_enabled = TRUE
 	var/list/sum = list()
 	var/total = 0
+	if(SSlighting.rd_native) // VOIDCREW EDIT: discover native emitters for the lighting editor.
+		total += rd_debug_lights(sum) // VOIDCREW EDIT
 	for(var/datum/light_source/source)
 		if(!source.source_atom)
 			continue
@@ -68,7 +70,7 @@ GLOBAL_LIST_EMPTY(light_debugged_atoms)
 /atom/proc/undebug_lights()
 	// I don't really want to undebug a light if it's off rn
 	// Loses control if we turn it back on again
-	if(isturf(src) || !HAS_TRAIT(src, TRAIT_LIGHTING_DEBUGGED) || !light)
+	if(isturf(src) || !HAS_TRAIT(src, TRAIT_LIGHTING_DEBUGGED) || !(light || rd_light_registered)) // VOIDCREW EDIT: native emitter
 		return
 	REMOVE_TRAIT(src, TRAIT_LIGHTING_DEBUGGED, LIGHT_DEBUG_TRAIT)
 	GLOB.light_debugged_atoms -= WEAKREF(src)
@@ -286,6 +288,11 @@ GLOBAL_LIST_EMPTY(light_debugged_atoms)
 /// Hides all the lights around a source temporarially, for the sake of figuring out how bad a light bleeds
 /// (Except for turf lights, because they're a part of the "scene" and rarely modified)
 /proc/isolate_light(atom/source, delay = 7 SECONDS)
+	// VOIDCREW EDIT START: lighting v1 only publishes the combined corner colors.
+	if(SSlighting.rd_native)
+		to_chat(usr, span_notice("Isolating a light needs source overlap data. Use the DM lighting backend for this editor action."))
+		return
+	// VOIDCREW EDIT END
 	var/list/datum/lighting_corner/interesting_corners = source.light?.effect_str
 
 	var/list/atom/sources = list()

@@ -89,6 +89,9 @@ GLOBAL_LIST_EMPTY(stealth_test_dark_turfs)
 	if(!tile.lighting_object)
 		var/area/tile_area = tile.loc
 		return (tile_area.base_lighting_alpha / 255) < STEALTH_DARK_LUMCOUNT
+	if(SSlighting.rd_native)
+		// Shift the raw average by the beam before clamping, so overbright rooms remain bright.
+		return tile.rd_lumcount(0, 1, -stealth_torch_share(tile)) < STEALTH_DARK_LUMCOUNT
 	var/room = 0
 	for(var/datum/lighting_corner/corner as anything in list(tile.lighting_corner_NE, tile.lighting_corner_SE, tile.lighting_corner_SW, tile.lighting_corner_NW))
 		if(corner)

@@ -837,7 +837,9 @@
 							var/strength = place.base_lighting_alpha / 255 / 255
 							day = list(tint[1] * strength, tint[2] * strength, tint[3] * strength)
 						daylight[place] = day
-					if(ground.lighting_object)
+					if(SSlighting.rd_native && ground.rd_light_receiver())
+						corners = ground.rd_daylit_corners(day)
+					else if(ground.lighting_object)
 						// its own corners, with the daylight on top where there is any
 						corners = list()
 						for(var/datum/lighting_corner/corner as anything in list(ground.lighting_corner_SW, ground.lighting_corner_SE, ground.lighting_corner_NW, ground.lighting_corner_NE))

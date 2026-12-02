@@ -16,8 +16,10 @@
 	if(SEND_SIGNAL(src, COMSIG_ATOM_SET_LIGHT, l_range, l_power, l_color, l_on) & COMPONENT_BLOCK_LIGHT_UPDATE)
 		return
 
-	var/was_setting_light = rd_setting_light // VOIDCREW EDIT: publish one final native registration after signals.
+	// VOIDCREW EDIT START: publish one final native registration after signals.
+	var/was_setting_light = rd_setting_light
 	rd_setting_light = TRUE
+	// VOIDCREW EDIT END
 	if(!isnull(l_power))
 		set_light_power(l_power)
 
@@ -50,11 +52,13 @@
 	if(light_system != COMPLEX_LIGHT)
 		CRASH("update_light() for [src] with following light_system value: [light_system]")
 
-	if(!SSlighting.rd_configured) // VOIDCREW EDIT: select the backend after reading config.
+	// VOIDCREW EDIT START: select the backend after reading config.
+	if(!SSlighting.rd_configured)
 		LAZYSET(SSlighting.rd_early_emitters, src, TRUE)
 		return (light_on && light_range && light_power) ? (ismovable(loc) ? loc : src) : null
-	if(SSlighting.rd_native) // VOIDCREW EDIT: rustdream/lighting.dm
+	if(SSlighting.rd_native)
 		return rd_set_light()
+	// VOIDCREW EDIT END
 	if (!light_power || !light_range || !light_on) // We won't emit light anyways, destroy the light source.
 		QDEL_NULL(light)
 	else

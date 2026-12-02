@@ -856,7 +856,7 @@
 	if (!moving_diagonally && client_mobs_in_contents)
 		update_parallax_contents()
 
-	// VOIDCREW EDIT: resample game-defined visual offsets on the moving owner or its holder.
+	// VOIDCREW EDIT START: resample game-defined visual offsets on the moving owner or its holder.
 	if(rd_light_registered || rd_carried_lights)
 		rd_light_offset_changed()
 	// END VOIDCREW EDIT

@@ -42,10 +42,23 @@
 	var/atom/top = ismovable(loc) ? loc : src
 	var/list/offset = calculate_light_offset(top)
 	RD_CALL("rd_light_set")(src, light_range, light_power, light_color, light_height, light_dir, light_angle, offset[1], offset[2])
+	var/was_registered = rd_light_registered
 	rd_light_registered = TRUE
+	if(!was_registered && GLOB.light_debug_enabled && ismovable(src))
+		debug_lights()
+	rd_light_changed_at = world.time
 	return top
 
+/turf/rd_set_light()
+	. = ..()
+	var/area/ground = loc
+	if(!QDELETED(src) && SSlighting.initialized && !space_lit && ground?.ambient_lighting && !ground.static_lighting && ground.base_lighting_alpha)
+		if(!!lighting_object == skips_lighting_object())
+			rd_refresh_receiver()
+
 /atom/proc/rd_remove_light()
+	if(rd_light_registered)
+		rd_light_changed_at = world.time
 	RD_CALL("rd_light_remove")(src)
 	rd_light_registered = FALSE
 
@@ -70,6 +83,12 @@
 	if(rd_light_holder)
 		LAZYREMOVE(rd_light_holder.rd_carried_lights, src)
 		rd_light_holder = null
+
+/// Changes requested this tick are published at the next engine boundary.
+/atom/proc/rd_light_waiting()
+	return SSlighting.rd_native ? (rd_light_changed_at == world.time) : light?.needs_update
+
+/atom/var/tmp/rd_light_changed_at = -1
 
 /atom/proc/rd_light_offset_changed()
 	if(rd_light_registered)
@@ -101,6 +120,30 @@
 	var/area/ground = loc
 	return !space_lit && (ground.static_lighting || (ground.ambient_lighting && !skips_lighting_object()))
 
+/// Skip-ChangeTurf and river swaps run no Destroy and retarget turf references in place.
+/proc/rd_raw_lighting_swap(turf/old, path, release_legacy = TRUE)
+	if(!SSlighting.initialized)
+		return new path(old)
+	if(!SSlighting.rd_native)
+		if(release_legacy)
+			old.release_light_for_raw_swap()
+		return new path(old)
+	var/previous_lumcount = old.dynamic_lumcount
+	var/old_flags = old.turf_flags & (RESERVATION_TURF | UNUSED_RESERVATION_TURF)
+	if(isspaceturf(old) && old.light_on)
+		GLOB.starlight -= old
+	old.release_light_for_raw_swap()
+	var/turf/tile = new path(old)
+	tile.dynamic_lumcount = previous_lumcount
+	tile.turf_flags |= old_flags
+	tile.rd_adopt_turf_light()
+	if(isspaceturf(tile))
+		var/turf/open/space/sky = tile
+		sky.update_starlight()
+	else
+		tile.update_ambient_bleed()
+	return tile
+
 /// Rebind a holder that followed the coordinate, including nested mineral replacements.
 /turf/proc/rd_adopt_turf_light(datum/lighting_object/previous)
 	if(previous && !QDELETED(previous))
@@ -122,20 +165,64 @@
 	tile.rd_light_links(force = TRUE)
 
 /turf/proc/rd_light_links(force = FALSE)
-	if(!SSlighting?.rd_native || (!force && !(turf_flags & RESERVATION_TURF) && !istransparentturf(src)))
+	if(!SSlighting?.rd_native || (!force && !rd_explicit_light_links && !(turf_flags & RESERVATION_TURF) && !istransparentturf(src)))
 		return
 	if(z > length(SSmapping.multiz_levels) || !SSmapping.multiz_levels[z])
 		return
+	rd_explicit_light_links = TRUE
 	RD_CALL("rd_light_links")(src, !!istransparentturf(src), GET_TURF_BELOW(src), GET_TURF_ABOVE(src))
+
+/turf/var/tmp/rd_explicit_light_links = FALSE
+
+/datum/controller/subsystem/mapping/var/list/rd_light_levels
 
 /datum/controller/subsystem/mapping/proc/rd_light_stack(z)
 	if(!SSlighting?.rd_native || z > world.maxz || z > length(z_level_to_lowest_plane_offset) || z > length(multiz_levels))
 		return
 	var/list/links = multiz_levels[z]
-	if(links)
-		RD_CALL("rd_light_stack")(z, !!GET_LOWEST_STACK_OFFSET(z), (links[Z_LEVEL_DOWN] && z > 1) ? z - 1 : 0, (links[Z_LEVEL_UP] && z < world.maxz) ? z + 1 : 0)
+	if(!links)
+		return
+	var/below = (links[Z_LEVEL_DOWN] && z > 1) ? z - 1 : 0
+	var/above = (links[Z_LEVEL_UP] && z < world.maxz) ? z + 1 : 0
+	var/enabled = !!GET_LOWEST_STACK_OFFSET(z)
+	RD_CALL("rd_light_stack")(z, enabled, below, above)
+	var/key = "[z]"
+	var/topology = "[enabled]|[below]|[above]"
+	var/previous = rd_light_levels?[key]
+	LAZYSET(rd_light_levels, key, topology)
+	if(previous && previous != topology && SSlighting.initialized)
+		addtimer(CALLBACK(src, PROC_REF(rd_refresh_level_links), z), 0, TIMER_UNIQUE)
 
-/turf/proc/rd_light_neighbors()
+/// Overrides include both destinations, so they also follow changes to ordinary neighbors.
+/datum/controller/subsystem/mapping/proc/rd_refresh_level_links(z)
+	for(var/y in 1 to world.maxy)
+		for(var/x in 1 to world.maxx)
+			var/turf/tile = locate(x, y, z)
+			tile.rd_light_links()
+			CHECK_TICK
+
+/turf/open/space/proc/rd_starlight_target_near()
+	for(var/turf/tile as anything in RANGE_TURFS(1, src))
+		if(!isspaceturf(tile) && !istype(tile, /turf/cordon) && tile.rd_light_receiver())
+			return TRUE
+	return FALSE
+
+/turf/proc/rd_light_neighbors(added = FALSE)
+	if(added)
+		var/area/ground = loc
+		if(isspaceturf(src) || istype(src, /turf/cordon))
+			return
+		// Membership is already known. Wake each neighbor directly instead of
+		// asking every ambient neighbor to scan the same nine tiles again.
+		for(var/turf/neighbor as anything in RANGE_TURFS(1, src))
+			if(isspaceturf(neighbor))
+				var/turf/open/space/sky = neighbor
+				sky.enable_starlight(TRUE)
+			else if(!ground.ambient_lighting || ground.static_lighting || !ground.base_lighting_alpha)
+				var/area/edge = neighbor.loc
+				if(edge.ambient_lighting && !edge.static_lighting && edge.base_lighting_alpha)
+					neighbor.enable_ambient_bleed(edge)
+		return
 	for(var/turf/open/space/neighbor in RANGE_TURFS(1, src))
 		neighbor.update_starlight()
 	reconsider_ambient_bleed_neighbors()
@@ -160,7 +247,15 @@
 	var/area/ground = tile.loc
 	tile.luminosity = !!ground.area_has_base_lighting
 	if(!planned_interior)
-		tile.rd_light_neighbors()
+		tile.rd_light_neighbors(added = TRUE)
+
+/// Nondestructive reader for the landing camera's ground image.
+/turf/proc/rd_daylit_corners(list/day)
+	var/list/row = rd_light_colors()
+	var/list/result = list()
+	for(var/i in 2 to 11 step 3)
+		result += list(list(row[i] + (day ? day[1] : 0), row[i+1] + (day ? day[2] : 0), row[i+2] + (day ? day[3] : 0)))
+	return result
 
 /// Accept either drain rows (lit at 2) or nondestructive color reads (lit at 1).
 /datum/lighting_object/proc/rd_apply(list/row, i)
@@ -202,13 +297,82 @@
 					qdel(tile.lighting_object, force = TRUE)
 				tile.luminosity = 1
 			else
-				tile.lighting_object?.rd_apply(row, 2)
+				if(!tile.lighting_object)
+					new /datum/lighting_object(tile, planned_interior = TRUE)
+				tile.lighting_object.rd_apply(row, 2)
 		if(length(rows) < 16 || TICK_CHECK)
 			break
+
+/// Discover movable emitters only when an admin opens the lighting editor.
+/proc/rd_debug_lights(list/counts)
+	. = 0
+	for(var/atom/movable/lamp)
+		CHECK_TICK
+		if(!lamp.rd_light_registered || QDELETED(lamp))
+			continue
+		lamp.debug_lights()
+		counts[lamp.type] += 1
+		.++
 
 /area/proc/rd_queue_area_light_refresh()
 	if(SSlighting?.rd_native && SSlighting.initialized)
 		addtimer(CALLBACK(src, PROC_REF(rd_refresh_area_light)), 0, TIMER_UNIQUE)
+
+/// The v1 bridge publishes aggregate colors. Guard AI also needs the contribution of
+/// its own torch. Cache the DM view for this tick and evaluate only the queried corners.
+/obj/effect/abstract/stealth_torch
+	var/tmp/list/rd_visible_tiles
+	var/tmp/rd_view_tick = -1
+
+/obj/effect/abstract/stealth_torch/rd_set_light()
+	rd_view_tick = -1
+	return ..()
+
+/obj/effect/abstract/stealth_torch/proc/rd_torch_share(turf/tile)
+	var/turf/origin = loc
+	if(!rd_light_registered || !isturf(origin))
+		return 0
+	var/reach = CEILING(light_range + max(CEILING(abs(beam_x), 1), CEILING(abs(beam_y), 1)), 1)
+	if(tile.z == origin.z && get_dist(origin, tile) > reach + 1)
+		return 0
+	if(rd_view_tick != world.time)
+		rd_view_tick = world.time
+		rd_visible_tiles = list()
+		var/old_lum = origin.luminosity
+		origin.luminosity = reach
+		var/list/visible = view(reach, origin)
+		origin.luminosity = old_lum
+		for(var/turf/seen in visible)
+			if(IS_OPAQUE_TURF(seen))
+				continue
+			rd_visible_tiles[seen] = TRUE
+			if(!GET_LOWEST_STACK_OFFSET(origin.z))
+				continue
+			// A shifted reservation can cycle. Stop at a repeated turf.
+			var/list/chain = list(seen)
+			var/turf/step = seen
+			while(istransparentturf(step))
+				step = GET_TURF_BELOW(step)
+				if(!step || IS_OPAQUE_TURF(step) || (step in chain))
+					break
+				chain += step
+				rd_visible_tiles[step] = TRUE
+			step = seen
+			while(TRUE)
+				step = GET_TURF_ABOVE(step)
+				if(!step || !istransparentturf(step) || IS_OPAQUE_TURF(step) || (step in chain))
+					break
+				chain += step
+				rd_visible_tiles[step] = TRUE
+
+	var/sum = 0
+	for(var/dx in list(-1, 1))
+		for(var/dy in list(-1, 1))
+			if(!rd_visible_tiles[tile] && !rd_visible_tiles[locate(tile.x + dx, tile.y, tile.z)] && !rd_visible_tiles[locate(tile.x, tile.y + dy, tile.z)] && !rd_visible_tiles[locate(tile.x + dx, tile.y + dy, tile.z)])
+				continue
+			sum += lighting_falloff_at_coord(tile.x + dx * 0.5 - origin.x + beam_x, tile.y + dy * 0.5 - origin.y + beam_y, tile.z - origin.z, light_range, light_dir, light_angle, light_height)
+	var/list/rgb = rgb2num(light_color || COLOR_WHITE)
+	return sum * light_power * (rgb[1] + rgb[2] + rgb[3]) / (255 * 12)
 
 /// Reconcile the live occupants after a base color, alpha or static policy edit.
 /area/proc/rd_refresh_area_light()
@@ -218,4 +382,6 @@
 				tile.rd_refresh_receiver()
 				if(ambient_lighting || tile.light_range == AMBIENT_BLEED_RANGE)
 					tile.update_ambient_bleed()
+				if(tile.lighting_object)
+					tile.reconsider_ambient_bleed_neighbors()
 			CHECK_TICK

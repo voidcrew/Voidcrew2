@@ -187,6 +187,8 @@ GLOBAL_LIST_EMPTY(stealth_test_beam_turfs)
 #endif
 	if(!light_lit || QDELETED(torch) || !isturf(tile))
 		return FALSE
+	if(SSlighting.rd_native)
+		return torch.rd_torch_share(tile) >= STEALTH_COVER_BEAM_LUM
 	var/datum/light_source/source = torch.light
 	var/list/strengths = source?.effect_str
 	if(!length(strengths))

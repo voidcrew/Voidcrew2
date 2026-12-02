@@ -916,8 +916,10 @@ ADMIN_VERB(load_away_mission, R_FUN, "Load Away Mission", "Load a specific away 
 
 	var/old_max = max_plane_offset
 	max_plane_offset = max(max_plane_offset, plane_offset)
-	for(var/z_level in z_stack) // VOIDCREW EDIT: also update the lower members of a growing stack.
+	// VOIDCREW EDIT START: also update the lower members of a growing stack.
+	for(var/z_level in z_stack)
 		rd_light_stack(z_level)
+	// VOIDCREW EDIT END
 	if(max_plane_offset == old_max)
 		return
 

@@ -449,8 +449,7 @@ GLOBAL_LIST_INIT(outpost_prison_furniture_types, zebra_typecacheof(list(
 	for(var/obj/machinery/light/fixture as anything in wing_lights)
 		if(QDELETED(fixture))
 			continue
-		var/datum/light_source/source = fixture.light
-		if(source?.needs_update)
+		if(fixture.rd_light_waiting())
 			return TRUE
 	return FALSE
 

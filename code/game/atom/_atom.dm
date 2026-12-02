@@ -174,8 +174,10 @@
 	LAZYNULL(managed_overlays)
 	if(ai_controller)
 		QDEL_NULL(ai_controller)
-	if(rd_light_registered) // VOIDCREW EDIT: remove at soft deletion.
+	// VOIDCREW EDIT START: remove at soft deletion.
+	if(rd_light_registered)
 		rd_remove_light()
+	// VOIDCREW EDIT END
 	if(light)
 		QDEL_NULL(light)
 	if (length(light_sources))

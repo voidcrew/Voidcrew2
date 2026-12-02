@@ -323,10 +323,12 @@
 		return FALSE
 
 	generate_cordon()
-	if(SSlighting?.rd_native) // VOIDCREW EDIT: all depths are now published, including shifted XY links.
+	// VOIDCREW EDIT START: all depths are now published, including shifted XY links.
+	if(SSlighting?.rd_native)
 		for(var/turf/tile as anything in reserved_turfs)
 			tile.rd_light_links()
 			CHECK_TICK
+	// VOIDCREW EDIT END
 	return TRUE
 
 /// Calculates the effective bounds information for the given turf. Returns a list of the information, or null if not applicable.

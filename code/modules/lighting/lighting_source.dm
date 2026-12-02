@@ -269,6 +269,11 @@ GLOBAL_LIST_EMPTY(lighting_sheets)
 /// Takes x y and z offsets from the source as input, alongside our source's range
 /// Returns a value between 0 and 1, 0 being dark on that tile, 1 being fully lit
 /datum/light_source/proc/falloff_at_coord(x, y, z, range, center_dir, angle, height)
+	// VOIDCREW EDIT START: shared with single-source gameplay reads.
+	return lighting_falloff_at_coord(x, y, z, range, center_dir, angle, height)
+
+/proc/lighting_falloff_at_coord(x, y, z, range, center_dir, angle, height)
+	// VOIDCREW EDIT END
 	var/range_divisor = max(1, range)
 
 	// You may notice we use squares here even though there are three components

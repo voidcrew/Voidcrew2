@@ -22,11 +22,12 @@
 	return TRUE
 
 /area/vv_edit_var(var_name, var_value)
-	// VOIDCREW EDIT: apply VV's new policy before evaluating individual receivers.
+	// VOIDCREW EDIT START: apply VV's new policy before evaluating individual receivers.
 	if(SSlighting?.rd_native && (var_name == NAMEOF(src, static_lighting) || var_name == NAMEOF(src, ambient_lighting)))
 		. = ..()
 		rd_queue_area_light_refresh()
 		return
+	// VOIDCREW EDIT END
 	switch(var_name)
 		if(NAMEOF(src, base_lighting_color))
 			set_base_lighting(new_base_lighting_color = var_value)
@@ -131,5 +132,7 @@
 	SET_PLANE_W_SCALAR(new_star_effect, LIGHTING_PLANE, 0)
 	add_overlay(new_star_effect)
 	lighting_effects[1] = new_star_effect
-	if(ambient_lighting) // VOIDCREW EDIT: refresh the nebula-tinted boundary emitters.
+	// VOIDCREW EDIT START: refresh the nebula-tinted boundary emitters.
+	if(ambient_lighting)
 		rd_queue_area_light_refresh()
+	// VOIDCREW EDIT END

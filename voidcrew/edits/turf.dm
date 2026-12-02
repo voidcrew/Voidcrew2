@@ -266,13 +266,7 @@
 		// free to trust that, though - river.dm passes this flag over live ground - and the
 		// raw swap on the next line would drop a live light source into an uncollectable
 		// cycle. See /turf/proc/release_light_for_raw_swap().
-		if(SSlighting.initialized)
-			release_light_for_raw_swap()
-		var/previous_lumcount = dynamic_lumcount
-		var/turf/replacement = new path(src)
-		if(SSlighting.initialized && SSlighting.rd_native)
-			replacement.dynamic_lumcount = previous_lumcount
-			replacement.rd_adopt_turf_light()
+		var/turf/replacement = rd_raw_lighting_swap(src, path)
 		if(yard_flag)
 			replacement.turf_flags |= yard_flag
 		return replacement
