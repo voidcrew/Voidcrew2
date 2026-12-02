@@ -3,10 +3,10 @@
 /datum/controller/subsystem/rustdream_bench/proc/run_live_landings()
 	var/list/errors = list()
 	var/list/report = list("mode" = mode, "planet" = planets[1], "zone_band" = zone_band, "worker_seed" = base_seed, "log_directory" = GLOB.log_directory, "errors" = errors)
-	try
-		measure_live_landings(report, errors)
-	catch(var/exception/error)
-		errors += "[error] ([error.file]:[error.line])"
+	// Keep ordinary round runtime handling for nested ship and planet initializers.
+	measure_live_landings(report, errors)
+	if(!report["neighbor"])
+		errors += "The scenario ended before the occupied-slot landing was recorded"
 	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
 	rustg_file_write("done", "[out_dir]/done.txt")
 	sleep(2)

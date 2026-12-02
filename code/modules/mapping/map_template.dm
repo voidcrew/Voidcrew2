@@ -66,6 +66,7 @@
 	for(var/obj/machinery/atmospherics/machine as anything in atmos_machines)
 		if(!QDELETED(machine))
 			machine.rd_template_atmos_pending--
+		CHECK_TICK
 	if(failure)
 		throw failure
 
@@ -80,7 +81,7 @@
 		bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ],
 		bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ]
 	)
-	// VOIDCREW EDIT ADDITION START: a committed rectangle has a native direct-contents index.
+	// VOIDCREW EDIT ADDITION START: the native direct-contents index covers row-installed ground too.
 	var/list/rd_init_atoms
 	var/list/turfs_to_scan = turfs
 	if(rd_budget?.job && rd_has("level", 2) && SSatoms.initialized && bounds[MAP_MINZ] == bounds[MAP_MAXZ])
