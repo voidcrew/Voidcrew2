@@ -382,6 +382,37 @@ GLOBAL_VAR(rd_parent_mineral)
 		errors += "[target.type]: [error || "v2 build failed"]"
 	pending--
 
+/// Reproduce the six active pumps that ran before their pipelines existed during
+/// a live gas-station stamp. Use the same queued loader as the build.
+/datum/unit_test/rd_planet_pair/proc/check_gas_station(obj/structure/overmap/planet/owner)
+	var/datum/map_template/ruin/lavaland/lizgas/station
+	for(var/key in SSmapping.ruins_templates)
+		var/datum/map_template/ruin/ruin = SSmapping.ruins_templates[key]
+		if(istype(ruin, /datum/map_template/ruin/lavaland/lizgas))
+			station = ruin
+			break
+	if(!station || !SSovermap.worldgen_claim(owner, "planet gas-station test"))
+		return FALSE
+	var/datum/map_footprint/fp = owner.footprint
+	var/turf/center = locate(fp.low_x + 30, fp.low_y + 30, fp.z_value)
+	owner.rd_build = new
+	owner.rd_build.site = fp
+	owner.rd_build.deadline = world.time + 10 SECONDS
+	planet_ruin_area_instancing_begin(fp.z_value)
+	var/placed = station.load(center, centered = TRUE)
+	planet_ruin_area_instancing_end(fp.z_value)
+	QDEL_NULL(owner.rd_build)
+	SSovermap.worldgen_release(owner)
+	if(!placed)
+		return FALSE
+	var/connected = 0
+	for(var/turf/tile as anything in station.get_affected_turfs(center, TRUE))
+		for(var/obj/machinery/atmospherics/components/binary/pump/on/pink/pump in tile)
+			if(pump.rd_template_atmos_pending || !pump.parents[2]?.air)
+				return FALSE
+			connected++
+	return connected >= 1
+
 /datum/unit_test/rd_planet_pair/Run()
 	if(!rd_has("planet", 2))
 		return
@@ -433,6 +464,7 @@ GLOBAL_VAR(rd_parent_mineral)
 					ore++
 		TEST_ASSERT(ore && rivers, "Missing ore or river on [owner.type].")
 		TEST_NOTICE(src, "[owner.type]: [ore] ore walls, [rivers] river tiles, [length(tracker.surface_spawn_turfs)] mob candidates.")
+	TEST_ASSERT(check_gas_station(a), "The live gas-station stamp left its pump offline or without an output pipeline.")
 	var/turf/other_dock = b.reserve_dock.loc
 	var/area/other_area = other_dock.loc
 	TEST_ASSERT(a.unload_level(), "First teardown failed.")
