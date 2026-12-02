@@ -48,10 +48,12 @@
 	// Floor and wall refs follow their coordinate across a raw replacement.
 	// Match the legacy teardown's register cleanup, including older map state.
 	var/list/stale_station_turfs = list()
+	var/checked = 0
 	for(var/turf/registered as anything in GLOB.station_turfs.Copy())
 		if(registered && registered.z == z_value && (whole_level || site.contains_turf(registered)))
 			stale_station_turfs += registered
-		budget.check_budget()
+		if(!(++checked % 64))
+			budget.check_budget()
 	if(length(stale_station_turfs))
 		GLOB.station_turfs -= stale_station_turfs
 	for(var/area/region as anything in vacated)
@@ -63,6 +65,10 @@
 		cordon_strips = null
 	else
 		for(var/turf/border as anything in map_boundary_ring(site.low_x, site.low_y, site.high_x, site.high_y, z_value))
+			// A standing cordon is airless. The bridge already unlinks the old
+			// endpoint on both sides of the rectangle. Leave intact walls alone.
+			if(istype(border, /turf/cordon))
+				continue
 			border.air_update_turf(TRUE, TRUE)
 			budget.check_budget()
 	return TRUE
@@ -73,12 +79,13 @@
 	var/w = rect[3] - x1 + 1
 	var/h = rect[4] - y1 + 1
 	// A keyed body may be in a locker and absent from the direct-contents snapshot.
-	for(var/mob/living/body as anything in GLOB.mob_living_list.Copy())
+	for(var/mob/living/body in GLOB.mob_living_list.Copy())
 		var/turf/where = body.key ? get_turf(body) : null
 		if(where?.z == z_value && ISINRANGE(where.x, x1, rect[3]) && ISINRANGE(where.y, y1, rect[4]))
 			body.ghostize(can_reenter_corpse = FALSE)
 			body.key = null
 	var/list/observers = list()
+	var/turf/holding_turf
 	var/list/shafts = list()
 	var/list/receipt
 	try
@@ -96,7 +103,26 @@
 				if(istype(member, /obj/machinery/duct))
 					var/obj/machinery/duct/duct = member
 					duct.drop_on_wrench = null
-				qdel(member)
+				try
+					qdel(member)
+				catch(var/exception/error)
+					// A failed map stamp can leave an uninitialized machine on the
+					// floor. Its Destroy may throw after qdel marks it in progress,
+					// before nullspacing or queueing it. A second qdel cannot finish it.
+					if(!member)
+						continue
+					if(member.gc_destroyed != GC_CURRENTLY_BEING_QDELETED || (member.loc && member.loc != tile))
+						throw error
+					log_mapping("Interrupted Destroy of [member.type] on ([tile.x],[tile.y],[tile.z]): [error.desc]")
+					// Let the next snapshot process any remaining contents normally,
+					// including dead mobs. Leave deletion refusals to the normal fallback.
+					for(var/atom/movable/child as anything in member.contents.Copy())
+						child.forceMove(tile)
+						if(child?.loc == member)
+							throw error
+					SSgarbage.Queue(member, GC_QUEUE_HARDDELETE)
+					if(member.loc)
+						member.moveToNullspace()
 			members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
 			var/live = FALSE
 			for(var/atom/movable/member as anything in members)
@@ -110,15 +136,23 @@
 		// Sparse fields own DM-side registrations. The engine retires pure
 		// columns and image-to-image air lists when it replaces the rectangle.
 		var/list/touched = RD_CALL("rd_region_touched")(z_value, x1, y1, w, h, TRUE)
+		var/checked = 0
 		for(var/turf/tile as anything in touched)
-			budget.check_budget()
+			// Most sparse tiles only have ordinary terrain fields. Amortize
+			// the clock read but check before the unbounded component callbacks.
+			if(!(++checked % 16) || tile._datum_components)
+				budget.check_budget()
 			if(isopenspaceturf(tile))
 				var/turf/below = GET_TURF_BELOW(tile)
 				if(below)
 					shafts[tile] = below
 				tile.UnregisterSignal(tile, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
-			tile.scrub_lighting_for_teardown()
-			tile.scrub_datum_state_for_raw_swap()
+			if(tile.lighting_corner_NE || tile.lighting_corner_SE || tile.lighting_corner_SW || tile.lighting_corner_NW || tile.light)
+				tile.scrub_lighting_for_teardown()
+			else if(tile.lighting_object)
+				qdel(tile.lighting_object, force = TRUE)
+			if(tile._datum_components || tile._listen_lookup || HAS_TRAIT(tile, TURF_Z_TRANSPARENT_TRAIT))
+				tile.scrub_datum_state_for_raw_swap()
 			var/turf/open/open = tile
 			if(isopenturf(open) && (open.excited || open.excited_group))
 				SSair.remove_from_active(open)
@@ -133,25 +167,47 @@
 			if(!istype(member, /mob/dead))
 				return FALSE
 		for(var/mob/dead/ghost as anything in members)
+			// Movement callbacks (including client z registration) need a real
+			// destination. Park on the same level when the rectangle permits.
+			if(!holding_turf)
+				holding_turf = rd_release_holding_turf(rect)
+				if(!holding_turf)
+					return FALSE
 			observers[ghost] = ghost.loc
-			ghost.moveToNullspace()
+			ghost.forceMove(holding_turf)
 		rd_scrub_release_air(rect)
 		receipt = RD_CALL("rd_level_release")(z_value, x1, y1, w, h, /turf/open/space/basic, reset_area)
 		if(receipt)
 			rd_unlink_released_shafts(shafts)
 	catch(var/exception/error)
-		log_mapping("Native planet release on z[z_value] at ([x1],[y1]) declined: [error]")
+		log_mapping("Native planet release on z[z_value] at ([x1],[y1]) declined: [error] ([error.file]:[error.line]) [error.desc]")
 	for(var/mob/dead/ghost as anything in observers)
-		if(!QDELETED(ghost) && !ghost.loc)
+		if(!QDELETED(ghost) && ghost.loc == holding_turf)
 			ghost.forceMove(observers[ghost])
 	if(!receipt)
 		return FALSE
 	vacated |= receipt["previous_areas"]
 	vacated |= reset_area
 #ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.mode == "shared_unload")
+		SSrustdream_bench.shared_native_tiles += receipt["tiles"]
 	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_RELEASE z=[z_value] x=[x1] y=[y1] tiles=[receipt["tiles"]] ms=[receipt["ms"]] freed_bytes=[receipt["freed_bytes"]]")
 #endif
 	return TRUE
+
+/// Pick a real coordinate outside the atomic replacement. Full-plane resets
+/// can use the overmap. If the world is just one plane, use the ordinary sweep.
+/datum/space_level/proc/rd_release_holding_turf(list/rect)
+	if(rect[1] > 1)
+		return locate(rect[1] - 1, rect[2], z_value)
+	if(rect[2] > 1)
+		return locate(rect[1], rect[2] - 1, z_value)
+	if(rect[3] < world.maxx)
+		return locate(rect[3] + 1, rect[2], z_value)
+	if(rect[4] < world.maxy)
+		return locate(rect[1], rect[4] + 1, z_value)
+	if(world.maxz > 1)
+		return locate(1, 1, z_value == 1 ? 2 : 1)
 
 /// SSair may reactivate a pressurized ruin while the touched-turf pass yields. Remove
 /// every remaining queued reference after the final yield, immediately before release.

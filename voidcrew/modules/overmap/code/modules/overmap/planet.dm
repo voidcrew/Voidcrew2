@@ -1053,7 +1053,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
  * "green ungenerated turf" tiles ringing the ruin.
  */
 /obj/structure/overmap/planet/proc/generate_ruin_terrain(datum/space_level/level)
-	var/list/block_turfs = rd_build?.committed_areas ? rd_build.ruin_turfs : (footprint?.get_block() || level?.get_block())
+	var/list/block_turfs = rd_build?.ruin_turfs || (footprint?.get_block() || level?.get_block())
 	if(!block_turfs)
 		return
 	/// area instance -> the turfs of it that lie inside OUR footprint
@@ -1206,7 +1206,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	// yards in OUR daylight colour - and whichever planet built first would win, since the
 	// light_range test below skips anything already lit. Same scoping generate_ruin_terrain()
 	// uses directly above, and for the same reason.
-	var/list/block_turfs = rd_build?.committed_areas ? rd_build.ruin_turfs : (footprint?.get_block() || level?.get_block())
+	var/list/block_turfs = rd_build?.ruin_turfs || (footprint?.get_block() || level?.get_block())
 	if(!block_turfs)
 		return
 	var/daylight_power = RUIN_DAYLIGHT_POWER(surface_area.base_lighting_alpha)

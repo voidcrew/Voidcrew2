@@ -475,8 +475,7 @@ SUBSYSTEM_DEF(air)
 			continue
 		for(var/obj/machinery/atmospherics/considered_device in result)
 			if(!istype(considered_device, /obj/machinery/atmospherics/pipe))
-				considered_device.set_pipenet(net, borderline)
-				net.add_machinery_member(considered_device)
+				net.add_machinery_member(considered_device, borderline) // VOIDCREW EDIT: same port validation as blocking builds.
 				continue
 			var/obj/machinery/atmospherics/pipe/item = considered_device
 			if(net.members.Find(item))
@@ -826,11 +825,7 @@ GLOBAL_LIST_EMPTY(colored_images)
 		else
 			CHECK_TICK
 
-	if(rd_budget)
-		for(AM as anything in atmos_machines)
-			rd_budget.check_budget() // VOIDCREW EDIT: all pipelines are complete before publishing.
-			if(!QDELETED(AM))
-				AM.rd_template_atmos_pending--
+	// VOIDCREW EDIT: initTemplateBounds owns the holds across initialization and network setup.
 
 
 /datum/controller/subsystem/air/proc/get_init_dirs(type, dir, init_dir)

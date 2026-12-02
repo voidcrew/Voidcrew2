@@ -886,9 +886,23 @@ ADMIN_VERB(cmd_controller_view_ui, R_SERVER|R_DEBUG, "Controller Overview", "Vie
 			if(queue_node.profiler_focused)
 				world.Profile(PROFILE_START)
 
+			// VOIDCREW EDIT ADDITION START: measure synchronous subsystem service in the concurrent landing fixture.
+#ifdef RUSTDREAM_BENCH
+			var/rd_build_before
+			if(SSrustdream_bench?.landing_subsystem_ms)
+				SSrustdream_bench.landing_meter_owner = null
+				rd_build_before = SSrustdream_bench.cur_tick_build_ms
+#endif
+			// VOIDCREW EDIT ADDITION END
 			tick_usage = TICK_USAGE
 			var/state = queue_node.ignite(queue_node_paused)
 			tick_usage = TICK_USAGE - tick_usage
+			// VOIDCREW EDIT ADDITION START: use each dispatch's raw time before the rolling average.
+#ifdef RUSTDREAM_BENCH
+			if(!isnull(rd_build_before))
+				SSrustdream_bench.landing_subsystem_slice(queue_node, tick_usage * world.tick_lag, rd_build_before)
+#endif
+			// VOIDCREW EDIT ADDITION END
 
 			if(use_rolling_usage)
 				queue_node.prune_rolling_usage()
@@ -1000,7 +1014,7 @@ ADMIN_VERB(cmd_controller_view_ui, R_SERVER|R_DEBUG, "Controller Overview", "Vie
 
 /datum/controller/master/StartLoadingMap()
 	//disallow more than one map to load at once, multithreading it will just cause race conditions
-	while(map_loading || rd_ruin_reader) // VOIDCREW EDIT: a live ruin owns only the reader, not subsystem map-loading state.
+	while(map_loading || rd_map_reader) // VOIDCREW EDIT: let the active preloader slice finish before ordinary map hooks run.
 		stoplag()
 	for(var/S in subsystems)
 		var/datum/controller/subsystem/SS = S

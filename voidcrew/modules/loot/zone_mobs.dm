@@ -80,31 +80,31 @@
 
 // no ..(): the /atom base LateInitialize is a stack_trace stub
 /obj/effect/zone_mobs/LateInitialize()
-	var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(src))
-	if(budget)
-		// The queued loader already has the same owning overmap contact that the
-		// resolver would find by scanning every live encounter.
-		var/zone_type = SSovermap_zones.get_zone_type_anywhere(get_turf(budget.site.owner))
-		if(!isnull(zone_type))
-			on_zone_resolved(zone_type)
-			return
 	new /datum/zone_resolver(get_turf(src), CALLBACK(src, PROC_REF(on_zone_resolved)))
+
+/// A template receipt owns this call until all budgeted spawn work returns.
+/obj/effect/zone_mobs/proc/spawn_for_plan(datum/rd_planet_plan/budget)
+	var/zone_type = SSovermap_zones.get_zone_type_anywhere(get_turf(budget.site.owner))
+	if(isnull(zone_type))
+		LateInitialize()
+		return
+	on_zone_resolved(zone_type, budget)
 
 /**
  * Resolver result: spawn the pack and retire the marker. A null zone means
  * every retry failed, fall back to green, the weakest table.
  */
-/obj/effect/zone_mobs/proc/on_zone_resolved(zone_type)
+/obj/effect/zone_mobs/proc/on_zone_resolved(zone_type, datum/rd_planet_plan/budget)
 	if(QDELETED(src))
 		return
-	do_spawn(isnull(zone_type) ? ZONE_GREEN : zone_type)
+	do_spawn(isnull(zone_type) ? ZONE_GREEN : zone_type, budget)
 	qdel(src)
 
 /**
  * Rolls the count and table for the zone and spawns the pack over nearby
  * open turfs.
  */
-/obj/effect/zone_mobs/proc/do_spawn(zone_type)
+/obj/effect/zone_mobs/proc/do_spawn(zone_type, datum/rd_planet_plan/budget)
 	var/list/table = mobs_green
 	var/list/count_range = count_green
 	switch(zone_type)
@@ -119,7 +119,6 @@
 	var/amount = rand(count_range[1], count_range[2])
 	if(amount < 1)
 		return
-	var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(src))
 	var/datum/rd_planet_plan/spawn_budget = budget?.committed_areas && !wave ? budget : null
 	var/list/open_turfs = get_scatter_turfs(spawn_budget)
 	for(var/_ in 1 to amount)
@@ -131,8 +130,8 @@
 		var/datum/npc_spawn_context/context = new(src, zone_type, npc_role)
 		// A nonhuman's entire New/Initialize chain owns the synchronous construction context.
 		// Suspend before entering it, after pinning this roll, location and zone.
-		if(spawn_budget && !ispath(mob_path, /mob/living/carbon/human/npc))
-			spawn_budget.check_budget(6)
+		if(budget && !wave && !ispath(mob_path, /mob/living/carbon/human/npc))
+			budget.check_budget(RD_PLANET_MOB_RESERVE_MS)
 			if(QDELETED(src))
 				return
 #ifdef RUSTDREAM_BENCH

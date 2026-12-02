@@ -1,11 +1,8 @@
 /// Use the verified WP-41 native stamps for planned placements when explicitly enabled.
 /datum/config_entry/flag/rustdream_native_ruins
 
-/// Set only during a planet reader's active slice. Master map loads can enter at its next yield.
-/datum/controller/master/var/datum/parsed_map/rd_ruin_reader
-/// Ordinary readers retain their subsystem map hooks while sleeping. Their
-/// preloader and atom source are available to a live planet during that gap.
-/datum/controller/master/var/datum/parsed_map/rd_paused_map_reader
+/// The parsed map currently holding the global preloader and its SSatoms source.
+/datum/controller/master/var/datum/parsed_map/rd_map_reader
 
 /obj/structure/overmap/planet/var/datum/rd_planet_plan/rd_ruin_budget
 
@@ -51,16 +48,25 @@
 	rd_preloader_path = path
 
 /datum/parsed_map/proc/rd_begin_slice()
-	if(rd_budget)
-		if(QDELETED(rd_budget) || (rd_budget.site && (QDELETED(rd_budget.site) || !rd_budget.site.owner)))
-			throw EXCEPTION("Planet footprint released before reader slice")
-		if(Master.rd_ruin_reader || (Master.map_loading && !(rd_budget.job && Master.rd_paused_map_reader)))
-			rd_budget.yield_budget(reader = TRUE)
-		Master.rd_ruin_reader = src
-	else if(Master.rd_paused_map_reader == src)
-		while(Master.rd_ruin_reader)
+	if(rd_budget && !rd_budget.build_owner_valid())
+		throw EXCEPTION("Planet footprint released before reader slice")
+	while(Master.rd_map_reader || (rd_budget?.legacy_ruin_budget && Master.map_loading))
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.landing_budget_stop(rd_budget, "reader")
+#endif
+		sleep(0)
+		while(Master.rd_map_reader || (rd_budget?.legacy_ruin_budget && Master.map_loading))
+			if(rd_budget && !rd_budget.build_owner_valid())
+				throw EXCEPTION("Planet footprint released before reader slice")
 			sleep(world.tick_lag)
-		Master.rd_paused_map_reader = null
+		if(rd_budget && !rd_budget.build_owner_valid())
+			throw EXCEPTION("Planet footprint released before reader slice")
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.landing_wait(rd_budget, null)
+#endif
+		rd_budget?.check_budget()
+		// check_budget can yield. Recheck ownership before installing the preloader.
+	Master.rd_map_reader = src
 	rd_swap_preloader()
 	SSatoms.map_loader_begin(REF(src))
 	if(rd_receipt)
@@ -73,8 +79,7 @@
 	SSatoms.map_loader_stop(REF(src))
 	rd_swap_preloader()
 	loading = FALSE
-	if(rd_budget)
-		Master.rd_ruin_reader = null
+	Master.rd_map_reader = null
 
 /// Only called between model entries, completed atom creations, or coordinates.
 /// build_cache() can also run independently before a load installs any globals.
@@ -86,10 +91,8 @@
 #endif
 	if(resume_read)
 		rd_end_slice()
-		if(!rd_budget && Master.map_loading)
-			Master.rd_paused_map_reader = src
 	if(rd_budget)
-		rd_budget.yield_budget(reader = resume_read)
+		rd_budget.yield_budget()
 	else
 		stoplag()
 	if(resume_read)
@@ -181,6 +184,16 @@
 	rd_ruin_budget.site = footprint
 	if(rd_ruin_budget.job)
 		rd_ruin_budget.ruin_smoothing = list()
+		// Row-installed terrain also replaced every cell with surface or cave ground.
+		// Only stamps can introduce a ruin area; keep a full scan if terrain itself
+		// can leave genturfs for fill_orphaned_genturf().
+		var/list/info = rd_ruin_budget.info
+		if(isnull(rd_ruin_budget.ruin_turfs) && info?["ruins"] && info["terrain"] == footprint.get_width() * footprint.get_height() && length(info["turf_types"]))
+			rd_ruin_budget.ruin_turfs = list()
+			for(var/path in info["turf_types"])
+				if(ispath(path, /turf/open/genturf))
+					rd_ruin_budget.ruin_turfs = null
+					break
 	if(!rd_build)
 		rd_ruin_budget.legacy_ruin_budget = TRUE
 	GLOB.rd_initializing_planets |= rd_ruin_budget
@@ -314,6 +327,7 @@
 /// envelope here. The worker has already checked occupancy and reserved the rectangle.
 /datum/rd_planet_plan/proc/stamp_ruins(obj/structure/overmap/planet/owner)
 	var/count = info["ruins"]
+	var/consumed = 0
 	var/placed = 0
 	var/list/templates = list()
 	for(var/name in SSmapping.ruins_templates)
@@ -323,28 +337,40 @@
 	var/strip_top = owner.get_dock_strip_top_y(site.level)
 	// Planet settings use the lavaland ore preset in seedRuins as well.
 	ruin_minerals = expand_weights(GLOB.ore_vent_minerals_lavaland)
-	while(placed < count)
-		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - placed, 8))
-		if(!length(rows) || length(rows) > count - placed)
-			log_mapping("Invalid worker ruin count after [placed]/[count] on [owner].")
+	while(consumed < count)
+		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - consumed, 8))
+		if(!length(rows) || length(rows) > count - consumed)
+			log_mapping("Invalid worker ruin count after [consumed]/[count] on [owner].")
 			return FALSE
 		for(var/list/row as anything in rows)
 			check_budget()
+			consumed++
 			var/datum/map_template/ruin/ruin = length(row) == 4 ? templates[row[4]] : null
 			if(!ruin || !ruin.rd_corner_fits(row, site, strip_top))
-				log_mapping("Invalid worker ruin [placed + 1] on [owner]: [json_encode(row)]")
+				log_mapping("Invalid worker ruin [consumed] on [owner]: [json_encode(row)]")
 				return FALSE
 			var/turf/corner = locate(origin.x + row[1], origin.y + row[2], origin.z)
-			var/list/affected_turfs = ruin.get_affected_turfs(corner)
-			ruin.clear_ruin_footprint(affected_turfs, src)
 			var/list/bounds
-			if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
-				bounds = ruin.rd_load_planned(job, placed + 1, origin, row)
-			else
-				bounds = ruin.load(corner)
+			try
+				ruin.clear_ruin_footprint(ruin.get_affected_turfs(corner), src)
+				if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
+					bounds = ruin.rd_load_planned(job, consumed, origin, row)
+				else
+					bounds = ruin.load(corner)
+			catch(var/exception/error)
+				if(QDELETED(src) || QDELETED(site) || site.owner != owner)
+					throw error
+				log_mapping("Skipping [ruin.mappath] at ([corner.x],[corner.y],[corner.z]) on [owner]: [error] ([error.file]:[error.line]).")
+				// A reader can fail after changing tiles. Include its rectangle in the ordinary
+				// post-stamp terrain and lighting pass. Never stamp a partially loaded map twice.
+				if(!isnull(ruin_turfs))
+					record_ruin_bounds(list(corner.x, corner.y, corner.z, corner.x + ruin.width - 1, corner.y + ruin.height - 1, corner.z))
+				for(var/datum/rd_template_load/hold as anything in ruin_smoothing?.Copy())
+					release_stamp_smoothing(hold)
+				continue
 			if(!bounds)
 				log_mapping("Failed planned ruin [ruin.mappath] at ([corner.x],[corner.y],[corner.z]).")
-				return FALSE
+				continue
 			ruin.loaded++
 			// The template can replace the turfs cleared before the read. Reserve its live result.
 			var/turf/placed_corner = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
@@ -358,7 +384,7 @@
 			SSrustdream_bench?.landing_stamp(owner, ruin, corner, bounds)
 #endif
 			placed++
-	log_mapping("Placed [placed] worker-planned ruins on [owner].")
+	log_mapping("Placed [placed]/[count] worker-planned ruins on [owner].")
 	return TRUE
 
 /datum/map_template/ruin/proc/rd_corner_fits(list/row, datum/map_footprint/site, strip_top)
@@ -434,7 +460,7 @@
 		budget?.check_budget()
 		tile.AfterChange(CHANGETURF_IGNORE_AIR)
 	require_area_resort()
-	if(budget?.committed_areas)
+	if(!isnull(budget?.ruin_turfs))
 		budget.record_ruin_bounds(bounds)
 	// Includes pre-existing movables, areas, turfs, late loaders, power, pipes and border air.
 	initTemplateBounds(bounds, budget, receipt)
