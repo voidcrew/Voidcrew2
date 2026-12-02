@@ -24,8 +24,6 @@
 /obj/structure/overmap/planet/proc/rd_teardown()
 	var/datum/rd_planet_plan/budget = new
 	budget.use_level_commit = rd_can_commit_planet() && (rd_native_ground || rd_build?.committed_areas)
-	budget.work_left = footprint.get_width() * footprint.get_height() * 4
-	budget.deadline = world.time + 10 SECONDS
 	remove_mapzone(throttled = budget)
 	qdel(budget)
 
@@ -122,6 +120,8 @@
 				GLOB.starlight -= tile
 		// Revalidate after the last yield. Keep dead mobs and their coordinates
 		// across the atomic release, which requires a vacant rectangle.
+		if(w * h >= MAP_SLOT_SIDE * MAP_SLOT_SIDE)
+			budget.check_budget(RD_PLANET_NATIVE_RESERVE_MS)
 		members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
 		for(var/atom/movable/member as anything in members)
 			if(!istype(member, /mob/dead))
