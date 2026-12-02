@@ -174,7 +174,7 @@
 		if(tile._datum_components)
 			reason ||= "component"
 			result["components"]++
-		if(tile.light)
+		if(tile.light || tile.rd_light_registered)
 			reason ||= "light source"
 			result["sources"]++
 		if(tile.lighting_object)
@@ -229,6 +229,8 @@
 		var/datum/gas_mixture/mix = isopenturf(tile) ? open.air : null
 		air += "\ref[mix] [mix?.temperature] [mix?.return_pressure()] [jointext(sort_list(adjacent), "|")]"
 		objects += !!tile.lighting_object
+		if(SSlighting.rd_native)
+			lighting += "[tile.rd_light_registered] [tile.light_range] [tile.light_power] [tile.light_color] [tile.rd_light_receiver()] [json_encode(tile.rd_light_colors())]"
 		lighting += "\ref[tile.lighting_object] \ref[tile.light] \ref[tile.lighting_corner_NE] \ref[tile.lighting_corner_NW] \ref[tile.lighting_corner_SE] \ref[tile.lighting_corner_SW] [tile.get_lumcount()] [tile.dynamic_lumcount]"
 	return list("tiles" = length(structure), "resident_tiles" = length(air), "cordons" = cordons, "links" = links, "lighting_objects" = objects, "structure" = md5(jointext(structure, "\n")), "air" = md5(jointext(air, "\n")), "lighting" = md5(jointext(lighting, "\n")))
 

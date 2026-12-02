@@ -559,7 +559,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		area_types[akey] = (area_types[akey] || 0) + 1
 		if(tile.lighting_object)
 			lighting_objects++
-		if(tile.light)
+		if(tile.light || tile.rd_light_registered)
 			turf_lights++
 		if(tile.generating_biome)
 			with_biome++
