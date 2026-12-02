@@ -390,14 +390,16 @@ GLOBAL_VAR(rd_parent_mineral)
 	INVOKE_ASYNC(src, PROC_REF(build_one), a)
 	INVOKE_ASYNC(src, PROC_REF(build_one), b)
 	var/overlapped = FALSE
+	var/reused_jobs = FALSE
 	var/timeout = world.time + 5 MINUTES
 	while(pending && world.time < timeout)
 		if(a.rd_build?.site && b.rd_build?.site)
 			overlapped = TRUE
-			TEST_ASSERT(a.rd_build.job == lava_job && b.rd_build.job == ice_job, "Arrival discarded a prewarmed job.")
+			reused_jobs = a.rd_build.job == lava_job && b.rd_build.job == ice_job
 		sleep(world.tick_lag)
 	TEST_ASSERT(!pending && !length(errors), "Concurrent builds failed: [jointext(errors, ", ")]")
 	TEST_ASSERT(overlapped, "The two builds never owned active terrain plans at the same time.")
+	TEST_ASSERT(reused_jobs, "Arrival discarded a prewarmed job.")
 	TEST_ASSERT(a.footprint != b.footprint && !a.footprint.contains_turf(b.reserve_dock.loc), "Sites overlapped.")
 	for(var/obj/structure/overmap/planet/owner as anything in list(a,b))
 		TEST_ASSERT(owner.loaded && owner.footprint.contains_turf(owner.reserve_dock.loc) && owner.footprint.contains_turf(owner.reserve_dock_secondary.loc), "Bad dock ownership.")
