@@ -74,6 +74,49 @@
 			return "native smoothing queue"
 	return null
 
+/// A boot can encounter a gas string or a baseturf class for the first time.
+/// Only reviewed turf chains get this exception. Preserve every site, including
+/// the exact source line, and revoke the exception if any setup site recurs.
+/proc/rd_probe_cache_effect(list/entry, turf/open/subject, list/cold)
+	if(!cold || length(entry) != 4 || !istype(subject))
+		return null
+	var/target = entry[1]
+	var/field = entry[2]
+	var/proc_path = entry[3]
+	var/line = entry[4]
+	var/gas = subject.initial_gas_mix
+	var/shared = cold["gas"] == gas && cold["shared"] && istype(subject.air, /datum/gas_mixture/immutable/planetary/shared_turf) && subject.air == GLOB.planetary_shared_turf_air[gas]
+	var/datum/gas_mixture/above = SSair.planetary[gas]
+	var/above_new = cold["gas"] == gas && cold["above"] && above?.type == /datum/gas_mixture/immutable/planetary
+	if(target == "/list" && field == "list")
+		if(shared && proc_path == "/turf/open/proc/planetary_shared_air" && line == 125)
+			return "first use: intern shared planetary air"
+		if(above_new && proc_path == "/turf/open/Initialize" && line == 75)
+			return "first use: register planetary mix"
+		var/list/stack = subject.baseturfs
+		if(islist(stack) && GLOB.string_lists[stack.Join("-")] == stack)
+			if((proc_path == "/proc/string_list" && line == 14) || (proc_path == "/turf/proc/assemble_baseturfs" && line == 500))
+				return "first use: intern this baseturf stack"
+		if(ispath(stack, /turf) && stack == initial(subject.baseturfs) && proc_path == "/turf/proc/assemble_baseturfs" && line == 485)
+			return "first use: intern this baseturf path"
+		return null
+	if(!(shared && target == "/datum/gas_mixture/immutable/planetary/shared_turf") && !(above_new && target == "/datum/gas_mixture/immutable/planetary"))
+		return null
+	if(field == "<new>" || field == "type")
+		if((target == "/datum/gas_mixture/immutable/planetary/shared_turf" && proc_path == "/turf/open/proc/planetary_shared_air" && line == 123) || (target == "/datum/gas_mixture/immutable/planetary" && proc_path == "/turf/open/Initialize" && line == 73))
+			return "first use: construct canonical gas mixture"
+	else if(!proc_path && field == "initial_gas" && line == 59)
+		return "first use: construct canonical gas mixture"
+	else if(proc_path == "/datum/gas_mixture/New" && ((line == 42 && field == "gases") || (line == 47 && field == "reaction_results")))
+		return "first use: construct canonical gas mixture"
+	else if(proc_path == "/datum/gas_mixture/immutable/garbage_collect" && ((line == 13 && field == "temperature") || (line == 14 && field == "temperature_archived")))
+		return "first use: construct canonical gas mixture"
+	else if(proc_path == "/datum/gas_mixture/immutable/planetary/proc/parse_string_immutable" && ((line == 75 && field == "initial_temperature") || (line == 76 && field == "temperature_archived") || (line == 77 && field == "temperature")))
+		return "first use: parse canonical gas mixture"
+	else if(proc_path == "/datum/gas_mixture/immutable/planetary/shared_turf/parse_string_immutable" && ((line == 71 && field == "initial_temperature") || (line == 72 && field == "temperature") || (line == 73 && field == "temperature_archived")))
+		return "first use: initialize shared temperature"
+	return null
+
 /// Hold unique evidence rows, counts and actual row values independently. Serializing
 /// mutable references during comparison would hide the distinction between two instances.
 /datum/rd_probe_evidence
@@ -87,7 +130,7 @@
 	var/list/hints = list()
 	var/completed = 0
 
-/datum/rd_probe_evidence/proc/record(atom/subject, atom/atom_type, list/report, list/domain)
+/datum/rd_probe_evidence/proc/record(atom/subject, atom/atom_type, list/report, list/domain, list/cold)
 	var/list/own = report?["self"]
 	var/list/external = report?["other"]
 	if(!islist(own) || !islist(external))
@@ -140,11 +183,12 @@
 	var/list/seen_sites = list()
 	for(var/list/entry as anything in external)
 		var/key = json_encode(entry)
+		var/effect = rd_probe_store_effect(entry) || rd_probe_cache_effect(entry, subject, cold)
 		if(!other[key])
-			var/effect = rd_probe_store_effect(entry)
 			other[key] = list("site" = entry, "effect" = effect, "samples" = 0, "events" = 0)
-			if(!effect)
-				reasons |= "external write: [key]"
+		if(!effect)
+			other[key]["effect"] = null
+			reasons |= "external write: [key]"
 		other[key]["events"]++
 		if(!seen_sites[key])
 			seen_sites[key] = TRUE
@@ -181,8 +225,11 @@
 			GLOB.starlight -= tile
 		tile.scrub_lighting_for_teardown()
 		tile.scrub_datum_state_for_raw_swap()
-	else if(tile.type != /turf/open/misc/dirt/dry)
-		tile.ChangeTurf(/turf/open/misc/dirt/dry, flags = CHANGETURF_IGNORE_AIR)
+	else
+		// Map helpers can leave a flag or decal on the ground after deleting
+		// themselves. Use a new ground instance for the independent timing pass.
+		tile.scrub_datum_state_for_raw_swap()
+		tile.ChangeTurf(/turf/open/misc/dirt/dry, flags = CHANGETURF_IGNORE_AIR | CHANGETURF_FORCEOP)
 
 /proc/rd_probe_clean(turf/tile)
 	for(var/atom/movable/leftover in tile.contents.Copy())
@@ -303,6 +350,11 @@
 		// Cycle over the nine interior cells. Keep a one-tile neighbour ring.
 		var/turf/tile = locate(corner.x + 1 + (i - 1) % 3, corner.y + 1 + FLOOR((i - 1) / 3, 1) % 3, corner.z)
 		rd_probe_ground(tile, is_turf)
+		var/list/cold
+		if(i == 1 && ispath(atom_type, /turf/open) && ((atom_type in reviewed) || length(domain)))
+			var/turf/open/open_path = atom_type
+			var/gas = initial(open_path.initial_gas_mix)
+			cold = list("gas" = gas, "shared" = isnull(GLOB.planetary_shared_turf_air[gas]), "above" = isnull(SSair.planetary[gas]))
 		var/errors_before = GLOB.total_runtimes
 		var/list/report
 		var/atom/subject
@@ -329,7 +381,7 @@
 				subject.LateInitialize()
 		if(GLOB.total_runtimes != errors_before)
 			evidence.reasons |= "runtime during traced creation"
-		evidence.record(subject, atom_type, report, domain)
+		evidence.record(subject, atom_type, report, domain, cold)
 		if(ismovable(subject) && !QDELETED(subject))
 			qdel(subject, force = TRUE)
 		rd_probe_clean(tile)
