@@ -1,5 +1,8 @@
-/// Exact runtime Initialize chains reviewed for empty, unstacked surface turf.
 /proc/rd_reviewed_turfs()
+	return rd_has("level_image", 3) ? rd_local_image_classes() : rd_v2_image_classes()
+
+/// The original registry accepts only these fourteen open classes.
+/proc/rd_v2_image_classes()
 	var/static/list/reviewed = list(
 		/turf/open/floor/plating/mossy_stone, /turf/open/floor/plating/rubble, /turf/open/floor/plating/tunnel,
 		/turf/open/misc/asteroid/planetary_basalt/lava_land_surface, /turf/open/misc/asteroid/snow/breathable,
@@ -22,14 +25,59 @@
 		stack.Insert(1, base)
 	return length(stack) == 1 ? base : string_list(stack)
 
-/proc/rd_register_image_context(turf/open/path, list/recipe)
+/proc/rd_register_image_context(turf/path, list/recipe)
 #ifdef PLANETARY_ATMOS_SHARED_MIX
 	var/static/list/registered = list()
-	var/gas = recipe["gas"]
+	var/is_wall = ispath(path, /turf/closed/mineral)
+	var/gas = is_wall ? "" : recipe["gas"]
 	var/list/gases = registered[path]
 	if(!gases)
 		registered[path] = gases = list()
-	if(gases[gas])
+	var/list/handles = gases[gas]
+	if(!handles)
+		handles = rd_define_image_states(path, recipe, is_wall)
+		if(!handles)
+			return
+		gases[gas] = handles
+	// Preserve repeated tickets (their multiplicity encodes the original odds).
+	if(length(recipe["icon_variants"]))
+		for(var/list/ticket as anything in recipe["icon_variants"])
+			ticket[1] = handles[ticket[2]]
+	else
+		recipe["image"] = handles[recipe["base_icon_state"]] || 0
+#endif
+
+/proc/rd_define_image_states(turf/path, list/recipe, is_wall)
+	var/list/row = list("flags_1" = initial(path.flags_1) | INITIALIZED_1, "baseturfs" = rd_image_baseturfs(path), "name" = initial(path.name))
+	if(rd_has("level_image", 3))
+		row["version"] = 3
+	var/signature = initial(path.smoothing_groups)
+	if(signature)
+		SET_SMOOTHING_GROUPS(signature, row["smoothing_groups"])
+	signature = initial(path.canSmoothWith)
+	if(signature)
+		SET_SMOOTHING_GROUPS(signature, row["canSmoothWith"])
+	var/list/handles = list()
+	if(is_wall)
+		// The engine specializes the static rock mask and worker junction per plane.
+		var/static/mutable_appearance/rock_mask
+		if(!rock_mask)
+			rock_mask = new
+			rock_mask.icon = 'icons/turf/mining.dmi'
+			rock_mask.icon_state = "rock"
+			rock_mask.layer = FLOAT_LAYER
+			rock_mask.plane = WALL_PLANE
+			rock_mask.appearance_flags = RESET_TRANSFORM
+		row["wall_overlay"] = rock_mask
+		row["directional_opacity"] = ALL_CARDINALS
+		row["flags_1"] |= HTML_USE_INITAL_ICON_1
+		handles[recipe["base_icon_state"]] = RD_CALL("rd_image_define")(path, row)
+		return handles
+	var/gas = recipe["gas"]
+	var/turf/open/open_path = path
+	// A zero ticket may auto-resolve by gas and state. Never register the
+	// default mix of a nonplanetary class: that recipe can require private air.
+	if(!initial(open_path.planetary_atmos) && gas == initial(path.initial_gas_mix))
 		return
 	var/datum/gas_mixture/immutable/planetary/shared_turf/shared = GLOB.planetary_shared_turf_air[gas]
 	if(!shared)
@@ -43,14 +91,8 @@
 		var/datum/gas_mixture/immutable/planetary/above = new
 		above.parse_string_immutable(gas)
 		SSair.planetary[gas] = above
-	var/list/row = list("initial_gas_mix" = gas, "air" = shared, "flags_1" = initial(path.flags_1) | INITIALIZED_1,
-		"baseturfs" = rd_image_baseturfs(path), "name" = initial(path.name))
-	var/signature = initial(path.smoothing_groups)
-	if(signature)
-		SET_SMOOTHING_GROUPS(signature, row["smoothing_groups"])
-	signature = initial(path.canSmoothWith)
-	if(signature)
-		SET_SMOOTHING_GROUPS(signature, row["canSmoothWith"])
+	row["initial_gas_mix"] = gas
+	row["air"] = shared
 	var/list/states = list()
 	for(var/list/ticket as anything in recipe["icon_variants"])
 		states |= ticket[2]
@@ -58,9 +100,8 @@
 		states += initial(path.icon_state)
 	for(var/state in states)
 		row["icon_state"] = state
-		RD_CALL("rd_image_define")(path, row)
-	gases[gas] = TRUE
-#endif
+		handles[state] = RD_CALL("rd_image_define")(path, row)
+	return handles
 
 /// The v2 native registry accepts fourteen exact open classes. For simple eager
 /// terrain the same immutable values can be installed on the live turf in DM.
@@ -78,7 +119,7 @@
 		)
 		// Cave lighting and dock-strip placement also make otherwise certified
 		// open cells eager. Their runtime floor initializers have identical rows.
-		for(var/path in rd_reviewed_turfs())
+		for(var/path in rd_v2_image_classes())
 			classes[path] = TRUE
 	return classes
 
