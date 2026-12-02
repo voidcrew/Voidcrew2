@@ -1,12 +1,57 @@
 GLOBAL_VAR(rd_installing_mineral)
 GLOBAL_VAR(rd_parent_mineral)
 
+/// Plans with a waiting CPU continuation. Readers waiting on the preloader do not take a turn.
+/datum/controller/master/var/list/rd_budget_waiters = list()
+
+/datum/controller/master
+	var/rd_budget_tick = -1
+	var/rd_tick_end_ms
+	var/rd_service_tick = -1
+	var/rd_service_ms = 0
+	var/datum/rd_planet_plan/rd_service_owner
+	var/rd_service_start_ms
+
+/// Close a continuous build slice before the VM runs a peer or the MC.
+/datum/controller/master/proc/rd_end_service()
+	if(rd_service_owner && rd_service_tick == world.time)
+		rd_service_ms += TICK_USAGE_REAL * world.tick_lag - rd_service_start_ms
+	rd_service_owner = null
+
+/datum/controller/master/proc/rd_begin_service(datum/rd_planet_plan/owner, now_ms)
+	if(rd_service_tick != world.time)
+		rd_service_tick = world.time
+		rd_service_ms = 0
+	rd_service_owner = owner
+	rd_service_start_ms = now_ms
+
+/// Called once on entry to RunQueue. Earlier service is already in tick_usage.
+/// Waiters have released the preloader; worker jobs and lock waits request no time.
+/datum/controller/master/proc/rd_queue_reserve()
+	if(rd_service_owner)
+		rd_end_service()
+	rd_budget_tick = -1 // Reopen the shared window after ordinary dispatches.
+	if(!length(rd_budget_waiters))
+		return 0
+	var/remaining_ms = max(0, RD_PLANET_GUARANTEE_MS - (rd_service_tick == world.time ? rd_service_ms : 0))
+	var/reserve_pct = remaining_ms / world.tick_lag
+	for(var/datum/rd_planet_plan/plan as anything in rd_budget_waiters)
+		if(world.time >= plan.waiting_since + RD_PLANET_SKIP_LIMIT * world.tick_lag)
+			// Leave this queue intact for its next iteration. Dispatching even one
+			// indivisible subsystem here could cost this waiter a third tick.
+			return TICK_LIMIT_RUNNING
+		if(plan.waiting_reserve_ms)
+			var/latest_start_ms = RD_PLANET_WALL_CEILING_MS - plan.waiting_reserve_ms - 1
+			reserve_pct = max(reserve_pct, TICK_LIMIT_RUNNING - latest_start_ms / world.tick_lag)
+	return reserve_pct
+
 /// A live template may yield between Initialize and pipeline construction.
 /// Nested stamps can temporarily hold the same machine.
 /obj/machinery/var/rd_template_atmos_pending = 0
 
 /// The contact owns the worker job until load_level detaches it for the build.
 /datum/rd_planet_plan
+	var/const/mob_reserve_ms = RD_PLANET_MOB_RESERVE_MS
 	var/job
 	var/seed
 	var/size
@@ -23,14 +68,22 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/list/ruin_smoothing
 	/// Ordinary DM ruin loading keeps its original 35% slice and MC yield check.
 	var/legacy_ruin_budget = FALSE
-	var/budget_tick = -1
-	var/slice_end_ms
+	var/turn_tick = -1
+	var/turn_end_ms
+	var/waiting_since
+	var/waiting_reserve_ms
 
 	var/datum/map_footprint/site
 	var/area/overmap_encounter/planetoid/surface
 	var/area/overmap_encounter/planetoid/cave/cave
 
 /datum/rd_planet_plan/Destroy()
+	Master.rd_budget_waiters -= src
+	if(Master.rd_service_owner == src)
+		Master.rd_end_service()
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.landing_budget_stop(src)
+#endif
 	finish_terrain_smoothing()
 	if(job)
 		RD_CALL("rd_job_free")(job)
@@ -196,66 +249,121 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(loaded)
 		check_start_despawn()
 
-/// The first check measures how much of this tick the server has already spent.
-/// Every build and teardown uses that same clock, including time spent between callers.
-/datum/rd_planet_plan/proc/budget_due(reserve_ms = 0)
-	var/static/last_tick = -1
-	var/static/start_ms
-	var/static/tick_end_ms
-	var/static/builders = 0
-	var/static/expected_builders = 0
-	var/used_ms = TICK_USAGE_REAL * world.tick_lag
-	if(last_tick != world.time)
-		// Count only plans that actually ran last tick. A queued or finished builder
-		// stops counting after one tick. The last runner can use all remaining time.
-		expected_builders = last_tick + world.tick_lag == world.time ? builders : 0
-		builders = 0
-		last_tick = world.time
-		start_ms = used_ms
-		tick_end_ms = min(RD_PLANET_WALL_CEILING_MS, max(RD_PLANET_TICK_CEILING * world.tick_lag, start_ms + RD_PLANET_MIN_SLICE_MS))
-		rustg_time_reset("rd_build_budget")
+/// RustDream's live tick_usage is elapsed wall time since tick entry. All builders
+/// see the same deadline, even across MC work or a same-tick hand-off.
+/datum/rd_planet_plan/proc/open_budget_tick(now_ms)
+	if(Master.rd_budget_tick == world.time)
+		return
+	Master.rd_budget_tick = world.time
+	var/minimum_ms = max(0, RD_PLANET_GUARANTEE_MS - (Master.rd_service_tick == world.time ? Master.rd_service_ms : 0))
+	if(RUNNING_BEFORE_MASTER)
+		// A fresh caller can arrive inside a dispatch, or before an MC that is
+		// sleeping. Never spend a full spare-time window ahead of a due queue.
+		Master.rd_tick_end_ms = min(RD_PLANET_WALL_CEILING_MS, now_ms + minimum_ms)
+		return
+	if(length(Master.rd_budget_waiters) > ((src in Master.rd_budget_waiters) ? 1 : 0))
+		// On a late entry, consume the remaining nominal tick before borrowing overtime.
+		minimum_ms = max(minimum_ms, min(RD_PLANET_BACKLOG_MS, 50 * world.tick_lag, 100 * world.tick_lag - now_ms))
+	Master.rd_tick_end_ms = min(RD_PLANET_WALL_CEILING_MS, max(RD_PLANET_TICK_CEILING * world.tick_lag, now_ms + minimum_ms))
 #ifdef RUSTDREAM_BENCH
-		SSrustdream_bench?.on_worldgen_slice_start()
+	SSrustdream_bench?.on_worldgen_slice_start()
 #endif
-	var/wall_ms = rustg_time_milliseconds("rd_build_budget")
+
+/datum/rd_planet_plan/proc/budget_due(reserve_ms = 0)
 	if(legacy_ruin_budget)
-		if(wall_ms < 35 * world.tick_lag && !TICK_CHECK)
-			return FALSE
-	else
-		var/now_ms = max(used_ms, start_ms + wall_ms)
-		if(budget_tick != world.time)
-			budget_tick = world.time
-			slice_end_ms = now_ms + (tick_end_ms - now_ms) / max(1, expected_builders - builders)
-			builders++
-		if(now_ms < slice_end_ms && now_ms + reserve_ms < tick_end_ms)
-			return FALSE
+		var/static/legacy_tick = -1
+		if(legacy_tick != world.time)
+			legacy_tick = world.time
+			rustg_time_reset("rd_legacy_ruin_budget")
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.on_worldgen_slice_start()
+#endif
+		return TICK_CHECK || rustg_time_milliseconds("rd_legacy_ruin_budget") >= 35 * world.tick_lag
+	var/now_ms = TICK_USAGE_REAL * world.tick_lag
+	if(Master.rd_budget_tick != world.time)
+		open_budget_tick(now_ms)
+	if(turn_tick != world.time)
+		if(now_ms >= 100 * world.tick_lag)
+			return TRUE
+		turn_tick = world.time
+		turn_end_ms = now_ms + RD_PLANET_QUANTUM_MS
+		Master.rd_begin_service(src, now_ms)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.landing_budget_sample(src, now_ms)
+#endif
+	// An indivisible unit larger than a normal tick share can start early
+	// enough to fit under the hard ceiling, including on its first request.
+	if(now_ms >= Master.rd_tick_end_ms)
+		return TRUE
+	if(reserve_ms)
+		var/reserve_end_ms = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms
+		if(now_ms + reserve_ms >= reserve_end_ms)
+			return TRUE
+	return length(Master.rd_budget_waiters) && now_ms >= turn_end_ms
+
+/datum/rd_planet_plan/proc/check_budget(reserve_ms = 0)
+	if(budget_due(reserve_ms) || (legacy_ruin_budget && Master.map_loading))
+		yield_budget(reserve_ms)
+
+/// Parsed readers and atom initializers have returned their globals before entering.
+/// sleep(0) puts this continuation behind the VM's other due tasks in the same tick.
+/datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.on_worldgen_slice_yield()
 #endif
-	return TRUE
-
-/datum/rd_planet_plan/proc/check_budget(reserve_ms = 0)
-	if(budget_due(reserve_ms) || Master.map_loading)
-		yield_budget(reserve_ms)
-
-/// A reader has already returned its globals before it sleeps. Only another reader
-/// can borrow the gap while an ordinary map still holds its subsystem hooks.
-/datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, reader = FALSE)
+	if(legacy_ruin_budget)
+		do
+			sleep(world.tick_lag)
+			if(!build_owner_valid())
+				throw EXCEPTION("Planet footprint released during build")
+		while(Master.map_loading || Master.rd_map_reader)
+		return
+	var/now_ms = TICK_USAGE_REAL * world.tick_lag
+	if(Master.rd_service_owner == src)
+		Master.rd_end_service()
+	open_budget_tick(now_ms)
+	var/start_tick = world.time
+	waiting_since = start_tick
+	waiting_reserve_ms = reserve_ms
+	Master.rd_budget_waiters |= src
+	var/large_unit = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag
+	var/handoff = now_ms < min(100 * world.tick_lag, Master.rd_tick_end_ms) && now_ms + reserve_ms < (large_unit ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms)
 #ifdef RUSTDREAM_BENCH
-	if(SSrustdream_bench?.build_turns)
-		SSrustdream_bench.on_worldgen_slice_yield()
+	SSrustdream_bench?.landing_budget_stop(src, handoff ? "peer" : (reserve_ms ? "headroom" : "tick"))
 #endif
-	do
-		sleep(world.tick_lag)
-		if(QDELETED(src) || (site && (QDELETED(site) || !site.owner)))
+	if(handoff)
+		sleep(0)
+	// A large atomic operation may exceed the soft target on a fresh turn,
+	// but its full reserve must still fit under the hard wall ceiling.
+	while(TRUE)
+		if(!build_owner_valid())
+			Master.rd_budget_waiters -= src
 			throw EXCEPTION("Planet footprint released during build")
-	// Other tasks can run first on wake. In particular, do not resume a native
-	// release on an already long tick just because it yielded on the previous one.
-	while(Master.rd_ruin_reader || (Master.map_loading && !(reader && job && Master.rd_paused_map_reader)) || (!legacy_ruin_budget && TICK_USAGE_REAL * world.tick_lag + reserve_ms >= RD_PLANET_WALL_CEILING_MS))
+		now_ms = TICK_USAGE_REAL * world.tick_lag
+		open_budget_tick(now_ms)
+		var/reserve_end_ms = (large_unit || world.time != start_tick) ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms
+		if(now_ms < min(100 * world.tick_lag, Master.rd_tick_end_ms) && now_ms + reserve_ms < reserve_end_ms)
+			break
 #ifdef RUSTDREAM_BENCH
-	if(SSrustdream_bench?.build_turns)
-		SSrustdream_bench.on_worldgen_slice_start()
+		SSrustdream_bench?.landing_wait(src, reserve_ms ? "headroom" : "tick")
 #endif
+		sleep(world.tick_lag)
+		// Queue order lets the MC spend its reduced allowance first. On recovery
+		// it leaves the queue for the following tick, including for large units.
+		if(RUNNING_BEFORE_MASTER)
+			sleep(0)
+	Master.rd_budget_waiters -= src
+	turn_tick = world.time
+	turn_end_ms = now_ms + RD_PLANET_QUANTUM_MS
+	Master.rd_begin_service(src, now_ms)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.landing_wait(src, null)
+	SSrustdream_bench?.landing_budget_sample(src, now_ms)
+	SSrustdream_bench?.on_worldgen_slice_start()
+#endif
+
+/datum/rd_planet_plan/proc/build_owner_valid()
+	return !QDELETED(src) && (!site || (!QDELETED(site) && site.owner))
 
 /// Claim the empty terrain rectangle using the strongest available bridge.
 /datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)
@@ -466,7 +574,7 @@ GLOBAL_VAR(rd_parent_mineral)
 
 /datum/rd_planet_plan/ruin_reader_test/budget_due(reserve_ms = 0)
 	. = ..()
-	if(Master.rd_ruin_reader?.rd_budget == src)
+	if(Master.rd_map_reader?.rd_budget == src)
 		took_map_loading ||= Master.map_loading
 		if(.)
 			reader_slices++
@@ -501,7 +609,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	owner.rd_build.site = fp
 	owner.rd_begin_ruins()
 	var/placed = station.load(center, centered = TRUE)
-	var/reader_yielded = budget.reader_slices && !budget.took_map_loading && !Master.rd_ruin_reader
+	var/reader_yielded = budget.reader_slices && !budget.took_map_loading && !Master.rd_map_reader
 	// Drive the same deferred appearance path even when the chosen ruins contain no undead.
 	var/datum/rd_template_load/receipt = new
 	receipt.begin_deferred(budget, list(center.x, center.y, center.z, center.x, center.y, center.z))

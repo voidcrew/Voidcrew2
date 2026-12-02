@@ -24,10 +24,9 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 			list(/turf/closed/mineral, "turf_type", "tile", "palette8"), \
 			list(/turf, "smoothing_junction", "tile", "u8"), \
 			list(/turf, "atmos_adjacent_turfs", "tile", "val")))
-		for(var/turf/open/path as anything in rd_reviewed_turfs())
+		for(var/turf/path as anything in rd_reviewed_turfs())
 			rd_register_image_context(path, rd_tile_class_spec(path, null))
-		// Level v2 validates native image IDs against its own class allowlist.
-		// Additional reviewed classes can use the same base fields on the DM side.
+		// Older engines finish additional reviewed classes on the DM side.
 		eager_image_classes = rd_local_image_classes()
 		horizontal_air_classes = rd_simple_air_classes()
 		ready = TRUE

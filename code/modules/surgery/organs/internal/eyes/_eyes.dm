@@ -91,7 +91,8 @@
 			eye_color_left = as_human.eye_color_left
 		if (!eye_color_right)
 			eye_color_right = as_human.eye_color_right
-	refresh(receiver, call_update = TRUE)
+	// VOIDCREW EDIT: carbon.Initialize draws the complete body after the rest of its organs.
+	refresh(receiver, call_update = !receiver.spawn_anatomy || (receiver.flags_1 & INITIALIZED_1))
 	RegisterSignal(receiver, COMSIG_ATOM_BULLET_ACT, PROC_REF(on_bullet_act))
 	RegisterSignal(receiver, COMSIG_COMPONENT_CLEAN_FACE_ACT, PROC_REF(on_face_wash))
 	if (scarring)

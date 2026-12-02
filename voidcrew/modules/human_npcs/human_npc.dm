@@ -254,6 +254,7 @@
 		npc_apply_bounty_look(look)
 	else
 		npc_apply_random_look()
+	finish_spawn_look()
 	// Plasmamen and other species that need their own kit to live get it first, as from a spawner.
 	dna.species.give_important_for_life(src)
 	if(table)
@@ -264,7 +265,7 @@
 	// (voidcrew/edits/mobs/ladder_outfits.dm) would delete the guns an NPC fights with.
 	if(outfit)
 		outfit = npc_fit_outfit_to_site(outfit, table)
-		equipOutfit(outfit)
+		equip_spawn_outfit(outfit)
 	if(record)
 		bounty_wear_features(src, record.features)
 	var/new_name = order?.name || npc_name

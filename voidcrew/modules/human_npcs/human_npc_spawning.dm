@@ -1,9 +1,8 @@
 /**
  * # Making human NPCs, and clearing their bodies away
  *
- * A human costs about 11 ms to build (spike measurement), so a boarding wave of eight built in one
- * tick stalls the server for two. Every human NPC goes through spawn_human_npc(), which queues an
- * order; SShuman_npcs builds HUMAN_NPC_SPAWNS_PER_FIRE of them per fire.
+ * Queued humans prepare their detached anatomy over budgeted fires. The final constructor runs
+ * at the destination with the usual gear, zone and AI setup before any caller receives the mob.
  *
  * The same subsystem cleans up corpses so they don't pile up over a 6 hour round: a body dead for
  * its npc_corpse_lifetime is deleted the first time a sweep finds no player near it, with the limbs
@@ -15,6 +14,174 @@
  * is still resolving the zone (a planet level registering late), the order waits in the queue, up to
  * HUMAN_NPC_ZONE_WAIT, and is then dressed for green.
  */
+
+/mob/living/carbon/human
+	/// While putting on a complete outfit, its obscured-slot changes can share a body redraw.
+	var/batching_outfit_body = FALSE
+	/// A prepared NPC is given its actual face before any outfit can take a portrait.
+	var/preparing_spawn_look = FALSE
+	var/outfit_body_dirty = FALSE
+	var/outfit_body_creating = FALSE
+
+/mob/living/carbon/human/update_body(is_creating = FALSE)
+	if(preparing_spawn_look)
+		// Limbs can be transferred or replaced during species selection. Keep their actual
+		// gender, colors and features current even while the provisional sprite is hidden.
+		if(is_creating)
+			sync_spawn_limbs()
+		return
+	if(batching_outfit_body)
+		outfit_body_dirty = TRUE
+		outfit_body_creating ||= is_creating
+		return
+	return ..()
+
+/mob/living/carbon/human/proc/sync_spawn_limbs()
+	for(var/obj/item/bodypart/limb in bodyparts)
+		limb.update_limb(is_creating = TRUE)
+
+/mob/living/carbon/human/proc/finish_spawn_look()
+	if(!preparing_spawn_look)
+		return
+	preparing_spawn_look = FALSE
+	update_body(is_creating = TRUE)
+
+/mob/living/carbon/human/proc/finish_outfit_body()
+	if(!batching_outfit_body)
+		return
+	batching_outfit_body = FALSE
+	if(!outfit_body_dirty)
+		return
+	var/is_creating = outfit_body_creating
+	outfit_body_dirty = FALSE
+	outfit_body_creating = FALSE
+	update_body(is_creating)
+
+/// Only spawn outfits opt in. Equipment hooks, forensics, IDs and slot overlays run normally.
+/mob/living/carbon/human/proc/equip_spawn_outfit(outfit)
+	var/was_batching = batching_outfit_body
+	batching_outfit_body = TRUE
+	try
+		. = equipOutfit(outfit)
+	catch(var/exception/error)
+		finish_outfit_body()
+		batching_outfit_body = was_batching
+		throw error
+	finish_outfit_body()
+	batching_outfit_body = was_batching
+
+/// Filled only across a single non-sleeping constructor. Its first matching human takes ownership.
+GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
+
+/mob/living/carbon
+	var/datum/human_spawn_anatomy/spawn_anatomy
+
+/mob/living/carbon/human/New()
+	var/datum/human_spawn_anatomy/anatomy = GLOB.human_spawn_anatomy
+	if(anatomy && anatomy.constructing_type == type)
+		spawn_anatomy = anatomy
+		preparing_spawn_look = ishumannpc(src)
+		GLOB.human_spawn_anatomy = null
+	. = ..()
+	finish_spawn_look()
+	spawn_anatomy = null
+
+/// The ordinary fresh human body starts with these limbs and organs before any species change.
+/// Stage only the detached parts. There is no mob, AI or destination-turf content between steps.
+/datum/human_spawn_anatomy
+	var/list/limb_types
+	var/list/organ_types
+	var/list/limbs = list()
+	var/list/organs = list()
+	var/list/resume_organs = list()
+	var/next_part = 1
+	var/constructing_type
+
+/datum/human_spawn_anatomy/New(replacement_species)
+	var/static/list/fresh_limbs
+	var/static/list/fresh_organs
+	if(isnull(fresh_limbs))
+		var/datum/species/human/species = GLOB.species_prototypes[/datum/species/human]
+		fresh_limbs = list()
+		for(var/zone in species.bodypart_overrides)
+			fresh_limbs += species.bodypart_overrides[zone]
+		fresh_organs = list()
+		for(var/slot in get_all_slots())
+			var/organ_type = species.get_mutant_organ_type_for_slot(slot)
+			if(organ_type)
+				fresh_organs += organ_type
+	limb_types = fresh_limbs
+	organ_types = fresh_organs
+	// These two ruin crews switch whole species during npc_dress. The other recipes
+	// continue to choose their own organs and limbs during the normal species change.
+	if(replacement_species != /datum/species/skeleton && replacement_species != /datum/species/lizard/silverscale)
+		return
+	var/datum/species/replacement = GLOB.species_prototypes[replacement_species]
+	// A known spawner look may replace the human limbs again. Prepare the changed types
+	// too; DNA-dependent legs and any subtype-specific substitutions still use tg's choice.
+	limb_types = fresh_limbs.Copy()
+	for(var/zone in replacement.bodypart_overrides)
+		if((zone == BODY_ZONE_L_LEG || zone == BODY_ZONE_R_LEG) && replacement.digitigrade_customization != DIGITIGRADE_NEVER)
+			continue
+		limb_types |= replacement.bodypart_overrides[zone]
+	organ_types = fresh_organs.Copy()
+	for(var/slot in get_all_slots())
+		var/organ_type = replacement.get_mutant_organ_type_for_slot(slot)
+		if(organ_type)
+			organ_types |= organ_type
+
+/datum/human_spawn_anatomy/Destroy()
+	QDEL_LIST_ASSOC_VAL(limbs)
+	QDEL_LIST_ASSOC_VAL(organs)
+	return ..()
+
+/// Each step creates one real bodypart or draws one real organ from wardrobe stock.
+/datum/human_spawn_anatomy/proc/prepare_step()
+	if(next_part <= length(limb_types))
+		var/limb_type = limb_types[next_part++]
+		limbs[limb_type] = new limb_type()
+	else if(next_part <= length(limb_types) + length(organ_types))
+		var/organ_type = organ_types[next_part++ - length(limb_types)]
+		var/obj/item/organ/organ = SSwardrobe.provide_type(organ_type)
+		// Detached organs normally decay. Pause the same processing that wardrobe pauses.
+		if(organ.datum_flags & DF_ISPROCESSING)
+			STOP_PROCESSING(SSobj, organ)
+			resume_organs[organ_type] = TRUE
+		organs[organ_type] = organ
+	return next_part > length(limb_types) + length(organ_types)
+
+/datum/human_spawn_anatomy/proc/take_limb(path)
+	var/obj/item/bodypart/limb = limbs[path]
+	limbs -= path
+	return limb
+
+/datum/human_spawn_anatomy/proc/take_organ(path)
+	var/obj/item/organ/organ = organs[path]
+	if(organ)
+		organs -= path
+		if(resume_organs[path])
+			START_PROCESSING(SSobj, organ)
+			resume_organs -= path
+	return organ
+
+/// Reenter the original constructor at the real destination, including its nested zone hooks.
+/datum/human_spawn_anatomy/proc/construct(mob_type, atom/where, list/constructor_args, datum/npc_spawn_context/context)
+	var/datum/human_spawn_anatomy/previous = GLOB.human_spawn_anatomy
+	constructing_type = mob_type
+	GLOB.human_spawn_anatomy = src
+	try
+		if(context)
+			. = spawn_npc_in_zone(mob_type, where, context, finalize = FALSE, constructor_args = constructor_args)
+		else
+			var/list/spawn_args = list(where)
+			spawn_args += constructor_args || list()
+			. = new mob_type(arglist(spawn_args))
+	catch(var/exception/error)
+		GLOB.human_spawn_anatomy = previous
+		constructing_type = null
+		throw error
+	GLOB.human_spawn_anatomy = previous
+	constructing_type = null
 
 /**
  * Queues a human NPC to be built at `where`. Returns the order; qdel() it to cancel.
@@ -45,6 +212,8 @@
 /// One queued human NPC. Holds what spawn_human_npc() was given until the body is built.
 /datum/human_npc_order
 	var/npc_type
+	var/datum/human_spawn_anatomy/anatomy
+	var/anatomy_ready = FALSE
 	var/turf/where
 	var/datum/callback/on_spawned
 	var/look
@@ -93,6 +262,7 @@
 
 /// Drops what the order held, so a fulfilled order keeps nothing alive.
 /datum/human_npc_order/proc/release()
+	QDEL_NULL(anatomy)
 	where = null
 	where_area = null
 	where_region = null
@@ -147,8 +317,10 @@
 		return FALSE
 	// A region that registers after the spot was queued (a planet level coming up late) is fine; one
 	// that has gone, or been replaced by another, means the ground was recycled.
-	if(where_region && map_region_for_turf(where) != where_region.resolve())
-		return FALSE
+	if(where_region)
+		var/datum/region = where_region.resolve()
+		if(!region || map_region_for_turf(where) != region)
+			return FALSE
 	return !isclosedturf(where)
 
 /// Builds the NPC now. Returns it, or null if it couldn't be built.
@@ -159,7 +331,9 @@
 	SShuman_npcs.queue -= src
 	var/mob/living/carbon/human/npc/npc
 	if(spot_still_valid())
-		if(context)
+		if(anatomy)
+			npc = anatomy.construct(npc_type, where, list(src), context)
+		else if(context)
 			npc = spawn_npc_in_zone(npc_type, where, context, finalize = FALSE, constructor_args = list(src))
 		else
 			npc = new npc_type(where, src)
@@ -171,9 +345,27 @@
 		npc.setDir(dir)
 	SShuman_npcs.spawned_total++
 	on_spawned?.Invoke(npc)
-	context?.finalize()
+	context?.finalize(npc)
 	release()
 	return npc
+
+/// Executes one budgeted turn, leaving a pending order at the front for the next fire.
+/datum/human_npc_order/proc/advance()
+	if(done)
+		return spawned_ref?.resolve()
+	if(anatomy_ready)
+		return fulfil()
+	if(!anatomy)
+		var/mob/living/carbon/human/npc/path = npc_type
+		var/obj/effect/mob_spawn/spawner = look || initial(path.npc_look)
+		anatomy = new(ispath(spawner, /obj/effect/mob_spawn) ? initial(spawner.mob_species) : null)
+	var/started = TICK_USAGE_REAL
+	while(!anatomy.prepare_step())
+		if(SShuman_npcs.spawn_budget_due(started))
+			return null
+	// Start the final constructor with a fresh dispatch budget.
+	anatomy_ready = TRUE
+	return null
 
 /// Marks a human NPC as admin-spawned (spawn_human_npcs verb).
 /proc/human_npc_mark_admin_spawned(mob/living/carbon/human/npc/npc)
@@ -209,7 +401,7 @@ SUBSYSTEM_DEF(human_npcs)
 
 /datum/controller/subsystem/human_npcs/fire(resumed = FALSE)
 	if(length(queue))
-		process_spawns(HUMAN_NPC_SPAWNS_PER_FIRE)
+		process_spawns(HUMAN_NPC_SPAWNS_PER_FIRE, sliced = TRUE)
 		if(MC_TICK_CHECK)
 			return
 	if(length(leavers) && world.time >= next_leaver_sweep)
@@ -236,9 +428,13 @@ SUBSYSTEM_DEF(human_npcs)
 		if(deleted >= HUMAN_NPC_CORPSE_DELETES_PER_FIRE || MC_TICK_CHECK)
 			return
 
+/// Both the MC allocation and the local preparation slice apply to this dispatch.
+/datum/controller/subsystem/human_npcs/proc/spawn_budget_due(started)
+	return MC_TICK_CHECK || TICK_USAGE_TO_MS(started) >= 10
+
 /// Builds up to `budget` queued NPCs, oldest first, passing over orders still waiting for their zone.
 /// Returns how many it built.
-/datum/controller/subsystem/human_npcs/proc/process_spawns(budget = HUMAN_NPC_SPAWNS_PER_FIRE)
+/datum/controller/subsystem/human_npcs/proc/process_spawns(budget = HUMAN_NPC_SPAWNS_PER_FIRE, sliced = FALSE)
 	. = 0
 	var/index = 1
 	while(index <= length(queue) && . < budget)
@@ -249,7 +445,11 @@ SUBSYSTEM_DEF(human_npcs)
 		if(!order.ready())
 			index++
 			continue
-		queue.Cut(index, index + 1)
+		if(sliced)
+			if(order.advance())
+				.++
+			// The core constructor publishes one complete mob or leaves the order pending.
+			return
 		if(order.fulfil())
 			.++
 

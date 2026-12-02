@@ -395,7 +395,7 @@ def exec_single_run(spec_path: Path) -> int:
 
     if game_log_dir:
         gld = GAME_ROOT / game_log_dir
-        for log_name in ("runtime.log", "worldgen.log", "dd.log", "mapping.log"):
+        for log_name in ("runtime.log", "worldgen.log", "dd.log", "mapping.log", "debug.log"):
             src_log = gld / log_name
             if src_log.is_file():
                 shutil.copy2(src_log, dest_raw_dir / f"game_{log_name}")
@@ -922,6 +922,9 @@ def main() -> int:
     ap.add_argument("--rustdream-bin", type=Path, default=DEFAULT_RUSTDREAM_BIN)
     ap.add_argument("--heavy-script", type=Path, default=DEFAULT_HEAVY_SCRIPT)
     ap.add_argument("--skip-compile", action="store_true")
+    ap.add_argument("--shared-unload", action="store_true",
+                    help="Run one RustDream round with normal and failed shared-slot teardown.")
+    ap.add_argument("--background-load-ms", type=int, help="Load and unload one cold lava planet with this many ms of ordinary MC work offered per tick.")
     ap.add_argument("--no-profile", action="store_true")
     ap.add_argument("--only-profile", action="store_true")
     ap.add_argument("--only-summarize", action="store_true")
@@ -1007,6 +1010,36 @@ def main() -> int:
             [sys.executable, str(Path(__file__).resolve()), "--_exec-single", str(spec_path)],
             GAME_ROOT,
         )
+
+    if args.background_load_ms is not None:
+        if args.background_load_ms <= 0:
+            ap.error("--background-load-ms must be positive")
+        run_id = f"rustdream_busy_lava_{args.background_load_ms}ms"
+        config = {"run_id": run_id, "out_dir": f"data/rustdream_bench_out/{run_id}", "mode": "throttled",
+                  "planets": ["lava"], "reps": 1, "warmup": False, "prewarm": False, "run_microbench": False,
+                  "zone_band": args.zone_band, "base_seed": args.base_seed, "background_load_ms": args.background_load_ms}
+        config["mem_req_path"] = config["out_dir"] + "/req.txt"
+        config["mem_ack_path"] = config["out_dir"] + "/ack.txt"
+        rc = launch_via_heavy(run_id, "rustdream", config, {"RUSTYOND_BRIDGE": "1", "RUSTYOND_TILES": "all"})
+        if rc:
+            return rc
+        build = json.loads((raw_root / run_id / "builds.ndjson").read_text(encoding="utf-8"))
+        return 0 if build["loaded_ok"] and build["plan_built"] and build["unload_ok"] and not (build["build_runtimes"] or build["teardown_runtimes"]) else 1
+
+    if args.shared_unload:
+        run_id = "rustdream_shared_unload"
+        out_rel = f"data/rustdream_bench_out/{run_id}"
+        config = {
+            "run_id": run_id, "mode": "shared_unload", "out_dir": out_rel,
+            "base_seed": args.base_seed, "zone_band": args.zone_band,
+            "mem_req_path": f"{out_rel}/mem_req.txt", "mem_ack_path": f"{out_rel}/mem_ack.txt",
+        }
+        rc = launch_via_heavy(run_id, "rustdream", config, {"RUSTYOND_BRIDGE": "1", "RUSTYOND_TILES": "all"})
+        if rc:
+            return rc
+        summary = json.loads((raw_root / run_id / "summary.json").read_text(encoding="utf-8"))
+        print(f"[bench] shared unload errors: {summary['errors']}", flush=True)
+        return 0 if summary["passed"] else 1
 
     if not args.only_profile:
         for mode in modes:

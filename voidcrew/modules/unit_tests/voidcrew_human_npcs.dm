@@ -222,8 +222,50 @@
 		allocated += built
 
 	var/datum/human_npc_order/cancelled = spawn_human_npc(/mob/living/carbon/human/npc/sample/swashbuckler, run_loc_floor_bottom_left)
+	var/humans_before = length(GLOB.human_list)
+	cancelled.advance()
+	TEST_ASSERT_NULL(cancelled.spawned_ref, "Preparing anatomy published a partial NPC")
+	TEST_ASSERT_EQUAL(length(GLOB.human_list), humans_before, "A staged NPC was visible to human processors")
+	TEST_ASSERT_NOTNULL(cancelled.anatomy, "The first turn did not prepare anatomy")
+	var/list/parts = list()
+	for(var/path in cancelled.anatomy.limbs)
+		parts += cancelled.anatomy.limbs[path]
+	for(var/path in cancelled.anatomy.organs)
+		parts += cancelled.anatomy.organs[path]
+	TEST_ASSERT(length(parts), "The first preparation turn did no work")
+	for(var/atom/movable/part as anything in parts)
+		TEST_ASSERT_NULL(get_turf(part), "Unclaimed [part.type] was on a map")
 	qdel(cancelled)
+	for(var/atom/movable/part as anything in parts)
+		TEST_ASSERT(QDELETED(part), "Cancelling the order leaked [part]")
 	TEST_ASSERT_EQUAL(SShuman_npcs.process_spawns(5), 0, "A cancelled order was built")
+
+	// The synchronous drain of an in-flight order must use the actual parts that were prepared.
+	var/datum/human_npc_order/prepared = spawn_human_npc(/mob/living/carbon/human/npc/ruin/trooper/nanotrasen, run_loc_floor_bottom_left)
+	while(!prepared.anatomy_ready)
+		prepared.advance()
+	var/obj/item/bodypart/head/prepared_head = prepared.anatomy.limbs[/obj/item/bodypart/head]
+	var/obj/item/organ/brain/prepared_brain = prepared.anatomy.organs[/obj/item/organ/brain]
+	TEST_ASSERT_NOTNULL(prepared_head, "The detached human recipe must prepare a real head.")
+	TEST_ASSERT_NOTNULL(prepared_brain, "The detached human recipe must prepare a real brain.")
+	var/mob/living/carbon/human/npc/published = prepared.fulfil()
+	TEST_ASSERT_NOTNULL(published, "The prepared guard must publish.")
+	TEST_ASSERT_EQUAL(published.get_bodypart(BODY_ZONE_HEAD), prepared_head, "The published guard must own that exact head.")
+	TEST_ASSERT_EQUAL(published.get_organ_slot(ORGAN_SLOT_BRAIN), prepared_brain, "The published guard must own that exact brain.")
+	allocated += published
+
+	var/datum/human_npc_order/pirate = spawn_human_npc(/mob/living/carbon/human/npc/faction_pirate/skeleton/melee, run_loc_floor_bottom_left)
+	while(!pirate.anatomy_ready)
+		pirate.advance()
+	var/obj/item/bodypart/head/skull = pirate.anatomy.limbs[/obj/item/bodypart/head/skeleton]
+	var/obj/item/organ/tongue/bone/tongue = pirate.anatomy.organs[/obj/item/organ/tongue/bone]
+	TEST_ASSERT_NOTNULL(skull, "The pirate's known species must prepare its replacement head.")
+	TEST_ASSERT_NOTNULL(tongue, "The pirate's known species must prepare its replacement tongue.")
+	var/mob/living/carbon/human/npc/crew = pirate.fulfil()
+	TEST_ASSERT_NOTNULL(crew, "The prepared skeleton must publish.")
+	TEST_ASSERT_EQUAL(crew.get_bodypart(BODY_ZONE_HEAD), skull, "The skeleton must own the prepared skull.")
+	TEST_ASSERT_EQUAL(crew.get_organ_slot(ORGAN_SLOT_TONGUE), tongue, "The skeleton must own the prepared tongue.")
+	allocated += crew
 
 	// An order's overrides reach the body, and a spawner path dresses it.
 	var/datum/human_npc_order/dressed = spawn_human_npc(/mob/living/carbon/human/npc/sample/gunner, run_loc_floor_bottom_left, name = "Test Name", faction = list("human_npc_test"), immediate = TRUE)
