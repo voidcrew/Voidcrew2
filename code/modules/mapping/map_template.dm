@@ -80,6 +80,9 @@
 				continue
 			if(istype(movable_in_turf, /obj/machinery/atmospherics))
 				atmos_machines += movable_in_turf
+				if(rd_budget && SSatoms.initialized) // VOIDCREW EDIT: publish working pipes after the complete template has connected.
+					var/obj/machinery/atmospherics/pipe_machine = movable_in_turf
+					pipe_machine.rd_template_atmos_pending++
 			if(istype(movable_in_turf, /obj/docking_port/stationary))
 				ports += movable_in_turf
 
@@ -110,7 +113,7 @@
 	// NOTE, now that Initialize and LateInitialize run correctly, do we really
 	// need these two below?
 	SSmachines.setup_template_powernets(cables, rd_budget) // VOIDCREW EDIT: planet ruin eager phase.
-	SSair.setup_template_machinery(atmos_machines)
+	SSair.setup_template_machinery(atmos_machines, rd_budget) // VOIDCREW EDIT: budget and release this template's pipes.
 
 	//calculate all turfs inside the border
 	var/list/template_and_bordering_turfs = block(

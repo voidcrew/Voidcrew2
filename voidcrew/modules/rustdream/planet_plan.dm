@@ -1,6 +1,10 @@
 GLOBAL_VAR(rd_installing_mineral)
 GLOBAL_VAR(rd_parent_mineral)
 
+/// A live template may yield between Initialize and pipeline construction.
+/// Nested stamps can temporarily hold the same machine.
+/obj/machinery/var/rd_template_atmos_pending = 0
+
 /// The contact owns the speculative plan. A course never claims ground. A builder
 /// detaches the plan before it first yields, so cancelling a course cannot free it.
 /datum/rd_planet_plan

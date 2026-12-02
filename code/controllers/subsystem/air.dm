@@ -355,7 +355,7 @@ SUBSYSTEM_DEF(air)
 		currentrun.len--
 		if(!M)
 			atmos_machinery -= M
-		if(M.process_atmos() == PROCESS_KILL)
+		if(!QDELETED(M) && !M.rd_template_atmos_pending && M.process_atmos() == PROCESS_KILL) // VOIDCREW EDIT: a yielded ruin has not connected its pipes yet.
 			stop_processing_machine(M)
 		if(MC_TICK_CHECK)
 			return
@@ -443,7 +443,7 @@ SUBSYSTEM_DEF(air)
 			// deleted before the drain reaches it, and the old null check does not see
 			// that - a queued-for-deletion machine is still a live ref. Rebuilding one
 			// mints a pipeline its Destroy() has already stopped being able to clean up.
-			if (!remake || QDELETED(remake))
+			if (!remake || QDELETED(remake) || remake.rd_template_atmos_pending) // VOIDCREW EDIT: the template explicitly builds this network below.
 				continue
 			remake.rebuild_pipes()
 			if (MC_TICK_CHECK)
@@ -798,12 +798,15 @@ GLOBAL_LIST_EMPTY(colored_images)
 			shiny.color = sharp_color
 			GLOB.colored_images += shiny
 
-/datum/controller/subsystem/air/proc/setup_template_machinery(list/atmos_machines)
+/datum/controller/subsystem/air/proc/setup_template_machinery(list/atmos_machines, datum/rd_planet_plan/rd_budget)
 	var/obj/machinery/atmospherics/AM
 	for(var/A in 1 to atmos_machines.len)
 		AM = atmos_machines[A]
 		AM.atmos_init()
-		CHECK_TICK
+		if(rd_budget) // VOIDCREW EDIT: live ruin eager phase.
+			rd_budget.check_budget()
+		else
+			CHECK_TICK
 
 	for(var/A in 1 to atmos_machines.len)
 		AM = atmos_machines[A]
@@ -816,7 +819,15 @@ GLOBAL_LIST_EMPTY(colored_images)
 		var/list/targets = AM.get_rebuild_targets()
 		for(var/datum/pipeline/build_off as anything in targets)
 			build_off.build_pipeline_blocking(AM)
-		CHECK_TICK
+		if(rd_budget) // VOIDCREW EDIT: live ruin eager phase.
+			rd_budget.check_budget()
+		else
+			CHECK_TICK
+
+	if(rd_budget)
+		for(AM as anything in atmos_machines)
+			if(!QDELETED(AM))
+				AM.rd_template_atmos_pending--
 
 
 /datum/controller/subsystem/air/proc/get_init_dirs(type, dir, init_dir)
