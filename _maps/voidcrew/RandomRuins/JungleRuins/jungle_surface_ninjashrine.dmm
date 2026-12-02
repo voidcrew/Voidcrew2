@@ -63,10 +63,6 @@
 "H" = (
 /turf/open/water/jungle,
 /area/overmap_encounter/planet_ruin)
-"I" = (
-/obj/effect/decal/remains/human,
-/turf/open/water/jungle,
-/area/overmap_encounter/planet_ruin)
 "J" = (
 /obj/effect/decal/cleanable/blood/old,
 /turf/open/misc/dirt/jungle/dark,
@@ -292,7 +288,7 @@ T
 "}
 (13,1,1) = {"
 H
-I
+H
 H
 R
 R

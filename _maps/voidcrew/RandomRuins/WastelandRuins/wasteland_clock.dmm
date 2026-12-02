@@ -162,10 +162,6 @@
 /obj/effect/decal/cleanable/blood/gibs/robot_debris,
 /turf/open/floor/bronze,
 /area/ruin/unpowered)
-"xb" = (
-/obj/effect/decal/cleanable/dirt/dust,
-/turf/closed/wall/mineral/bronze,
-/area/ruin/unpowered)
 "xt" = (
 /obj/structure/fluff/clockwork/alloy_shards/medium_gearbit,
 /obj/structure/closet/crate/grave,
@@ -493,10 +489,10 @@ Qs
 Qs
 Bh
 iY
-xb
 Qs
 Qs
-xb
+Qs
+Qs
 Qs
 Qs
 Qs
@@ -568,7 +564,7 @@ NP
 Wx
 ct
 WK
-xb
+Qs
 oW
 GD
 OB
