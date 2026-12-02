@@ -75,10 +75,6 @@
 /// in one tick. Smoothing may resume only after the last depth's eager tiles are initialized.
 /datum/rd_planet_plan/proc/install_stack_terrain()
 	var/list/layers = site.get_stack_footprints()
-	for(var/datum/map_footprint/layer as anything in layers)
-		if(!can_replace_substrate(layer))
-			qdel(surface)
-			throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
 
 	var/datum/planet/definition = new recipe
 	var/list/areas_by_depth = list()
@@ -101,8 +97,14 @@
 
 	var/list/receipts = list()
 	// Reserve before the batch. A budget check inside it could expose a partial stack.
-	check_budget(RD_PLANET_NATIVE_RESERVE_MS * stack_levels)
 	try
+		for(var/datum/map_footprint/layer as anything in layers)
+			if(!prepare_dense_substrate(layer))
+				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
+		check_budget(RD_PLANET_NATIVE_RESERVE_MS * stack_levels)
+		for(var/datum/map_footprint/layer as anything in layers)
+			if(!can_replace_substrate(layer))
+				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
 		for(var/depth in 1 to stack_levels)
 			var/list/receipt = commit_terrain_level(depth, layers[depth], areas_by_depth[depth])
 			if(!islist(receipt))

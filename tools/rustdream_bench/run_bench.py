@@ -401,7 +401,7 @@ def exec_single_run(spec_path: Path) -> int:
                 shutil.copy2(src_log, dest_raw_dir / f"game_{log_name}")
 
     if job_config["mode"] == "live_round":
-        for fixture, baseline in (("fresh", "idle_before_fresh"), ("neighbor", "idle_before_neighbor")):
+        for fixture, baseline in (("fresh", "idle_before_fresh"), ("neighbor", "idle_before_neighbor"), ("reload", "idle_before_reload")):
             landing = summary_data.get(fixture) or {}
             idle = summary_data.get(baseline) or {}
             stages = extract_stage_map(landing.get("stages", []))
@@ -411,8 +411,8 @@ def exec_single_run(spec_path: Path) -> int:
                 f"ruins={stages.get('ruins', {}).get('dur_ms')}ms", flush=True,
             )
         errors = list(summary_data.get("errors", []))
-        if not summary_data.get("neighbor") and not errors:
-            errors.append("Missing occupied-slot landing")
+        if not summary_data.get("reload") and not errors:
+            errors.append("Missing occupied-slot reload")
         if errors:
             abort_reason = abort_reason or ", ".join(errors)
 

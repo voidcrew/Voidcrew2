@@ -215,21 +215,10 @@
 	if(x1 <= x2 && y1 <= y2)
 		ruin_turfs |= block(x1, y1, site.z_value, x2, y2, site.z_value)
 
-/// A recycled slot may have an observer or ground with live registrations.
-/// Preserve its ordinary ChangeTurf and area-change callbacks on the row path.
-/datum/rd_planet_plan/proc/can_replace_substrate(datum/map_footprint/layer = site)
-	var/z_level = layer.z_value
-	var/w = layer.get_width()
-	var/h = layer.get_height()
-	var/list/touched = RD_CALL("rd_region_touched")(z_level, layer.low_x, layer.low_y, w, h, TRUE)
-	for(var/turf/tile as anything in touched)
-		if((tile.flags_1 & INITIALIZED_1) || tile._listen_lookup || tile._datum_components || tile.light || tile.lighting_object)
-			return FALSE
-		check_budget()
-	return !length(RD_CALL("rd_region_contents")(z_level, layer.low_x, layer.low_y, w, h))
-
 /datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas)
-	return RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
+	. = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
+	rd_restore_substrate_corners(substrate_corners?[layer])
+	LAZYREMOVE(substrate_corners, layer)
 
 /// On a new single-level planet, the gutter is virgin space in the same area
 /// before and after replacement. Keep the ordinary swap for any live state.

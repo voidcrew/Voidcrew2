@@ -239,6 +239,10 @@ GLOBAL_VAR(rd_parent_mineral)
 /// A reader has already returned its globals before it sleeps. Only another reader
 /// can borrow the gap while an ordinary map still holds its subsystem hooks.
 /datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, reader = FALSE)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.build_turns)
+		SSrustdream_bench.on_worldgen_slice_yield()
+#endif
 	do
 		sleep(world.tick_lag)
 		if(QDELETED(src) || (site && (QDELETED(site) || !site.owner)))
@@ -246,6 +250,10 @@ GLOBAL_VAR(rd_parent_mineral)
 	// Other tasks can run first on wake. In particular, do not resume a native
 	// release on an already long tick just because it yielded on the previous one.
 	while(Master.rd_ruin_reader || (Master.map_loading && !(reader && job && Master.rd_paused_map_reader)) || (!legacy_ruin_budget && TICK_USAGE_REAL * world.tick_lag + reserve_ms >= RD_PLANET_WALL_CEILING_MS))
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.build_turns)
+		SSrustdream_bench.on_worldgen_slice_start()
+#endif
 
 /// Claim the empty terrain rectangle using the strongest available bridge.
 /datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)
@@ -261,9 +269,13 @@ GLOBAL_VAR(rd_parent_mineral)
 		if(stack_levels > 1)
 			install_stack_terrain()
 			return
+		var/eligible = rd_can_commit_planet() && prepare_dense_substrate(site)
 		check_budget(RD_PLANET_NATIVE_RESERVE_MS)
-		if(!rd_can_commit_planet() || (info["terrain"] && !can_replace_substrate()))
+		if(!eligible || !can_replace_substrate())
 			use_level_commit = FALSE
+			if(!info["terrain"])
+				// The old parent bridge has no callback-preserving terrain rows.
+				throw EXCEPTION("Parent terrain plan cannot replace this substrate")
 	if(use_level_commit)
 		cave = new
 		cave.planet_type = surface.planet_type

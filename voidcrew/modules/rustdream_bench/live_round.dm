@@ -1,12 +1,12 @@
 #ifdef RUSTDREAM_BENCH
-/// Two landings in one round with identical worker inputs. The first stays resident.
+/// Matched landings in a playing round, including reuse of the second slot.
 /datum/controller/subsystem/rustdream_bench/proc/run_live_landings()
 	var/list/errors = list()
 	var/list/report = list("mode" = mode, "planet" = planets[1], "zone_band" = zone_band, "worker_seed" = base_seed, "log_directory" = GLOB.log_directory, "errors" = errors)
 	// Keep ordinary round runtime handling for nested ship and planet initializers.
 	measure_live_landings(report, errors)
-	if(!report["neighbor"])
-		errors += "The scenario ended before the occupied-slot landing was recorded"
+	if(!report["reload"] || !report["after_legacy"] || !report["after_whole"])
+		errors += "The scenario ended before the reload and release censuses completed"
 	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
 	rustg_file_write("done", "[out_dir]/done.txt")
 	sleep(2)
@@ -53,6 +53,12 @@
 		SSplanet_mobs.spawn_planet_mobs(tracker)
 	report["managed_mobs"] = tracker?.spawned_count
 	live_resident_mobs(resident, wake = TRUE)
+	var/datum/map_footprint/home = resident.footprint
+	var/list/rect = map_slot_rect(home.tenant_class, 2)
+	report["before_neighbor"] = substrate_census(rect, home.z_value)
+	var/list/boundary = list()
+	report["boundary"] = boundary
+	boundary["before_neighbor"] = landing_boundary(home, rect)
 	report["idle_before_neighbor"] = landing_idle_baseline()
 	report["awake_before"] = live_resident_mobs(resident)
 	report["weather_site"] = !!resident.weather_site
@@ -64,6 +70,107 @@
 		errors += "No awake resident AI at one or both landing boundaries"
 	if(!resident.loaded || neighbor?.footprint?.slot_index != 2 || neighbor.footprint.z_value != resident.footprint.z_value)
 		errors += "The two landings did not occupy slots 1 and 2 of the same level"
+		return
+	boundary["after_neighbor"] = landing_boundary(home, rect)
+	neighbor.preserve_level = FALSE
+	if(!neighbor.unload_level())
+		errors += "Slot 2 unload failed: [neighbor.get_interior_release_blocker()]"
+		return
+	report["after_unload"] = substrate_census(rect, home.z_value)
+	boundary["after_unload"] = landing_boundary(home, rect)
+	report["idle_before_reload"] = landing_idle_baseline()
+	report["reload"] = measure_resident_or_neighbor(neighbor, errors)
+	if(neighbor.footprint?.slot_index != 2 || neighbor.footprint?.z_value != home.z_value)
+		errors += "Reload did not regain the same slot"
+		return
+	boundary["after_reload"] = landing_boundary(home, rect)
+	var/list/baseline = boundary["before_neighbor"]
+	for(var/checkpoint in boundary)
+		var/list/observed = boundary[checkpoint]
+		if(observed["cordons"] != baseline["cordons"] || observed["structure"] != baseline["structure"] || observed["air"] != baseline["air"] || observed["lighting"] != baseline["lighting"])
+			errors += "Resident boundary changed at [checkpoint]"
+	// Exercise the actual legacy fallback with the same slot and resident.
+	neighbor.preserve_level = FALSE
+	neighbor.rd_native_ground = FALSE
+	if(!neighbor.unload_level())
+		errors += "Legacy slot unload failed"
+		return
+	report["after_legacy"] = substrate_census(rect, home.z_value)
+	var/z = home.z_value
+	var/list/home_rect = list(home.low_x, home.low_y, home.high_x, home.high_y)
+	if(!ship.despawn_derelict())
+		errors += "Could not release the resident's test hull"
+		return
+	resident.preserve_level = FALSE
+	if(!resident.unload_level())
+		errors += "Whole-level unload failed: [resident.get_interior_release_blocker()]"
+		return
+	report["after_whole"] = substrate_census(home_rect, z)
+
+/// The old predicate read unbound fields in engine order, then direct contents.
+/// Take its snapshot before inspecting appearances (special list reads can allocate).
+/datum/controller/subsystem/rustdream_bench/proc/substrate_census(list/rect, z)
+	var/x = rect[1]
+	var/y = rect[2]
+	var/w = rect[3] - x + 1
+	var/h = rect[4] - y + 1
+	var/list/touched = RD_CALL("rd_region_touched")(z, x, y, w, h, TRUE)
+	var/list/members = RD_CALL("rd_region_contents")(z, x, y, w, h)
+	var/list/result = list("tiles" = w*h, "unbound" = length(touched), "movables" = length(members), "types" = list(), "areas" = list(), "initialized" = 0, "listeners" = 0, "components" = 0, "sources" = 0, "lighting_objects" = 0, "corners" = 0, "overlays" = 0)
+	for(var/turf/tile as anything in touched)
+		var/reason
+		if(tile.flags_1 & INITIALIZED_1)
+			reason = "initialized"
+			result["initialized"]++
+		if(tile._listen_lookup)
+			reason ||= "listener"
+			result["listeners"]++
+		if(tile._datum_components)
+			reason ||= "component"
+			result["components"]++
+		if(tile.light)
+			reason ||= "light source"
+			result["sources"]++
+		if(tile.lighting_object)
+			reason ||= "lighting object"
+			result["lighting_objects"]++
+		if(tile.lighting_corner_NE || tile.lighting_corner_SE || tile.lighting_corner_SW || tile.lighting_corner_NW)
+			result["corners"]++
+		if(length(tile.overlays))
+			result["overlays"]++
+		if(reason && !result["old_first"])
+			result["old_first"] = "([tile.x],[tile.y],[z]) [reason]"
+	if(length(members) && !result["old_first"])
+		var/atom/movable/first = members[1]
+		result["old_first"] = "([first.x],[first.y],[z]) movable [first.type]"
+	for(var/turf/tile as anything in block(x,y,z,rect[3],rect[4],z))
+		result["types"]["[tile.type]"]++
+		result["areas"]["[tile.loc?.type]"]++
+	WRITE_LOG(GLOB.worldgen_log, "RD_SUBSTRATE_CENSUS ([x],[y],[z]) [json_encode(result)]")
+	return result
+
+/// One coordinate-ordered signature per property group across the resident's
+/// facing edge AND all five columns of the shared gutter.
+/datum/controller/subsystem/rustdream_bench/proc/landing_boundary(datum/map_footprint/home, list/rect)
+	var/list/structure = list()
+	var/list/air = list()
+	var/list/lighting = list()
+	var/cordons = 0
+	var/links = 0
+	var/objects = 0
+	for(var/turf/tile as anything in block(home.high_x, home.low_y, home.z_value, rect[1]-1, home.high_y, home.z_value))
+		cordons += istype(tile, /turf/cordon)
+		structure += "[tile.type] \ref[tile.loc] [tile.turf_flags]"
+		var/list/adjacent = list()
+		for(var/turf/other as anything in tile.atmos_adjacent_turfs)
+			adjacent += "[other.x],[other.y],[other.z]=[tile.atmos_adjacent_turfs[other]]"
+		links += length(adjacent)
+		var/turf/open/open = tile
+		var/datum/gas_mixture/mix = isopenturf(tile) ? open.air : null
+		air += "\ref[mix] [mix?.temperature] [mix?.return_pressure()] [jointext(sort_list(adjacent), "|")]"
+		objects += !!tile.lighting_object
+		lighting += "\ref[tile.lighting_object] \ref[tile.light] \ref[tile.lighting_corner_NE] \ref[tile.lighting_corner_NW] \ref[tile.lighting_corner_SE] \ref[tile.lighting_corner_SW] [tile.get_lumcount()] [tile.dynamic_lumcount]"
+	return list("tiles" = length(structure), "cordons" = cordons, "links" = links, "lighting_objects" = objects, "structure" = md5(jointext(structure, "\n")), "air" = md5(jointext(air, "\n")), "lighting" = md5(jointext(lighting, "\n")))
 
 /datum/controller/subsystem/rustdream_bench/proc/measure_resident_or_neighbor(obj/structure/overmap/planet/contact, list/errors)
 	if(!contact)
@@ -84,6 +191,8 @@
 	record["runtimes"] = GLOB.total_runtimes - runtimes
 	record["stages"] = stage_records
 	record["ticks"] = summarize_ticks(tick_samples)
+	record["tick_samples"] = tick_samples
+	record["build_turns"] = build_turns
 	record["minted"] = world.maxz > pre_maxz
 	record["level_commit"] = contact.rd_native_ground
 	record["footprint"] = contact.footprint?.describe()
@@ -91,6 +200,8 @@
 	record["dockable"] = !!(contact.rd_built && contact.loaded && contact.footprint?.contains_turf(contact.reserve_dock?.loc) && contact.footprint.contains_turf(contact.reserve_dock_secondary?.loc))
 	if(load_error || !record["dockable"] || worker_seed != base_seed || record["runtimes"] || length(record["stamps"]) != record["planned"])
 		errors += "Incomplete [contact.name] landing at [record["footprint"]], load=[load_error], runtimes=[record["runtimes"]], stamps=[length(record["stamps"])]/[record["planned"]]"
+	if(!record["level_commit"])
+		errors += "Native terrain declined for [record["footprint"]]"
 	contact.cancel_despawn_timer()
 	return record
 

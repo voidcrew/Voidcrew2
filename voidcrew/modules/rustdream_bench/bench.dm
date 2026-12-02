@@ -75,6 +75,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 	/// Per-tick and per-slice accounting for active build/teardown
 	var/list/tick_samples = list()
 	var/list/slice_samples = list()
+	/// Key by simulation time independently of where world.Tick falls in the turn.
+	var/list/build_turns
+	var/slice_start_wt
 	var/slice_active = FALSE
 	var/slice_start_tu = 0
 	var/cur_tick_build_tu = 0
@@ -232,6 +235,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	stage_records = list()
 	tick_samples = list()
 	slice_samples = list()
+	build_turns = mode == "live_round" && initial_stage == "load_start" ? list() : null
 	lighting_settle_start_ms = 0
 	lighting_settle_end_ms = 0
 	lighting_settle_ms = 0
@@ -254,6 +258,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 /datum/controller/subsystem/rustdream_bench/proc/end_measurement()
 	var/total_ms = rustg_time_milliseconds("bench_build")
+	if(build_turns && slice_active && slice_start_wt == world.time)
+		on_worldgen_slice_yield()
 	tick_monitor_active = FALSE
 	GLOB.rustdream_bench_counting = FALSE
 	measuring_active = FALSE
@@ -276,7 +282,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	cur_tick_yields = 0
 	// If a tick boundary passed while slice_active was set (e.g. build slept in CHECK_TICK
 	// or wait_for_lighting_settle rather than worldgen_yield), drop stale slice state.
-	slice_active = FALSE
+	if(!build_turns || slice_start_wt != world.time)
+		slice_active = FALSE
 	tick_samples += list(list(
 		"wt" = world.time,
 		"tu" = round(tu, 0.01),
@@ -291,6 +298,13 @@ SUBSYSTEM_DEF(rustdream_bench)
 /datum/controller/subsystem/rustdream_bench/proc/on_worldgen_slice_start()
 	if(!measuring_active)
 		return
+	if(build_turns)
+		if(slice_active && slice_start_wt == world.time)
+			return
+		var/key = "[world.time]"
+		if(!build_turns[key])
+			build_turns[key] = list("wt" = world.time, "stage" = current_stage, "first_tu" = world.tick_usage, "build_ms" = 0, "slices" = 0)
+	slice_start_wt = world.time
 	slice_active = TRUE
 	slice_start_tu = world.tick_usage
 	rustg_time_reset("bench_slice")
@@ -300,6 +314,13 @@ SUBSYSTEM_DEF(rustdream_bench)
 		return
 	var/dt_ms = rustg_time_milliseconds("bench_slice")
 	var/dt_tu = max(0, world.tick_usage - slice_start_tu)
+	if(build_turns)
+		if(slice_start_wt != world.time)
+			slice_active = FALSE
+			return
+		var/list/turn = build_turns["[world.time]"]
+		turn["build_ms"] += dt_ms
+		turn["slices"]++
 	cur_tick_build_tu += dt_tu
 	cur_tick_build_ms += dt_ms
 	cur_tick_yields++
