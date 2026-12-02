@@ -7,7 +7,7 @@ GLOBAL_VAR(rd_lighting_boot_start)
 	var/job_path = "data/rustdream_bench_job.json"
 	if(fexists(job_path))
 		var/list/job = json_decode(file2text(job_path))
-		if(islist(job) && job["mode"] == "lighting" && job["base_seed"])
+		if(islist(job) && (job["mode"] in list("lighting", "lighting_levels")) && job["base_seed"])
 			rand_seed(job["base_seed"])
 			if(Master)
 				Master.random_seed = job["base_seed"]
@@ -33,13 +33,13 @@ GLOBAL_VAR(rd_lighting_boot_start)
 	var/list/report = list("native" = SSlighting.rd_native, "seed" = base_seed, "errors" = rd_lighting_errors, "log_directory" = GLOB.log_directory)
 	report["boot_to_playing_ms"] = (world.realtime - GLOB.rd_lighting_boot_start) * 100
 	report["tick_lag_ds"] = world.tick_lag
-	var/first_tick = SSticker.round_start_time
-	while(world.time < first_tick + 2 MINUTES)
-		sleep(world.tick_lag)
-	var/list/cost = list()
-	for(var/ds = 0; ds < 2 MINUTES; ds += world.tick_lag)
-		cost += rd_lighting_tick_cost["[ds]"] || 0
-	report["lighting_ms_per_round_tick"] = cost
+	var/list/init_times = collect_subsystem_init_times()
+	report["subsystem_init_total_ms"] = subsystem_init_total_ms(init_times)
+	report["subsystem_init_ms"] = init_times
+	report["init_runtimes"] = GLOB.total_runtimes
+	rustg_file_write(json_encode(report), "[out_dir]/boot.json")
+	if(mode == "lighting")
+		rd_lighting_measure_idle(report)
 	rd_lighting_scenario(report)
 	report["total_runtimes"] = GLOB.total_runtimes
 	if(!report["completed"])
@@ -49,6 +49,15 @@ GLOBAL_VAR(rd_lighting_boot_start)
 	sleep(2)
 	shutdown()
 
+/datum/controller/subsystem/rustdream_bench/proc/rd_lighting_measure_idle(list/report)
+	var/first_tick = SSticker.round_start_time
+	while(world.time < first_tick + 2 MINUTES)
+		sleep(world.tick_lag)
+	var/list/cost = list()
+	for(var/ds = 0; ds < 2 MINUTES; ds += world.tick_lag)
+		cost += rd_lighting_tick_cost["[ds]"] || 0
+	report["lighting_ms_per_round_tick"] = cost
+
 /datum/controller/subsystem/rustdream_bench/proc/rd_lighting_scenario(list/report)
 	rand_seed(base_seed)
 	var/obj/structure/overmap/planet/planet = find_or_spawn_planet("lava")
@@ -57,12 +66,18 @@ GLOBAL_VAR(rd_lighting_boot_start)
 	planet.zone_band = zone_band
 	planet.preserve_level = TRUE
 	planet.rd_drop_prewarm()
+	var/before_load = GLOB.total_runtimes
 	begin_measurement("cold_lava")
 	var/datum/rd_planet_plan/plan = planet.rd_prepare_plan(base_seed)
 	report["worker_seed"] = plan?.seed
 	var/load_error = planet.load_level()
 	report["lava_load_ms"] = end_measurement()
 	report["lava_ticks"] = tick_samples
+	report["stages"] = stage_records
+	report["settle_ms"] = lighting_settle_ms
+	report["load_runtimes"] = GLOB.total_runtimes - before_load
+	report["level_commit"] = planet.rd_native_ground
+	rustg_file_write(json_encode(report), "[out_dir]/landing.json")
 	if(load_error || !planet.loaded)
 		return
 	planet.cancel_despawn_timer()
@@ -71,6 +86,9 @@ GLOBAL_VAR(rd_lighting_boot_start)
 	var/obj/structure/overmap/ship/ship = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/goon)
 	var/obj/docking_port/mobile/port = ship?.shuttle
 	if(!port)
+		return
+	if(mode == "lighting_levels")
+		rd_lighting_level_census(report, port, planet.footprint)
 		return
 	var/list/hull = list()
 	var/turf/open/floor/start
@@ -143,9 +161,9 @@ GLOBAL_VAR(rd_lighting_boot_start)
 				if(tile.lighting_object.needs_update)
 					return FALSE
 				for(var/datum/lighting_corner/corner in list(tile.lighting_corner_SW, tile.lighting_corner_SE, tile.lighting_corner_NW, tile.lighting_corner_NE))
-					if(corner.needs_update)
+					if(corner?.needs_update)
 						return FALSE
-					for(var/datum/light_source/lamp as anything in corner.affecting)
+					for(var/datum/light_source/lamp as anything in corner?.affecting)
 						if(lamp.needs_update)
 							return FALSE
 				continue
@@ -202,7 +220,7 @@ GLOBAL_VAR(rd_lighting_boot_start)
 			var/list/owners = list()
 			if(!SSlighting.rd_native)
 				for(var/datum/lighting_corner/corner in list(tile.lighting_corner_SW, tile.lighting_corner_SE, tile.lighting_corner_NW, tile.lighting_corner_NE))
-					for(var/datum/light_source/source as anything in corner.affecting)
+					for(var/datum/light_source/source as anything in corner?.affecting)
 						if(!source.effect_str?[corner] || !source.source_turf)
 							continue
 						var/turf/from = source.source_turf
@@ -216,4 +234,53 @@ GLOBAL_VAR(rd_lighting_boot_start)
 				buffer.Cut()
 	if(length(buffer))
 		rustg_file_append("[jointext(buffer, "\n")]\n", path)
+/// Capture complete levels including empty space. The small dynamic probe uses its own scene.
+/datum/controller/subsystem/rustdream_bench/proc/rd_lighting_level_census(list/report, obj/docking_port/mobile/port, datum/map_footprint/site)
+	var/list/levels = list("ship" = port.z)
+	for(var/datum/map_footprint/layer as anything in site.get_stack_footprints())
+		levels["planet-[site.z_value - layer.z_value]"] = layer.z_value
+	report["levels"] = levels
+	report["dimensions"] = list(world.maxx, world.maxy)
+	report["ship_port"] = rd_light_coords(get_turf(port))
+	rustg_file_write(json_encode(report), "[out_dir]/scene.json")
+	var/start = world.time
+	var/quiet = 0
+	while(quiet < 2 && world.time < start + 2 MINUTES)
+		sleep(world.tick_lag)
+		if(SSlighting.rd_native)
+			quiet = SSlighting.rd_render_idle_tick >= start && !RD_CALL("rd_light_pending")() ? quiet + 1 : 0
+		else
+			quiet = !length(SSlighting.current_sources) && !length(SSlighting.sources_queue) && !length(SSlighting.corners_queue) && !length(SSlighting.objects_queue) ? quiet + 1 : 0
+	report["settled"] = quiet >= 2
+	report["census_wait_ds"] = world.time - start
+	for(var/region in levels)
+		var/z = levels[region]
+		var/path = "[out_dir]/[region].ndjson"
+		rustg_file_write("", path)
+		for(var/y in 1 to world.maxy)
+			var/list/scanline = list()
+			for(var/x in 1 to world.maxx)
+				var/turf/tile = locate(x, y, z)
+				var/masks = 0
+				var/mutable_appearance/mask
+				for(var/mutable_appearance/under as anything in tile.underlays)
+					if(under.icon == LIGHTING_ICON)
+						mask = under
+						masks++
+				var/list/colors
+				var/receiver = tile.rd_light_receiver()
+				if(receiver)
+					if(SSlighting.rd_native)
+						var/list/published = tile.rd_light_colors()
+						colors = published?.Copy(2)
+					else
+						colors = list()
+						for(var/datum/lighting_corner/corner as anything in list(tile.lighting_corner_SW, tile.lighting_corner_SE, tile.lighting_corner_NW, tile.lighting_corner_NE))
+							colors += list(corner?.cache_r || 0, corner?.cache_g || 0, corner?.cache_b || 0)
+				var/area/ground = tile.loc
+				scanline += list(list("[tile.type]", "[ground.type]", tile.get_lumcount(), colors, !!tile.lighting_object, receiver, masks,
+					mask ? (mask.icon_state || "matrix") : "absent", tile.luminosity, mask?.color, tile.light_range, tile.icon_state, ground.base_lighting_color))
+				CHECK_TICK
+			rustg_file_append("[json_encode(scanline)]\n", path)
+	report["completed"] = TRUE
 #endif
