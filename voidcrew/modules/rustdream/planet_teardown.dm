@@ -109,14 +109,16 @@
 					// A failed map stamp can leave an uninitialized machine on the
 					// floor. Its Destroy may throw after qdel marks it in progress,
 					// before nullspacing or queueing it. A second qdel cannot finish it.
-					if(!member || member.gc_destroyed != GC_CURRENTLY_BEING_QDELETED || (member.loc && member.loc != tile))
+					if(!member)
+						continue
+					if(member.gc_destroyed != GC_CURRENTLY_BEING_QDELETED || (member.loc && member.loc != tile))
 						throw error
 					log_mapping("Interrupted Destroy of [member.type] on ([tile.x],[tile.y],[tile.z]): [error.desc]")
 					// Let the next snapshot process any remaining contents normally,
 					// including dead mobs. Leave deletion refusals to the normal fallback.
 					for(var/atom/movable/child as anything in member.contents.Copy())
 						child.forceMove(tile)
-						if(child.loc == member)
+						if(child?.loc == member)
 							throw error
 					SSgarbage.Queue(member, GC_QUEUE_HARDDELETE)
 					if(member.loc)
