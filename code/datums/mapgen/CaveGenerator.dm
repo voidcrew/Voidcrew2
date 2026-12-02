@@ -156,13 +156,13 @@
 			corner_sw = gen_turf.lighting_corner_SW
 			corner_nw = gen_turf.lighting_corner_NW
 			old_dynamic_lumcount = gen_turf.dynamic_lumcount
+		var/yard_flag = gen_turf.turf_flags & NO_RUINS // VOIDCREW EDIT: snapshot before the turf reference retargets.
 		new_turf = new new_turf(gen_turf)
+		if(yard_flag)
+			new_turf.turf_flags |= yard_flag
 		if(SSlighting.initialized)
 			new_turf.adopt_lighting_from_raw_swap(corner_ne, corner_se, corner_sw, corner_nw, old_dynamic_lumcount)
 			// VOIDCREW EDIT END
-
-		if(gen_turf.turf_flags & NO_RUINS)
-			new_turf.turf_flags |= NO_RUINS
 
 		// VOIDCREW EDIT: upstream only ever runs this at mapload, where SSair init
 		// recomputes the whole map afterwards - here it also runs MID-ROUND (asteroid
@@ -271,13 +271,13 @@
 				corner_sw = gen_turf.lighting_corner_SW
 				corner_nw = gen_turf.lighting_corner_NW
 				old_dynamic_lumcount = gen_turf.dynamic_lumcount
+			var/yard_flag = gen_turf.turf_flags & NO_RUINS // VOIDCREW EDIT: snapshot before the turf reference retargets.
 			var/turf/new_turf = new new_turf_type(gen_turf)
+			if(yard_flag)
+				new_turf.turf_flags |= yard_flag
 			if(SSlighting.initialized)
 				new_turf.adopt_lighting_from_raw_swap(corner_ne, corner_se, corner_sw, corner_nw, old_dynamic_lumcount)
 				// VOIDCREW EDIT END
-
-			if(gen_turf.turf_flags & NO_RUINS)
-				new_turf.turf_flags |= NO_RUINS
 
 			// VOIDCREW EDIT: same mid-round adjacency scrub as generate_terrain() above
 			if(SSair.initialized && isclosedturf(new_turf))

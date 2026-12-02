@@ -336,7 +336,7 @@
 			if(turf_flags & NO_RUINS)
 				stored_flags |= NO_RUINS
 			var/turf/T = ChangeTurf(path,null,CHANGETURF_IGNORE_AIR)
-			T.flags_1 |= stored_flags
+			T.turf_flags |= stored_flags // VOIDCREW EDIT: NO_RUINS belongs to the turf flag field.
 
 			if(ismineralturf(T))
 				var/turf/closed/mineral/M = T
