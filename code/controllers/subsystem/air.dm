@@ -780,7 +780,7 @@ SUBSYSTEM_DEF(air)
 			continue
 		var/list/targets = AM.get_rebuild_targets()
 		for(var/datum/pipeline/build_off as anything in targets)
-			build_off.build_pipeline_blocking(AM, rd_budget)
+			build_off.build_pipeline_blocking(AM)
 		CHECK_TICK
 
 GLOBAL_LIST_EMPTY(colored_turfs)
@@ -818,7 +818,7 @@ GLOBAL_LIST_EMPTY(colored_images)
 			continue
 		var/list/targets = AM.get_rebuild_targets()
 		for(var/datum/pipeline/build_off as anything in targets)
-			build_off.build_pipeline_blocking(AM)
+			build_off.build_pipeline_blocking(AM, rd_budget)
 		if(rd_budget) // VOIDCREW EDIT: live ruin eager phase.
 			rd_budget.check_budget()
 		else
