@@ -125,9 +125,9 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(unloading || !is_terrain_planet() || !rd_has("planet", 2) || !rd_has("job"))
 		return
 	try
-		if(!loaded && !loading && !mapzone && !rd_prepare_plan())
-			return
 		LAZYSET(rd_courses, REF(requester), TRUE)
+		if(!loaded && !loading && !mapzone)
+			rd_prepare_plan()
 		if(!isnull(rd_approach_release_at))
 			rd_approach_release_at = 0
 			cancel_despawn_timer()
@@ -229,9 +229,11 @@ GLOBAL_VAR(rd_parent_mineral)
 		return
 	do
 		sleep(world.tick_lag)
-	while(Master.map_loading)
-	if(QDELETED(src) || (site && (QDELETED(site) || !site.owner)))
-		throw EXCEPTION("Planet footprint released during build")
+		if(QDELETED(src) || (site && (QDELETED(site) || !site.owner)))
+			throw EXCEPTION("Planet footprint released during build")
+	// Other tasks can run first on wake. In particular, do not resume a native
+	// release on an already long tick just because it yielded on the previous one.
+	while(Master.map_loading || (!legacy_ruin_budget && TICK_USAGE_REAL * world.tick_lag + reserve_ms >= RD_PLANET_WALL_CEILING_MS))
 
 /// Resolve once at template entry. Templates loaded elsewhere keep their own
 /// scheduling even if a planet is simultaneously holding the ruin queue.
