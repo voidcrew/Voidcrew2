@@ -26,6 +26,9 @@ def differences(left, right):
     if left is None or right is None:
         return ["missing tile"]
     reasons = [k for k in ("turf", "area", "receiver", "underlays", "state", "plane", "luminosity") if left[k] != right[k]]
+    for mode, row in (("off", left), ("on", right)):
+        if row["underlays"] != int(bool(row["receiver"])):
+            reasons.append(f"{mode} receiver mask count")
     if abs(left["lumcount"] - right["lumcount"]) > STEP:
         reasons.append("lumcount")
     a, b = left["matrix"], right["matrix"]

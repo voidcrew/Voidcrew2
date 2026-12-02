@@ -4,6 +4,13 @@ GLOBAL_VAR(rd_lighting_boot_start)
 
 /world/New()
 	GLOB.rd_lighting_boot_start = world.realtime
+	var/job_path = "data/rustdream_bench_job.json"
+	if(fexists(job_path))
+		var/list/job = json_decode(file2text(job_path))
+		if(islist(job) && job["mode"] == "lighting" && job["base_seed"])
+			rand_seed(job["base_seed"])
+			if(Master)
+				Master.random_seed = job["base_seed"]
 	return ..()
 
 /datum/controller/subsystem/rustdream_bench
@@ -49,9 +56,10 @@ GLOBAL_VAR(rd_lighting_boot_start)
 		return
 	planet.zone_band = zone_band
 	planet.preserve_level = TRUE
+	planet.rd_drop_prewarm()
+	begin_measurement("cold_lava")
 	var/datum/rd_planet_plan/plan = planet.rd_prepare_plan(base_seed)
 	report["worker_seed"] = plan?.seed
-	begin_measurement("cold_lava")
 	var/load_error = planet.load_level()
 	report["lava_load_ms"] = end_measurement()
 	report["lava_ticks"] = tick_samples
@@ -106,6 +114,7 @@ GLOBAL_VAR(rd_lighting_boot_start)
 	var/obj/fixed = new(start)
 	fixed.set_light(4, 1, "#4080ff")
 	report["look"] = list("start" = rd_light_coords(start), "finish" = rd_light_coords(finish), "door" = rd_light_coords(get_turf(door)), "wall" = rd_light_coords(wall))
+	rustg_file_write(json_encode(list("look" = report["look"], "planet" = report["planet"], "origins" = origins)), "[out_dir]/scene.json")
 	rd_lighting_snapshot("settled", regions, origins)
 	fixed.set_light(l_on = FALSE)
 	rd_lighting_snapshot("off", regions, origins)
