@@ -201,8 +201,21 @@
 				if(fp.contains_turf(near) && isnull(near.generating_biome) && !near.planet_river && (mineral_bank_turfs[near.type] || near.type == fp.baseturf))
 					spawner_scraped_turfs[near] = TRUE
 
+	var/list/anomaly_rewritten_turfs = list()
+	for(var/turf/tile as anything in block_turfs)
+		for(var/obj/effect/anomaly/dimensional/anom in tile)
+			var/datum/dimension_theme/anom_theme = anom.theme
+			if(!anom_theme)
+				continue
+			for(var/turf/near as anything in RANGE_TURFS(anom.range, tile))
+				if(!fp.contains_turf(near) || !isnull(near.generating_biome) || near.planet_river)
+					continue
+				if(near.type == anom_theme.replace_walls || (islist(anom_theme.replace_floors) && (near.type in anom_theme.replace_floors)))
+					anomaly_rewritten_turfs[near] = TRUE
+
 	var/micro_ruin_count = 0
 	var/spawner_scraped_count = 0
+	var/anomaly_rewritten_count = 0
 
 	for(var/turf/tile as anything in block_turfs)
 		var/area/tile_area = tile.loc
@@ -210,6 +223,7 @@
 		var/is_gen_cave = istype(tile_area, /area/overmap_encounter/planetoid/cave) && istype(tile_area.map_generator, /datum/map_generator/planet_generator)
 		var/in_ruin_rect = !!ruin_rect_turfs[tile]
 		var/is_spawner_scraped = !!spawner_scraped_turfs[tile]
+		var/is_anomaly_rewritten = !!anomaly_rewritten_turfs[tile]
 
 		if(is_gen_surface)
 			surface_count++
@@ -241,6 +255,9 @@
 			continue
 		if((is_gen_surface || is_gen_cave) && is_spawner_scraped)
 			spawner_scraped_count++
+			continue
+		if((is_gen_surface || is_gen_cave) && is_anomaly_rewritten)
+			anomaly_rewritten_count++
 			continue
 
 		// Invariant: palette check on generated surface and cave areas.
@@ -355,7 +372,7 @@
 			// does not carry NO_RUINS across swaps.
 			if(strip_tile.planet_river)
 				dock_river_cleared_flag++
-			else if(spawner_scraped_turfs[strip_tile])
+			else if(spawner_scraped_turfs[strip_tile] || anomaly_rewritten_turfs[strip_tile])
 				dock_spawner_cleared_flag++
 			else
 				dock_flag_violations++
@@ -375,6 +392,7 @@
 		"ruin_tiles" = ruin_count,
 		"micro_ruin_tiles" = micro_ruin_count,
 		"spawner_scraped_tiles" = spawner_scraped_count,
+		"anomaly_rewritten_tiles" = anomaly_rewritten_count,
 		"river_tiles" = river_count,
 		"ore_variant_tiles" = ore_variant_count,
 		"generated_open_tiles" = generated_open_count,
