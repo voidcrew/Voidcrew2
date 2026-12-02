@@ -79,7 +79,7 @@
 	if(!neighbor.unload_level())
 		errors += "Slot 2 unload failed: [neighbor.get_interior_release_blocker()]"
 		return
-	report["after_unload"] = substrate_census(rect, home.z_value)
+	report["after_unload"] = substrate_census(rect, home.z_value, check_vacancy = TRUE)
 	boundary["after_unload"] = landing_boundary(home, rect)
 	report["idle_before_reload"] = landing_idle_baseline()
 	report["reload"] = measure_resident_or_neighbor(neighbor, errors)
@@ -99,7 +99,7 @@
 	if(!neighbor.unload_level())
 		errors += "Legacy slot unload failed"
 		return
-	report["after_legacy"] = substrate_census(rect, home.z_value)
+	report["after_legacy"] = substrate_census(rect, home.z_value, check_vacancy = TRUE)
 	var/z = home.z_value
 	var/list/home_rect = list(home.low_x, home.low_y, home.high_x, home.high_y)
 	if(!ship.despawn_derelict())
@@ -109,11 +109,14 @@
 	if(!resident.unload_level())
 		errors += "Whole-level unload failed: [resident.get_interior_release_blocker()]"
 		return
-	report["after_whole"] = substrate_census(home_rect, z)
+	report["after_whole"] = substrate_census(home_rect, z, check_vacancy = TRUE)
+	for(var/checkpoint in list("after_unload", "after_legacy", "after_whole"))
+		if(!report[checkpoint]["admissible"])
+			errors += "Returned space failed native substrate inspection at [checkpoint]"
 
 /// The old predicate read unbound fields in engine order, then direct contents.
 /// Take its snapshot before inspecting appearances (special list reads can allocate).
-/datum/controller/subsystem/rustdream_bench/proc/substrate_census(list/rect, z)
+/datum/controller/subsystem/rustdream_bench/proc/substrate_census(list/rect, z, check_vacancy = FALSE)
 	var/x = rect[1]
 	var/y = rect[2]
 	var/w = rect[3] - x + 1
@@ -150,6 +153,18 @@
 	for(var/turf/tile as anything in block(x,y,z,rect[3],rect[4],z))
 		result["types"]["[tile.type]"]++
 		result["areas"]["[tile.loc?.type]"]++
+	if(check_vacancy)
+		// Inspect the released coordinates without claiming, preparing or rebuilding them.
+		var/datum/map_footprint/vacated = new
+		vacated.low_x = x
+		vacated.low_y = y
+		vacated.high_x = rect[3]
+		vacated.high_y = rect[4]
+		vacated.z_value = z
+		var/datum/rd_planet_plan/inspector = new
+		result["admissible"] = inspector.inspect_substrate(vacated, y, h, prepare = FALSE)
+		qdel(inspector)
+		qdel(vacated)
 	WRITE_LOG(GLOB.worldgen_log, "RD_SUBSTRATE_CENSUS ([x],[y],[z]) [json_encode(result)]")
 	return result
 
