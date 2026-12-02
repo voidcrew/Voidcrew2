@@ -203,6 +203,7 @@
 	turfs_by_zlevel[z_level] = RD_CALL("rd_area_turfs")(src, z_level)
 	if(length(turfs_to_uncontain_by_zlevel) >= z_level)
 		turfs_to_uncontain_by_zlevel[z_level] = list()
+		trim_trailing_empty_uncontain_lists()
 
 /datum/rd_planet_plan/proc/record_ruin_bounds(list/bounds)
 	if(site.z_value < bounds[MAP_MINZ] || site.z_value > bounds[MAP_MAXZ])
