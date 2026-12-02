@@ -14,6 +14,9 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/band
 	var/recipe
 	var/list/info
+	var/use_level_commit = FALSE
+	var/list/committed_areas
+	var/list/ruin_turfs
 	var/list/courses = list()
 	/// Local to the current template's InitializeAtoms call. Nested loads replace and restore it.
 	var/list/template_corpses
@@ -27,11 +30,14 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/area/overmap_encounter/planetoid/cave/cave
 
 /datum/rd_planet_plan/Destroy()
+	finish_terrain_smoothing()
 	if(job)
 		RD_CALL("rd_job_free")(job)
 		job = null
 	courses = null
 	template_corpses = null
+	committed_areas = null
+	ruin_turfs = null
 	template_appearances = null
 	site = null
 	surface = null
@@ -43,6 +49,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/datum/rd_planet_plan/rd_build
 	var/rd_expiry
 	var/rd_built = FALSE
+	var/rd_native_ground = FALSE
 
 /obj/structure/overmap/planet/proc/rd_prepare_plan()
 	if(!is_terrain_planet() || !rd_has("planet", 2) || !rd_has("job"))
@@ -59,6 +66,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(!handle)
 		return
 	var/datum/rd_planet_plan/plan = new
+	plan.use_level_commit = rd_can_commit_planet()
 	plan.recipe = recipe
 	plan.band = band
 	plan.size = size
@@ -188,9 +196,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		if(budget?.site?.contains_turf(origin))
 			return budget
 
-/// The only call site to replace with rd_level_commit when WP-35 is available.
-/// The parent uses the stripe installer with a same-seed terrain job. Engines
-/// advertising terrain rows let us install all final worker columns in one pass.
+/// Claim the empty terrain rectangle using the strongest available bridge.
 /datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)
 	site = footprint
 	surface = ground
@@ -200,7 +206,15 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(ispath(generator))
 		generator = new generator
 		surface.map_generator = generator
-	if(!info["terrain"])
+	if(use_level_commit && (!rd_can_commit_planet() || (info["terrain"] && !can_replace_substrate())))
+		use_level_commit = FALSE
+	if(use_level_commit)
+		cave = new
+		cave.planet_type = surface.planet_type
+		cave.prepare_planet_definition()
+		cave.map_generator = generator
+		install_committed_terrain()
+	else if(!info["terrain"])
 		var/datum/planet/definition = surface.planet_type
 		var/handle = definition.rd_type_handle(1)
 		var/base_job = RD_CALL("rd_planet_submit")(handle, list("seed" = seed, "width" = size, "height" = size, "band" = band, "deadline" = null))
@@ -339,6 +353,13 @@ GLOBAL_VAR(rd_parent_mineral)
 	return TRUE
 
 /datum/rd_planet_plan/proc/finish_lighting()
+	if(committed_areas)
+		// Each cave/ruin object has already entered the lighting subsystem.
+		for(var/datum/lighting_object/light as anything in SSlighting.objects_queue.Copy())
+			if(!QDELETED(light) && light.needs_update && site.contains_turf(light.affected_turf))
+				light.update()
+			check_budget()
+		return
 	for(var/turf/tile as anything in site.get_block())
 		check_budget()
 		if(tile.lighting_object?.needs_update)

@@ -525,6 +525,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/max_build_ms = 0
 	var/active_build_ticks = 0
 	var/overrun_ticks = 0
+	var/over_100_ms = 0
 	var/worst_stage = ""
 	var/worst_wall_stage = ""
 
@@ -538,6 +539,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 			max_tu = tu
 			worst_stage = sample["stage"]
 		sum_wall += w
+		if(w > 100)
+			over_100_ms++
 		if(w > max_wall)
 			max_wall = w
 			worst_wall_stage = sample["stage"]
@@ -562,6 +565,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"max_wall_ms" = round(max_wall, 0.01),
 		"worst_wall_stage" = worst_wall_stage,
 		"overrun_ticks" = overrun_ticks,
+		"wall_over_100_ms" = over_100_ms,
 		"active_build_ticks" = active_build_ticks,
 		"mean_build_tu" = active_build_ticks ? round(sum_build_tu / active_build_ticks, 0.01) : 0,
 		"max_build_tu" = round(max_build_tu, 0.01),

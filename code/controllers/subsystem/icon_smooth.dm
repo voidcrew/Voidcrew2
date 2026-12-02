@@ -31,6 +31,15 @@ SUBSYSTEM_DEF(icon_smooth)
 		smooth_queue_cache.len--
 		if(QDELETED(smoothing_atom) || !(smoothing_atom.smoothing_flags & SMOOTH_QUEUED))
 			continue
+		// VOIDCREW EDIT ADDITION START - committed neighbours await Initialize in slices.
+		if(length(GLOB.rd_initializing_planets))
+			var/datum/rd_planet_plan/hold = rd_pending_smoothing(smoothing_atom)
+			if(hold)
+				LAZYADD(deferred_by_source[hold], smoothing_atom)
+				if(MC_TICK_CHECK)
+					return
+				continue
+		// VOIDCREW EDIT ADDITION END
 		if(ruin_site?.contains_turf(get_turf(smoothing_atom)))
 			LAZYADD(deferred_by_source[SSovermap], smoothing_atom)
 		else if(smoothing_atom.flags_1 & INITIALIZED_1)

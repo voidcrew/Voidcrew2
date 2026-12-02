@@ -1,4 +1,4 @@
-/// Until rd_region_contents is available, take a coordinate-scoped snapshot in
+/// On older bridges take a coordinate-scoped snapshot in
 /// slices. Recheck location when consuming it: an item may have left on a ship.
 /// The per-turf empty() and final uninitialized-space sweep reconcile late drops.
 /datum/space_level/proc/rd_delete_contents(list/turfs, datum/rd_planet_plan/budget)
@@ -20,11 +20,126 @@
 			qdel(member)
 		budget.check_budget()
 
-/// Keep normal turf Destroy hooks until a region release can retire the
-/// remaining per-tile state. Both sweeps are scoped to the departing footprint.
+/// The zone owns its slot until cleanup, including all budget yields, finishes.
 /obj/structure/overmap/planet/proc/rd_teardown()
 	var/datum/rd_planet_plan/budget = new
+	budget.use_level_commit = rd_can_commit_planet() && (rd_native_ground || rd_build?.committed_areas)
 	budget.work_left = footprint.get_width() * footprint.get_height() * 4
 	budget.deadline = world.time + 10 SECONDS
 	remove_mapzone(throttled = budget)
 	qdel(budget)
+
+/datum/space_level/proc/rd_release_planet(datum/map_footprint/site, whole_level, datum/rd_planet_plan/budget)
+	var/list/rects = list(list(site.low_x, site.low_y, site.high_x, site.high_y))
+	if(whole_level)
+		if(can_sweep_by_slot(site))
+			rects += cordon_strips
+		else
+			rects = list(list(1, 1, world.maxx, world.maxy))
+	var/area/reset_area = GLOB.areas_by_type[world.area]
+	var/list/vacated = list()
+	for(var/list/rect as anything in rects)
+		if(!rd_release_rect(rect, reset_area, vacated, budget))
+			// A protected movable can refuse deletion. Reconcile any successful
+			// rectangles before the legacy sweeps take over.
+			for(var/area/region as anything in vacated)
+				region.rd_refresh_turfs(z_value)
+			reap_emptied_areas(vacated - reset_area)
+			return FALSE
+		budget.check_budget()
+	// Floor and wall refs follow their coordinate across a raw replacement.
+	// Match the legacy teardown's register cleanup, including older map state.
+	var/list/stale_station_turfs = list()
+	for(var/turf/registered as anything in GLOB.station_turfs.Copy())
+		if(registered && registered.z == z_value && (whole_level || site.contains_turf(registered)))
+			stale_station_turfs += registered
+		budget.check_budget()
+	if(length(stale_station_turfs))
+		GLOB.station_turfs -= stale_station_turfs
+	for(var/area/region as anything in vacated)
+		region.rd_refresh_turfs(z_value)
+	reap_emptied_areas(vacated - reset_area)
+	if(whole_level)
+		cordon_placed = FALSE
+		cordon_breached = FALSE
+		cordon_strips = null
+	else
+		for(var/turf/border as anything in map_boundary_ring(site.low_x, site.low_y, site.high_x, site.high_y, z_value))
+			border.air_update_turf(TRUE, TRUE)
+			budget.check_budget()
+	return TRUE
+
+/datum/space_level/proc/rd_release_rect(list/rect, area/reset_area, list/vacated, datum/rd_planet_plan/budget)
+	var/x1 = rect[1]
+	var/y1 = rect[2]
+	var/w = rect[3] - x1 + 1
+	var/h = rect[4] - y1 + 1
+	// A keyed body may be in a locker and absent from the direct-contents snapshot.
+	for(var/mob/living/body as anything in GLOB.mob_living_list.Copy())
+		var/turf/where = body.key ? get_turf(body) : null
+		if(where?.z == z_value && ISINRANGE(where.x, x1, rect[3]) && ISINRANGE(where.y, y1, rect[4]))
+			body.ghostize(can_reenter_corpse = FALSE)
+			body.key = null
+	var/list/observers = list()
+	var/list/receipt
+	try
+		var/list/members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
+		// Destroy can drop salvage onto the floor or refuse a qdel. Recheck
+		// membership on every pass and fall back if live contents persist.
+		for(var/pass in 1 to 4)
+			for(var/atom/movable/member as anything in members)
+				budget.check_budget()
+				var/turf/tile = member?.loc
+				if(!isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, x1, rect[3]) || !ISINRANGE(tile.y, y1, rect[4]))
+					continue
+				if(istype(member, /mob/dead) || QDELETED(member))
+					continue
+				if(istype(member, /obj/machinery/duct))
+					var/obj/machinery/duct/duct = member
+					duct.drop_on_wrench = null
+				qdel(member)
+			members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
+			var/live = FALSE
+			for(var/atom/movable/member as anything in members)
+				if(!istype(member, /mob/dead))
+					live = TRUE
+					break
+			if(!live)
+				break
+			if(pass == 4)
+				return FALSE
+		// Sparse fields own DM-side registrations. The engine retires pure
+		// columns and image-to-image air lists when it replaces the rectangle.
+		var/list/touched = RD_CALL("rd_region_touched")(z_value, x1, y1, w, h, TRUE)
+		for(var/turf/tile as anything in touched)
+			budget.check_budget()
+			tile.scrub_lighting_for_teardown()
+			tile.scrub_datum_state_for_raw_swap()
+			var/turf/open/open = tile
+			if(isopenturf(open) && (open.excited || open.excited_group))
+				SSair.remove_from_active(open)
+			if(isspaceturf(tile) && tile.light_on)
+				GLOB.starlight -= tile
+		// Revalidate after the last yield. Keep dead mobs and their coordinates
+		// across the atomic release, which requires a vacant rectangle.
+		members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
+		for(var/atom/movable/member as anything in members)
+			if(!istype(member, /mob/dead))
+				return FALSE
+		for(var/mob/dead/ghost as anything in members)
+			observers[ghost] = ghost.loc
+			ghost.moveToNullspace()
+		receipt = RD_CALL("rd_level_release")(z_value, x1, y1, w, h, /turf/open/space/basic, reset_area)
+	catch(var/exception/error)
+		log_mapping("Native planet release on z[z_value] at ([x1],[y1]) declined: [error]")
+	for(var/mob/dead/ghost as anything in observers)
+		if(!QDELETED(ghost) && !ghost.loc)
+			ghost.forceMove(observers[ghost])
+	if(!receipt)
+		return FALSE
+	vacated |= receipt["previous_areas"]
+	vacated |= reset_area
+#ifdef RUSTDREAM_BENCH
+	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_RELEASE z=[z_value] x=[x1] y=[y1] tiles=[receipt["tiles"]] ms=[receipt["ms"]] freed_bytes=[receipt["freed_bytes"]]")
+#endif
+	return TRUE

@@ -1,0 +1,32 @@
+/// The rows are needed before the worker resolves any image IDs. Do this at boot
+/// after the shared gas tables exist, even when nobody plots a course.
+SUBSYSTEM_DEF(rd_planet_tiles)
+	name = "RustDream planet tiles"
+	flags = SS_NO_FIRE
+	init_stage = INITSTAGE_MAX
+	dependencies = list(/datum/controller/subsystem/air, /datum/controller/subsystem/mapping)
+	var/ready = FALSE
+
+/datum/controller/subsystem/rd_planet_tiles/Initialize()
+	if(!rd_has("level", 2) || !rd_has("vars") || !rd_has("planet", 2) || !rd_has("job"))
+		return SS_INIT_SUCCESS
+	try
+		RD_CALL("rd_var_bind")(list( \
+			list(/turf, "generating_biome", "tile", "palette8"), \
+			list(/turf, "turf_flags", "tile", "u32"), \
+			list(/turf, "planet_river", "tile", "bit"), \
+			list(/turf/closed/mineral, "mineralType", "tile", "palette8"), \
+			list(/turf/closed/mineral, "mineralAmt", "tile", "u8"), \
+			list(/turf/closed/mineral, "scan_state", "tile", "palette16"), \
+			list(/turf/closed/mineral, "turf_type", "tile", "palette8"), \
+			list(/turf, "smoothing_junction", "tile", "u8"), \
+			list(/turf, "atmos_adjacent_turfs", "tile", "val")))
+		for(var/turf/open/path as anything in rd_reviewed_turfs())
+			rd_register_image_context(path, rd_tile_class_spec(path, null))
+		ready = TRUE
+	catch(var/exception/error)
+		log_mapping("RustDream planet tile registration declined: [error]")
+	return SS_INIT_SUCCESS
+
+/proc/rd_can_commit_planet()
+	return SSrd_planet_tiles?.ready && rd_has("level", 2) && rd_has("vars")

@@ -206,6 +206,9 @@
 		// Weather is one climate per z. Only the last tenant out may tear it down.
 		if(whole_level)
 			SSweather.set_z_level_weather_trait(zlevel, null)
+		var/datum/rd_planet_plan/budget = throttled
+		if(istype(budget) && budget.use_level_commit && footprint && zlevel.rd_release_planet(footprint, whole_level, budget))
+			continue
 		zlevel.clear_reservation(throttled, footprint, whole_level)
 		// The wipe above ends every turf as an INITIALIZED /turf/open/space:
 		// empty(RESERVED_TURF_TYPE) is a full ChangeTurf, and on a live encounter level
@@ -219,8 +222,6 @@
 		// touched. Measured: the churn soak's post-teardown light_sources sat at ~14k per
 		// recycled level without this, and ghost run 8 accumulated +330k lighting datums
 		// (+130 MB/h) from exactly this state across its pinned sites.
-		// WP-35 release site. Once touched tiles and region contents can be
-		// enumerated, replace the final raw swaps with rd_level_release here.
 		zlevel.clear_to_uninitialized_space(footprint, whole_level, istype(throttled, /datum/rd_planet_plan) ? throttled : null)
 	rd_clearing_last_slot = FALSE
 	worldgen_end(probe)

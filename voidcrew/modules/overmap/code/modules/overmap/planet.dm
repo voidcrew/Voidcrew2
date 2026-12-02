@@ -238,8 +238,12 @@
 					SSplanet_mobs.unregister_planet(planet_key)
 					planet_key = null
 				remove_docks()
-				remove_mapzone()
+				if(rd_build.committed_areas)
+					rd_teardown()
+				else
+					remove_mapzone()
 			rd_built = build_result == TRUE
+			rd_native_ground = rd_built && !!rd_build.committed_areas
 			QDEL_NULL(rd_build)
 		if(build_result == PLANET_BUILD_CANCELLED)
 			// The watchdog already notified waiters if it took this claim away.
@@ -493,7 +497,7 @@
 			footprint,
 		)
 	var/area/overmap_encounter/planetoid/surface_area
-	if(rd_build?.info?["terrain"])
+	if(rd_build?.use_level_commit || rd_build?.info?["terrain"])
 		surface_area = new surface_area_type
 	else
 		surface_area = surface_level.fill_in(area_override = surface_area_type, throttled = rd_build || TRUE, footprint = footprint)
@@ -529,7 +533,8 @@
 	// a NO_RUINS turf, and seedRuins() refuses to place a template that touches one. Terrain
 	// generation is already done, so nothing below ChangeTurfs these tiles out from under the
 	// flag. See reserve_dock_strip().
-	reserve_dock_strip(surface_level)
+	if(!rd_build?.committed_areas) // The worker already populated NO_RUINS in the landing strip.
+		reserve_dock_strip(surface_level)
 
 	// Register before populating - population hands its mob spawn turfs to SSplanet_mobs.
 	// The footprint has already been narrowed to planet_size by set_bounds() above, so the
@@ -542,7 +547,7 @@
 	// the weather site storms only these areas. Without the second, setup_weather_areas()
 	// falls back to get_areas(/area/overmap_encounter/planetoid), which matches a co-tenant's
 	// surface and caves just as happily as ours - one planet's ash storm would paint all four.
-	var/list/owned_planet_areas = get_owned_planet_areas(surface_level)
+	var/list/owned_planet_areas = rd_build?.committed_areas || get_owned_planet_areas(surface_level)
 	if(weather_site)
 		var/list/storm_areas = list()
 		for(var/area/owned_area as anything in owned_planet_areas)
@@ -1009,7 +1014,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
  * "green ungenerated turf" tiles ringing the ruin.
  */
 /obj/structure/overmap/planet/proc/generate_ruin_terrain(datum/space_level/level)
-	var/list/block_turfs = footprint?.get_block() || level?.get_block()
+	var/list/block_turfs = rd_build?.committed_areas ? rd_build.ruin_turfs : (footprint?.get_block() || level?.get_block())
 	if(!block_turfs)
 		return
 	/// area instance -> the turfs of it that lie inside OUR footprint
@@ -1162,7 +1167,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	// yards in OUR daylight colour - and whichever planet built first would win, since the
 	// light_range test below skips anything already lit. Same scoping generate_ruin_terrain()
 	// uses directly above, and for the same reason.
-	var/list/block_turfs = footprint?.get_block() || level?.get_block()
+	var/list/block_turfs = rd_build?.committed_areas ? rd_build.ruin_turfs : (footprint?.get_block() || level?.get_block())
 	if(!block_turfs)
 		return
 	var/daylight_power = RUIN_DAYLIGHT_POWER(surface_area.base_lighting_alpha)
@@ -1515,6 +1520,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		forceMove(new_home)
 
 	rd_built = FALSE
+	rd_native_ground = FALSE
 	loaded = FALSE
 	visited = FALSE
 	first_dock_taken = FALSE
