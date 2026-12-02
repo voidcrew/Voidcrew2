@@ -1411,9 +1411,8 @@
 /datum/ambient_outpost_role/drinker/wanted(datum/ambient_place/outpost/place)
 	return length(ambient_outpost_bar(place)) ? max_count : 0
 
-/datum/ambient_outpost_role/drinker/arrive(datum/ambient_place/outpost/place, turf/where)
-	. = ..()
-	var/mob/living/carbon/human/npc/ambient_npc/outpost/drinker/drinker = .
+/datum/ambient_outpost_role/drinker/on_arrival(datum/ambient_place/outpost/place, mob/living/carbon/human/npc/ambient_npc/outpost/drinker/drinker)
+	..()
 	if(istype(drinker))
 		drinker.find_bar()
 

@@ -292,7 +292,7 @@ GLOBAL_LIST_EMPTY(features_by_species)
 	for(var/slot in get_all_slots())
 		var/obj/item/organ/existing_organ = organ_holder.get_organ_slot(slot)
 		var/obj/item/organ/new_organ = get_mutant_organ_type_for_slot(slot)
-		var/old_organ_type = old_species?.get_mutant_organ_type_for_slot(slot)
+		var/old_organ_type = existing_organ ? old_species?.get_mutant_organ_type_for_slot(slot) : null // VOIDCREW EDIT: empty slots have no previous organ to compare
 
 		// if we have an extra organ that before changing that the species didnt have, remove it
 		if(!new_organ)
@@ -314,7 +314,7 @@ GLOBAL_LIST_EMPTY(features_by_species)
 			continue
 
 		var/used_neworgan = FALSE
-		new_organ = SSwardrobe.provide_type(new_organ)
+		new_organ = organ_holder.spawn_anatomy?.take_organ(new_organ) || SSwardrobe.provide_type(new_organ) // VOIDCREW EDIT: queued human construction
 		var/should_have = new_organ.get_availability(src, organ_holder) && should_visual_organ_apply_to(new_organ, organ_holder)
 
 		// Check for an existing organ, and if there is one check to see if we should remove it
@@ -2041,7 +2041,7 @@ GLOBAL_LIST_EMPTY(features_by_species)
 		var/path = final_bodypart_overrides?[old_part.body_zone]
 		var/obj/item/bodypart/new_part
 		if(path)
-			new_part = new path()
+			new_part = target.spawn_anatomy?.take_limb(path) || new path() // VOIDCREW EDIT: queued species replacement
 			new_part.replace_limb(target, TRUE)
 			new_part.update_limb(is_creating = TRUE)
 			new_part.set_initial_damage(old_part.brute_dam, old_part.burn_dam)

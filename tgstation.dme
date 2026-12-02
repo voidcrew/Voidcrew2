@@ -7312,6 +7312,7 @@
 #include "voidcrew\modules\gun_feel\npc_blood.dm"
 #include "voidcrew\modules\gun_feel\sounds.dm"
 #include "voidcrew\modules\holopads\ship_holocall.dm"
+#include "voidcrew\modules\human_npcs\human_corpse_spawning.dm"
 #include "voidcrew\modules\human_npcs\human_npc.dm"
 #include "voidcrew\modules\human_npcs\human_npc_admin.dm"
 #include "voidcrew\modules\human_npcs\human_npc_ai.dm"
