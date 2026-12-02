@@ -96,14 +96,21 @@
 	// VOIDCREW EDIT: a mapped human corpse can take a whole tick to construct and dress.
 	// Let Initialize return before yielding during that work, outside SSatoms' mapload state.
 	var/list/outer_corpses = rd_budget?.template_corpses
+	var/list/outer_appearances = rd_budget?.template_appearances
 	var/list/corpses
 	if(rd_budget)
 		corpses = list()
 		rd_budget.template_corpses = corpses
+		rd_budget.template_appearances = list()
 	SSatoms.InitializeAtoms(areas + turfs + movables, returns_created_atoms ? created_atoms : null, rd_budget)
 	if(rd_budget)
 		rd_budget.template_corpses = outer_corpses
 		rd_budget.create_template_corpses(corpses)
+		var/list/appearances = rd_budget.template_appearances
+		rd_budget.template_appearances = outer_appearances
+		for(var/list/request as anything in appearances)
+			rd_budget.check_budget()
+			set_dynamic_human_appearance(request, rd_budget)
 
 	for(var/turf/unlit as anything in turfs)
 		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.

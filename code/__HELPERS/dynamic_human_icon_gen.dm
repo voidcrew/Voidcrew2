@@ -2,7 +2,7 @@
 GLOBAL_LIST_EMPTY(dynamic_human_appearances)
 
 /// Creates a human with the given parameters and returns an appearance of it
-/proc/get_dynamic_human_appearance(outfit_path, species_path = /datum/species/human, mob_spawn_path, r_hand, l_hand, bloody_slots = NONE, animated = TRUE)
+/proc/get_dynamic_human_appearance(outfit_path, species_path = /datum/species/human, mob_spawn_path, r_hand, l_hand, bloody_slots = NONE, animated = TRUE, datum/rd_planet_plan/rd_budget)
 	if(!species_path)
 		return FALSE
 	if(!ispath(species_path))
@@ -12,11 +12,13 @@ GLOBAL_LIST_EMPTY(dynamic_human_appearances)
 	if(GLOB.dynamic_human_appearances[arg_string]) //if already exists in our cache, just return that
 		return GLOB.dynamic_human_appearances[arg_string]
 	var/mob/living/carbon/human/dummy/consistent/dummy = new()
+	rd_budget?.check_budget() // VOIDCREW EDIT: the preview mannequin is private across yields.
 	dummy.set_species(species_path)
 	dummy.stat = DEAD //this is to avoid side effects of mob spawners
 	dummy.underwear = "Nude"
 	dummy.undershirt = "Nude"
 	dummy.socks = "Nude"
+	rd_budget?.check_budget()
 	if(outfit_path)
 		var/datum/outfit/outfit = new outfit_path()
 		if(r_hand != NO_REPLACE) //we can still override to be null, no replace means just use outfit's
@@ -34,6 +36,7 @@ GLOBAL_LIST_EMPTY(dynamic_human_appearances)
 		spawner.special(dummy, dummy)
 		spawner.equip(dummy)
 	for(var/obj/item/carried_item in dummy)
+		rd_budget?.check_budget()
 		if(dummy.is_holding(carried_item))
 			var/datum/component/two_handed/twohanded = carried_item.GetComponent(/datum/component/two_handed)
 			if(twohanded)
@@ -44,19 +47,34 @@ GLOBAL_LIST_EMPTY(dynamic_human_appearances)
 		if(bloody_slots & carried_item.slot_flags)
 			carried_item.add_mob_blood(dummy)
 	dummy.update_held_items()
-	var/mutable_appearance/output = dummy.appearance
-	GLOB.dynamic_human_appearances[arg_string] = output
+	// VOIDCREW EDIT: another caller may have filled this cache entry while a ruin yielded.
+	var/mutable_appearance/output = GLOB.dynamic_human_appearances[arg_string]
+	if(!output)
+		output = dummy.appearance
+		GLOB.dynamic_human_appearances[arg_string] = output
 	qdel(dummy)
 	return output
 
 ///This exists to apply the icons async, as that cannot be done in Initialize because of possible sleeps.
 /proc/apply_dynamic_human_appearance(atom/target, outfit_path, species_path = /datum/species/human, mob_spawn_path, r_hand, l_hand, bloody_slots = NONE)
+	// VOIDCREW EDIT: do not construct a second human inside the NPC constructor.
+	var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(target))
+	if(!isnull(budget?.template_appearances))
+		budget.template_appearances += list(list(target, outfit_path, species_path, mob_spawn_path, r_hand, l_hand, bloody_slots))
+		return
 	INVOKE_ASYNC(GLOBAL_PROC, GLOBAL_PROC_REF(set_dynamic_human_appearance), args)
 
 ///This proc gets an argument of a target and runs
-/proc/set_dynamic_human_appearance(list/arguments)
+/proc/set_dynamic_human_appearance(list/arguments, datum/rd_planet_plan/rd_budget)
 	var/atom/target = arguments[1] //1st argument is the target
-	var/dynamic_appearance = get_dynamic_human_appearance(arglist(arguments.Copy(2))) //the rest of the arguments starting from 2 matter to the proc
+	if(QDELETED(target))
+		return
+	var/list/appearance_args = arguments.Copy(2)
+	if(rd_budget)
+		appearance_args += list(TRUE, rd_budget)
+	var/dynamic_appearance = get_dynamic_human_appearance(arglist(appearance_args))
+	if(QDELETED(target))
+		return
 	target.icon = 'icons/mob/human/human.dmi'
 	target.icon_state = ""
 	target.appearance_flags |= KEEP_TOGETHER

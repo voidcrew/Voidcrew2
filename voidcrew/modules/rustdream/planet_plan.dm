@@ -17,6 +17,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/list/courses = list()
 	/// Local to the current template's InitializeAtoms call. Nested loads replace and restore it.
 	var/list/template_corpses
+	/// Actual visual requests from this ruin. The loader finishes them outside NPC construction.
+	var/list/template_appearances
 	var/deadline
 	var/work_left
 
@@ -30,6 +32,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		job = null
 	courses = null
 	template_corpses = null
+	template_appearances = null
 	site = null
 	surface = null
 	cave = null
