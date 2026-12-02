@@ -108,9 +108,7 @@
 		rd_budget.create_template_corpses(corpses)
 		var/list/appearances = rd_budget.template_appearances
 		rd_budget.template_appearances = outer_appearances
-		for(var/list/request as anything in appearances)
-			rd_budget.check_budget()
-			set_dynamic_human_appearance(request, rd_budget)
+		rd_budget.finish_template_appearances(appearances)
 
 	for(var/turf/unlit as anything in turfs)
 		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
