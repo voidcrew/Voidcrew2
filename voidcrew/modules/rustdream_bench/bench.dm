@@ -292,10 +292,19 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(landing_records)
 		var/list/sample = tick_samples[length(tick_samples)]
 		sample["first_budget_ms"] = landing_tick_first_ms
+		sample["last_build_ms"] = landing_last_build_ms
+		sample["subsystem_ms"] = landing_subsystem_ms
+		sample["last_subsystem"] = landing_last_subsystem
+		sample["last_subsystem_end_ms"] = landing_last_subsystem_end_ms
+		landing_subsystem_ms = list()
+		landing_last_subsystem = null
+		landing_last_subsystem_end_ms = null
+		landing_last_build_ms = null
 		landing_tick_first_ms = null
+		landing_meter_owner = null
 
 /datum/controller/subsystem/rustdream_bench/proc/on_worldgen_slice_start()
-	if(!measuring_active)
+	if(!measuring_active || landing_records)
 		return
 	slice_active = TRUE
 	slice_start_tu = world.tick_usage
