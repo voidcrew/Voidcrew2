@@ -257,8 +257,15 @@
 		region.rd_refresh_turfs(z_level)
 		region.reg_in_areas_in_z()
 
-/datum/rd_planet_plan/proc/initialize_committed_turfs(list/receipt, plane_offset = 0)
+/datum/rd_planet_plan/proc/initialize_committed_turfs(list/receipt, plane_offset = 0, datum/map_footprint/stack_layer)
 	var/list/eager = receipt["eager_tiles"]
+	var/mutable_appearance/settled_dark
+	if(stack_layer && plane_offset && length(receipt["area_tiles"]) == 1)
+		var/area/only_area = receipt["area_tiles"][1]
+		if(istype(only_area, /area/overmap_encounter/planetoid/cave) && only_area.static_lighting && !only_area.ambient_lighting)
+			settled_dark = new(GLOB.default_lighting_underlays_by_z[stack_layer.z_value])
+			settled_dark.icon_state = "lighting_dark"
+	var/tiles_since_budget = 0
 #ifdef RUSTDREAM_BENCH
 	var/start = rustg_time_milliseconds("bench_build")
 	var/active_ms = 0
@@ -274,7 +281,10 @@
 			CALCULATE_ADJACENT_TURFS(tile, NORMAL_TURF)
 		var/area/ground = tile.loc
 		if(SSlighting.initialized && !tile.space_lit && !tile.lighting_object && (ground.static_lighting || (ground.ambient_lighting && !tile.skips_lighting_object())))
-			tile.lighting_build_overlay()
+			if(settled_dark && tile.x > stack_layer.low_x && tile.x < stack_layer.high_x && tile.y > stack_layer.low_y && tile.y < stack_layer.high_y && !tile.lighting_corner_NE && !tile.lighting_corner_SE && !tile.lighting_corner_SW && !tile.lighting_corner_NW)
+				new /datum/lighting_object(tile, settled_dark)
+			else
+				tile.lighting_build_overlay()
 		// A native commit bypasses ChangeTurf's per-turf base light on lower planes.
 		if(plane_offset && length(ground.lighting_effects) > plane_offset)
 			tile.luminosity = 1
@@ -283,7 +293,9 @@
 		var/start_tick = world.time
 		var/before = rustg_time_milliseconds("bench_build")
 #endif
-		check_budget()
+		if(!stack_layer || ++tiles_since_budget >= 16)
+			tiles_since_budget = 0
+			check_budget()
 #ifdef RUSTDREAM_BENCH
 		if(start_tick != world.time)
 			active_ms += before - slice_start

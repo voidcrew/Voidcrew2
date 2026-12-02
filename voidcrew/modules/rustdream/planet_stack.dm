@@ -8,6 +8,18 @@
 /datum/planet/proc/rd_level_specs()
 	return null
 
+/// This exact wall uses only its eight turf neighbours. The worker has already
+/// baked their mask. A zero can also mean an unsupported neighbour filter, and
+/// a footprint edge needs real neighbours outside the plan. Leave those queued.
+/proc/rd_apply_stack_rock_junction(turf/tile)
+	if(tile.type != /turf/closed/mineral/random/snow || !tile.smoothing_junction || tile.smoothing_flags != (SMOOTH_BITMASK | SMOOTH_BORDER))
+		return FALSE
+	var/datum/map_footprint/layer = map_footprint_containing_turf(tile)
+	if(!layer || layer.stack_depth <= 1 || tile.x <= layer.low_x || tile.x >= layer.high_x || tile.y <= layer.low_y || tile.y >= layer.high_y)
+		return FALSE
+	tile.set_smoothed_icon_state(tile.smoothing_junction)
+	return TRUE
+
 /// Native rectangle replacement installs class defaults without calling New or Initialize.
 /// This invisible, impassable band is only installed over empty space in the default area.
 /turf/cordon/planet_stack
@@ -15,10 +27,20 @@
 	flags_1 = INITIALIZED_1
 	directional_opacity = ALL_CARDINALS
 
+/turf/cordon/planet_stack/middle
+	plane = GAME_PLANE - PLANE_RANGE
+
+/turf/cordon/planet_stack/deep
+	plane = GAME_PLANE - 2 * PLANE_RANGE
+
 /// The default area retains its membership. A reused level with a hull, live air,
 /// lights or other DM state takes the ordinary guarded paint and edge-repair path.
 /datum/space_level/proc/rd_place_stack_cordon(list/strips)
 	var/area/space_area = GLOB.areas_by_type[world.area]
+	var/static/list/planes = list(/turf/cordon/planet_stack, /turf/cordon/planet_stack/middle, /turf/cordon/planet_stack/deep)
+	var/index = 1 + GET_Z_PLANE_OFFSET(z_value)
+	if(index > length(planes))
+		return FALSE
 	try
 		if(!space_area?.area_has_base_lighting || RD_CALL("rd_area_turf_count")(space_area, z_value) != world.maxx * world.maxy)
 			return FALSE
@@ -26,7 +48,7 @@
 			return FALSE
 		// No yields between checking the substrate and replacing all nine empty strips.
 		for(var/list/strip as anything in strips)
-			RD_CALL("rd_level_release")(z_value, strip[1], strip[2], strip[3] - strip[1] + 1, strip[4] - strip[2] + 1, /turf/cordon/planet_stack, space_area)
+			RD_CALL("rd_level_release")(z_value, strip[1], strip[2], strip[3] - strip[1] + 1, strip[4] - strip[2] + 1, planes[index], space_area)
 	catch(var/exception/error)
 		log_mapping("Native stack cordon on z[z_value] fell back to guarded paint: [error]")
 		return FALSE
@@ -59,6 +81,54 @@
 	static_lighting = TRUE
 	base_lighting_alpha = 48
 	base_lighting_color = "#84B9CF"
+	/// A shaft displays the turf through vis_contents, which does not include its area.
+	/// Project the same appearance on the upper z only at coordinates visible through a shaft.
+	var/obj/effect/abstract/projected_wash
+
+/area/overmap_encounter/planetoid/cave/stack_deep/New(loc, plane_offset)
+	base_lighting_plane_offset = plane_offset || 0
+	return ..()
+
+/area/overmap_encounter/planetoid/cave/stack_deep/proc/shaft_wash()
+	if(!projected_wash)
+		projected_wash = new(null)
+		refresh_projected_wash()
+	return projected_wash
+
+/area/overmap_encounter/planetoid/cave/stack_deep/proc/refresh_projected_wash()
+	if(!projected_wash)
+		return
+	if(length(lighting_effects))
+		projected_wash.appearance = lighting_effects[1]
+		projected_wash.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+	else
+		projected_wash.alpha = 0
+
+/area/overmap_encounter/planetoid/cave/stack_deep/add_base_lighting()
+	. = ..()
+	refresh_projected_wash()
+
+/area/overmap_encounter/planetoid/cave/stack_deep/remove_base_lighting()
+	. = ..()
+	refresh_projected_wash()
+
+/area/overmap_encounter/planetoid/cave/stack_deep/starlight_changed(datum/source, old_star, new_star)
+	. = ..()
+	refresh_projected_wash()
+
+/area/overmap_encounter/planetoid/cave/stack_deep/Destroy()
+	QDEL_NULL(projected_wash)
+	return ..()
+
+/datum/z_pillar/proc/update_stack_wash(turf/below, area/old_area)
+	SIGNAL_HANDLER
+	var/turf/above = GET_TURF_ABOVE(below)
+	var/area/overmap_encounter/planetoid/cave/stack_deep/previous = old_area
+	if(istype(previous) && previous.projected_wash)
+		above?.vis_contents -= previous.projected_wash
+	var/area/overmap_encounter/planetoid/cave/stack_deep/current = below.loc
+	if(above && turf_sources[below] && istype(current))
+		above.vis_contents |= current.shaft_wash()
 
 /// Planetary-atmosphere open space placed above stone-ledge stairs in stacked planets.
 /// Unlike /turf/open/openspace/icemoon, never self-replaces on NO_RUINS landing cells.
@@ -111,7 +181,8 @@
 		var/cave_type = /area/overmap_encounter/planetoid/cave
 		if(depth > 1)
 			cave_type = depth == stack_levels ? /area/overmap_encounter/planetoid/cave/stack_deep : /area/overmap_encounter/planetoid/cave/stack_mid
-		var/area/overmap_encounter/planetoid/cave/cavern = new cave_type
+		var/datum/map_footprint/layer = layers[depth]
+		var/area/overmap_encounter/planetoid/cave/cavern = new cave_type(null, GET_Z_PLANE_OFFSET(layer.z_value))
 		var/list/areas = list(ground, cavern)
 		for(var/area/overmap_encounter/planetoid/region as anything in areas)
 			if(istype(region.planet_type, /datum/planet))
@@ -169,6 +240,9 @@
 				qdel(region)
 	// All layers now have their final area indices, including when a later initializer fails.
 	GLOB.rd_initializing_planets += src
+	// Publish membership and hold smoothing before yielding. Start eager DM work on a new tick.
+	sleep(world.tick_lag)
+	check_budget()
 	for(var/depth in 1 to stack_levels)
 		var/datum/map_footprint/layer = layers[depth]
 		var/list/receipt = receipts[depth]
@@ -177,7 +251,7 @@
 		stack_eager_counts += length(receipt["eager_tiles"])
 		var/timer = "rd_eager_[layer.z_value]_[site.slot_index]"
 		rustg_time_reset(timer)
-		initialize_committed_turfs(receipt, GET_Z_PLANE_OFFSET(layer.z_value))
+		initialize_committed_turfs(receipt, GET_Z_PLANE_OFFSET(layer.z_value), layer)
 		stack_eager_wall_ms += rustg_time_milliseconds(timer)
 	finish_terrain_smoothing()
 
