@@ -80,6 +80,8 @@ GLOBAL_VAR(rd_parent_mineral)
 			qdel(plan)
 			return
 		plan.info = RD_CALL("rd_planet_info")(plan.job)
+		if(!islist(plan.info) || plan.info["width"] != plan.size || plan.info["height"] != plan.size || plan.info["levels"] != 1 || plan.info["tiles"] != plan.size * plan.size)
+			throw EXCEPTION("Worker returned inconsistent planet dimensions")
 	catch(var/exception/error)
 		log_mapping("Planet [name] could not acquire a worker plan: [error]")
 		qdel(plan)
