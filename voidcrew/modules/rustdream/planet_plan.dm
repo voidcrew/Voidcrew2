@@ -132,6 +132,9 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(last_tick != world.time)
 		last_tick = world.time
 		rustg_time_reset("rd_build_budget")
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.on_worldgen_slice_start()
+#endif
 	var/now = rustg_time_milliseconds("rd_build_budget")
 	work_left = max(0, work_left - units)
 	if(sample_tick != world.time || !sample_units)
@@ -147,6 +150,9 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(sample_units && now > sample_start)
 		unit_ms = 0.75 * unit_ms + 0.25 * (now - sample_start) / sample_units
 	sample_units = 0
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.on_worldgen_slice_yield()
+#endif
 	return TRUE
 
 /datum/rd_planet_plan/proc/check_budget(units = 1, in_loader = FALSE)
