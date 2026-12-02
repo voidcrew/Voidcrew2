@@ -117,6 +117,11 @@
 	var/list/spec = rd_spec(version)
 	if(isnull(spec))
 		return 0
+	if(version == 2 && rd_can_commit_planet())
+		var/list/classes = spec["tile_classes"]
+		for(var/turf/open/path as anything in rd_reviewed_turfs())
+			if(classes[path])
+				rd_register_image_context(path, classes[path])
 	var/handle = RD_CALL("rd_planet_define")(spec)
 	if(handle)
 		handles[type] = handle
