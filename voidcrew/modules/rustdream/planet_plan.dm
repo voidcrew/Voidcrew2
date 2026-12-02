@@ -1,20 +1,8 @@
 GLOBAL_VAR(rd_installing_mineral)
 GLOBAL_VAR(rd_parent_mineral)
 
-/// Waiting CPU continuations and the headroom their next operation needs.
+/// Plans with a waiting CPU continuation. Readers waiting on the preloader do not take a turn.
 /datum/controller/master/var/list/rd_budget_waiters = list()
-/datum/controller/master/var/rd_offered_tick = -1
-
-/// A one-tick sleeper can land behind RunQueue every tick. Let ready builders
-/// take one turn before the MC fills its allowance. Return immediately for a
-/// lone ordinary continuation; large atomic units also need an early entry.
-/datum/controller/master/proc/rd_offer_build_turn()
-	if(rd_offered_tick == world.time || !length(rd_budget_waiters))
-		return
-	if(length(rd_budget_waiters) == 1 && !rd_budget_waiters[rd_budget_waiters[1]])
-		return
-	rd_offered_tick = world.time
-	sleep(0)
 
 /// A live template may yield between Initialize and pipeline construction.
 /// Nested stamps can temporarily hold the same machine.
@@ -280,7 +268,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 	open_budget_tick(now_ms)
 	var/start_tick = world.time
-	Master.rd_budget_waiters[src] = reserve_ms
+	Master.rd_budget_waiters |= src
 	var/large_unit = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag
 	var/handoff = now_ms < tick_end_ms && now_ms + reserve_ms < (large_unit ? RD_PLANET_WALL_CEILING_MS : tick_end_ms)
 #ifdef RUSTDREAM_BENCH
@@ -302,9 +290,12 @@ GLOBAL_VAR(rd_parent_mineral)
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_wait(src, reserve_ms ? "headroom" : "tick")
 #endif
-		// A longer sleep is enqueued before next tick's one-tick sleepers.
-		// On a persistently late wake give a large unit first chance a tick later.
-		sleep((reserve_ms && world.time != start_tick ? 2 : 1) * world.tick_lag)
+		// Only a large indivisible operation needs an earlier position after repeated late wakes.
+		sleep((large_unit && world.time != start_tick ? 2 : 1) * world.tick_lag)
+		// A group can wake ahead of an already-due MC. Move behind it once in
+		// the same tick so normal subsystem work gets its budget first.
+		if(!large_unit && length(Master.rd_budget_waiters) > 1 && RUNNING_BEFORE_MASTER)
+			sleep(0)
 	Master.rd_budget_waiters -= src
 	turn_tick = world.time
 	turn_end_ms = now_ms + RD_PLANET_QUANTUM_MS
