@@ -545,7 +545,7 @@
  * design rule in worldgen_queue.dm - a routine empty-space dock may never crawl behind
  * somebody else's minute-long survey.
  */
-/datum/space_level/proc/place_cordon(throttled = TRUE)
+/datum/space_level/proc/place_cordon(throttled = TRUE, fresh_planet = FALSE)
 	if(cordon_placed)
 		return
 
@@ -593,11 +593,23 @@
 	cordon_strips = strips
 
 	var/skipped_ship_turfs = 0
+	var/all_pristine = fresh_planet
 	for(var/list/strip as anything in strips)
+		if(fresh_planet && rd_install_cordon_strip(strip, throttled))
+			continue
+		all_pristine = FALSE
 		for(var/turf/cordon_turf as anything in block(locate(strip[1], strip[2], z_value), locate(strip[3], strip[4], z_value)))
 			skipped_ship_turfs += place_cordon_turf(cordon_turf)
 			// Throttled yield, not CHECK_TICK - see worldgen_yield() in worldgen_queue.dm
 			SSovermap.worldgen_yield(throttled)
+
+	// The native replacement already unlinked every boundary air edge. Bare
+	// space on a freshly minted level has no active turf membership to release.
+	if(all_pristine)
+#ifdef RUSTDREAM_BENCH
+		WRITE_LOG(GLOB.worldgen_log, "RD_CORDON z=[z_value] strips=[length(strips)]")
+#endif
+		return
 
 	// The strips went down as raw turf swaps (see place_cordon_turf), so nothing recalculated
 	// atmos adjacency and a live tenant's atmos_adjacent_turfs entries were retargeted onto turfs

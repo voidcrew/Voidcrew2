@@ -80,6 +80,14 @@
 	var/datum/map_footprint/fp = test_planet.footprint
 	var/datum/space_level/surface_level = test_planet.mapzone.z_levels[1]
 	TEST_ASSERT_NOTNULL(surface_level, "[planet_key] ([path_label]) has no surface space_level.")
+	if(test_planet.rd_native_ground && !surface_level.cordon_breached)
+		for(var/list/strip as anything in surface_level.cordon_strips)
+			var/turf/boundary = locate(strip[1], strip[2], fp.z_value)
+			TEST_ASSERT_EQUAL(boundary.type, /turf/cordon, "Missing planet boundary at ([boundary.x],[boundary.y]).")
+			TEST_ASSERT(boundary.flags_1 & INITIALIZED_1, "Uninitialized planet boundary.")
+			TEST_ASSERT(boundary.turf_flags & NO_RUINS, "Planet boundary lost its ruin exclusion.")
+			TEST_ASSERT_EQUAL(boundary.baseturfs, /turf/cordon, "Planet boundary has the wrong baseturf.")
+			TEST_ASSERT_EQUAL(boundary.directional_opacity, ALL_CARDINALS, "Planet boundary does not block light.")
 
 	var/list/turf/block_turfs = fp.get_block()
 	if(!length(block_turfs))

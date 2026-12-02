@@ -409,6 +409,7 @@
 		surface_traits[ZTRAIT_BASETURF] = ground_baseturf
 
 	var/datum/space_level/surface_level
+	var/fresh_level = FALSE
 	// Claimed here, before anything below is allowed to sleep, and not after the level
 	// is minted. add_new_zlevel() blocks on its own spinlock whenever another level is
 	// being made, and an unclaimed slot held across that sleep is exactly what
@@ -465,6 +466,7 @@
 		surface_level = SSmapping.add_new_zlevel("Planet surface", surface_traits, mint_reason = "planet '[display_name || name]' claimed [footprint.describe()] of a fresh zone - [SSovermap.describe_zone_occupancy(zone)]")
 		zone.add_space_level(surface_level)
 		zone.rd_minting = FALSE
+		fresh_level = TRUE
 	footprint.attach_level(surface_level)
 
 	if(!apply_planet_level_traits(surface_level, surface_traits, weather_trait, level_first_tenant))
@@ -510,7 +512,7 @@
 		weather_site.add_owned_area(surface_area)
 	// Once per level, from the complement of the whole lattice - a second tenant arriving
 	// finds the band already painted and never repaints over live ground.
-	surface_level.place_cordon(rd_build || TRUE)
+	surface_level.place_cordon(rd_build || TRUE, fresh_level && rd_build?.use_level_commit)
 
 	// Terrain first: this lays biome turfs down and tags each one with the biome it came
 	// from, which everything below reads.

@@ -228,6 +228,40 @@
 		check_budget()
 	return !length(RD_CALL("rd_region_contents")(z_level, site.low_x, site.low_y, w, h))
 
+/// On a new single-level planet, the gutter is virgin space in the same area
+/// before and after replacement. Keep the ordinary swap for any live state.
+/datum/space_level/proc/rd_install_cordon_strip(list/strip, datum/rd_planet_plan/plan)
+	var/x1 = strip[1]
+	var/y1 = strip[2]
+	var/w = strip[3] - x1 + 1
+	var/h = strip[4] - y1 + 1
+	// Bound the non-yielding validate/publish step to one ordinary lattice strip.
+	if(w * h > 1536 || !istype(plan) || SSatoms.initialized != INITIALIZATION_INNEW_REGULAR || GLOB.use_preloader)
+		return FALSE
+	if(GET_Z_PLANE_OFFSET(z_value) || GET_LOWEST_STACK_OFFSET(z_value) || length(SSmapping.z_level_to_stack[z_value]) > 1)
+		return FALSE
+	plan.check_budget()
+	var/turf/first = locate(x1, y1, z_value)
+	var/area/ground = first.loc
+	if(ground.type != /area/space || ground._listen_lookup?[COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON] || SSdcs._listen_lookup?[COMSIG_GLOB_ATOM_AFTER_POST_INIT])
+		return FALSE
+	if(length(RD_CALL("rd_region_touched")(z_value, x1, y1, w, h)) || length(RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)))
+		return FALSE
+	var/list/strip_turfs = block(first, locate(strip[3], strip[4], z_value))
+	for(var/turf/tile as anything in strip_turfs)
+		if(tile.type != /turf/open/space/basic || tile.loc != ground)
+			return FALSE
+	// Release installs an arbitrary turf prototype in an empty rectangle. All
+	// cells keep their original area and its membership index.
+	RD_CALL("rd_level_release")(z_value, x1, y1, w, h, /turf/cordon, ground)
+	for(var/turf/cordon/tile as anything in strip_turfs)
+		tile.flags_1 |= INITIALIZED_1
+		tile.turf_flags |= NO_RUINS
+		tile.directional_opacity = ALL_CARDINALS
+		if(!ground.area_has_base_lighting)
+			tile.add_overlay(GLOB.starlight_overlays[GET_TURF_PLANE_OFFSET(tile) + 1])
+	return TRUE
+
 /datum/rd_planet_plan/proc/install_committed_terrain()
 	var/z_level = site.z_value
 	var/list/receipt
