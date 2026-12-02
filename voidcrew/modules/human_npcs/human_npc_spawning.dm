@@ -18,15 +18,33 @@
 /mob/living/carbon/human
 	/// While putting on a complete outfit, its obscured-slot changes can share a body redraw.
 	var/batching_outfit_body = FALSE
+	/// A prepared NPC is given its actual face before any outfit can take a portrait.
+	var/preparing_spawn_look = FALSE
 	var/outfit_body_dirty = FALSE
 	var/outfit_body_creating = FALSE
 
 /mob/living/carbon/human/update_body(is_creating = FALSE)
+	if(preparing_spawn_look)
+		// Limbs can be transferred or replaced during species selection. Keep their actual
+		// gender, colors and features current even while the provisional sprite is hidden.
+		if(is_creating)
+			sync_spawn_limbs()
+		return
 	if(batching_outfit_body)
 		outfit_body_dirty = TRUE
 		outfit_body_creating ||= is_creating
 		return
 	return ..()
+
+/mob/living/carbon/human/proc/sync_spawn_limbs()
+	for(var/obj/item/bodypart/limb in bodyparts)
+		limb.update_limb(is_creating = TRUE)
+
+/mob/living/carbon/human/proc/finish_spawn_look()
+	if(!preparing_spawn_look)
+		return
+	preparing_spawn_look = FALSE
+	update_body(is_creating = TRUE)
 
 /mob/living/carbon/human/proc/finish_outfit_body()
 	if(!batching_outfit_body)
@@ -62,8 +80,10 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 	var/datum/human_spawn_anatomy/anatomy = GLOB.human_spawn_anatomy
 	if(anatomy && anatomy.constructing_type == type)
 		spawn_anatomy = anatomy
+		preparing_spawn_look = ishumannpc(src)
 		GLOB.human_spawn_anatomy = null
 	. = ..()
+	finish_spawn_look()
 	spawn_anatomy = null
 
 /// The ordinary fresh human body starts with these limbs and organs before any species change.
@@ -77,7 +97,7 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 	var/next_part = 1
 	var/constructing_type
 
-/datum/human_spawn_anatomy/New()
+/datum/human_spawn_anatomy/New(replacement_species)
 	var/static/list/fresh_limbs
 	var/static/list/fresh_organs
 	if(isnull(fresh_limbs))
@@ -92,6 +112,23 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 				fresh_organs += organ_type
 	limb_types = fresh_limbs
 	organ_types = fresh_organs
+	// These two ruin crews switch whole species during npc_dress. The other recipes
+	// continue to choose their own organs and limbs during the normal species change.
+	if(replacement_species != /datum/species/skeleton && replacement_species != /datum/species/lizard/silverscale)
+		return
+	var/datum/species/replacement = GLOB.species_prototypes[replacement_species]
+	// A known spawner look may replace the human limbs again. Prepare the changed types
+	// too; DNA-dependent legs and any subtype-specific substitutions still use tg's choice.
+	limb_types = fresh_limbs.Copy()
+	for(var/zone in replacement.bodypart_overrides)
+		if((zone == BODY_ZONE_L_LEG || zone == BODY_ZONE_R_LEG) && replacement.digitigrade_customization != DIGITIGRADE_NEVER)
+			continue
+		limb_types |= replacement.bodypart_overrides[zone]
+	organ_types = fresh_organs.Copy()
+	for(var/slot in get_all_slots())
+		var/organ_type = replacement.get_mutant_organ_type_for_slot(slot)
+		if(organ_type)
+			organ_types |= organ_type
 
 /datum/human_spawn_anatomy/Destroy()
 	QDEL_LIST_ASSOC_VAL(limbs)
@@ -308,7 +345,7 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 		npc.setDir(dir)
 	SShuman_npcs.spawned_total++
 	on_spawned?.Invoke(npc)
-	context?.finalize()
+	context?.finalize(npc)
 	release()
 	return npc
 
@@ -319,7 +356,9 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 	if(anatomy_ready)
 		return fulfil()
 	if(!anatomy)
-		anatomy = new
+		var/mob/living/carbon/human/npc/path = npc_type
+		var/obj/effect/mob_spawn/spawner = look || initial(path.npc_look)
+		anatomy = new(ispath(spawner, /obj/effect/mob_spawn) ? initial(spawner.mob_species) : null)
 	var/started = TICK_USAGE_REAL
 	while(!anatomy.prepare_step())
 		if(SShuman_npcs.spawn_budget_due(started))

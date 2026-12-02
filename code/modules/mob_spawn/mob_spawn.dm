@@ -70,7 +70,14 @@
 		spawned_human.underwear = "Nude"
 		spawned_human.undershirt = "Nude"
 		spawned_human.socks = "Nude"
-		randomize_human_normie(spawned_human)
+		// VOIDCREW EDIT CHANGE START: a corpse's final look is drawn below, after its mapped overrides.
+		if(istype(src, /obj/effect/mob_spawn/corpse/human) && !istype(spawned_human, /mob/living/carbon/human/dummy))
+			randomize_human_normie(spawned_human, update_body = FALSE)
+			spawned_human.updateappearance(icon_update = FALSE, mutcolor_update = TRUE)
+			spawned_human.sync_spawn_limbs()
+		else
+			randomize_human_normie(spawned_human)
+		// VOIDCREW EDIT CHANGE END
 		if(hairstyle)
 			spawned_human.set_hairstyle(hairstyle, update = FALSE)
 		if(facial_hairstyle)

@@ -2041,7 +2041,7 @@ GLOBAL_LIST_EMPTY(features_by_species)
 		var/path = final_bodypart_overrides?[old_part.body_zone]
 		var/obj/item/bodypart/new_part
 		if(path)
-			new_part = new path()
+			new_part = target.spawn_anatomy?.take_limb(path) || new path() // VOIDCREW EDIT: queued species replacement
 			new_part.replace_limb(target, TRUE)
 			new_part.update_limb(is_creating = TRUE)
 			new_part.set_initial_damage(old_part.brute_dam, old_part.burn_dam)

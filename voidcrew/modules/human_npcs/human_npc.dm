@@ -254,6 +254,7 @@
 		npc_apply_bounty_look(look)
 	else
 		npc_apply_random_look()
+	finish_spawn_look()
 	// Plasmamen and other species that need their own kit to live get it first, as from a spawner.
 	dna.species.give_important_for_life(src)
 	if(table)
