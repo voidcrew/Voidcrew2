@@ -260,6 +260,11 @@
 	if (to_burn)
 		thing_to_check = list(to_burn)
 	for(var/atom/movable/burn_target as anything in thing_to_check)
+		// VOIDCREW EDIT: sliced ruins initialize turfs before their mapped fixtures.
+		// Keep processing this lava until the fixture has its normal integrity.
+		if(!(burn_target.flags_1 & INITIALIZED_1) && rd_template_budget(src))
+			. = TRUE
+			continue
 		switch(cache_burn_check(burn_target))
 			if(LAVA_BE_IGNORING)
 				continue
