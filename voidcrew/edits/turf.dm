@@ -32,6 +32,9 @@
  * co-tenant on the far side of the cordon.
  */
 /turf/proc/scrub_lighting_for_teardown()
+	if(SSlighting.rd_native)
+		release_light_for_raw_swap()
+		return
 	if(lighting_object)
 		qdel(lighting_object, force = TRUE)
 	if(light)
@@ -114,6 +117,11 @@
  * fast as it was.
  */
 /turf/proc/release_light_for_raw_swap()
+	if(SSlighting.rd_native)
+		if(rd_light_registered)
+			rd_remove_light()
+		lighting_clear_overlay()
+		return
 	if(lighting_object)
 		qdel(lighting_object, force = TRUE)
 	if(light)
@@ -187,6 +195,10 @@
  * fast as it was.
  */
 /turf/proc/adopt_lighting_from_raw_swap(datum/lighting_corner/corner_ne, datum/lighting_corner/corner_se, datum/lighting_corner/corner_sw, datum/lighting_corner/corner_nw, old_dynamic_lumcount = 0)
+	if(SSlighting.rd_native)
+		dynamic_lumcount = old_dynamic_lumcount
+		rd_adopt_turf_light()
+		return
 	lighting_corner_NE = corner_ne
 	lighting_corner_SE = corner_se
 	lighting_corner_SW = corner_sw
@@ -256,7 +268,11 @@
 		// cycle. See /turf/proc/release_light_for_raw_swap().
 		if(SSlighting.initialized)
 			release_light_for_raw_swap()
+		var/previous_lumcount = dynamic_lumcount
 		var/turf/replacement = new path(src)
+		if(SSlighting.initialized && SSlighting.rd_native)
+			replacement.dynamic_lumcount = previous_lumcount
+			replacement.rd_adopt_turf_light()
 		if(yard_flag)
 			replacement.turf_flags |= yard_flag
 		return replacement
@@ -334,7 +350,10 @@
 
 	new_turf.weak_reference = old_ref
 
-	if(SSlighting.initialized)
+	if(SSlighting.initialized && SSlighting.rd_native)
+		new_turf.rd_adopt_turf_light(old_lighting_object)
+		new_turf.recalculate_directional_opacity()
+	else if(SSlighting.initialized)
 		// Space tiles should never have lighting objects
 		if(!space_lit)
 			// VOIDCREW EDIT: two rules composed here.
@@ -387,7 +406,11 @@
 			lighting_object.update()
 
 	// If we're space, then we're either lit, or not, and impacting our neighbors, or not
-	if(isspaceturf(src))
+	if(SSlighting.rd_native)
+		if(isspaceturf(src))
+			var/turf/open/space/sky = src
+			sky.update_starlight()
+	else if(isspaceturf(src))
 		var/turf/open/space/lit_turf = src
 		// This also counts as a removal, so we need to do a full rebuild
 		if(!ispath(old_type, /turf/open/space))

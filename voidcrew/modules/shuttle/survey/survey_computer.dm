@@ -1050,7 +1050,10 @@
 		if(istype(turf_area, /area/overmap_encounter/planetoid))
 			t.set_light(l_range, l_power, l_color)
 			if(!had_l_object)
-				t.lighting_object = null
+				if(SSlighting.rd_native)
+					t.lighting_clear_overlay()
+				else
+					t.lighting_object = null
 			modified_turfs -= t
 
 /obj/machinery/computer/camera_advanced/shuttle_docker/survey/proc/remove_old_ports(port_id)

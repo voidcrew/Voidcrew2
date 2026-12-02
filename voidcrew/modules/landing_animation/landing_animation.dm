@@ -121,6 +121,8 @@
  * ticks the move has already overrun: for a third of a second or more the whole hull draws black.
  */
 /proc/landing_settle_lighting()
+	if(SSlighting.rd_native)
+		return // Publication and bounded rendering continue in normal ticks.
 	// the same three passes as SSlighting.fire(), without its tick limit
 	var/list/queue = SSlighting.current_sources + SSlighting.sources_queue
 	SSlighting.current_sources = list()

@@ -120,15 +120,18 @@ GLOBAL_LIST_EMPTY(starlight)
 /// Updates starlight. Called when we're unsure of a turf's starlight state
 /// Returns TRUE if we succeed, FALSE otherwise
 /turf/open/space/proc/update_starlight()
-	for(var/t in RANGE_TURFS(1, src)) //RANGE_TURFS is in code\__HELPERS\game.dm
+	for(var/turf/t as anything in RANGE_TURFS(1, src)) // VOIDCREW EDIT: check native receivers. RANGE_TURFS is in code\__HELPERS\game.dm
 		// I've got a lot of cordons near spaceturfs, be good kids
 		if(isspaceturf(t) || istype(t, /turf/cordon))
 			//let's NOT update this that much pls
 			continue
+		if(SSlighting?.rd_native && !t.rd_light_receiver()) // VOIDCREW EDIT
+			continue
 		enable_starlight()
 		return TRUE
-	GLOB.starlight -= src
-	set_light(l_on = FALSE)
+	if(light_on || !SSlighting?.rd_native) // VOIDCREW EDIT: clearing an already-dark native neighbor is a no-op.
+		GLOB.starlight -= src
+		set_light(l_on = FALSE)
 	return FALSE
 
 /// Turns on the stars, if they aren't already

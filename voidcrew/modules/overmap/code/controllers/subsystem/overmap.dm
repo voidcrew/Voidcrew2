@@ -417,6 +417,9 @@ SUBSYSTEM_DEF(overmap)
  * Capped regardless, so a wedged queue can't hold the round hostage.
  */
 /datum/controller/subsystem/overmap/proc/wait_for_lighting_settle(cap = 5 MINUTES, datum/map_footprint/wait_footprint)
+	if(SSlighting.rd_native)
+		sleep(world.tick_lag) // Allow a publication boundary. Rendering continues under its normal budget.
+		return TRUE
 	var/started = world.time
 	var/consecutive_empty = 0
 	var/lowest_backlog = INFINITY

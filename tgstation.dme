@@ -7803,6 +7803,7 @@
 #include "voidcrew\modules\rustdream\bridge.dm"
 #include "voidcrew\modules\rustdream\image_probe.dm"
 #include "voidcrew\modules\rustdream\images.dm"
+#include "voidcrew\modules\rustdream\lighting.dm"
 #include "voidcrew\modules\rustdream\planet_build.dm"
 #include "voidcrew\modules\rustdream\planet_export.dm"
 #include "voidcrew\modules\rustdream\planet_plan.dm"

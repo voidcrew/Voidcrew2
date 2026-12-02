@@ -144,7 +144,7 @@
 	for(var/turf/neighbor as anything in RANGE_TURFS(1, src))
 		// No lighting object means nothing on that tile reads light sources at all, so
 		// there is nothing for us to add to.
-		if(!neighbor.lighting_object)
+		if(!neighbor.rd_light_receiver())
 			continue
 		var/area/neighbor_area = neighbor.loc
 		// Its own area already paints it, so it is not a dark edge and there is nothing to
@@ -209,6 +209,6 @@
 	// area is not already painting it. Only a change in that answer can change what the
 	// tiles around us should be doing.
 	var/was_target = old_lighting_object && !was_ambient && !ispath(old_type, /turf/open/space) && !ispath(old_type, /turf/cordon)
-	var/is_target = lighting_object && !is_ambient && !isspaceturf(src) && !istype(src, /turf/cordon)
+	var/is_target = rd_light_receiver() && !is_ambient && !isspaceturf(src) && !istype(src, /turf/cordon)
 	if(was_target != is_target)
 		reconsider_ambient_bleed_neighbors()

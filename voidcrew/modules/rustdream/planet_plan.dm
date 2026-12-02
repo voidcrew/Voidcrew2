@@ -407,6 +407,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	return TRUE
 
 /datum/rd_planet_plan/proc/finish_lighting()
+	if(SSlighting.rd_native)
+		return // The next engine boundary publishes the lights. SSlighting owns the cursor.
 	if(committed_areas)
 		// Each cave/ruin object has already entered the lighting subsystem.
 		for(var/datum/lighting_object/light as anything in SSlighting.objects_queue.Copy())

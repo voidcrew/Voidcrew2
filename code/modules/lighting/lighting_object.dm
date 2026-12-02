@@ -27,6 +27,9 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 		stack_trace("a lighting object was assigned to a turf that already had a lighting object!")
 
 	affected_turf.lighting_object = src
+	if(SSlighting.rd_native) // VOIDCREW EDIT: the native receiver only owns its underlay.
+		rd_build(planned_interior)
+		return
 	// VOIDCREW EDIT ADDITION START: the committed footprint already knows its cave boundaries.
 	if(planned_interior)
 		if(source.lighting_corner_NE || source.lighting_corner_SE || source.lighting_corner_SW || source.lighting_corner_NW)
@@ -71,11 +74,16 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 /datum/lighting_object/Destroy(force)
 	if (!force)
 		return QDEL_HINT_LETMELIVE
-	SSlighting.objects_queue -= src
+	if(SSlighting.rd_native && isturf(affected_turf)) // VOIDCREW EDIT: also covers direct qdel callers.
+		affected_turf.rd_set_receiver(FALSE)
+	else if(SSlighting.objects_queue)
+		SSlighting.objects_queue -= src
 	if (isturf(affected_turf))
 		affected_turf.lighting_object = null
 		affected_turf.luminosity = 1
 		affected_turf.underlays -= current_underlay
+		if(SSlighting.rd_native) // VOIDCREW EDIT
+			affected_turf.rd_light_neighbors()
 	affected_turf = null
 	return ..()
 
@@ -88,7 +96,16 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 	// Oh it's also shorter line wise.
 	// Including with these comments.
 
-	var/static/datum/lighting_corner/dummy/dummy_lighting_corner = new
+	// VOIDCREW EDIT: direct refreshes read the published tile, without consuming the cursor.
+	if(SSlighting.rd_native)
+		var/list/colors = affected_turf.rd_light_colors()
+		if(colors)
+			rd_apply(colors, 1)
+		return
+	var/static/datum/lighting_corner/dummy/dummy_lighting_corner
+	if(!dummy_lighting_corner)
+		dummy_lighting_corner = new
+	// END VOIDCREW EDIT
 
 	var/turf/affected_turf = src.affected_turf
 

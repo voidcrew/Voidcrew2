@@ -856,6 +856,10 @@
 	if (!moving_diagonally && client_mobs_in_contents)
 		update_parallax_contents()
 
+	// VOIDCREW EDIT: resample game-defined visual offsets on the moving owner or its holder.
+	if(rd_light_registered || rd_carried_lights)
+		rd_light_offset_changed()
+	// END VOIDCREW EDIT
 	SEND_SIGNAL(src, COMSIG_MOVABLE_MOVED, old_loc, movement_dir, forced, old_locs, momentum_change)
 
 	if(old_loc)
