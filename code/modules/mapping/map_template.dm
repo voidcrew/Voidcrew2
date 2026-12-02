@@ -55,6 +55,22 @@
 		return
 
 	var/list/obj/machinery/atmospherics/atmos_machines = list()
+	// VOIDCREW EDIT ADDITION START: each live stamp releases its own pipe holds even if an initializer fails.
+	if(!rd_budget || !SSatoms.initialized)
+		return initialize_template_contents(bounds, rd_budget, rd_receipt, atmos_machines)
+	var/exception/failure
+	try
+		initialize_template_contents(bounds, rd_budget, rd_receipt, atmos_machines)
+	catch(var/exception/error)
+		failure = error
+	for(var/obj/machinery/atmospherics/machine as anything in atmos_machines)
+		if(!QDELETED(machine))
+			machine.rd_template_atmos_pending--
+	if(failure)
+		throw failure
+
+/datum/map_template/proc/initialize_template_contents(list/bounds, datum/rd_planet_plan/rd_budget, datum/rd_template_load/rd_receipt, list/atmos_machines)
+	// VOIDCREW EDIT ADDITION END
 	var/list/obj/structure/cable/cables = list()
 	var/list/atom/movable/movables = list()
 	var/list/obj/docking_port/stationary/ports = list()
@@ -67,7 +83,7 @@
 	// VOIDCREW EDIT ADDITION START: a committed rectangle has a native direct-contents index.
 	var/list/rd_init_atoms
 	var/list/turfs_to_scan = turfs
-	if(rd_budget?.committed_areas && SSatoms.initialized && bounds[MAP_MINZ] == bounds[MAP_MAXZ])
+	if(rd_budget?.job && rd_has("level", 2) && SSatoms.initialized && bounds[MAP_MINZ] == bounds[MAP_MAXZ])
 		rd_init_atoms = rd_budget.collect_template_atoms(bounds, turfs, areas, cables, atmos_machines)
 		turfs_to_scan = null
 	// VOIDCREW EDIT ADDITION END

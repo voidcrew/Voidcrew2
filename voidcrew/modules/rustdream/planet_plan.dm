@@ -56,7 +56,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/rd_built = FALSE
 	var/rd_native_ground = FALSE
 
-/obj/structure/overmap/planet/proc/rd_prepare_plan()
+/obj/structure/overmap/planet/proc/rd_prepare_plan(worker_seed)
 	if(!is_terrain_planet() || !rd_has("planet", 2) || !rd_has("job"))
 		return
 	var/datum/planet/recipe = initial(planet.planet_template)
@@ -65,7 +65,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		return
 	var/size = min(initial(recipe.planet_size), MAP_SLOT_SIDE)
 	var/band = clamp(get_effective_zone_band() - ZONE_GREEN, 0, 2)
-	if(rd_prewarm && rd_prewarm.recipe == recipe && rd_prewarm.size == size && rd_prewarm.band == band)
+	if(rd_prewarm && rd_prewarm.recipe == recipe && rd_prewarm.size == size && rd_prewarm.band == band && (isnull(worker_seed) || rd_prewarm.seed == worker_seed))
 		return rd_prewarm
 	rd_drop_prewarm()
 	var/datum/planet/definition = new recipe
@@ -79,7 +79,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	plan.recipe = recipe
 	plan.band = band
 	plan.size = size
-	plan.seed = rand(1, 16777215)
+	plan.seed = worker_seed || rand(1, 16777215)
 	var/list/request = list("width" = size, "height" = size, "band" = band, "seed" = plan.seed, "deadline" = null)
 	if(levels > 1)
 		request["levels"] = levels

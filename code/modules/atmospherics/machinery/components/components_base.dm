@@ -193,19 +193,23 @@
 
 /obj/machinery/atmospherics/components/pipeline_expansion(datum/pipeline/reference)
 	if(reference)
-		return list(nodes[parents.Find(reference)])
+		var/port = parents.Find(reference) // VOIDCREW EDIT: a rebuild can lose this port across a yield.
+		return port ? list(nodes[port]) : null // VOIDCREW EDIT
 	return ..()
 
 // VOIDCREW EDIT START - PR #123: ship systems and overmap integration.
 /obj/machinery/atmospherics/components/set_pipenet(datum/pipeline/reference, obj/machinery/atmospherics/target_component)
 	// VOIDCREW EDIT START: Maintain both sides of component pipeline links during live rebuilds and merges.
 	var/port_index = nodes.Find(target_component)
+	// Stacked pipes may both see this component, but its port only chose one.
+	if(!port_index)
+		return FALSE
 	var/datum/pipeline/previous_parent = parents[port_index]
 	if(previous_parent == reference)
-		return
+		return TRUE
 	parents[port_index] = reference
 	if(!previous_parent)
-		return
+		return TRUE
 
 	// Rebuilding can take a port from a still-live network. Remove the reverse link
 	// too, or a later merge tries to move this port again from an unrelated parent.
@@ -214,6 +218,7 @@
 		previous_parent.other_atmos_machines -= src
 		if(custom_reconcilation)
 			previous_parent.require_custom_reconcilation -= src
+	return TRUE
 	// VOIDCREW EDIT END
 
 // VOIDCREW EDIT END

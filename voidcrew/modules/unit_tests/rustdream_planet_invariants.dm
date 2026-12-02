@@ -1,3 +1,52 @@
+/// The green wasteland worker plan from the failed landing, with a standing co-tenant.
+/datum/unit_test/rd_lost_engine_landing
+	priority = TEST_LONGER
+	var/obj/structure/overmap/planet/resident
+	var/obj/structure/overmap/planet/wasteland/target
+
+/datum/unit_test/rd_lost_engine_landing/Destroy()
+	for(var/obj/structure/overmap/planet/contact in list(target, resident))
+		contact.preserve_level = FALSE
+		contact.cancel_despawn_timer()
+		if(contact.mapzone)
+			contact.unload_level()
+	return ..()
+
+/datum/unit_test/rd_lost_engine_landing/Run()
+	if(!rd_has("planet", 2))
+		return
+	resident = allocate(/obj/structure/overmap/planet/jungle, SSovermap.get_unused_overmap_square())
+	TEST_ASSERT(!resident.load_level() && resident.loaded, "The resident jungle must stand before placing the wasteland.")
+	resident.cancel_despawn_timer()
+	target = allocate(/obj/structure/overmap/planet/wasteland, SSovermap.get_unused_overmap_square())
+	target.zone_band = 1
+	TEST_ASSERT_NOTNULL(target.rd_prepare_plan(411096), "Could not submit the wasteland worker plan.")
+	TEST_ASSERT(!target.load_level() && target.rd_built, "The Lost Engine landing failed.")
+	var/datum/map_footprint/site = target.footprint
+	TEST_ASSERT_EQUAL(site.z_value, resident.footprint.z_value, "Wasteland landed on a separate level.")
+	TEST_ASSERT_EQUAL(site.slot_index, 2, "Wasteland missed the second slot.")
+	TEST_ASSERT(site.contains_turf(target.reserve_dock?.loc) && resident.footprint.contains_turf(resident.reserve_dock?.loc), "Both planets must remain dockable.")
+	var/list/placements = list(
+		list(/datum/map_template/ruin/wasteland/abductor_crash, 48, 80),
+		list(/datum/map_template/ruin/wasteland/seed_vault, 49, 59),
+		list(/datum/map_template/ruin/wasteland/heirophant, 24, 57),
+		list(/datum/map_template/ruin/wasteland/youreinsane, 87, 84),
+	)
+	for(var/list/placement as anything in placements)
+		var/found = FALSE
+		for(var/obj/effect/landmark/ruin/mark as anything in GLOB.ruin_landmarks)
+			var/datum/map_template/ruin/ruin = mark.ruin_template
+			if(ruin?.type == placement[1] && site.contains_turf(get_turf(mark)) && mark.x == site.low_x + placement[2] + round(ruin.width / 2) && mark.y == site.low_y + placement[3] + round(ruin.height / 2))
+				found = TRUE
+				break
+		TEST_ASSERT(found, "Missing or misplaced [placement[1]].")
+	var/turf/scrubber_tile = locate(site.low_x + 92, site.low_y + 87, site.z_value)
+	var/obj/machinery/atmospherics/components/unary/vent_scrubber/scrubber = locate() in scrubber_tile
+	TEST_ASSERT_NOTNULL(scrubber, "Lost Engine is missing its south-facing scrubber.")
+	var/obj/machinery/atmospherics/pipe/connected = scrubber.nodes[1]
+	TEST_ASSERT(connected?.parent?.air && connected.parent == scrubber.parents[1] && (scrubber in connected.parent.other_atmos_machines), "The reciprocal scrubber port must own a working pipeline.")
+	TEST_ASSERT(!scrubber.rd_template_atmos_pending, "Scrubber still held after the stamp.")
+
 /// Structural invariants that every generated planet must hold on both the
 /// RustDream engine terrain path and the original DM PlanetGenerator path.
 /datum/unit_test/rustdream_planet_invariants
