@@ -94,7 +94,7 @@ SUBSYSTEM_DEF(atoms)
 			// VOIDCREW EDIT ADDITION START: only the owning template may lend its plan to a yielding spawn.
 			if(rd_budget && istype(A, /obj/effect/zone_mobs))
 				var/obj/effect/zone_mobs/marker = A
-				marker.LateInitialize(rd_budget)
+				marker.spawn_for_plan(rd_budget)
 			else
 				A.LateInitialize()
 			// VOIDCREW EDIT ADDITION END

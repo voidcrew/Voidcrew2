@@ -79,17 +79,16 @@
 	return INITIALIZE_HINT_LATELOAD
 
 // no ..(): the /atom base LateInitialize is a stack_trace stub
-/obj/effect/zone_mobs/LateInitialize(datum/rd_planet_plan/budget)
-	// The template receipt must finish its budgeted spawns before releasing the plan.
-	set waitfor = TRUE
-	if(budget)
-		// The queued loader already has the same owning overmap contact that the
-		// resolver would find by scanning every live encounter.
-		var/zone_type = SSovermap_zones.get_zone_type_anywhere(get_turf(budget.site.owner))
-		if(!isnull(zone_type))
-			on_zone_resolved(zone_type, budget)
-			return
+/obj/effect/zone_mobs/LateInitialize()
 	new /datum/zone_resolver(get_turf(src), CALLBACK(src, PROC_REF(on_zone_resolved)))
+
+/// A template receipt owns this call until all budgeted spawn work returns.
+/obj/effect/zone_mobs/proc/spawn_for_plan(datum/rd_planet_plan/budget)
+	var/zone_type = SSovermap_zones.get_zone_type_anywhere(get_turf(budget.site.owner))
+	if(isnull(zone_type))
+		LateInitialize()
+		return
+	on_zone_resolved(zone_type, budget)
 
 /**
  * Resolver result: spawn the pack and retire the marker. A null zone means
