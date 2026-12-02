@@ -230,10 +230,11 @@ Turf and target are separate in case you want to teleport some distance from a t
 **/
 /proc/get_visual_offset(atom/checked_atom)
 	//Find checked_atom's matrix so we can use its X/Y pixel shifts
-	var/matrix/atom_matrix = matrix(checked_atom.transform)
-
-	var/pixel_x_offset = checked_atom.pixel_x + checked_atom.pixel_w + atom_matrix.get_x_shift()
-	var/pixel_y_offset = checked_atom.pixel_y + checked_atom.pixel_z + atom_matrix.get_y_shift()
+	// VOIDCREW EDIT START: the turf lighting pass only reads the transform's translation.
+	var/matrix/atom_matrix = checked_atom.transform
+	var/pixel_x_offset = checked_atom.pixel_x + checked_atom.pixel_w + atom_matrix?.c
+	var/pixel_y_offset = checked_atom.pixel_y + checked_atom.pixel_z + atom_matrix?.f
+	// VOIDCREW EDIT END
 
 	//Irregular objects
 	var/list/icon_dimensions = get_icon_dimensions_pure(checked_atom.icon)

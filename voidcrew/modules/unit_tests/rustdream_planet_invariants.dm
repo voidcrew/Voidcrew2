@@ -80,6 +80,19 @@
 	var/datum/map_footprint/fp = test_planet.footprint
 	var/datum/space_level/surface_level = test_planet.mapzone.z_levels[1]
 	TEST_ASSERT_NOTNULL(surface_level, "[planet_key] ([path_label]) has no surface space_level.")
+	if(test_planet.rd_native_ground && !surface_level.cordon_breached)
+		for(var/list/strip as anything in surface_level.cordon_strips)
+			var/turf/boundary = locate(strip[1], strip[2], fp.z_value)
+			if(boundary.type != /turf/cordon)
+				return TEST_FAIL("Missing planet boundary at ([boundary.x],[boundary.y]).")
+			if(!(boundary.flags_1 & INITIALIZED_1))
+				return TEST_FAIL("Uninitialized planet boundary.")
+			if(!(boundary.turf_flags & NO_RUINS))
+				return TEST_FAIL("Planet boundary lost its ruin exclusion.")
+			if(boundary.baseturfs != /turf/cordon)
+				return TEST_FAIL("Planet boundary has the wrong baseturf.")
+			if(boundary.directional_opacity != ALL_CARDINALS)
+				return TEST_FAIL("Planet boundary does not block light.")
 
 	var/list/turf/block_turfs = fp.get_block()
 	if(!length(block_turfs))
@@ -228,6 +241,16 @@
 		var/is_spawner_scraped = !!spawner_scraped_turfs[tile]
 		var/is_anomaly_rewritten = !!anomaly_rewritten_turfs[tile]
 
+		if(test_planet.rd_native_ground && is_gen_cave && tile_area.static_lighting && !tile.space_lit && !in_ruin_rect)
+			var/datum/lighting_object/light = tile.lighting_object
+			if(!(light && light.affected_turf == tile))
+				return TEST_FAIL("Missing cave lighting object at ([tile.x],[tile.y]).")
+			if(light && !light.needs_update && !tile.lighting_corner_NE && !tile.lighting_corner_SE && !tile.lighting_corner_SW && !tile.lighting_corner_NW)
+				if(light.current_underlay.icon_state != "lighting_dark")
+					return TEST_FAIL("Unlit cave has a stale underlay.")
+				if(tile.luminosity != !!tile_area.area_has_base_lighting)
+					return TEST_FAIL("Unlit cave has incorrect visibility.")
+
 		if(is_gen_surface)
 			surface_count++
 		else if(is_gen_cave)
@@ -262,6 +285,24 @@
 		if((is_gen_surface || is_gen_cave) && is_anomaly_rewritten)
 			anomaly_rewritten_count++
 			continue
+
+		if(test_planet.rd_native_ground && !in_ruin_rect && (is_gen_surface || is_gen_cave) && tile.generating_biome && rd_local_image_classes()[tile.type])
+			if(!(tile.flags_1 & INITIALIZED_1))
+				return TEST_FAIL("Missing terrain initialization at ([tile.x],[tile.y])")
+			if(tile.baseturfs != rd_image_baseturfs(tile.type))
+				return TEST_FAIL("Terrain baseturf stack differs on [tile.type].")
+			if(ismineralturf(tile) && !(tile.smoothing_flags & SMOOTH_QUEUED))
+				if(tile.directional_opacity != ALL_CARDINALS)
+					return TEST_FAIL("Mineral [tile.type] has incomplete directional opacity.")
+				if(tile.icon_state != "[tile.base_icon_state]-[tile.smoothing_junction]")
+					return TEST_FAIL("Mineral [tile.type] has a stale smoothed appearance.")
+
+		if(test_planet.rd_native_ground && tile.type == /turf/open/lava/smooth/lava_land_surface/planetary && tile.planet_river && !(tile.smoothing_flags & SMOOTH_QUEUED))
+			var/turf/open/lava/river_tile = tile
+			if(river_tile.mask_state != river_tile.icon_state)
+				return TEST_FAIL("Lava mask differs from its rendered junction.")
+			if(river_tile.icon_state != "[river_tile.base_icon_state]-[river_tile.smoothing_junction]")
+				return TEST_FAIL("Lava image differs from its worker junction.")
 
 		// Invariant: palette check on generated surface and cave areas.
 		if(is_gen_surface)
@@ -351,7 +392,7 @@
 				var/reverse = !!LAZYACCESS(neighbor.atmos_adjacent_turfs, sample_tile)
 				if(forward && reverse)
 					adj_open_edges++
-				else if(forward != reverse)
+				else if(forward != reverse || (test_planet.rd_built && isopenturf(sample_tile) && isopenturf(neighbor) && !length(sample_tile.contents) && !length(neighbor.contents) && sample_tile.generating_biome && neighbor.generating_biome && rd_simple_air_classes()[sample_tile.type] && rd_simple_air_classes()[neighbor.type] && !sample_tile.blocks_air && !neighbor.blocks_air))
 					adj_violations++
 					if(length(adj_samples) < 5)
 						adj_samples += "([sx],[sy])->([neighbor.x],[neighbor.y]) fwd=[forward] rev=[reverse] types=[sample_tile.type]/[neighbor.type]"
