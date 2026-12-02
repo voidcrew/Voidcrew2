@@ -79,6 +79,7 @@
 			body.ghostize(can_reenter_corpse = FALSE)
 			body.key = null
 	var/list/observers = list()
+	var/list/shafts = list()
 	var/list/receipt
 	try
 		var/list/members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
@@ -111,6 +112,11 @@
 		var/list/touched = RD_CALL("rd_region_touched")(z_value, x1, y1, w, h, TRUE)
 		for(var/turf/tile as anything in touched)
 			budget.check_budget()
+			if(isopenspaceturf(tile))
+				var/turf/below = GET_TURF_BELOW(tile)
+				if(below)
+					shafts[tile] = below
+				tile.UnregisterSignal(tile, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
 			tile.scrub_lighting_for_teardown()
 			tile.scrub_datum_state_for_raw_swap()
 			var/turf/open/open = tile
@@ -129,7 +135,10 @@
 		for(var/mob/dead/ghost as anything in members)
 			observers[ghost] = ghost.loc
 			ghost.moveToNullspace()
+		rd_scrub_release_air(rect)
 		receipt = RD_CALL("rd_level_release")(z_value, x1, y1, w, h, /turf/open/space/basic, reset_area)
+		if(receipt)
+			rd_unlink_released_shafts(shafts)
 	catch(var/exception/error)
 		log_mapping("Native planet release on z[z_value] at ([x1],[y1]) declined: [error]")
 	for(var/mob/dead/ghost as anything in observers)
@@ -143,3 +152,39 @@
 	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_RELEASE z=[z_value] x=[x1] y=[y1] tiles=[receipt["tiles"]] ms=[receipt["ms"]] freed_bytes=[receipt["freed_bytes"]]")
 #endif
 	return TRUE
+
+/// SSair may reactivate a pressurized ruin while the touched-turf pass yields. Remove
+/// every remaining queued reference after the final yield, immediately before release.
+/datum/space_level/proc/rd_scrub_release_air(list/rect)
+	if(!SSair.initialized)
+		return
+	var/x1 = rect[1]
+	var/y1 = rect[2]
+	for(var/turf/open/active_tile as anything in SSair.active_turfs.Copy())
+		if(active_tile && active_tile.z == z_value && ISINRANGE(active_tile.x, x1, rect[3]) && ISINRANGE(active_tile.y, y1, rect[4]))
+			SSair.remove_from_active(active_tile)
+	for(var/datum/excited_group/group as anything in SSair.excited_groups.Copy())
+		for(var/turf/open/member_turf as anything in group.turf_list)
+			if(member_turf && member_turf.z == z_value && ISINRANGE(member_turf.x, x1, rect[3]) && ISINRANGE(member_turf.y, y1, rect[4]))
+				group.garbage_collect()
+				break
+	for(var/turf/rebuild_tile as anything in SSair.adjacent_rebuild.Copy())
+		if(rebuild_tile && rebuild_tile.z == z_value && ISINRANGE(rebuild_tile.x, x1, rect[3]) && ISINRANGE(rebuild_tile.y, y1, rect[4]))
+			SSair.adjacent_rebuild -= rebuild_tile
+	for(var/turf/open/hp_tile as anything in SSair.high_pressure_delta.Copy())
+		if(hp_tile && hp_tile.z == z_value && ISINRANGE(hp_tile.x, x1, rect[3]) && ISINRANGE(hp_tile.y, y1, rect[4]))
+			SSair.high_pressure_delta -= hp_tile
+			if(SSair.currentpart == SSAIR_HIGHPRESSURE)
+				SSair.currentrun -= hp_tile
+	for(var/turf/sc_tile as anything in SSair.active_super_conductivity.Copy())
+		if(sc_tile && sc_tile.z == z_value && ISINRANGE(sc_tile.x, x1, rect[3]) && ISINRANGE(sc_tile.y, y1, rect[4]))
+			SSair.active_super_conductivity -= sc_tile
+			if(SSair.currentpart == SSAIR_SUPERCONDUCTIVITY)
+				SSair.currentrun -= sc_tile
+
+/// The v2 bridge unlinks horizontal boundary air. Until the next depth is released,
+/// the floor below each shaft still exists and must forget its former upstairs neighbour.
+/datum/space_level/proc/rd_unlink_released_shafts(list/shafts)
+	for(var/turf/opening as anything in shafts)
+		var/turf/below = shafts[opening]
+		LAZYREMOVE(below.atmos_adjacent_turfs, opening)

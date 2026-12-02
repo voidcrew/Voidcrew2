@@ -1,0 +1,368 @@
+/datum/planet
+	/// Number of consecutive z-levels this planet definition generates (1 = single-level
+	/// planet; 3 = surface, caves and deep caves built through WP-44/WP-45).
+	var/planet_levels = 1
+
+/// Optional per-depth v2 level_specs list (surface-to-deep). Null lets the engine pick
+/// its defaults (cave_only 0/1/1, CA +0/+5/+10, rivers 1/0/0, 2 links per pair spaced 12).
+/datum/planet/proc/rd_level_specs()
+	return null
+
+/// Returns the number of consecutive z-levels this overmap planet requires.
+/obj/structure/overmap/planet/proc/get_planet_levels()
+	if(!is_terrain_planet())
+		return 1
+	var/datum/planet/recipe = initial(planet.planet_template)
+	return max(1, initial(recipe.planet_levels) || 1)
+
+/// Middle-layer cave area for stacked planets. Statically lit and dark like surface caves
+/// (matches the ice_traverse mid-cave area).
+/area/overmap_encounter/planetoid/cave/stack_mid
+	name = "\improper Subterranean Caverns"
+	sound_environment = SOUND_ENVIRONMENT_CAVE
+	ambientsounds = SPOOKY
+	outdoors = FALSE
+	static_lighting = TRUE
+	base_lighting_alpha = 0
+
+/// Deepest-layer cave area for stacked planets. Statically lit with a dim cold ambient
+/// wash so cavern walls and ledges stay legible without a headlamp (matches ice_traverse deep).
+/area/overmap_encounter/planetoid/cave/stack_deep
+	name = "\improper Deep Caverns"
+	sound_environment = SOUND_ENVIRONMENT_CAVE
+	ambientsounds = SPOOKY
+	outdoors = FALSE
+	static_lighting = TRUE
+	base_lighting_alpha = 48
+	base_lighting_color = "#84B9CF"
+
+/// Planetary-atmosphere open space placed above stone-ledge stairs in stacked planets.
+/// Unlike /turf/open/openspace/icemoon, never self-replaces on NO_RUINS landing cells.
+/turf/open/openspace/planet_stack
+	name = "cavern drop"
+	desc = "A drop into the caverns below."
+	baseturfs = /turf/open/openspace/planet_stack
+	planetary_atmos = TRUE
+	initial_gas_mix = ICEMOON_DEFAULT_ATMOS
+
+/datum/rd_planet_plan
+	var/stack_levels = 1
+	/// All three depths for population. committed_areas remains the surface weather/ruin whitelist.
+	var/list/stack_population_areas
+	var/list/stack_commit_ms
+	var/list/stack_convert_ms
+	var/list/stack_eager_counts
+	var/list/stack_eager_wall_ms
+	var/list/stack_placed_links
+
+/obj/structure/overmap/planet/var/list/rd_stack_last_metrics
+
+/datum/rd_planet_plan/proc/stack_metrics()
+	return list(
+		"seed" = seed,
+		"levels" = stack_levels,
+		"surface_z" = site.z_value,
+		"gen_ms" = info["gen_ms"],
+		"commit_ms" = stack_commit_ms,
+		"convert_ms" = stack_convert_ms,
+		"eager_counts" = stack_eager_counts,
+		"eager_wall_ms" = stack_eager_wall_ms,
+		"ruins" = info["ruins"],
+		"links" = stack_placed_links,
+	)
+
+/// Prepare the entire column before the first native install. The worker commits all depths
+/// in one tick. Smoothing may resume only after the last depth's eager tiles are initialized.
+/datum/rd_planet_plan/proc/install_stack_terrain()
+	var/list/layers = site.get_stack_footprints()
+	for(var/datum/map_footprint/layer as anything in layers)
+		if(!can_replace_substrate(layer))
+			qdel(surface)
+			throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
+
+	var/datum/planet/definition = new recipe
+	var/list/areas_by_depth = list()
+	for(var/depth in 1 to stack_levels)
+		var/area/overmap_encounter/planetoid/ground = depth == 1 ? surface : new surface.type
+		var/cave_type = /area/overmap_encounter/planetoid/cave
+		if(depth > 1)
+			cave_type = depth == stack_levels ? /area/overmap_encounter/planetoid/cave/stack_deep : /area/overmap_encounter/planetoid/cave/stack_mid
+		var/area/overmap_encounter/planetoid/cave/cavern = new cave_type
+		var/list/areas = list(ground, cavern)
+		for(var/area/overmap_encounter/planetoid/region as anything in areas)
+			if(istype(region.planet_type, /datum/planet))
+				qdel(region.planet_type)
+			region.planet_type = definition
+			region.prepare_planet_definition()
+			region.map_generator = surface.map_generator
+			region.zone_band = band + ZONE_GREEN
+		areas_by_depth += list(areas)
+	cave = areas_by_depth[1][2]
+
+	var/list/receipts = list()
+	// Reserve before the batch. A budget check inside it could expose a partial stack.
+	check_budget(RD_PLANET_NATIVE_RESERVE_MS * stack_levels)
+	try
+		for(var/depth in 1 to stack_levels)
+			var/list/receipt = commit_terrain_level(depth, layers[depth], areas_by_depth[depth])
+			if(!islist(receipt))
+				throw EXCEPTION("Missing terrain receipt for depth [depth]")
+			receipts += list(receipt)
+	catch(var/exception/error)
+		// load_level owns rollback. Publish successful receipts so the shared teardown
+		// can release their areas and cordons, and delete areas the engine never used.
+		for(var/depth in 1 to stack_levels)
+			var/list/receipt = depth <= length(receipts) ? receipts[depth] : null
+			if(receipt)
+				var/datum/map_footprint/layer = layers[depth]
+				publish_committed_areas(receipt, layer.z_value)
+				committed_areas = receipts[1]["area_tiles"]
+			var/list/used = receipt?["area_tiles"]
+			for(var/area/region as anything in areas_by_depth[depth])
+				if(!used?[region])
+					qdel(region)
+		throw error
+
+	committed_areas = receipts[1]["area_tiles"]
+	ruin_turfs = list()
+	stack_population_areas = list()
+	stack_commit_ms = list()
+	stack_convert_ms = list()
+	stack_eager_counts = list()
+	stack_eager_wall_ms = list()
+	info = RD_CALL("rd_planet_info")(job)
+	for(var/depth in 1 to stack_levels)
+		var/datum/map_footprint/layer = layers[depth]
+		var/list/receipt = receipts[depth]
+		var/list/area_tiles = receipt["area_tiles"]
+		publish_committed_areas(receipt, layer.z_value)
+		for(var/area/region as anything in areas_by_depth[depth])
+			if(area_tiles[region])
+				stack_population_areas[region] = TRUE
+			else
+				if(region == cave)
+					cave = null
+				qdel(region)
+	// All layers now have their final area indices, including when a later initializer fails.
+	GLOB.rd_initializing_planets += src
+	for(var/depth in 1 to stack_levels)
+		var/datum/map_footprint/layer = layers[depth]
+		var/list/receipt = receipts[depth]
+		stack_commit_ms += receipt["ms"]
+		stack_convert_ms += receipt["convert_ms"]
+		stack_eager_counts += length(receipt["eager_tiles"])
+		var/timer = "rd_eager_[layer.z_value]_[layer.slot_index]"
+		rustg_time_reset(timer)
+		initialize_committed_turfs(receipt, layer, areas_by_depth[depth][1], areas_by_depth[depth][2])
+		stack_eager_wall_ms += rustg_time_milliseconds(timer)
+	finish_terrain_smoothing()
+
+/// Checks whether `candidate` is an unobstructed walkable floor inside `layer_fp` suitable
+/// for stepping off or onto a stone-ledge stair.
+/datum/rd_planet_plan/proc/is_clear_stair_neighbor(turf/candidate, datum/map_footprint/layer_fp)
+	if(!candidate || !layer_fp?.contains_turf(candidate))
+		return FALSE
+	if(!isopenturf(candidate) || candidate.density || isopenspaceturf(candidate))
+		return FALSE
+	if(candidate.planet_river || istype(candidate, /turf/open/lava))
+		return FALSE
+	if(candidate.is_blocked_turf(TRUE))
+		return FALSE
+	if((locate(/obj/structure/stairs) in candidate) || (locate(/obj/structure/ladder) in candidate))
+		return FALSE
+	return TRUE
+
+/**
+ * Picks a cardinal stair climb direction `dir` (the direction a player walks off `lower`
+ * to ascend through `upper` onto `get_step(upper, dir)`), matching /obj/structure/stairs
+ * movement rules:
+ *  - `get_step(upper, dir)` must be a clear non-openspace floor inside `upper_fp`
+ *  - `lower` must have at least one clear approach neighbor in a direction != `dir`
+ *    (Cross() blocks entering a terminator stair from `dir`), preferring REVERSE_DIR(dir)
+ *    for straight-through flow.
+ * Returns 0 when no cardinal direction fits (caller falls back to paired ladders).
+ */
+/datum/rd_planet_plan/proc/pick_stair_direction(turf/upper, turf/lower, datum/map_footprint/upper_fp, datum/map_footprint/lower_fp)
+	if(!upper || !lower)
+		return 0
+	if((locate(/obj/structure/stairs) in upper) || (locate(/obj/structure/ladder) in upper))
+		return 0
+	if((locate(/obj/structure/stairs) in lower) || (locate(/obj/structure/ladder) in lower))
+		return 0
+
+	var/best_dir = 0
+	var/best_score = 0
+	for(var/cardinal in GLOB.cardinals)
+		var/turf/upper_exit = get_step(upper, cardinal)
+		if(!is_clear_stair_neighbor(upper_exit, upper_fp))
+			continue
+		var/score = 0
+		if(is_clear_stair_neighbor(get_step(lower, REVERSE_DIR(cardinal)), lower_fp))
+			score = 2
+		else if(is_clear_stair_neighbor(get_step(lower, turn(cardinal, 90)), lower_fp) || is_clear_stair_neighbor(get_step(lower, turn(cardinal, -90)), lower_fp))
+			score = 1
+		if(score > best_score)
+			best_score = score
+			best_dir = cardinal
+	return best_dir
+
+/**
+ * Places vertical traversal at every row of `rd_planet_take(job, "links", max)`.
+ *
+ * Follows the owner's ice_traverse prototype wherever geometry fits:
+ *  - /obj/structure/stairs/stone ("stone ledge") on the lower turf (default automatic
+ *    terminator resolves to TRUE for a single non-chained stair)
+ *  - /turf/open/openspace/planet_stack directly above on the upper turf (planetary atmos)
+ * Falls back to paired /obj/structure/ladder (upper.link_down(lower)) when the recipe
+ * requests a ladder path or when cardinal stair exit/approach geometry is pinched.
+ */
+/datum/rd_planet_plan/proc/place_stack_links(obj/structure/overmap/planet/owner)
+	stack_placed_links = list()
+	var/remaining = info["links"]
+	if(!remaining)
+		return TRUE
+	var/surface_z = site.z_value
+
+	while(remaining > 0)
+		var/list/rows = RD_CALL("rd_planet_take")(job, "links", min(remaining, 32))
+		if(!length(rows))
+			log_mapping("Incomplete stacked worker links plan for [owner].")
+			return FALSE
+		remaining -= length(rows)
+		for(var/list/row as anything in rows)
+			check_budget()
+			var/dx = row[1]
+			var/dy = row[2]
+			var/k = row[3]
+			var/obj_path = row[4]
+			if(k < 1 || k >= stack_levels)
+				continue
+			var/upper_z = surface_z - k + 1
+			var/lower_z = surface_z - k
+			var/turf/upper = locate(site.low_x + dx, site.low_y + dy, upper_z)
+			var/turf/lower = locate(site.low_x + dx, site.low_y + dy, lower_z)
+			var/datum/map_footprint/upper_fp = site.footprint_for_depth(k)
+			var/datum/map_footprint/lower_fp = site.footprint_for_depth(k + 1)
+			if(!upper || !lower || !upper_fp?.contains_turf(upper) || !lower_fp?.contains_turf(lower))
+				continue
+
+			var/use_ladder = ispath(obj_path, /obj/structure/ladder)
+			var/stair_dir = use_ladder ? 0 : pick_stair_direction(upper, lower, upper_fp, lower_fp)
+			if(stair_dir)
+				var/stair_type = ispath(obj_path, /obj/structure/stairs) ? obj_path : /obj/structure/stairs/stone
+				var/obj/structure/stairs/ledge = new stair_type(lower)
+				if(stair_type == /obj/structure/stairs/stone)
+					ledge.name = "stone ledge"
+				ledge.setDir(stair_dir)
+				ledge.update_appearance()
+
+				var/old_flags = upper.turf_flags & (RESERVATION_TURF | UNUSED_RESERVATION_TURF | NO_RUINS)
+				var/datum/biome/old_biome = upper.generating_biome
+				var/old_gas = isopenturf(upper) ? upper.initial_gas_mix : null
+				upper = upper.ChangeTurf(/turf/open/openspace/planet_stack, /turf/open/openspace/planet_stack, CHANGETURF_INHERIT_AIR)
+				if(old_gas)
+					upper.initial_gas_mix = old_gas
+				upper.turf_flags |= old_flags | NO_RUINS
+				upper.generating_biome = old_biome
+				lower.turf_flags |= NO_RUINS
+
+				stack_placed_links += list(list(
+					"depth" = k,
+					"dx" = dx,
+					"dy" = dy,
+					"x" = upper.x,
+					"y" = upper.y,
+					"upper_z" = upper_z,
+					"lower_z" = lower_z,
+					"kind" = "stairs",
+					"dir" = stair_dir,
+					"type" = "[stair_type]",
+				))
+			else
+				var/ladder_type = ispath(obj_path, /obj/structure/ladder) ? obj_path : /obj/structure/ladder
+				var/obj/structure/ladder/lower_ladder = new ladder_type(lower)
+				var/obj/structure/ladder/upper_ladder = new ladder_type(upper, null, lower_ladder)
+				upper.turf_flags |= NO_RUINS
+				lower.turf_flags |= NO_RUINS
+				stack_placed_links += list(list(
+					"depth" = k,
+					"dx" = dx,
+					"dy" = dy,
+					"x" = upper.x,
+					"y" = upper.y,
+					"upper_z" = upper_z,
+					"lower_z" = lower_z,
+					"kind" = "ladder",
+					"dir" = 0,
+					"type" = "[upper_ladder.type]",
+					"fallback" = !use_ladder,
+				))
+	return TRUE
+
+/// Opt-in three-level frozen planet definition: surface (depth 1) with plasma rivers and
+/// three stone-ledge shafts down into dark subterranean caverns (depth 2), and two shafts
+/// further down into dimly lit deep caverns (depth 3). Leaves /datum/planet/snow untouched.
+/datum/planet/snow/deep
+	planet_levels = PLANET_STACK_DEPTH
+
+/datum/planet/snow/deep/rd_level_specs()
+	return list(
+		list(
+			"cave_only" = FALSE,
+			"rivers" = TRUE,
+			"links_down" = 3,
+			"link_spacing" = 16,
+			"link_type" = /obj/structure/stairs/stone,
+		),
+		list(
+			"cave_only" = TRUE,
+			"rivers" = FALSE,
+			"links_down" = 2,
+			"link_spacing" = 16,
+			"link_type" = /obj/structure/stairs/stone,
+		),
+		list(
+			"cave_only" = TRUE,
+			"rivers" = FALSE,
+		),
+	)
+
+/datum/overmap/planet/ice/deep
+	name = "Deep Frozen Planet"
+	desc = "A frozen planet cut with deep cavern shafts."
+	color = "#6FD8FF"
+	spawn_rate = -1
+	planet_template = /datum/planet/snow/deep
+	parallax_theme = PARALLAX_THEME_ICEMOON
+	chart_variant = "ice"
+
+/obj/structure/overmap/planet/ice/deep
+	planet = /datum/overmap/planet/ice/deep
+
+ADMIN_VERB(spawn_stacked_planet, R_ADMIN|R_DEBUG, "Overmap: Spawn Stacked Planet", "Place an opt-in three-level Deep Frozen Planet contact on the overmap.", ADMIN_CATEGORY_DEBUG)
+	var/list/band_choices = list(
+		"Green" = ZONE_GREEN,
+		"Yellow" = ZONE_YELLOW,
+		"Red" = ZONE_RED,
+	)
+	var/band_label = tgui_input_list(user, "Which zone band should the three-level planet spawn in?", "Spawn Stacked Planet", band_choices)
+	if(!band_label)
+		return
+	var/wanted_band = band_choices[band_label]
+	var/obj/structure/overmap/planet/spawned = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep, 1, wanted_band)
+	if(!spawned)
+		to_chat(user, span_warning("Could not place a Deep Frozen Planet on the overmap (no free square)."))
+		return
+	var/list/coords = spawned.get_relative_overmap_coords()
+	to_chat(user, span_notice("Spawned '[spawned.name]' in [band_label] band at overmap ([coords[1]], [coords[2]])."))
+	message_admins("[key_name_admin(user)] spawned stacked planet '[spawned.name]' ([band_label]) at overmap ([coords[1]], [coords[2]]).")
+	log_admin("[key_name(user)] spawned stacked planet '[spawned.name]' ([band_label]) at ([coords[1]], [coords[2]]).")
+	BLACKBOX_LOG_ADMIN_VERB("Spawn Stacked Planet")
+
+	if(tgui_alert(user, "Build its three-level interior now, or leave it unloaded until a ship visits?", "Spawn Stacked Planet", list("Leave Unloaded", "Build Now")) == "Build Now")
+		var/error = spawned.load_level(user)
+		if(error)
+			to_chat(user, span_warning("Stacked planet build did not complete: [error]"))
+		else
+			var/list/z_vals = spawned.footprint?.get_stack_z_values()
+			to_chat(user, span_notice("Built '[spawned.name]' across z-levels [jointext(z_vals, ", ")]."))

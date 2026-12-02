@@ -59,6 +59,9 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(!is_terrain_planet() || !rd_has("planet", 2) || !rd_has("job"))
 		return
 	var/datum/planet/recipe = initial(planet.planet_template)
+	var/levels = initial(recipe.planet_levels)
+	if(levels > 1 && !rd_can_commit_planet())
+		return
 	var/size = min(initial(recipe.planet_size), MAP_SLOT_SIDE)
 	var/band = clamp(get_effective_zone_band() - ZONE_GREEN, 0, 2)
 	if(rd_prewarm && rd_prewarm.recipe == recipe && rd_prewarm.size == size && rd_prewarm.band == band)
@@ -71,11 +74,15 @@ GLOBAL_VAR(rd_parent_mineral)
 		return
 	var/datum/rd_planet_plan/plan = new
 	plan.use_level_commit = rd_can_commit_planet()
+	plan.stack_levels = levels
 	plan.recipe = recipe
 	plan.band = band
 	plan.size = size
 	plan.seed = rand(1, 16777215)
-	plan.job = RD_CALL("rd_planet_submit")(handle, list("width" = size, "height" = size, "band" = band, "seed" = plan.seed, "deadline" = null))
+	var/list/request = list("width" = size, "height" = size, "band" = band, "seed" = plan.seed, "deadline" = null)
+	if(levels > 1)
+		request["levels"] = levels
+	plan.job = RD_CALL("rd_planet_submit")(handle, request)
 	if(!plan.job)
 		qdel(plan)
 		return
@@ -109,7 +116,7 @@ GLOBAL_VAR(rd_parent_mineral)
 			qdel(plan)
 			return
 		plan.info = RD_CALL("rd_planet_info")(plan.job)
-		if(!islist(plan.info) || plan.info["width"] != plan.size || plan.info["height"] != plan.size || plan.info["levels"] != 1 || plan.info["tiles"] != plan.size * plan.size)
+		if(!islist(plan.info) || plan.info["width"] != plan.size || plan.info["height"] != plan.size || plan.info["levels"] != plan.stack_levels || plan.info["tiles"] != plan.size * plan.size * plan.stack_levels)
 			throw EXCEPTION("Worker returned inconsistent planet dimensions")
 	catch(var/exception/error)
 		log_mapping("Planet [name] could not acquire a worker plan: [error]")
@@ -255,6 +262,9 @@ GLOBAL_VAR(rd_parent_mineral)
 		generator = new generator
 		surface.map_generator = generator
 	if(use_level_commit)
+		if(stack_levels > 1)
+			install_stack_terrain()
+			return
 		check_budget(RD_PLANET_NATIVE_RESERVE_MS)
 		if(!rd_can_commit_planet() || (info["terrain"] && !can_replace_substrate()))
 			use_level_commit = FALSE
@@ -363,10 +373,11 @@ GLOBAL_VAR(rd_parent_mineral)
 			remaining -= length(rows)
 			for(var/list/row as anything in rows)
 				check_budget()
-				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
-				if(!areas[tile.loc])
+				var/depth = row[3]
+				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value - depth + 1)
+				if(!tile || !areas[tile.loc])
 					continue
-				if(tile.y > strip_top && (tile.turf_flags & NO_RUINS))
+				if((depth > 1 || tile.y > strip_top) && (tile.turf_flags & NO_RUINS))
 					continue // A live template has claimed even its unchanged yard cells.
 				if(kind == "bleed")
 					tile.update_ambient_bleed()
