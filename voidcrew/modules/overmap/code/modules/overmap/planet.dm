@@ -214,7 +214,7 @@
 	if(is_terrain_planet())
 		// Detach a ready worker plan before the slot is claimed. A declined job
 		// still follows the original queued build.
-		rd_build = rd_acquire_plan(waiting_ship)
+		rd_build = rd_acquire_plan()
 		// Terrain generation is the heaviest job there is - see worldgen_queue.dm.
 		if(!rd_build && !SSovermap.worldgen_claim(src, "planet build ([display_name || name])", user, queue_timeout, waiting_ship))
 			loading = FALSE
@@ -964,7 +964,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	if(!rd_build && footprint)
 		rd_ruin_budget = new
 		rd_ruin_budget.site = footprint
-		rd_ruin_budget.deadline = world.time
+		rd_ruin_budget.legacy_ruin_budget = TRUE
 	planet_ruin_area_instancing_begin(surface_level.z_value)
 	var/success = TRUE
 	try

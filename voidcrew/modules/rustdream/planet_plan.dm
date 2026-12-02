@@ -22,8 +22,10 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/list/template_corpses
 	/// Actual visual requests from this ruin. The loader finishes them outside NPC construction.
 	var/list/template_appearances
-	var/deadline
-	var/work_left
+	/// Ordinary DM ruin loading keeps its original 35% slice and MC yield check.
+	var/legacy_ruin_budget = FALSE
+	var/budget_tick = -1
+	var/slice_end_ms
 
 	var/datum/map_footprint/site
 	var/area/overmap_encounter/planetoid/surface
@@ -85,7 +87,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		rd_expiry = null
 	QDEL_NULL(rd_prewarm)
 
-/obj/structure/overmap/planet/proc/rd_acquire_plan(obj/structure/overmap/ship/waiting_ship)
+/obj/structure/overmap/planet/proc/rd_acquire_plan()
 	var/datum/rd_planet_plan/plan
 	try
 		plan = rd_prepare_plan()
@@ -104,13 +106,6 @@ GLOBAL_VAR(rd_parent_mineral)
 		log_mapping("Planet [name] could not acquire a worker plan: [error]")
 		qdel(plan)
 		return
-	// Terrain, area ownership, ruin filler/lighting, and final light updates each
-	// visit the footprint. Replace the estimate with exact counts after ruins.
-	plan.work_left = plan.info["tiles"] * 6 + plan.info["objects"] + plan.info["mobs"]
-	// A coasting hull has a concrete next tile crossing. Stopped ships and
-	// administrative loads use the ordinary ten-second landing target.
-	var/until_move = waiting_ship?.movement_callback_id ? timeleft(waiting_ship.movement_callback_id) : 0
-	plan.deadline = world.time + (until_move > 0 ? until_move : 10 SECONDS)
 	return plan
 
 /obj/structure/overmap/ship/proc/rd_plot_course(obj/structure/overmap/planet/destination)
@@ -142,44 +137,46 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(!arrived && !length(rd_prewarm.courses))
 		rd_drop_prewarm()
 
-/// A wall-clock guard is needed on engines where tick_usage is sampled only at
-/// tick boundaries. All builders share a start time, so simultaneous arrivals do
-/// not each spend the full allowance. Estimated cost is refined from timed work.
-/datum/rd_planet_plan/var/unit_ms = 0.05
-/datum/rd_planet_plan/var/sample_tick = -1
-/datum/rd_planet_plan/var/sample_start
-/datum/rd_planet_plan/var/sample_units = 0
-
-/datum/rd_planet_plan/proc/budget_due(units = 1)
+/// The first check measures how much of this tick the server has already spent.
+/// Every build and teardown uses that same clock, including time spent between callers.
+/datum/rd_planet_plan/proc/budget_due(reserve_ms = 0)
 	var/static/last_tick = -1
+	var/static/start_ms
+	var/static/tick_end_ms
+	var/static/builders = 0
+	var/static/expected_builders = 0
+	var/used_ms = TICK_USAGE_REAL * world.tick_lag
 	if(last_tick != world.time)
+		// Count only plans that actually ran last tick. A queued or finished builder
+		// stops counting after one tick. The last runner can use all remaining time.
+		expected_builders = last_tick + world.tick_lag == world.time ? builders : 0
+		builders = 0
 		last_tick = world.time
+		start_ms = used_ms
+		tick_end_ms = min(RD_PLANET_WALL_CEILING_MS, max(RD_PLANET_TICK_CEILING * world.tick_lag, start_ms + RD_PLANET_MIN_SLICE_MS))
 		rustg_time_reset("rd_build_budget")
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.on_worldgen_slice_start()
 #endif
-	var/now = rustg_time_milliseconds("rd_build_budget")
-	work_left = max(0, work_left - units)
-	if(sample_tick != world.time || !sample_units)
-		sample_tick = world.time
-		sample_units = 0
-		sample_start = now
-	sample_units += units
-	var/ticks_left = max(1, (deadline - world.time) / world.tick_lag)
-	var/tick_ms = world.tick_lag * 100
-	var/allowance = deadline <= world.time ? tick_ms * 0.35 : clamp(unit_ms * work_left / ticks_left, tick_ms * 0.08, tick_ms * 0.35)
-	if(now < allowance && !TICK_CHECK)
-		return
-	if(sample_units && now > sample_start)
-		unit_ms = 0.75 * unit_ms + 0.25 * (now - sample_start) / sample_units
-	sample_units = 0
+	var/wall_ms = rustg_time_milliseconds("rd_build_budget")
+	if(legacy_ruin_budget)
+		if(wall_ms < 35 * world.tick_lag && !TICK_CHECK)
+			return FALSE
+	else
+		var/now_ms = max(used_ms, start_ms + wall_ms)
+		if(budget_tick != world.time)
+			budget_tick = world.time
+			slice_end_ms = now_ms + (tick_end_ms - now_ms) / max(1, expected_builders - builders)
+			builders++
+		if(now_ms < slice_end_ms && now_ms + reserve_ms < tick_end_ms)
+			return FALSE
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.on_worldgen_slice_yield()
 #endif
 	return TRUE
 
-/datum/rd_planet_plan/proc/check_budget(units = 1)
-	if(!budget_due(units) && !Master.map_loading)
+/datum/rd_planet_plan/proc/check_budget(reserve_ms = 0)
+	if(!budget_due(reserve_ms) && !Master.map_loading)
 		return
 	do
 		sleep(world.tick_lag)
@@ -206,8 +203,10 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(ispath(generator))
 		generator = new generator
 		surface.map_generator = generator
-	if(use_level_commit && (!rd_can_commit_planet() || (info["terrain"] && !can_replace_substrate())))
-		use_level_commit = FALSE
+	if(use_level_commit)
+		check_budget(RD_PLANET_NATIVE_RESERVE_MS)
+		if(!rd_can_commit_planet() || (info["terrain"] && !can_replace_substrate()))
+			use_level_commit = FALSE
 	if(use_level_commit)
 		cave = new
 		cave.planet_type = surface.planet_type
@@ -303,9 +302,6 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/list/candidates = list()
 	var/strip_top = owner.get_dock_strip_top_y(site.level)
 	var/list/kinds = list("bleed", "objects", "mobs", "spawners", "megafauna", "anomalies")
-	work_left = info["tiles"]
-	for(var/kind in kinds)
-		work_left += info[kind]
 	for(var/kind in kinds)
 		var/remaining = info[kind]
 		while(remaining > 0)
@@ -394,7 +390,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/reader_slices = 0
 	var/took_map_loading = FALSE
 
-/datum/rd_planet_plan/ruin_reader_test/budget_due(units = 1)
+/datum/rd_planet_plan/ruin_reader_test/budget_due(reserve_ms = 0)
 	. = ..()
 	if(Master.rd_ruin_reader?.rd_budget == src)
 		took_map_loading ||= Master.map_loading
@@ -428,7 +424,6 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/datum/rd_planet_plan/ruin_reader_test/budget = new
 	owner.rd_build = budget
 	owner.rd_build.site = fp
-	owner.rd_build.deadline = world.time + 10 SECONDS
 	planet_ruin_area_instancing_begin(fp.z_value)
 	var/placed = station.load(center, centered = TRUE)
 	var/reader_yielded = budget.reader_slices && !budget.took_map_loading && !Master.rd_ruin_reader

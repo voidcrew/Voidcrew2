@@ -248,7 +248,6 @@
 		QDEL_NULL(cave)
 	info = RD_CALL("rd_planet_info")(job)
 	var/list/eager = receipt["eager_tiles"]
-	work_left = length(eager) + info["objects"] + info["bleed"] + info["mobs"]
 #ifdef RUSTDREAM_BENCH
 	var/start = rustg_time_milliseconds("bench_build")
 	var/active_ms = 0
