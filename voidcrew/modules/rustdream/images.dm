@@ -95,6 +95,9 @@
 	if(initial(path.canSmoothWith))
 		SET_SMOOTHING_GROUPS(initial(path.canSmoothWith), smooth_with)
 	if(ispath(path, /turf/open))
+		var/turf/open/open_path = path
+		if(isnull(atmosphere) && !initial(open_path.planetary_atmos))
+			return
 		gas = atmosphere || initial(path.initial_gas_mix)
 		air = GLOB.planetary_shared_turf_air[gas]
 		var/turf/parent = path.parent_type
