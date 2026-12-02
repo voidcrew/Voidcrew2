@@ -248,6 +248,13 @@
 		QDEL_NULL(cave)
 	info = RD_CALL("rd_planet_info")(job)
 	var/list/eager = receipt["eager_tiles"]
+	// Interior space would need a starlight wake-up. Such recipes keep the
+	// ordinary lighting constructor, as does the rim next to an existing site.
+	var/planned_light = surface.ambient_lighting && !surface.static_lighting && surface.base_lighting_alpha && !isnull(info["bleed"])
+	for(var/path as anything in info["turf_types"])
+		if(ispath(path, /turf/open/space))
+			planned_light = FALSE
+			break
 #ifdef RUSTDREAM_BENCH
 	var/start = rustg_time_milliseconds("bench_build")
 	var/active_ms = 0
@@ -264,7 +271,10 @@
 			CALCULATE_ADJACENT_TURFS(tile, NORMAL_TURF)
 		var/area/ground = tile.loc
 		if(SSlighting.initialized && !tile.space_lit && !tile.lighting_object && (ground.static_lighting || (ground.ambient_lighting && !tile.skips_lighting_object())))
-			tile.lighting_build_overlay()
+			if(planned_light && tile.x > site.low_x && tile.x < site.high_x && tile.y > site.low_y && tile.y < site.high_y && (ground == surface || ground == cave))
+				new /datum/lighting_object(tile, planned_interior = TRUE)
+			else
+				tile.lighting_build_overlay()
 #ifdef RUSTDREAM_BENCH
 		var/start_tick = world.time
 		var/before = rustg_time_milliseconds("bench_build")
@@ -275,6 +285,8 @@
 			active_ms += before - slice_start
 			slice_start = rustg_time_milliseconds("bench_build")
 #endif
+	if(planned_light && SSlighting.initialized)
+		install_terrain_bleed()
 	finish_terrain_smoothing()
 #ifdef RUSTDREAM_BENCH
 	var/end = rustg_time_milliseconds("bench_build")
@@ -283,6 +295,21 @@
 #endif
 
 #undef RD_TERRAIN_ROWS
+
+/// The worker lists each surface tile adjoining a cave once. Recheck its live
+/// neighbours after the eager objects exist, including ground reserved for ruins.
+/datum/rd_planet_plan/proc/install_terrain_bleed()
+	var/remaining = info["bleed"]
+	while(remaining > 0)
+		var/list/rows = RD_CALL("rd_planet_take")(job, "bleed", min(64, remaining))
+		if(!length(rows) || length(rows) > remaining)
+			throw EXCEPTION("Incomplete worker ambient lighting boundary")
+		remaining -= length(rows)
+		for(var/list/row as anything in rows)
+			check_budget()
+			var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
+			tile.update_ambient_bleed()
+	info["bleed"] = 0
 
 #ifdef UNIT_TESTS
 // Expire a real handle between stripes. This exercises the bridge exception and

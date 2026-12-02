@@ -228,6 +228,13 @@
 		var/is_spawner_scraped = !!spawner_scraped_turfs[tile]
 		var/is_anomaly_rewritten = !!anomaly_rewritten_turfs[tile]
 
+		if(test_planet.rd_native_ground && is_gen_cave && tile_area.static_lighting && !tile.space_lit && !in_ruin_rect)
+			var/datum/lighting_object/light = tile.lighting_object
+			TEST_ASSERT(light && light.affected_turf == tile, "Missing cave lighting object at ([tile.x],[tile.y]).")
+			if(light && !light.needs_update && !tile.lighting_corner_NE && !tile.lighting_corner_SE && !tile.lighting_corner_SW && !tile.lighting_corner_NW)
+				TEST_ASSERT_EQUAL(light.current_underlay.icon_state, "lighting_dark", "Unlit cave has a stale underlay.")
+				TEST_ASSERT_EQUAL(tile.luminosity, !!tile_area.area_has_base_lighting, "Unlit cave has incorrect visibility.")
+
 		if(is_gen_surface)
 			surface_count++
 		else if(is_gen_cave)

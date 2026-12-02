@@ -11,7 +11,7 @@
 // Global list of lighting underlays, indexed by z level
 GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 
-/datum/lighting_object/New(turf/source)
+/datum/lighting_object/New(turf/source, planned_interior = FALSE) // VOIDCREW EDIT: native planet terrain handles its own ambient boundary.
 	if(!isturf(source))
 		qdel(src, force=TRUE)
 		stack_trace("a lighting object was assigned to [source], a non turf! ")
@@ -27,6 +27,19 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 		stack_trace("a lighting object was assigned to a turf that already had a lighting object!")
 
 	affected_turf.lighting_object = src
+	// VOIDCREW EDIT ADDITION START: the committed footprint already knows its cave boundaries.
+	if(planned_interior)
+		if(source.lighting_corner_NE || source.lighting_corner_SE || source.lighting_corner_SW || source.lighting_corner_NW)
+			update()
+		else
+			// No source has reached this vertex yet. Future sources create and share
+			// their corners normally and enqueue this same object when the light changes.
+			current_underlay.icon_state = "lighting_dark"
+			var/area/ground = source.loc
+			source.luminosity = !!ground.area_has_base_lighting
+			source.underlays += current_underlay
+		return
+	// VOIDCREW EDIT ADDITION END
 	// Default to fullbright, so things can "see" if they use view() before we update
 	affected_turf.luminosity = 1
 
