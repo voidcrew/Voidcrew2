@@ -119,8 +119,9 @@
 	var/amount = rand(count_range[1], count_range[2])
 	if(amount < 1)
 		return
-	var/list/open_turfs = get_scatter_turfs()
 	var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(src))
+	var/datum/rd_planet_plan/spawn_budget = budget?.committed_areas && !wave ? budget : null
+	var/list/open_turfs = get_scatter_turfs(spawn_budget)
 	for(var/_ in 1 to amount)
 		budget?.check_budget()
 		var/mob_path = pick_weight(table)
@@ -128,6 +129,12 @@
 			continue
 		var/turf/spot = length(open_turfs) ? pick_n_take(open_turfs) : get_turf(src)
 		var/datum/npc_spawn_context/context = new(src, zone_type, npc_role)
+		// A nonhuman's entire New/Initialize chain owns the synchronous construction context.
+		// Suspend before entering it, after pinning this roll, location and zone.
+		if(spawn_budget && !ispath(mob_path, /mob/living/carbon/human/npc))
+			spawn_budget.check_budget(6)
+			if(QDELETED(src))
+				return
 #ifdef RUSTDREAM_BENCH
 		var/start_tick = world.time
 		var/start_usage = TICK_USAGE_REAL
@@ -145,9 +152,10 @@
 /**
  * Open, unblocked turfs around the marker the pack can scatter onto.
  */
-/obj/effect/zone_mobs/proc/get_scatter_turfs()
+/obj/effect/zone_mobs/proc/get_scatter_turfs(datum/rd_planet_plan/budget)
 	var/list/result = list()
 	for(var/turf/open/tile in RANGE_TURFS(scatter_radius, src))
+		budget?.check_budget()
 		// A wave never lands a pod or digs up under someone's feet
 		if(tile.is_blocked_turf(exclude_mobs = !wave))
 			continue

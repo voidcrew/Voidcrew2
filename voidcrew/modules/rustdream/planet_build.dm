@@ -231,6 +231,40 @@
 /datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas)
 	return RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
 
+/// On a new single-level planet, the gutter is virgin space in the same area
+/// before and after replacement. Keep the ordinary swap for any live state.
+/datum/space_level/proc/rd_install_cordon_strip(list/strip, datum/rd_planet_plan/plan)
+	var/x1 = strip[1]
+	var/y1 = strip[2]
+	var/w = strip[3] - x1 + 1
+	var/h = strip[4] - y1 + 1
+	// Bound the non-yielding validate/publish step to one ordinary lattice strip.
+	if(w * h > 1536 || !istype(plan) || SSatoms.initialized != INITIALIZATION_INNEW_REGULAR || GLOB.use_preloader)
+		return FALSE
+	if(GET_Z_PLANE_OFFSET(z_value) || GET_LOWEST_STACK_OFFSET(z_value) || length(SSmapping.z_level_to_stack[z_value]) > 1)
+		return FALSE
+	plan.check_budget()
+	var/turf/first = locate(x1, y1, z_value)
+	var/area/ground = first.loc
+	if(ground.type != /area/space || ground._listen_lookup?[COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON] || SSdcs._listen_lookup?[COMSIG_GLOB_ATOM_AFTER_POST_INIT])
+		return FALSE
+	if(length(RD_CALL("rd_region_touched")(z_value, x1, y1, w, h)) || length(RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)))
+		return FALSE
+	var/list/strip_turfs = block(first, locate(strip[3], strip[4], z_value))
+	for(var/turf/tile as anything in strip_turfs)
+		if(tile.type != /turf/open/space/basic || tile.loc != ground)
+			return FALSE
+	// Release installs an arbitrary turf prototype in an empty rectangle. All
+	// cells keep their original area and its membership index.
+	RD_CALL("rd_level_release")(z_value, x1, y1, w, h, /turf/cordon, ground)
+	for(var/turf/cordon/tile as anything in strip_turfs)
+		tile.flags_1 |= INITIALIZED_1
+		tile.turf_flags |= NO_RUINS
+		tile.directional_opacity = ALL_CARDINALS
+		if(!ground.area_has_base_lighting)
+			tile.add_overlay(GLOB.starlight_overlays[GET_TURF_PLANE_OFFSET(tile) + 1])
+	return TRUE
+
 /datum/rd_planet_plan/proc/install_committed_terrain()
 	var/z_level = site.z_value
 	var/list/receipt
@@ -247,7 +281,7 @@
 		QDEL_NULL(cave)
 	info = RD_CALL("rd_planet_info")(job)
 	GLOB.rd_initializing_planets += src
-	initialize_committed_turfs(receipt)
+	initialize_committed_turfs(receipt, site, surface, cave)
 	finish_terrain_smoothing()
 
 /datum/rd_planet_plan/proc/publish_committed_areas(list/receipt, z_level)
@@ -257,24 +291,71 @@
 		region.rd_refresh_turfs(z_level)
 		region.reg_in_areas_in_z()
 
-/datum/rd_planet_plan/proc/initialize_committed_turfs(list/receipt, plane_offset = 0)
+/datum/rd_planet_plan/proc/initialize_committed_turfs(list/receipt, datum/map_footprint/layer, area/overmap_encounter/planetoid/layer_surface, area/overmap_encounter/planetoid/layer_cave)
 	var/list/eager = receipt["eager_tiles"]
+	var/z_level = layer.z_value
+	var/plane_offset = GET_Z_PLANE_OFFSET(z_level)
+	var/unstacked = !plane_offset && !GET_LOWEST_STACK_OFFSET(z_level) && length(SSmapping.z_level_to_stack[z_level]) <= 1
+	// Widen image eligibility here when rows support the depth's plane.
+	// Direct air assumes horizontal neighbors, and bleed uses the whole job's cursor.
+	var/use_image_rows = unstacked
+	// Interior space would need a starlight wake-up. Such recipes keep the
+	// ordinary lighting constructor, as does the rim next to an existing site.
+	var/planned_light = unstacked && layer_surface?.ambient_lighting && !layer_surface.static_lighting && layer_surface.base_lighting_alpha && !isnull(info["bleed"])
+	for(var/path as anything in info["turf_types"])
+		if(ispath(path, /turf/open/space))
+			planned_light = FALSE
+			break
 #ifdef RUSTDREAM_BENCH
 	var/start = rustg_time_milliseconds("bench_build")
+	var/local_images = 0
+	var/direct_air = 0
 	var/active_ms = 0
 	var/slice_start = start
 #endif
+	var/list/rows = list()
+	var/list/reviewed = SSrd_planet_tiles.eager_image_classes
+	var/list/simple_air = SSrd_planet_tiles.horizontal_air_classes
+	var/atmosphere = layer_surface?.planet_environment?.atmosphere || layer_cave?.planet_environment?.atmosphere
 	for(var/turf/tile as anything in eager)
-		GLOB.rd_installing_mineral = tile
-		SSatoms.InitAtom(tile, FALSE, list(FALSE))
-		GLOB.rd_installing_mineral = null
-		// Initialize assembles baseturfs and queues this tile's smoothing.
-		// Eager open endpoints connect both sides as their neighbours acquire air.
+		var/interior = tile.x > layer.low_x && tile.x < layer.high_x && tile.y > layer.low_y && tile.y < layer.high_y
+		var/datum/rd_local_turf_image/row
+		// The worker's border mask cannot describe a neighboring tenant. A turf
+		// already queued by a live change must also smooth against live neighbors.
+		if(use_image_rows && interior && reviewed[tile.type] && !(tile.smoothing_flags & SMOOTH_QUEUED) && !length(tile.contents) && !tile._listen_lookup && !tile.requires_activation)
+			row = rows[tile.type]
+			if(!row)
+				row = new(tile.type, atmosphere)
+				rows[tile.type] = row
+		if(row && (!isopenturf(tile) || row.air))
+			row.install(tile)
+#ifdef RUSTDREAM_BENCH
+			local_images++
+#endif
+		else
+			var/baked_lava = unstacked && interior && tile.type == /turf/open/lava/smooth/lava_land_surface/planetary && !(tile.smoothing_flags & SMOOTH_QUEUED)
+			if(baked_lava)
+				GLOB.rd_baked_lava = tile
+			GLOB.rd_installing_mineral = tile
+			SSatoms.InitAtom(tile, FALSE, list(FALSE))
+			GLOB.rd_installing_mineral = null
+			if(baked_lava)
+				if(!(tile.smoothing_flags & SMOOTH_QUEUED))
+					tile.smooth_icon()
+				GLOB.rd_baked_lava = null
 		if(isopenturf(tile) && SSair.initialized)
-			CALCULATE_ADJACENT_TURFS(tile, NORMAL_TURF)
+			if(!unstacked || !interior || !rd_connect_planet_air(tile, simple_air))
+				CALCULATE_ADJACENT_TURFS(tile, NORMAL_TURF)
+#ifdef RUSTDREAM_BENCH
+			else
+				direct_air++
+#endif
 		var/area/ground = tile.loc
 		if(SSlighting.initialized && !tile.space_lit && !tile.lighting_object && (ground.static_lighting || (ground.ambient_lighting && !tile.skips_lighting_object())))
-			tile.lighting_build_overlay()
+			if(planned_light && interior && (ground == layer_surface || ground == layer_cave))
+				new /datum/lighting_object(tile, planned_interior = TRUE)
+			else
+				tile.lighting_build_overlay()
 		// A native commit bypasses ChangeTurf's per-turf base light on lower planes.
 		if(plane_offset && length(ground.lighting_effects) > plane_offset)
 			tile.luminosity = 1
@@ -289,13 +370,30 @@
 			active_ms += before - slice_start
 			slice_start = rustg_time_milliseconds("bench_build")
 #endif
+	if(planned_light && SSlighting.initialized)
+		install_terrain_bleed(layer)
 #ifdef RUSTDREAM_BENCH
 	var/end = rustg_time_milliseconds("bench_build")
 	active_ms += end - slice_start
-	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_COMMIT tiles=[receipt["tiles"]] eager=[length(eager)] convert_ms=[receipt["convert_ms"]] install_ms=[receipt["ms"]] eager_wall_ms=[end-start] eager_active_ms=[active_ms]")
+	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_COMMIT tiles=[receipt["tiles"]] eager=[length(eager)] local_images=[local_images] init_atom=[length(eager)-local_images] direct_air=[direct_air] convert_ms=[receipt["convert_ms"]] install_ms=[receipt["ms"]] eager_wall_ms=[end-start] eager_active_ms=[active_ms]")
 #endif
 
 #undef RD_TERRAIN_ROWS
+
+/// The worker lists each surface tile adjoining a cave once. Recheck its live
+/// neighbours after the eager objects exist, including ground reserved for ruins.
+/datum/rd_planet_plan/proc/install_terrain_bleed(datum/map_footprint/layer)
+	var/remaining = info["bleed"]
+	while(remaining > 0)
+		var/list/rows = RD_CALL("rd_planet_take")(job, "bleed", min(64, remaining))
+		if(!length(rows) || length(rows) > remaining)
+			throw EXCEPTION("Incomplete worker ambient lighting boundary")
+		remaining -= length(rows)
+		for(var/list/row as anything in rows)
+			check_budget()
+			var/turf/tile = locate(layer.low_x + row[1], layer.low_y + row[2], layer.z_value)
+			tile.update_ambient_bleed()
+	info["bleed"] = 0
 
 #ifdef UNIT_TESTS
 // Expire a real handle between stripes. This exercises the bridge exception and

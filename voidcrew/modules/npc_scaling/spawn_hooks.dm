@@ -28,7 +28,7 @@ GLOBAL_VAR(npc_zone_construction_context)
 		if(isliving(created))
 			context.bodies |= WEAKREF(created)
 	if(finalize)
-		context.finalize()
+		context.finalize(isliving(created) ? created : null)
 	return created
 
 /// Pin an environmental parent's source before its first emission, not at child death.
@@ -59,7 +59,7 @@ GLOBAL_VAR(npc_zone_construction_context)
 	. = ..()
 	GLOB.npc_zone_construction_context = previous
 	if(owns_context || (context?.ready_to_finalize && previous != context))
-		context.finalize()
+		context.finalize(target)
 
 /datum/controller/subsystem/atoms/proc/npc_zone_initialized(mob/living/source)
 	SIGNAL_HANDLER

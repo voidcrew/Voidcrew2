@@ -231,6 +231,8 @@
 		// a minute - say what is going on. The helm is NOT held anymore (the ship keeps
 		// flying and the approach resumes on its own); this is why the wait exists.
 		var/survey_message = "Orbital survey of [display_name || name] underway. Mapping a surface takes about a minute; the approach resumes on its own when it finishes."
+		if(rd_build) // A worker-built surface stands in seconds.
+			survey_message = "Orbital survey of [display_name || name] underway."
 		if(waiting_ship)
 			waiting_ship.ship_notify(survey_message, "SURVEY", SHIP_NOTIFY_NOTICE)
 		else if(user)
@@ -411,6 +413,7 @@
 		surface_traits[ZTRAIT_BASETURF] = ground_baseturf
 
 	var/datum/space_level/surface_level
+	var/fresh_level = FALSE
 	// Claimed here, before anything below is allowed to sleep, and not after the level
 	// is minted. add_new_zlevel() blocks on its own spinlock whenever another level is
 	// being made, and an unclaimed slot held across that sleep is exactly what
@@ -480,6 +483,7 @@
 		surface_level = SSmapping.add_new_zlevel("Planet surface", surface_traits, mint_reason = "planet '[display_name || name]' claimed [footprint.describe()] of a fresh zone - [SSovermap.describe_zone_occupancy(zone)]")
 		zone.add_space_level(surface_level)
 		zone.rd_minting = FALSE
+		fresh_level = TRUE
 	footprint.attach_level(surface_level)
 
 	if(!apply_planet_level_traits(surface_level, surface_traits, weather_trait, level_first_tenant))
@@ -532,7 +536,7 @@
 	// Once per level, from the complement of the whole lattice - a second tenant arriving
 	// finds the band already painted and never repaints over live ground.
 	for(var/datum/space_level/layer as anything in zone.z_levels)
-		layer.place_cordon(rd_build || TRUE)
+		layer.place_cordon(rd_build || TRUE, fresh_level && rd_build?.use_level_commit)
 
 	// Terrain first: this lays biome turfs down and tags each one with the biome it came
 	// from, which everything below reads.
@@ -542,6 +546,7 @@
 			rd_build.install(surface_area, footprint)
 		catch(var/exception/error)
 			GLOB.rd_installing_mineral = null
+			GLOB.rd_baked_lava = null
 			log_mapping("Planet [name] terrain install aborted: [error]")
 			worldgen_end(stage_probe, "failed")
 			worldgen_end(build_probe, "failed")
