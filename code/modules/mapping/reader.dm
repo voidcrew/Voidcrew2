@@ -311,14 +311,9 @@
 
 /// Load the parsed map into the world. You probably want [/proc/load_map]. Keep the signature the same.
 /datum/parsed_map/proc/load(x_offset = 0, y_offset = 0, z_offset = 0, crop_map = FALSE, no_changeturf = FALSE, x_lower = -INFINITY, x_upper = INFINITY, y_lower = -INFINITY, y_upper = INFINITY, z_lower = -INFINITY, z_upper = INFINITY, place_on_top = FALSE, new_z = FALSE)
-	// VOIDCREW EDIT START: serialize the preloader with all other readers, but let the
-	// live planet's footprint guards protect its unfinished atoms while subsystems run.
+	// VOIDCREW EDIT START: live ruin readers own their globals for one slice (rustdream/ruins.dm).
 	var/datum/rd_planet_plan/budget = rd_template_budget(locate(x_offset, y_offset, z_offset))
-	if(budget)
-		while(Master.map_loading || Master.rd_ruin_reader)
-			sleep(world.tick_lag)
-		Master.rd_ruin_reader = src
-	else
+	if(!budget)
 		Master.StartLoadingMap()
 	rd_budget = budget
 	var/exception/failure
@@ -327,35 +322,25 @@
 	catch(var/exception/error)
 		failure = error
 	if(loading)
-		SSatoms.map_loader_stop(REF(src))
-		loading = FALSE
+		rd_end_slice()
 	rd_budget = null
-	if(budget)
-		Master.rd_ruin_reader = null
-	else
+	if(!budget)
 		Master.StopLoadingMap()
 	if(failure)
 		throw failure
 	// VOIDCREW EDIT END
 
+// VOIDCREW EDIT START: return the preloader and atom source before sleeping.
 #define MAPLOADING_CHECK_TICK \
-	if(TICK_CHECK || rd_budget?.budget_due()) { \
-		if(loading) { \
-			SSatoms.map_loader_stop(REF(src)); \
-			if(rd_budget) { sleep(world.tick_lag); } else { stoplag(); } \
-			SSatoms.map_loader_begin(REF(src)); \
-		} else { \
-			if(rd_budget) { sleep(world.tick_lag); } else { stoplag(); } \
-		} \
-	}
+	if(TICK_CHECK || rd_budget?.budget_due()) { rd_yield_slice(); }
+// VOIDCREW EDIT END
 
 // Do not call except via load() above.
 /datum/parsed_map/proc/_load_impl(x_offset, y_offset, z_offset, crop_map, no_changeturf, x_lower, x_upper, y_lower, y_upper, z_lower, z_upper, place_on_top, new_z)
 	PRIVATE_PROC(TRUE)
 	// Tell ss atoms that we're doing maploading
 	// We'll have to account for this in the following tick_checks so it doesn't overflow
-	loading = TRUE
-	SSatoms.map_loader_begin(REF(src))
+	rd_begin_slice() // VOIDCREW EDIT: install this reader's preloader and atom source together.
 
 	// Loading used to be done in this proc
 	// We make the assumption that if the inner procs runtime, we WANT to do cleanup on them, but we should stil tell our parents we failed
@@ -368,8 +353,7 @@
 			sucessful = _dmm_load(x_offset, y_offset, z_offset, crop_map, no_changeturf, x_lower, x_upper, y_lower, y_upper, z_lower, z_upper, place_on_top, new_z)
 
 	// And we are done lads, call it off
-	SSatoms.map_loader_stop(REF(src))
-	loading = FALSE
+	rd_end_slice() // VOIDCREW EDIT: AfterChange runs with ambient atom state.
 
 	if(new_z)
 		for(var/z_index in bounds[MAP_MINZ] to bounds[MAP_MAXZ])
@@ -716,7 +700,7 @@ GLOBAL_LIST_EMPTY(map_model_default)
 /datum/parsed_map/proc/tgm_build_cache(no_changeturf, bad_paths=null)
 	if(modelCache && !bad_paths)
 		return modelCache
-	. = modelCache = list()
+	. = list() // VOIDCREW EDIT: another copy can request this cache while the loop sleeps.
 	var/list/grid_models = src.grid_models
 	var/set_space = FALSE
 	// Use where a list is needed, but where it will not be modified
@@ -838,6 +822,7 @@ GLOBAL_LIST_EMPTY(map_model_default)
 			continue
 
 		.[model_key] = list(members, members_attributes)
+	modelCache = . // VOIDCREW EDIT: publish only complete model dictionaries.
 	return .
 
 /// Builds key caches for general formats
@@ -847,7 +832,7 @@ GLOBAL_LIST_EMPTY(map_model_default)
 /datum/parsed_map/proc/dmm_build_cache(no_changeturf, bad_paths=null)
 	if(modelCache && !bad_paths)
 		return modelCache
-	. = modelCache = list()
+	. = list() // VOIDCREW EDIT: build privately until every DMM model has been read.
 	var/list/grid_models = src.grid_models
 	var/set_space = FALSE
 	// Use where a list is needed, but where it will not be modified
@@ -921,6 +906,7 @@ GLOBAL_LIST_EMPTY(map_model_default)
 			continue
 
 		.[model_key] = list(members, members_attributes)
+	modelCache = . // VOIDCREW EDIT: publish only complete model dictionaries.
 	return .
 
 /datum/parsed_map/proc/build_coordinate(list/model, turf/crds, no_changeturf as num, placeOnTop as num, new_z)
@@ -959,7 +945,9 @@ GLOBAL_LIST_EMPTY(map_model_default)
 			// singleton is already in use somewhere gets its own instance instead. Nothing
 			// else in the game sets that flag, so station and space-ruin loading is unchanged.
 			var/instance_ruin_area = FALSE
-			if(ispath(area_type, /area/ruin) && planet_ruin_area_instancing_on_z(crds.z))
+			if(rd_budget?.job && ispath(area_type, /area/ruin))
+				instance_ruin_area = TRUE
+			else if(ispath(area_type, /area/ruin) && (rd_budget || planet_ruin_area_instancing_on_z(crds.z)))
 				var/area/existing_singleton = GLOB.areas_by_type[area_type]
 				instance_ruin_area = existing_singleton?.has_contained_turfs()
 			if(instance_ruin_area)

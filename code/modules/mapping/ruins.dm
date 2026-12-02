@@ -157,7 +157,13 @@
 
 	switch(mineral_budget_update) //If we use more map configurations, add another case
 		if(OREGEN_PRESET_LAVALAND)
-			SSore_generation.ore_vent_minerals = expand_weights(GLOB.ore_vent_minerals_lavaland)
+			// VOIDCREW EDIT START: a worker planet using DM placement still owns its ore budget.
+			var/datum/rd_planet_plan/plan = length(bounds) >= 4 ? rd_template_budget(locate(bounds[1], bounds[2], z_levels[1])) : null
+			if(plan?.job)
+				plan.ruin_minerals = expand_weights(GLOB.ore_vent_minerals_lavaland)
+			else
+				SSore_generation.ore_vent_minerals = expand_weights(GLOB.ore_vent_minerals_lavaland)
+			// VOIDCREW EDIT END
 		if(OREGEN_PRESET_TRIPLE_Z)
 			SSore_generation.ore_vent_minerals = expand_weights(GLOB.ore_vent_minerals_triple_z)
 

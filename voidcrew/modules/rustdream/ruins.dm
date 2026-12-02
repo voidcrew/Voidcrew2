@@ -1,10 +1,101 @@
 /// Use the verified WP-41 native stamps for planned placements when explicitly enabled.
 /datum/config_entry/flag/rustdream_native_ruins
 
-/// Mutually exclusive with Master.map_loading, without broadcasting subsystem map hooks.
+/// Set only during a planet reader's active slice. Master map loads can enter at its next yield.
 /datum/controller/master/var/datum/parsed_map/rd_ruin_reader
 
 /obj/structure/overmap/planet/var/datum/rd_planet_plan/rd_ruin_budget
+
+/// A retained template caches the immutable map definition. Each stamp gets fresh
+/// bounds, blacklist, area instances and reader state, even when two use the same DMM.
+/datum/map_template/proc/rd_reader_for_load(datum/rd_planet_plan/budget)
+	var/datum/parsed_map/definition = cached_map
+	if(!definition)
+		definition = new(file(mappath), rd_parse_budget = budget)
+	if(!keep_cached_map)
+		cached_map = null
+		return definition
+	cached_map = definition
+	var/datum/parsed_map/reader = new
+	reader.original_path = definition.original_path
+	reader.map_format = definition.map_format
+	reader.key_len = definition.key_len
+	reader.line_len = definition.line_len
+	reader.grid_models = definition.grid_models
+	reader.gridSets = definition.gridSets
+	reader.parsed_bounds = definition.parsed_bounds?.Copy()
+	reader.bounds = reader.parsed_bounds
+	reader.modelCache = definition.modelCache
+	return reader
+
+/// Swap all three fields as a unit. While active these slots hold the ambient
+/// values to restore. While asleep they hold only this reader's pending edit.
+/datum/parsed_map
+	var/rd_use_preloader = FALSE
+	var/list/rd_preloader_attributes
+	var/rd_preloader_path
+
+/datum/parsed_map/proc/rd_swap_preloader()
+	var/enabled = GLOB.use_preloader
+	var/list/attributes = GLOB._preloader_attributes
+	var/path = GLOB._preloader_path
+	GLOB.use_preloader = rd_use_preloader
+	GLOB._preloader_attributes = rd_preloader_attributes
+	GLOB._preloader_path = rd_preloader_path
+	rd_use_preloader = enabled
+	rd_preloader_attributes = attributes
+	rd_preloader_path = path
+
+/datum/parsed_map/proc/rd_begin_slice()
+	if(rd_budget)
+		while(Master.map_loading || Master.rd_ruin_reader)
+			sleep(world.tick_lag)
+		Master.rd_ruin_reader = src
+	rd_swap_preloader()
+	SSatoms.map_loader_begin(REF(src))
+	loading = TRUE
+
+/datum/parsed_map/proc/rd_end_slice()
+	SSatoms.map_loader_stop(REF(src))
+	rd_swap_preloader()
+	loading = FALSE
+	if(rd_budget)
+		Master.rd_ruin_reader = null
+
+/// Only called between model entries, completed atom creations, or coordinates.
+/// build_cache() can also run independently before a load installs any globals.
+/datum/parsed_map/proc/rd_yield_slice()
+	var/resume_read = loading
+	if(resume_read)
+		rd_end_slice()
+	if(rd_budget)
+		sleep(world.tick_lag)
+	else
+		stoplag()
+	if(resume_read)
+		rd_begin_slice()
+
+/// Only a footprint currently stamping ruins lends its budget to template work.
+/proc/rd_template_budget(turf/origin)
+	if(!length(GLOB.rd_initializing_planets))
+		return
+	var/datum/map_footprint/site = map_footprint_containing_turf(origin)
+	var/obj/structure/overmap/planet/owner = site?.owner
+	if(istype(owner))
+		return owner.rd_ruin_budget
+
+/obj/structure/overmap/planet/proc/rd_begin_ruins()
+	rd_ruin_budget = rd_build || new /datum/rd_planet_plan
+	rd_ruin_budget.site = footprint
+	if(!rd_build)
+		rd_ruin_budget.deadline = world.time
+	GLOB.rd_initializing_planets |= rd_ruin_budget
+
+/obj/structure/overmap/planet/proc/rd_end_ruins()
+	rd_ruin_budget.finish_terrain_smoothing()
+	if(rd_ruin_budget != rd_build)
+		qdel(rd_ruin_budget)
+	rd_ruin_budget = null
 
 /// The native cache returns area paths on success and a per-template fallback reason otherwise.
 /datum/map_template/ruin
@@ -130,7 +221,7 @@
 	var/turf/origin = locate(site.low_x, site.low_y, site.z_value)
 	var/strip_top = owner.get_dock_strip_top_y(site.level)
 	// Planet settings use the lavaland ore preset in seedRuins as well.
-	SSore_generation.ore_vent_minerals = expand_weights(GLOB.ore_vent_minerals_lavaland)
+	ruin_minerals = expand_weights(GLOB.ore_vent_minerals_lavaland)
 	while(placed < count)
 		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - placed, 8))
 		if(!length(rows) || length(rows) > count - placed)
@@ -211,7 +302,7 @@
 	try
 		for(var/area_type in rd_area_paths)
 			var/area/instance = GLOB.areas_by_type[area_type]
-			if(ispath(area_type, /area/ruin) && planet_ruin_area_instancing_on_z(corner.z) && instance?.has_contained_turfs())
+			if(ispath(area_type, /area/ruin) && (budget?.job || (planet_ruin_area_instancing_on_z(corner.z) && instance?.has_contained_turfs())))
 				instance = new_planet_ruin_area(area_type)
 			if(!instance)
 				instance = new area_type(null)
@@ -229,6 +320,8 @@
 		budget?.check_budget()
 		tile.AfterChange(CHANGETURF_IGNORE_AIR)
 	require_area_resort()
+	if(budget?.committed_areas)
+		budget.record_ruin_bounds(bounds)
 	// Includes pre-existing movables, areas, turfs, late loaders, power, pipes and border air.
 	initTemplateBounds(bounds, budget)
 	if(has_ceiling)

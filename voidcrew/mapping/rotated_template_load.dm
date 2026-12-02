@@ -13,9 +13,7 @@
 /// Yield the way the reader's MAPLOADING_CHECK_TICK does (it is #undef'd at the end of reader.dm).
 #define ROTATED_LOAD_CHECK_TICK(parsed) \
 	if(TICK_CHECK) { \
-		SSatoms.map_loader_stop(REF(parsed)); \
-		stoplag(); \
-		SSatoms.map_loader_begin(REF(parsed)); \
+		parsed.rd_yield_slice(); \
 	}
 
 /**
@@ -91,8 +89,7 @@
 	Master.StartLoadingMap()
 	// build_coordinate() yields through the reader's own tick check, which only hands SSatoms
 	// back while `loading` is set.
-	parsed.loading = TRUE
-	SSatoms.map_loader_begin(REF(parsed))
+	parsed.rd_begin_slice()
 	var/list/model_cache = parsed.build_cache(no_changeturf)
 	var/space_key = model_cache[SPACE_KEY]
 	var/key_len = parsed.key_len
@@ -111,8 +108,7 @@
 					continue
 				var/list/model = model_cache[model_key]
 				if(!model)
-					SSatoms.map_loader_stop(REF(parsed))
-					parsed.loading = FALSE
+					parsed.rd_end_slice()
 					Master.StopLoadingMap()
 					worldgen_end(probe, "bad-key")
 					CRASH("Undefined model key in [name]: [model_key]")
@@ -123,8 +119,7 @@
 					placed_turfs += target
 				parsed.build_coordinate(model, target, no_changeturf, place_on_top, FALSE)
 				ROTATED_LOAD_CHECK_TICK(parsed)
-	SSatoms.map_loader_stop(REF(parsed))
-	parsed.loading = FALSE
+	parsed.rd_end_slice()
 	Master.StopLoadingMap()
 
 	if(!no_changeturf)

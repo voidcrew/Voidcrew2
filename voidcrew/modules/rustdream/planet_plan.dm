@@ -17,6 +17,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/use_level_commit = FALSE
 	var/list/committed_areas
 	var/list/ruin_turfs
+	var/list/ruin_minerals
 	var/list/courses = list()
 	/// Local to the current template's InitializeAtoms call. Nested loads replace and restore it.
 	var/list/template_corpses
@@ -38,6 +39,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	template_corpses = null
 	committed_areas = null
 	ruin_turfs = null
+	ruin_minerals = null
 	template_appearances = null
 	site = null
 	surface = null
@@ -186,15 +188,6 @@ GLOBAL_VAR(rd_parent_mineral)
 	while(Master.map_loading)
 	if(QDELETED(src) || (site && (QDELETED(site) || !site.owner)))
 		throw EXCEPTION("Planet footprint released during build")
-
-/// Resolve once at template entry. Templates loaded elsewhere keep their own
-/// scheduling even if a planet is simultaneously holding the ruin queue.
-/proc/rd_template_budget(turf/origin)
-	var/obj/structure/overmap/planet/owner = SSovermap?.worldgen_owner
-	if(istype(owner))
-		var/datum/rd_planet_plan/budget = owner.rd_ruin_budget || owner.rd_build
-		if(budget?.site?.contains_turf(origin))
-			return budget
 
 /// Claim the empty terrain rectangle using the strongest available bridge.
 /datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)
@@ -421,7 +414,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		if(istype(ruin, /datum/map_template/ruin/lavaland/lizgas))
 			station = ruin
 			break
-	if(!station || !SSovermap.worldgen_claim(owner, "planet gas-station test"))
+	if(!station)
 		return FALSE
 	var/datum/map_footprint/fp = owner.footprint
 	var/turf/center = locate(fp.low_x + 30, fp.low_y + 30, fp.z_value)
@@ -429,10 +422,9 @@ GLOBAL_VAR(rd_parent_mineral)
 	owner.rd_build = budget
 	owner.rd_build.site = fp
 	owner.rd_build.deadline = world.time + 10 SECONDS
-	planet_ruin_area_instancing_begin(fp.z_value)
+	owner.rd_begin_ruins()
 	var/placed = station.load(center, centered = TRUE)
 	var/reader_yielded = budget.reader_slices && !budget.took_map_loading && !Master.rd_ruin_reader
-	planet_ruin_area_instancing_end(fp.z_value)
 	// Drive the same deferred appearance path even when the chosen ruins contain no undead.
 	owner.rd_build.template_appearances = list()
 	var/mob/living/basic/zombie/zombie = new(center)
@@ -441,8 +433,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	owner.rd_build.finish_template_appearances(requests)
 	var/zombie_ready = length(requests) && zombie.icon == 'icons/mob/human/human.dmi' && length(zombie.overlays)
 	qdel(zombie)
+	owner.rd_end_ruins()
 	QDEL_NULL(owner.rd_build)
-	SSovermap.worldgen_release(owner)
 	if(!placed || !reader_yielded || !zombie_ready)
 		return FALSE
 	var/connected = 0

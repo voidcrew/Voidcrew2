@@ -196,8 +196,7 @@
 
 	// Accept cached maps, but don't save them automatically - we don't want
 	// ruins clogging up memory for the whole round.
-	var/datum/parsed_map/parsed = cached_map || new /datum/parsed_map(file(mappath), rd_parse_budget = rd_budget) // VOIDCREW EDIT: budget runtime planet parsing.
-	cached_map = keep_cached_map ? parsed : null
+	var/datum/parsed_map/parsed = rd_reader_for_load(rd_budget) // VOIDCREW EDIT: each stamp owns its mutable reader state.
 
 	var/list/turf_blacklist = list()
 	update_blacklist(T, turf_blacklist)
@@ -222,6 +221,8 @@
 		worldgen_end(probe, "no-bounds")
 		return
 
+	if(keep_cached_map && cached_map) // VOIDCREW EDIT: only the completed immutable model cache is reusable.
+		cached_map.modelCache = parsed.modelCache
 	require_area_resort()
 
 	//initialize things that are normally initialized after map load
