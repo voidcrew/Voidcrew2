@@ -279,6 +279,13 @@
 	for(var/obj/structure/overmap/planet/owner as anything in landing_records)
 		check_landing(owner, shared_start, shared_end)
 	if(measure_landing_unloads && ready_count == 4)
+		// The fixture is the requester on the two approach paths. Finish its
+		// courses and expire their synthetic grace before timing normal unloads.
+		for(var/obj/structure/overmap/planet/owner as anything in landing_records)
+			if(LAZYACCESS(owner.rd_courses, REF(src)))
+				owner.rd_remove_course(src, arrived = TRUE)
+				owner.rd_approach_release_at = world.time
+				owner.cancel_despawn_timer()
 		meter_all_plans = TRUE
 		mc_windows = list()
 		begin_measurement("teardown")
