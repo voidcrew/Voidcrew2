@@ -194,6 +194,7 @@
 
 	UNSETEMPTY(turf_blacklist)
 	parsed.turf_blacklist = turf_blacklist
+	rd_budget?.hold_stamp_smoothing(receipt, T, width, height) // VOIDCREW EDIT: own the rectangle before replacing turfs.
 	if(!parsed.load(
 		T.x,
 		T.y,
@@ -204,12 +205,14 @@
 	))
 		// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).
 		worldgen_end(probe, "parse-failed")
+		rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
 		return
 
 	var/list/bounds = parsed.bounds
 	if(!bounds)
 		// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).
 		worldgen_end(probe, "no-bounds")
+		rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
 		return
 
 	if(keep_cached_map && cached_map) // VOIDCREW EDIT: only the completed immutable model cache is reusable.
@@ -222,6 +225,7 @@
 		rd_budget.record_ruin_bounds(bounds)
 	// VOIDCREW EDIT ADDITION END
 	initTemplateBounds(bounds, rd_budget, receipt) // VOIDCREW EDIT: one receipt for this invocation.
+	rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
 
 	if(has_ceiling)
 		var/affected_turfs = get_affected_turfs(T, FALSE)

@@ -21,6 +21,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/list/courses = list()
 	/// Active initialization receipts, in entry order for nested loads on this footprint.
 	var/list/template_loads
+	/// Null during terrain initialization. During worker ruins each active stamp owns its halo.
+	var/list/ruin_smoothing
 	var/deadline
 	var/work_left
 

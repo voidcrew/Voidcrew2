@@ -29,7 +29,7 @@ SUBSYSTEM_DEF(icon_smooth)
 			continue
 		// VOIDCREW EDIT ADDITION START - each unfinished terrain or ruin footprint owns its smoothers.
 		if(length(GLOB.rd_initializing_planets))
-			var/datum/rd_planet_plan/hold = rd_pending_smoothing(smoothing_atom)
+			var/datum/hold = rd_pending_smoothing(smoothing_atom)
 			if(hold)
 				LAZYADD(deferred_by_source[hold], smoothing_atom)
 				if(MC_TICK_CHECK)

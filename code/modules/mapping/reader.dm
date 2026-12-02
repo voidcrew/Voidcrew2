@@ -327,6 +327,8 @@
 	if(!budget)
 		Master.StopLoadingMap()
 	if(failure)
+		if(rd_receipt)
+			budget?.release_stamp_smoothing(rd_receipt)
 		throw failure
 	// VOIDCREW EDIT END
 

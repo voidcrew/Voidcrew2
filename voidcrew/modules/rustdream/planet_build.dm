@@ -466,9 +466,18 @@ GLOBAL_LIST_EMPTY(rd_initializing_planets)
 	for(var/datum/rd_planet_plan/plan as anything in GLOB.rd_initializing_planets)
 		var/datum/map_footprint/site = plan.site
 		if(tile?.z == site.z_value && tile.x >= site.low_x - 1 && tile.x <= site.high_x + 1 && tile.y >= site.low_y - 1 && tile.y <= site.high_y + 1)
-			return plan
+			if(isnull(plan.ruin_smoothing))
+				return plan
+			for(var/i in length(plan.ruin_smoothing) to 1 step -1)
+				var/datum/rd_template_load/load = plan.ruin_smoothing[i]
+				var/list/bounds = load.bounds
+				if(tile.x >= bounds[MAP_MINX] - 1 && tile.x <= bounds[MAP_MAXX] + 1 && tile.y >= bounds[MAP_MINY] - 1 && tile.y <= bounds[MAP_MAXY] + 1)
+					return load
 
 /datum/rd_planet_plan/proc/finish_terrain_smoothing()
 	GLOB.rd_initializing_planets -= src
+	for(var/datum/rd_template_load/load as anything in ruin_smoothing?.Copy())
+		release_stamp_smoothing(load)
+	ruin_smoothing = null
 	if(SSicon_smooth.deferred_by_source[src])
 		SSicon_smooth.free_deferred(src)

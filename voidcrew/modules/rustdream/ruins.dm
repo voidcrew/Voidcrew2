@@ -148,6 +148,19 @@ GLOBAL_VAR_INIT(rd_last_build_turn, -1)
 /datum/rd_template_load/New(list/collect)
 	created = collect
 
+/datum/rd_planet_plan/proc/hold_stamp_smoothing(datum/rd_template_load/load, turf/corner, width, height)
+	if(isnull(ruin_smoothing))
+		return
+	load.bounds = list(corner.x, corner.y, corner.z, corner.x + width - 1, corner.y + height - 1, corner.z)
+	ruin_smoothing += load
+
+/datum/rd_planet_plan/proc/release_stamp_smoothing(datum/rd_template_load/load)
+	if(isnull(ruin_smoothing))
+		return
+	ruin_smoothing -= load
+	if(SSicon_smooth.deferred_by_source[load])
+		SSicon_smooth.free_deferred(load)
+
 /datum/rd_template_load/proc/begin_deferred(datum/rd_planet_plan/plan, list/template_bounds)
 	budget = plan
 	bounds = template_bounds
@@ -206,6 +219,8 @@ GLOBAL_VAR_INIT(rd_last_build_turn, -1)
 /obj/structure/overmap/planet/proc/rd_begin_ruins()
 	rd_ruin_budget = rd_build || new /datum/rd_planet_plan
 	rd_ruin_budget.site = footprint
+	if(rd_ruin_budget.job)
+		rd_ruin_budget.ruin_smoothing = list()
 	if(!rd_build)
 		rd_ruin_budget.deadline = world.time
 	GLOB.rd_initializing_planets |= rd_ruin_budget
@@ -371,10 +386,13 @@ GLOBAL_VAR_INIT(rd_last_build_turn, -1)
 				log_mapping("Failed planned ruin [ruin.mappath] at ([corner.x],[corner.y],[corner.z]).")
 				return FALSE
 			ruin.loaded++
-			for(var/turf/tile as anything in affected_turfs)
+			// The template can replace the turfs cleared before the read. Reserve its live result.
+			var/turf/placed_corner = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
+			var/turf/far_corner = locate(bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ])
+			for(var/turf/tile as anything in block(placed_corner, far_corner))
 				tile.turf_flags |= NO_RUINS
 				check_build_slice()
-			var/turf/center = locate(corner.x + round(ruin.width / 2), corner.y + round(ruin.height / 2), corner.z)
+			var/turf/center = locate(placed_corner.x + round(ruin.width / 2), placed_corner.y + round(ruin.height / 2), placed_corner.z)
 			new /obj/effect/landmark/ruin(center, ruin)
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.landing_stamp(owner, ruin, corner, bounds)
@@ -431,6 +449,7 @@ GLOBAL_VAR_INIT(rd_last_build_turn, -1)
 	reader.rd_budget = budget
 	reader.rd_receipt = receipt
 	reader.rd_begin_slice()
+	budget?.hold_stamp_smoothing(receipt, corner, width, height)
 	try
 		for(var/area_type in rd_area_paths)
 			var/area/instance = GLOB.areas_by_type[area_type]
@@ -442,11 +461,14 @@ GLOBAL_VAR_INIT(rd_last_build_turn, -1)
 		result = RD_CALL("rd_ruin_spawn")(job, index, bindings)
 	catch(var/exception/error)
 		reader.rd_end_slice()
+		budget?.release_stamp_smoothing(receipt)
 		throw error
 	reader.rd_end_slice()
 	if(istext(result))
+		budget?.release_stamp_smoothing(receipt)
 		return load(corner)
 	if(!islist(result))
+		budget?.release_stamp_smoothing(receipt)
 		CRASH("Invalid spawn result for [mappath]")
 	for(var/turf/tile as anything in block(corner, locate(bounds[MAP_MAXX], bounds[MAP_MAXY], corner.z)))
 		budget?.check_build_slice()
@@ -456,6 +478,7 @@ GLOBAL_VAR_INIT(rd_last_build_turn, -1)
 		budget.record_ruin_bounds(bounds)
 	// Includes pre-existing movables, areas, turfs, late loaders, power, pipes and border air.
 	initTemplateBounds(bounds, budget, receipt)
+	budget?.release_stamp_smoothing(receipt)
 	if(has_ceiling)
 		generate_ceiling(get_affected_turfs(corner), budget)
 #ifdef RUSTDREAM_BENCH
