@@ -222,6 +222,9 @@ GLOBAL_VAR(rd_parent_mineral)
 		if(legacy_tick != world.time)
 			legacy_tick = world.time
 			rustg_time_reset("rd_legacy_ruin_budget")
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.on_worldgen_slice_start()
+#endif
 		return TICK_CHECK || rustg_time_milliseconds("rd_legacy_ruin_budget") >= 35 * world.tick_lag
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 #ifdef RUSTDREAM_BENCH
