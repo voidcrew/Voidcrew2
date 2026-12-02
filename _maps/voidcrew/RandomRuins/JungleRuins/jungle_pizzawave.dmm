@@ -174,11 +174,6 @@
 /obj/item/statuebust,
 /turf/open/floor/iron/vaporwave,
 /area/ruin/powered)
-"R" = (
-/obj/effect/decal/cleanable/greenglow,
-/obj/effect/decal/cleanable/dirt/dust,
-/turf/closed/wall,
-/area/ruin/powered)
 "S" = (
 /mob/living/basic/lightgeist,
 /turf/open/floor/iron/vaporwave,
@@ -295,7 +290,7 @@ a
 i
 P
 P
-R
+P
 P
 P
 P

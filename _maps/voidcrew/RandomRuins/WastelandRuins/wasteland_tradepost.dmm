@@ -169,10 +169,6 @@
 /obj/machinery/door/airlock/shuttle,
 /turf/open/floor/pod/light,
 /area/ruin/unpowered)
-"un" = (
-/obj/effect/decal/cleanable/dirt/dust,
-/turf/closed/wall/mineral/titanium,
-/area/ruin/unpowered)
 "wA" = (
 /obj/effect/decal/cleanable/dirt/dust,
 /turf/open/floor/pod/light,
@@ -469,7 +465,7 @@ CC
 tl
 Ya
 Ya
-un
+Lm
 Lm
 rJ
 rJ
@@ -507,7 +503,7 @@ Qt
 Lm
 zY
 wA
-un
+Lm
 HZ
 De
 "}
