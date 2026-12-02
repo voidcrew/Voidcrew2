@@ -264,7 +264,7 @@
 	// (voidcrew/edits/mobs/ladder_outfits.dm) would delete the guns an NPC fights with.
 	if(outfit)
 		outfit = npc_fit_outfit_to_site(outfit, table)
-		equipOutfit(outfit)
+		equip_spawn_outfit(outfit)
 	if(record)
 		bounty_wear_features(src, record.features)
 	var/new_name = order?.name || npc_name

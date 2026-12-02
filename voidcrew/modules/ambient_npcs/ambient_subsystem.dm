@@ -71,7 +71,7 @@ SUBSYSTEM_DEF(ambient_npcs)
 		var/datum/ambient_place/outpost/place = outpost_place(outpost)
 		if(!place)
 			continue
-		settle_budget -= update_outpost(place, length(outpost_players(outpost)), null, settle_budget)
+		settle_budget -= update_outpost(place, length(outpost_players(outpost)), null, settle_budget, queued = TRUE)
 		check_shootout(place)
 	prune_field_sites()
 
@@ -182,7 +182,7 @@ SUBSYSTEM_DEF(ambient_npcs)
  * `roles` overrides the roles (tests); null for all of them. Returns how many people were made in
  * place this tick.
  */
-/datum/controller/subsystem/ambient_npcs/proc/update_outpost(datum/ambient_place/outpost/place, players, list/roles, settle_budget = AMBIENT_OUTPOST_SETTLE_PER_FIRE)
+/datum/controller/subsystem/ambient_npcs/proc/update_outpost(datum/ambient_place/outpost/place, players, list/roles, settle_budget = AMBIENT_OUTPOST_SETTLE_PER_FIRE, queued = FALSE)
 	var/obj/structure/overmap/trader_outpost/outpost = place?.outpost()
 	if(!outpost)
 		return 0
@@ -190,7 +190,7 @@ SUBSYSTEM_DEF(ambient_npcs)
 	if(place.players)
 		if(!place.occupied)
 			wake_outpost(place)
-		if(world.time >= place.arrivals_at && arrive_next(place, roles))
+		if(world.time >= place.arrivals_at && !place.pending_spawn && arrive_next(place, roles, queued))
 			place.arrivals_at = world.time + AMBIENT_OUTPOST_ARRIVAL_EVERY
 		return 0
 	if(place.occupied)
@@ -199,7 +199,7 @@ SUBSYSTEM_DEF(ambient_npcs)
 	if(place.refill_at && world.time >= place.refill_at)
 		place.refill_at = 0
 		place.needs_settling = TRUE
-	return settle_outpost(place, roles, settle_budget)
+	return settle_outpost(place, roles, settle_budget, queued)
 
 /// A player reached `place`'s concourse: everyone there carries on from where they stopped
 /datum/controller/subsystem/ambient_npcs/proc/wake_outpost(datum/ambient_place/outpost/place)
@@ -229,7 +229,7 @@ SUBSYSTEM_DEF(ambient_npcs)
  * AMBIENT_OUTPOST_TRANSIENT_CAP and the lift has room. Only while players are there
  * (update_outpost()). Returns the NPC, or null.
  */
-/datum/controller/subsystem/ambient_npcs/proc/arrive_next(datum/ambient_place/outpost/place, list/roles)
+/datum/controller/subsystem/ambient_npcs/proc/arrive_next(datum/ambient_place/outpost/place, list/roles, queued = FALSE)
 	var/obj/structure/overmap/trader_outpost/outpost = place?.outpost()
 	if(!outpost || length(place.living_npcs()) >= AMBIENT_OUTPOST_TRANSIENT_CAP)
 		return null
@@ -249,6 +249,8 @@ SUBSYSTEM_DEF(ambient_npcs)
 		return null
 	var/datum/ambient_outpost_role/chosen = pick_weight(due)
 	place.role_next_at[chosen.type] = world.time + rand(chosen.gap_low, chosen.gap_high)
+	if(queued)
+		return queue_outpost_spawn(chosen, place, arrival, from_lift = TRUE)
 	return chosen.arrive(place, arrival)
 
 /**
@@ -258,9 +260,9 @@ SUBSYSTEM_DEF(ambient_npcs)
  * until someone comes. `roles` overrides the roles (tests); null for all of them. Returns how many
  * were made.
  */
-/datum/controller/subsystem/ambient_npcs/proc/settle_outpost(datum/ambient_place/outpost/place, list/roles, budget = AMBIENT_OUTPOST_SETTLE_PER_FIRE)
+/datum/controller/subsystem/ambient_npcs/proc/settle_outpost(datum/ambient_place/outpost/place, list/roles, budget = AMBIENT_OUTPOST_SETTLE_PER_FIRE, queued = FALSE)
 	var/obj/structure/overmap/trader_outpost/outpost = place?.outpost()
-	if(!outpost || place.occupied || !place.needs_settling || budget <= 0)
+	if(!outpost || place.occupied || place.pending_spawn || !place.needs_settling || budget <= 0)
 		return 0
 	var/made = 0
 	var/living = length(place.living_npcs())
@@ -274,6 +276,12 @@ SUBSYSTEM_DEF(ambient_npcs)
 			if(made >= budget)
 				// More next tick
 				return made
+			if(queued)
+				var/turf/start = place.settle_turf()
+				if(!start)
+					break
+				queue_outpost_spawn(role, place, start)
+				return 1
 			if(!role.settle(place))
 				break
 			made++
@@ -283,6 +291,47 @@ SUBSYSTEM_DEF(ambient_npcs)
 	place.needs_settling = FALSE
 	place.refill_at = place.next_slot_opening()
 	return made
+
+/// Reserve one arrival for this outpost until its body is ready or the reservation is cancelled.
+/datum/controller/subsystem/ambient_npcs/proc/queue_outpost_spawn(datum/ambient_outpost_role/role, datum/ambient_place/outpost/place, turf/where, from_lift = FALSE)
+	var/datum/human_npc_order/outpost/order = new(role.npc_type, where)
+	order.place = place
+	order.role = role
+	order.from_lift = from_lift
+	order.on_spawned = from_lift ? CALLBACK(role, TYPE_PROC_REF(/datum/ambient_outpost_role, on_arrival), place) : CALLBACK(role, TYPE_PROC_REF(/datum/ambient_outpost_role, on_settled), place)
+	place.pending_spawn = order
+	SShuman_npcs.queue += order
+	return order
+
+/datum/human_npc_order/outpost
+	var/datum/ambient_place/outpost/place
+	var/datum/ambient_outpost_role/role
+	var/from_lift
+
+/datum/human_npc_order/outpost/spot_still_valid()
+	if(!..() || QDELETED(place) || place.pending_spawn != src)
+		return FALSE
+	var/obj/structure/overmap/trader_outpost/outpost = place.outpost()
+	if(!outpost?.loaded || place.open_slots(role) <= 0 || length(place.living_npcs()) >= AMBIENT_OUTPOST_TRANSIENT_CAP)
+		return FALSE
+	var/occupied = !!length(SSambient_npcs.outpost_players(outpost))
+	if(occupied != from_lift || occupied != place.occupied)
+		return FALSE
+	if(!from_lift)
+		return place.settle_free(where, outpost)
+	if(!(where in outpost.lobby_alcove_turfs) || where.is_blocked_turf(exclude_mobs = FALSE))
+		return FALSE
+	for(var/turf/alcove as anything in outpost.lobby_alcove_turfs)
+		if(locate(/mob/living) in alcove)
+			return FALSE
+	return TRUE
+
+/datum/human_npc_order/outpost/release()
+	if(place?.pending_spawn == src)
+		place.pending_spawn = null
+	place = null
+	role = null
+	return ..()
 
 /// Sends everyone at `place` for cover while the kingpin's crew fights there, and back when it is over
 /datum/controller/subsystem/ambient_npcs/proc/check_shootout(datum/ambient_place/outpost/place)
@@ -634,6 +683,7 @@ SUBSYSTEM_DEF(ambient_npcs)
 	RegisterSignal(outpost, COMSIG_QDELETING, PROC_REF(on_outpost_deleted))
 
 /datum/ambient_place/outpost/Destroy()
+	QDEL_NULL(pending_spawn)
 	var/obj/structure/overmap/trader_outpost/outpost = outpost()
 	if(outpost)
 		UnregisterSignal(outpost, list(COMSIG_TRADER_OUTPOST_VIOLENCE, COMSIG_TRADER_OUTPOST_CONVOY, COMSIG_QDELETING))
@@ -1074,12 +1124,15 @@ SUBSYSTEM_DEF(ambient_npcs)
 	if(!npc_type)
 		return null
 	var/mob/living/carbon/human/npc/ambient_npc/npc = new npc_type(where)
+	on_arrival(place, npc)
+	return npc
+
+/datum/ambient_outpost_role/proc/on_arrival(datum/ambient_place/outpost/place, mob/living/carbon/human/npc/ambient_npc/npc)
 	npc.role = type
 	npc.set_place(place)
 	npc.fade_in()
 	// Off the lift on the lobby side of the weapons checkpoint: through it first (outpost_checkpoint_npcs.dm)
 	ambient_cross_checkpoint_on_arrival(npc, place?.outpost())
-	return npc
 
 /**
  * One of it who was here all along: made on the concourse floor while nobody is there to see, and
@@ -1094,10 +1147,13 @@ SUBSYSTEM_DEF(ambient_npcs)
 	if(!start)
 		return null
 	var/mob/living/carbon/human/npc/ambient_npc/npc = new npc_type(start)
+	on_settled(place, npc)
+	return npc
+
+/datum/ambient_outpost_role/proc/on_settled(datum/ambient_place/outpost/place, mob/living/carbon/human/npc/ambient_npc/npc)
 	npc.role = type
 	npc.set_place(place)
 	npc.settle_in()
-	return npc
 
 // =========================================================================
 // HELPERS

@@ -199,6 +199,8 @@ GLOBAL_LIST_EMPTY(ambient_npcs)
 /datum/ambient_place/outpost
 	/// The outpost
 	var/datum/weakref/outpost_ref
+	/// Reserves one place while its ordinary NPC constructor is prepared.
+	var/datum/human_npc_order/outpost/pending_spawn
 	/// A player is on the concourse: its people carry on, and anyone who leaves is replaced by the lift
 	var/occupied = FALSE
 	/// Living players with a client on the concourse at the last tick

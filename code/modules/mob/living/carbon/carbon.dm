@@ -912,7 +912,7 @@
 	bodyparts = list()
 	for(var/obj/item/bodypart/bodypart_path as anything in bodyparts_paths)
 		var/real_body_part_path = overrides?[initial(bodypart_path.body_zone)] || bodypart_path
-		var/obj/item/bodypart/bodypart_instance = new real_body_part_path()
+		var/obj/item/bodypart/bodypart_instance = spawn_anatomy?.take_limb(real_body_part_path) || new real_body_part_path() // VOIDCREW EDIT: queued human construction
 		bodypart_instance.try_attach_limb(src, FALSE, TRUE)
 
 	bodyparts = sort_list(bodyparts, GLOBAL_PROC_REF(cmp_bodypart_by_body_part_asc))
