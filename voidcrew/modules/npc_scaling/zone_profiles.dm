@@ -63,10 +63,11 @@
 			body.finalize_npc_zone()
 
 /// Call after ALL source-specific setup, including on replacement bodies.
-/datum/npc_spawn_context/proc/finalize()
+/datum/npc_spawn_context/proc/finalize(mob/living/known_body)
 	ready_to_finalize = TRUE
 	for(var/datum/weakref/body_ref as anything in bodies)
-		var/mob/living/body = body_ref.resolve()
+		// The constructor already holds its result. Resolve other bodies in their original order.
+		var/mob/living/body = known_body?.weak_reference == body_ref && body_ref.reference == REF(known_body) ? known_body : body_ref.resolve()
 		if(!QDELETED(body))
 			// Conjure marks every surviving summon before its finalization request.
 			if(body.flags_1 & ADMIN_SPAWNED_1)
