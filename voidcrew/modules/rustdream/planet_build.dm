@@ -300,8 +300,10 @@
 
 /datum/rd_planet_plan/proc/publish_committed_areas(list/receipt, z_level)
 	for(var/area/previous as anything in receipt["previous_areas"])
+		check_budget()
 		previous.rd_refresh_turfs(z_level)
 	for(var/area/region as anything in receipt["area_tiles"])
+		check_budget()
 		region.rd_refresh_turfs(z_level)
 		region.reg_in_areas_in_z()
 

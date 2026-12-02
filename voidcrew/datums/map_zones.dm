@@ -87,11 +87,13 @@
 /// answers TRUE for every class - it is free to take the caller's class on.
 /datum/map_zone/var/rd_minting = FALSE
 /datum/map_zone/var/rd_clearing_last_slot = FALSE
+/// An uncommitted layer held foreign ground or a live occupant. Do not recycle it into a new tenant.
+/datum/map_zone/var/rd_foreign_substrate = FALSE
 
 /datum/map_zone/proc/has_free_slot(wanted_class, wanted_depth = 1)
 	if(stack_depth != wanted_depth)
 		return FALSE
-	if(rd_clearing_last_slot || cordon_is_breached())
+	if(rd_clearing_last_slot || rd_foreign_substrate || cordon_is_breached())
 		return FALSE
 	if(!used_slot_count())
 		return TRUE
@@ -112,7 +114,7 @@
 		return null
 	// Belt to has_free_slot()'s braces - find_free_slot() and claim_free_slot() are separate
 	// calls and the band can be reported breached between them.
-	if(rd_clearing_last_slot || cordon_is_breached())
+	if(rd_clearing_last_slot || rd_foreign_substrate || cordon_is_breached())
 		return null
 	if(!used_slot_count())
 		// Free zone: (re)deal it as the caller's class.
@@ -140,7 +142,7 @@
 /datum/map_zone/proc/claim_stack_slot(new_tenant_class = MAP_TENANT_CLASS_PLANET_STACK, atom/new_owner, expected_depth = PLANET_STACK_DEPTH)
 	if(stack_depth != expected_depth || expected_depth < 2)
 		return null
-	if(rd_clearing_last_slot || cordon_is_breached())
+	if(rd_clearing_last_slot || rd_foreign_substrate || cordon_is_breached())
 		return null
 	if(!used_slot_count())
 		set_tenant_class(new_tenant_class)
@@ -246,6 +248,8 @@
 		// Weather is one climate per z. Only the last tenant out may tear it down.
 		if(whole_level)
 			SSweather.set_z_level_weather_trait(zlevel, null)
+		if(budget?.uninstalled_stack_layers && (layer_footprint in budget.uninstalled_stack_layers))
+			continue
 		if(budget?.use_level_commit && layer_footprint && zlevel.rd_release_planet(layer_footprint, whole_level, budget))
 			continue
 		zlevel.clear_reservation(throttled, layer_footprint, whole_level)

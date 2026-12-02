@@ -189,8 +189,15 @@
 		"links" = stack_placed_links,
 	)
 
-/// Prepare the entire column before the first native install. The worker commits all depths
-/// in one tick. Smoothing may resume only after the last depth's eager tiles are initialized.
+/// Claim a distinct tick for each depth. The final live check and the one-shot install
+/// must fit together, since a new arrival can invalidate admission across any sleep.
+/datum/rd_planet_plan/proc/claim_stack_commit_tick(reserve_ms)
+	check_budget(reserve_ms)
+	while(Master.rd_stack_commit_tick == world.time)
+		yield_budget(reserve_ms, next_tick = TRUE)
+	Master.rd_stack_commit_tick = world.time
+
+/// Hold smoothers from the first replacement until the last depth has initialized.
 /datum/rd_planet_plan/proc/install_stack_terrain()
 	var/list/layers = site.get_stack_footprints()
 
@@ -215,36 +222,44 @@
 	cave = areas_by_depth[1][2]
 
 	var/list/receipts = list()
-	// Reserve before the batch. A budget check inside it could expose a partial stack.
+	uninstalled_stack_layers = layers.Copy()
+	GLOB.rd_initializing_planets += src
 	try
-		for(var/datum/map_footprint/layer as anything in layers)
-			if(!prepare_dense_substrate(layer))
-				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
-		check_budget(RD_PLANET_NATIVE_RESERVE_MS * stack_levels)
-		for(var/datum/map_footprint/layer as anything in layers)
-			if(!can_replace_stack_layer(layer))
-				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
 		for(var/depth in 1 to stack_levels)
-			var/list/receipt = commit_terrain_level(depth, layers[depth], areas_by_depth[depth])
+			var/datum/map_footprint/layer = layers[depth]
+			if(!prepare_dense_substrate(layer))
+				layer.zone.rd_foreign_substrate = TRUE
+				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
+			var/reserve_ms = layer.is_whole_level() && !rd_has("level_commit_bands") ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS
+			claim_stack_commit_tick(reserve_ms)
+			if(!can_replace_stack_layer(layer))
+				layer.zone.rd_foreign_substrate = TRUE
+				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
+			var/list/receipt = commit_terrain_level(depth, layer, areas_by_depth[depth])
 			if(!islist(receipt))
 				throw EXCEPTION("Missing terrain receipt for depth [depth]")
 			receipts += list(receipt)
+			uninstalled_stack_layers -= layer
+			Master.rd_stack_commit_tick = world.time
+			committed_areas = receipts[1]["area_tiles"]
+			// Enable the wash before publishing membership so it stays on the area.
+			check_budget()
+			var/area/overmap_encounter/planetoid/cave/stack_deep/deep = areas_by_depth[depth][2]
+			if(istype(deep) && receipt["area_tiles"][deep])
+				deep.set_base_lighting(new_alpha = initial(deep.base_lighting_alpha))
+			publish_committed_areas(receipt, layer.z_value)
 	catch(var/exception/error)
-		// load_level owns rollback. Publish successful receipts so the shared teardown
-		// can release their areas and cordons, and delete areas the engine never used.
+		// load_level rolls back committed depths. It must never clear the substrate
+		// on a later depth where admission detected someone else's live state.
 		for(var/depth in 1 to stack_levels)
 			var/list/receipt = depth <= length(receipts) ? receipts[depth] : null
-			if(receipt)
-				var/datum/map_footprint/layer = layers[depth]
-				publish_committed_areas(receipt, layer.z_value)
-				committed_areas = receipts[1]["area_tiles"]
 			var/list/used = receipt?["area_tiles"]
 			for(var/area/region as anything in areas_by_depth[depth])
 				if(!used?[region])
 					qdel(region)
 		throw error
 
-	committed_areas = receipts[1]["area_tiles"]
+	uninstalled_stack_layers = null
 	ruin_turfs = list()
 	stack_population_areas = list()
 	stack_commit_ms = list()
@@ -253,15 +268,8 @@
 	stack_eager_wall_ms = list()
 	info = RD_CALL("rd_planet_info")(job)
 	for(var/depth in 1 to stack_levels)
-		var/datum/map_footprint/layer = layers[depth]
 		var/list/receipt = receipts[depth]
 		var/list/area_tiles = receipt["area_tiles"]
-		// The deep wash belongs to this area. Enabling it before its membership
-		// is published keeps the native image free of a second, per-tile wash.
-		var/area/overmap_encounter/planetoid/cave/stack_deep/deep = areas_by_depth[depth][2]
-		if(istype(deep) && area_tiles[deep])
-			deep.set_base_lighting(new_alpha = initial(deep.base_lighting_alpha))
-		publish_committed_areas(receipt, layer.z_value)
 		for(var/area/region as anything in areas_by_depth[depth])
 			if(area_tiles[region])
 				stack_population_areas[region] = TRUE
@@ -270,7 +278,6 @@
 					cave = null
 				qdel(region)
 	// All layers now have their final area indices, including when a later initializer fails.
-	GLOB.rd_initializing_planets += src
 	for(var/depth in 1 to stack_levels)
 		var/datum/map_footprint/layer = layers[depth]
 		var/list/receipt = receipts[depth]

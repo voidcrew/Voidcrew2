@@ -245,7 +245,7 @@
 					SSplanet_mobs.unregister_planet(planet_key)
 					planet_key = null
 				remove_docks()
-				if(rd_build.committed_areas)
+				if(rd_build.committed_areas || rd_build.uninstalled_stack_layers)
 					rd_teardown()
 				else
 					remove_mapzone()

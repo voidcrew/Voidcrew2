@@ -21,5 +21,7 @@
 #define RD_PLANET_BACKLOG_MS 25
 /// Native whole-footprint commit and release take about 14-15 ms on a cold lava landing.
 #define RD_PLANET_NATIVE_RESERVE_MS 16
+/// Reserve admission plus a monolithic 255-square install until banded commits are available.
+#define RD_PLANET_FULL_INSTALL_RESERVE_MS 68
 /// A synchronous ruin mob constructor has taken 70 ms. Start it before 25 ms of tick use.
 #define RD_PLANET_MOB_RESERVE_MS 50

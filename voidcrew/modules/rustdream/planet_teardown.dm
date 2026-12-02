@@ -24,12 +24,19 @@
 /obj/structure/overmap/planet/proc/rd_teardown()
 	var/datum/rd_planet_plan/budget = new
 	budget.use_level_commit = rd_can_commit_planet() && (rd_native_ground || rd_build?.committed_areas)
+	budget.uninstalled_stack_layers = rd_build?.uninstalled_stack_layers
 	remove_mapzone(throttled = budget)
 	qdel(budget)
 
 /datum/space_level/proc/rd_release_planet(datum/map_footprint/site, whole_level, datum/rd_planet_plan/budget)
 	var/list/rects = list(list(site.low_x, site.low_y, site.high_x, site.high_y))
-	if(whole_level)
+	if(site.tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET && site.is_whole_level())
+		// Each strip goes through the usual vacant-rectangle and vertical air cleanup.
+		// Keep the zone claimed until the last strip and its area indices are released.
+		rects = list()
+		for(var/y = site.low_y; y <= site.high_y; y += 32)
+			rects += list(list(site.low_x, y, site.high_x, min(site.high_y, y + 31)))
+	else if(whole_level)
 		if(can_sweep_by_slot(site))
 			rects += cordon_strips
 		else
@@ -57,6 +64,7 @@
 	if(length(stale_station_turfs))
 		GLOB.station_turfs -= stale_station_turfs
 	for(var/area/region as anything in vacated)
+		budget.check_budget()
 		region.rd_refresh_turfs(z_value)
 	reap_emptied_areas(vacated - reset_area)
 	if(whole_level)

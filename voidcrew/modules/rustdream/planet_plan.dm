@@ -1,6 +1,9 @@
 GLOBAL_VAR(rd_installing_mineral)
 GLOBAL_VAR(rd_parent_mineral)
 
+/// Stack depth commits share the VM's tick, even across simultaneous approaches.
+/datum/controller/master/var/rd_stack_commit_tick = -1
+
 /// Plans with a waiting CPU continuation. Readers waiting on the preloader do not take a turn.
 /datum/controller/master/var/list/rd_budget_waiters = list()
 
@@ -60,6 +63,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/list/info
 	var/use_level_commit = FALSE
 	var/list/committed_areas
+	/// Until every depth commits, rollback may clear only depths whose receipts we own.
+	var/list/uninstalled_stack_layers
 	var/list/ruin_turfs
 	var/list/ruin_minerals
 	/// Active initialization receipts, in entry order for nested loads on this footprint.
@@ -312,7 +317,7 @@ GLOBAL_VAR(rd_parent_mineral)
 
 /// Parsed readers and atom initializers have returned their globals before entering.
 /// sleep(0) puts this continuation behind the VM's other due tasks in the same tick.
-/datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0)
+/datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, next_tick = FALSE)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.on_worldgen_slice_yield()
 #endif
@@ -332,7 +337,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	waiting_reserve_ms = reserve_ms
 	Master.rd_budget_waiters |= src
 	var/large_unit = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag
-	var/handoff = now_ms < min(100 * world.tick_lag, Master.rd_tick_end_ms) && now_ms + reserve_ms < (large_unit ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms)
+	var/handoff = !next_tick && now_ms < min(100 * world.tick_lag, Master.rd_tick_end_ms) && now_ms + reserve_ms < (large_unit ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_budget_stop(src, handoff ? "peer" : (reserve_ms ? "headroom" : "tick"))
 #endif
@@ -347,7 +352,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		now_ms = TICK_USAGE_REAL * world.tick_lag
 		open_budget_tick(now_ms)
 		var/reserve_end_ms = (large_unit || world.time != start_tick) ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms
-		if(now_ms < min(100 * world.tick_lag, Master.rd_tick_end_ms) && now_ms + reserve_ms < reserve_end_ms)
+		if((!next_tick || world.time != start_tick) && now_ms < min(100 * world.tick_lag, Master.rd_tick_end_ms) && now_ms + reserve_ms < reserve_end_ms)
 			break
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_wait(src, reserve_ms ? "headroom" : "tick")

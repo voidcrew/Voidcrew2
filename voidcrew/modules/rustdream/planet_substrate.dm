@@ -81,7 +81,7 @@
 /// cordon. A lost claim must abort the build, including the worker row fallback.
 /datum/rd_planet_plan/proc/check_substrate_bounds(datum/map_footprint/layer)
 	var/list/rect = map_slot_rect(layer.tenant_class, layer.slot_index)
-	if(!layer.owner || layer.zone?.slots?[layer.slot_index] != layer.get_stack_root() || layer.low_x < rect[1] || layer.low_y < rect[2] || layer.high_x > rect[3] || layer.high_y > rect[4])
+	if(!layer.owner || layer.zone?.slots?[layer.slot_index] != layer.get_stack_root() || layer.zone.tenant_class != layer.tenant_class || layer.low_x < rect[1] || layer.low_y < rect[2] || layer.high_x > rect[3] || layer.high_y > rect[4])
 		substrate_refused(layer, locate(layer.low_x, layer.low_y, layer.z_value), "outside claimed slot")
 		throw EXCEPTION("Planet substrate is outside its claimed slot")
 	for(var/datum/map_footprint/other as anything in layer.level.footprints)
