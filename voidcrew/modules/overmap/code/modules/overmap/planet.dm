@@ -393,7 +393,7 @@
 		return FALSE
 	var/planet_size = planet_info.planet_size
 	var/ruin_trait = planet_info.ruin_type
-	var/planet_type = planet_info.planet_template
+	var/datum/planet/planet_type = planet_info.planet_template
 	var/weather_trait = planet_info.weather_trait
 	var/area/surface_area_type = planet_info.surface_area
 	var/turf/ground_baseturf = planet_info.baseturf
@@ -427,9 +427,11 @@
 	// footprint_baseturf_for_turf(). Capacity 4 (map_slot_capacity_for_class).
 	var/stacked = rd_build?.stack_levels > 1
 	if(stacked)
-		footprint = SSovermap.claim_free_stack(rd_build.stack_levels, MAP_TENANT_CLASS_PLANET_STACK, src)
+		var/stack_class = initial(planet_type.whole_level) ? MAP_TENANT_CLASS_WHOLE_PLANET : MAP_TENANT_CLASS_PLANET_STACK
+		footprint = SSovermap.claim_free_stack(rd_build.stack_levels, stack_class, src)
 	else
-		footprint = SSovermap.claim_free_slot(MAP_TENANT_CLASS_PLANET, src, zone_name = "Planet")
+		var/slot_class = initial(planet_type.whole_level) ? MAP_TENANT_CLASS_WHOLE_PLANET : MAP_TENANT_CLASS_PLANET
+		footprint = SSovermap.claim_free_slot(slot_class, src, zone_name = "Planet")
 	if(isnull(footprint))
 		log_mapping("SSovermap: planet '[display_name || name]' could not claim a map slot - build aborted")
 		worldgen_end(build_probe, "no-slot")

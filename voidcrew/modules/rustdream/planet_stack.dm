@@ -2,6 +2,8 @@
 	/// Number of consecutive z-levels this planet definition generates (1 = single-level
 	/// planet; 3 = surface, caves and deep caves built through WP-44/WP-45).
 	var/planet_levels = 1
+	/// Claim one entire z-level per depth instead of a cell of the shared lattice.
+	var/whole_level = FALSE
 
 /// Optional per-depth v2 level_specs list (surface-to-deep). Null lets the engine pick
 /// its defaults (cave_only 0/1/1, CA +0/+5/+10, rivers 1/0/0, 2 links per pair spaced 12).
@@ -429,6 +431,15 @@
 /datum/planet/snow/deep
 	planet_levels = PLANET_STACK_DEPTH
 
+/datum/planet/snow/deep/full
+	whole_level = TRUE
+	planet_size = PLANET_FULL_SIZE
+	ruin_settings = /datum/planet_ruins/snow/full
+
+/datum/planet_ruins/snow/full
+	budget_multiplier = (PLANET_FULL_SIZE * PLANET_FULL_SIZE) / (MAP_SLOT_SIDE * MAP_SLOT_SIDE)
+	mineral_budget = 15 * (PLANET_FULL_SIZE * PLANET_FULL_SIZE) / (MAP_SLOT_SIDE * MAP_SLOT_SIDE)
+
 /datum/planet/snow/deep/rd_level_specs()
 	return list(
 		list(
@@ -463,6 +474,13 @@
 /obj/structure/overmap/planet/ice/deep
 	planet = /datum/overmap/planet/ice/deep
 
+/datum/overmap/planet/ice/deep/full
+	name = "Full-size Deep Frozen Planet"
+	planet_template = /datum/planet/snow/deep/full
+
+/obj/structure/overmap/planet/ice/deep/full
+	planet = /datum/overmap/planet/ice/deep/full
+
 ADMIN_VERB(spawn_stacked_planet, R_ADMIN|R_DEBUG, "Overmap: Spawn Stacked Planet", "Place an opt-in three-level Deep Frozen Planet contact on the overmap.", ADMIN_CATEGORY_DEBUG)
 	var/list/band_choices = list(
 		"Green" = ZONE_GREEN,
@@ -472,8 +490,12 @@ ADMIN_VERB(spawn_stacked_planet, R_ADMIN|R_DEBUG, "Overmap: Spawn Stacked Planet
 	var/band_label = tgui_input_list(user, "Which zone band should the three-level planet spawn in?", "Spawn Stacked Planet", band_choices)
 	if(!band_label)
 		return
+	var/list/footprints = list("Shared slot" = /obj/structure/overmap/planet/ice/deep, "Whole levels" = /obj/structure/overmap/planet/ice/deep/full)
+	var/footprint_label = tgui_input_list(user, "Which footprint should this planet occupy?", "Spawn Stacked Planet", footprints)
+	if(!footprint_label)
+		return
 	var/wanted_band = band_choices[band_label]
-	var/obj/structure/overmap/planet/spawned = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep, 1, wanted_band)
+	var/obj/structure/overmap/planet/spawned = SSovermap.spawn_dynamic_planet(footprints[footprint_label], 1, wanted_band)
 	if(!spawned)
 		to_chat(user, span_warning("Could not place a Deep Frozen Planet on the overmap (no free square)."))
 		return

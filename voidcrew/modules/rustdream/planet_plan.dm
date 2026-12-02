@@ -118,7 +118,12 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/levels = initial(recipe.planet_levels)
 	if(levels > 1 && !rd_can_commit_planet())
 		return
-	var/size = min(initial(recipe.planet_size), MAP_SLOT_SIDE)
+	var/size = initial(recipe.planet_size)
+	if(initial(recipe.whole_level))
+		if(size != world.maxx || size != world.maxy)
+			return
+	else
+		size = min(size, MAP_SLOT_SIDE)
 	var/band = clamp(get_effective_zone_band() - ZONE_GREEN, 0, 2)
 	if(rd_prewarm && rd_prewarm.recipe == recipe && rd_prewarm.size == size && rd_prewarm.band == band && (isnull(worker_seed) || rd_prewarm.seed == worker_seed))
 		return rd_prewarm

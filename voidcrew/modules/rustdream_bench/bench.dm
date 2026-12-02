@@ -106,6 +106,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"lava" = /obj/structure/overmap/planet/lava,
 		"ice" = /obj/structure/overmap/planet/ice,
 		"ice_deep" = /obj/structure/overmap/planet/ice/deep,
+		"ice_deep_full" = /obj/structure/overmap/planet/ice/deep/full,
 		"beach" = /obj/structure/overmap/planet/beach,
 		"jungle" = /obj/structure/overmap/planet/jungle,
 		"wasteland" = /obj/structure/overmap/planet/wasteland,
