@@ -181,6 +181,16 @@
 	rd_ruin_budget.site = footprint
 	if(rd_ruin_budget.job)
 		rd_ruin_budget.ruin_smoothing = list()
+		// Row-installed terrain also replaced every cell with surface or cave ground.
+		// Only stamps can introduce a ruin area; keep a full scan if terrain itself
+		// can leave genturfs for fill_orphaned_genturf().
+		var/list/info = rd_ruin_budget.info
+		if(isnull(rd_ruin_budget.ruin_turfs) && info?["ruins"] && info["terrain"] == footprint.get_width() * footprint.get_height() && length(info["turf_types"]))
+			rd_ruin_budget.ruin_turfs = list()
+			for(var/path in info["turf_types"])
+				if(ispath(path, /turf/open/genturf))
+					rd_ruin_budget.ruin_turfs = null
+					break
 	if(!rd_build)
 		rd_ruin_budget.legacy_ruin_budget = TRUE
 	GLOB.rd_initializing_planets |= rd_ruin_budget
@@ -350,7 +360,7 @@
 				log_mapping("Skipping [ruin.mappath] at ([corner.x],[corner.y],[corner.z]) on [owner]: [error] ([error.file]:[error.line]).")
 				// A reader can fail after changing tiles. Include its rectangle in the ordinary
 				// post-stamp terrain and lighting pass. Never stamp a partially loaded map twice.
-				if(committed_areas)
+				if(!isnull(ruin_turfs))
 					record_ruin_bounds(list(corner.x, corner.y, corner.z, corner.x + ruin.width - 1, corner.y + ruin.height - 1, corner.z))
 				for(var/datum/rd_template_load/hold as anything in ruin_smoothing?.Copy())
 					release_stamp_smoothing(hold)
@@ -447,7 +457,7 @@
 		budget?.check_budget()
 		tile.AfterChange(CHANGETURF_IGNORE_AIR)
 	require_area_resort()
-	if(budget?.committed_areas)
+	if(!isnull(budget?.ruin_turfs))
 		budget.record_ruin_bounds(bounds)
 	// Includes pre-existing movables, areas, turfs, late loaders, power, pipes and border air.
 	initTemplateBounds(bounds, budget, receipt)
