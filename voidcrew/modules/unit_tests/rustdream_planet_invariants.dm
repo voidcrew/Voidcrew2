@@ -83,11 +83,16 @@
 	if(test_planet.rd_native_ground && !surface_level.cordon_breached)
 		for(var/list/strip as anything in surface_level.cordon_strips)
 			var/turf/boundary = locate(strip[1], strip[2], fp.z_value)
-			TEST_ASSERT_EQUAL(boundary.type, /turf/cordon, "Missing planet boundary at ([boundary.x],[boundary.y]).")
-			TEST_ASSERT(boundary.flags_1 & INITIALIZED_1, "Uninitialized planet boundary.")
-			TEST_ASSERT(boundary.turf_flags & NO_RUINS, "Planet boundary lost its ruin exclusion.")
-			TEST_ASSERT_EQUAL(boundary.baseturfs, /turf/cordon, "Planet boundary has the wrong baseturf.")
-			TEST_ASSERT_EQUAL(boundary.directional_opacity, ALL_CARDINALS, "Planet boundary does not block light.")
+			if(boundary.type != /turf/cordon)
+				return TEST_FAIL("Missing planet boundary at ([boundary.x],[boundary.y]).")
+			if(!(boundary.flags_1 & INITIALIZED_1))
+				return TEST_FAIL("Uninitialized planet boundary.")
+			if(!(boundary.turf_flags & NO_RUINS))
+				return TEST_FAIL("Planet boundary lost its ruin exclusion.")
+			if(boundary.baseturfs != /turf/cordon)
+				return TEST_FAIL("Planet boundary has the wrong baseturf.")
+			if(boundary.directional_opacity != ALL_CARDINALS)
+				return TEST_FAIL("Planet boundary does not block light.")
 
 	var/list/turf/block_turfs = fp.get_block()
 	if(!length(block_turfs))
@@ -238,10 +243,13 @@
 
 		if(test_planet.rd_native_ground && is_gen_cave && tile_area.static_lighting && !tile.space_lit && !in_ruin_rect)
 			var/datum/lighting_object/light = tile.lighting_object
-			TEST_ASSERT(light && light.affected_turf == tile, "Missing cave lighting object at ([tile.x],[tile.y]).")
+			if(!(light && light.affected_turf == tile))
+				return TEST_FAIL("Missing cave lighting object at ([tile.x],[tile.y]).")
 			if(light && !light.needs_update && !tile.lighting_corner_NE && !tile.lighting_corner_SE && !tile.lighting_corner_SW && !tile.lighting_corner_NW)
-				TEST_ASSERT_EQUAL(light.current_underlay.icon_state, "lighting_dark", "Unlit cave has a stale underlay.")
-				TEST_ASSERT_EQUAL(tile.luminosity, !!tile_area.area_has_base_lighting, "Unlit cave has incorrect visibility.")
+				if(light.current_underlay.icon_state != "lighting_dark")
+					return TEST_FAIL("Unlit cave has a stale underlay.")
+				if(tile.luminosity != !!tile_area.area_has_base_lighting)
+					return TEST_FAIL("Unlit cave has incorrect visibility.")
 
 		if(is_gen_surface)
 			surface_count++
@@ -279,16 +287,22 @@
 			continue
 
 		if(test_planet.rd_native_ground && !in_ruin_rect && (is_gen_surface || is_gen_cave) && tile.generating_biome && rd_local_image_classes()[tile.type])
-			TEST_ASSERT(tile.flags_1 & INITIALIZED_1, "Missing terrain initialization at ([tile.x],[tile.y])")
-			TEST_ASSERT_EQUAL(tile.baseturfs, rd_image_baseturfs(tile.type), "Terrain baseturf stack differs on [tile.type].")
+			if(!(tile.flags_1 & INITIALIZED_1))
+				return TEST_FAIL("Missing terrain initialization at ([tile.x],[tile.y])")
+			if(tile.baseturfs != rd_image_baseturfs(tile.type))
+				return TEST_FAIL("Terrain baseturf stack differs on [tile.type].")
 			if(ismineralturf(tile) && !(tile.smoothing_flags & SMOOTH_QUEUED))
-				TEST_ASSERT_EQUAL(tile.directional_opacity, ALL_CARDINALS, "Mineral [tile.type] has incomplete directional opacity.")
-				TEST_ASSERT_EQUAL(tile.icon_state, "[tile.base_icon_state]-[tile.smoothing_junction]", "Mineral [tile.type] has a stale smoothed appearance.")
+				if(tile.directional_opacity != ALL_CARDINALS)
+					return TEST_FAIL("Mineral [tile.type] has incomplete directional opacity.")
+				if(tile.icon_state != "[tile.base_icon_state]-[tile.smoothing_junction]")
+					return TEST_FAIL("Mineral [tile.type] has a stale smoothed appearance.")
 
 		if(test_planet.rd_native_ground && tile.type == /turf/open/lava/smooth/lava_land_surface/planetary && tile.planet_river && !(tile.smoothing_flags & SMOOTH_QUEUED))
 			var/turf/open/lava/river_tile = tile
-			TEST_ASSERT_EQUAL(river_tile.mask_state, river_tile.icon_state, "Lava mask differs from its rendered junction.")
-			TEST_ASSERT_EQUAL(river_tile.icon_state, "[river_tile.base_icon_state]-[river_tile.smoothing_junction]", "Lava image differs from its worker junction.")
+			if(river_tile.mask_state != river_tile.icon_state)
+				return TEST_FAIL("Lava mask differs from its rendered junction.")
+			if(river_tile.icon_state != "[river_tile.base_icon_state]-[river_tile.smoothing_junction]")
+				return TEST_FAIL("Lava image differs from its worker junction.")
 
 		// Invariant: palette check on generated surface and cave areas.
 		if(is_gen_surface)
