@@ -18,17 +18,17 @@
 /// Sum intervals between checkpoints on the same continuation and tick. A hand-off,
 /// lock wait, completion or tick boundary closes the interval.
 /datum/controller/subsystem/rustdream_bench/proc/landing_budget_sample(datum/rd_planet_plan/plan, now_ms)
-	if(!landings_pending)
+	if(!landings_pending && !(meter_all_plans && landing_subsystem_ms))
 		return
 	if(landing_meter_owner == plan && landing_meter_tick == world.time)
 		cur_tick_build_ms += now_ms - landing_meter_ms
 		landing_last_build_ms = now_ms
 	else
-		var/list/record = landing_plan_records[REF(plan)]
-		if(!record)
+		var/list/record = landing_plan_records?[REF(plan)]
+		if(!record && !meter_all_plans)
 			landing_meter_owner = null
 			return
-		if(isnull(record["first_budget_wt"]))
+		if(record && isnull(record["first_budget_wt"]))
 			record["first_budget_wt"] = world.time
 		landing_meter_owner = plan
 		landing_meter_tick = world.time
@@ -37,7 +37,7 @@
 	landing_meter_ms = now_ms
 
 /datum/controller/subsystem/rustdream_bench/proc/landing_budget_stop(datum/rd_planet_plan/plan, reason)
-	if(!landings_pending || !plan)
+	if((!landings_pending && !(meter_all_plans && landing_subsystem_ms)) || !plan)
 		return
 	if(landing_meter_owner == plan)
 		if(landing_meter_tick == world.time)
@@ -278,6 +278,20 @@
 		landing_errors += "The four ruin stages did not overlap"
 	for(var/obj/structure/overmap/planet/owner as anything in landing_records)
 		check_landing(owner, shared_start, shared_end)
+	if(measure_landing_unloads && ready_count == 4)
+		meter_all_plans = TRUE
+		mc_windows = list()
+		begin_measurement("teardown")
+		var/before_unload = GLOB.total_runtimes
+		for(var/obj/structure/overmap/planet/owner as anything in landing_records)
+			var/list/record = landing_records[owner]
+			var/start = rustg_time_milliseconds("bench_build")
+			if(!owner.unload_level())
+				landing_errors += "Could not unload [owner.type]"
+			record["unload_ms"] = rustg_time_milliseconds("bench_build") - start
+		summary["teardown_ms"] = end_measurement()
+		summary["teardown_runtimes"] = GLOB.total_runtimes - before_unload
+		summary["teardown_ticks"] = tick_samples
 	summary["passed"] = !length(landing_errors)
 	rustg_file_write(json_encode(summary), "[out_dir]/summary.json")
 	rustg_file_write("done", "[out_dir]/done.txt")

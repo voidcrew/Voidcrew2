@@ -138,6 +138,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	prewarm_plan = cfg["prewarm"]
 	if(!islist(cfg))
 		return
+	background_load_ms = max(0, text2num("[cfg["background_load_ms"]]"))
+	measure_landing_unloads = !!cfg["measure_landing_unloads"]
 	if(cfg["run_id"])
 		run_id = "[cfg["run_id"]]"
 	if(cfg["mode"])
@@ -256,9 +258,24 @@ SUBSYSTEM_DEF(rustdream_bench)
 	measuring_active = TRUE
 	GLOB.rustdream_bench_counting = TRUE
 	tick_monitor_active = TRUE
+	if(meter_all_plans)
+		landing_subsystem_ms = list()
+		// Discard the leading partial interval. Keep the complete interval enclosing completion.
+		while(!length(tick_samples))
+			sleep(world.tick_lag)
+		tick_samples.Cut()
+		mc_windows[initial_stage] = list("before" = mc_stats())
+		rustg_time_reset("bench_build")
 
 /datum/controller/subsystem/rustdream_bench/proc/end_measurement()
 	var/total_ms = rustg_time_milliseconds("bench_build")
+	if(meter_all_plans)
+		var/final_tick = GLOB.rustdream_bench_ticks
+		while(GLOB.rustdream_bench_ticks == final_tick)
+			sleep(world.tick_lag)
+		var/list/window = mc_windows[mc_windows[length(mc_windows)]]
+		window["after"] = mc_stats()
+		landing_subsystem_ms = null
 	tick_monitor_active = FALSE
 	GLOB.rustdream_bench_counting = FALSE
 	measuring_active = FALSE
@@ -275,7 +292,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/cpu = world.cpu
 	var/build_tu = cur_tick_build_tu
 	var/build_ms = cur_tick_build_ms
-	if(landing_records)
+	if(landing_subsystem_ms)
 		build_tu = build_ms / world.tick_lag
 	var/yields = cur_tick_yields
 	cur_tick_build_tu = 0
@@ -294,7 +311,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"yields" = yields,
 		"stage" = current_stage,
 	))
-	if(landing_records)
+	if(landing_subsystem_ms)
 		var/list/sample = tick_samples[length(tick_samples)]
 		sample["first_budget_ms"] = landing_tick_first_ms
 		sample["last_build_ms"] = landing_last_build_ms
@@ -311,7 +328,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		landing_meter_owner = null
 
 /datum/controller/subsystem/rustdream_bench/proc/on_worldgen_slice_start()
-	if(!measuring_active || landing_records)
+	if(!measuring_active || landing_records || meter_all_plans)
 		return
 	slice_active = TRUE
 	slice_start_tu = world.tick_usage
@@ -739,6 +756,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"worldgen_throttled_mode" = SSticker.HasRoundStarted(),
 	)
 
+	if(meter_all_plans)
+		record["teardown_ticks"] = td_ticks
 	rustg_file_append("[json_encode(record)]\n", "[out_dir]/builds.ndjson")
 	log_world("rustdream_bench: [planet_key] rep=[rep] warmup=[is_warmup] load=[round(total_load_ms, 0.1)]ms settle=[round(settle_ms, 0.1)]ms unload=[round(total_teardown_ms, 0.1)]ms ct=[build_changeturfs] raw=[build_raw_swaps] atoms=[build_atoms] runtimes=[build_runtimes]/[td_runtimes]")
 	return record
@@ -887,6 +906,13 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(client_wait_sec > 0)
 		seat_bench_client()
 
+	if(background_load_ms)
+		SSrd_background_load.demand_ms = background_load_ms
+		SSrd_background_load.wait = world.tick_lag
+		SSrd_background_load.can_fire = TRUE
+		meter_all_plans = TRUE
+		mc_windows = list()
+
 	// Measure 5 seconds of idle server ticks for baseline tick load.
 	var/list/idle_tick_summary = list()
 	var/list/idle_ticks
@@ -942,6 +968,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"idle_tick_summary" = idle_tick_summary,
 		"idle_ticks" = idle_ticks,
 		"microbenchmarks" = micro,
+		"background_load_ms" = background_load_ms,
+		"mc_windows" = mc_windows,
 		"profile_terrain_started_wt" = profile_terrain_started_wt,
 		"profile_terrain_ended_wt" = profile_terrain_ended_wt,
 		"profile_terrain_dur_ms" = round(profile_terrain_dur_ms, 0.01),

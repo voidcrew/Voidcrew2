@@ -918,6 +918,7 @@ def main() -> int:
     ap.add_argument("--skip-compile", action="store_true")
     ap.add_argument("--shared-unload", action="store_true",
                     help="Run one RustDream round with normal and failed shared-slot teardown.")
+    ap.add_argument("--background-load-ms", type=int, help="Load and unload one cold lava planet with this many ms of ordinary MC work offered per tick.")
     ap.add_argument("--no-profile", action="store_true")
     ap.add_argument("--only-profile", action="store_true")
     ap.add_argument("--only-summarize", action="store_true")
@@ -1003,6 +1004,21 @@ def main() -> int:
             [sys.executable, str(Path(__file__).resolve()), "--_exec-single", str(spec_path)],
             GAME_ROOT,
         )
+
+    if args.background_load_ms is not None:
+        if args.background_load_ms <= 0:
+            ap.error("--background-load-ms must be positive")
+        run_id = f"rustdream_busy_lava_{args.background_load_ms}ms"
+        config = {"run_id": run_id, "out_dir": f"data/rustdream_bench_out/{run_id}", "mode": "throttled",
+                  "planets": ["lava"], "reps": 1, "warmup": False, "prewarm": False, "run_microbench": False,
+                  "zone_band": args.zone_band, "base_seed": args.base_seed, "background_load_ms": args.background_load_ms}
+        config["mem_req_path"] = config["out_dir"] + "/req.txt"
+        config["mem_ack_path"] = config["out_dir"] + "/ack.txt"
+        rc = launch_via_heavy(run_id, "rustdream", config, {"RUSTYOND_BRIDGE": "1", "RUSTYOND_TILES": "all"})
+        if rc:
+            return rc
+        build = json.loads((raw_root / run_id / "builds.ndjson").read_text(encoding="utf-8"))
+        return 0 if build["loaded_ok"] and build["plan_built"] and build["unload_ok"] and not (build["build_runtimes"] or build["teardown_runtimes"]) else 1
 
     if args.shared_unload:
         run_id = "rustdream_shared_unload"
