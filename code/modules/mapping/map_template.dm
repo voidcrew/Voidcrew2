@@ -49,7 +49,7 @@
 			cached_map = parsed
 	return bounds
 
-/datum/map_template/proc/initTemplateBounds(list/bounds, datum/rd_planet_plan/rd_budget) // VOIDCREW EDIT: slice live planet ruins.
+/datum/map_template/proc/initTemplateBounds(list/bounds, datum/rd_planet_plan/rd_budget, datum/rd_template_load/rd_receipt) // VOIDCREW EDIT: per-load initialization.
 	if (!bounds) //something went wrong
 		stack_trace("[name] template failed to initialize correctly!")
 		return
@@ -93,22 +93,7 @@
 	if(!SSatoms.initialized)
 		return
 
-	// VOIDCREW EDIT: a mapped human corpse can take a whole tick to construct and dress.
-	// Let Initialize return before yielding during that work, outside SSatoms' mapload state.
-	var/list/outer_corpses = rd_budget?.template_corpses
-	var/list/outer_appearances = rd_budget?.template_appearances
-	var/list/corpses
-	if(rd_budget)
-		corpses = list()
-		rd_budget.template_corpses = corpses
-		rd_budget.template_appearances = list()
-	SSatoms.InitializeAtoms(areas + turfs + movables, returns_created_atoms ? created_atoms : null, rd_budget)
-	if(rd_budget)
-		rd_budget.template_corpses = outer_corpses
-		rd_budget.create_template_corpses(corpses)
-		var/list/appearances = rd_budget.template_appearances
-		rd_budget.template_appearances = outer_appearances
-		rd_budget.finish_template_appearances(appearances)
+	rd_initialize_bounds_atoms(areas + turfs + movables, bounds, rd_budget, rd_receipt) // VOIDCREW EDIT: rustdream/ruins.dm.
 
 	for(var/turf/unlit as anything in turfs)
 		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
@@ -197,6 +182,12 @@
 	// Accept cached maps, but don't save them automatically - we don't want
 	// ruins clogging up memory for the whole round.
 	var/datum/parsed_map/parsed = rd_reader_for_load(rd_budget) // VOIDCREW EDIT: each stamp owns its mutable reader state.
+	// VOIDCREW EDIT ADDITION START: carry immediate late callbacks across the reader/initializer boundary.
+	var/datum/rd_template_load/receipt
+	if(rd_budget || SSatoms.initialized == INITIALIZATION_INNEW_REGULAR)
+		receipt = new(returns_created_atoms ? list() : null)
+		parsed.rd_receipt = receipt
+	// VOIDCREW EDIT ADDITION END
 
 	var/list/turf_blacklist = list()
 	update_blacklist(T, turf_blacklist)
@@ -230,7 +221,7 @@
 	if(rd_budget?.committed_areas)
 		rd_budget.record_ruin_bounds(bounds)
 	// VOIDCREW EDIT ADDITION END
-	initTemplateBounds(bounds, rd_budget) // VOIDCREW EDIT: planet ruin eager phase.
+	initTemplateBounds(bounds, rd_budget, receipt) // VOIDCREW EDIT: one receipt for this invocation.
 
 	if(has_ceiling)
 		var/affected_turfs = get_affected_turfs(T, FALSE)
@@ -239,6 +230,8 @@
 	log_game("[name] loaded at [T.x],[T.y],[T.z]")
 	// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).
 	worldgen_end(probe)
+	if(receipt?.created) // VOIDCREW EDIT: publish the caller's receipt after the final yield.
+		created_atoms = receipt.created
 	return bounds
 
 // VOIDCREW EDIT END

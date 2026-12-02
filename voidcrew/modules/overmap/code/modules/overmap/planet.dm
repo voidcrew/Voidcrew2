@@ -954,8 +954,9 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 /obj/structure/overmap/planet/proc/seed_planet_ruins(datum/space_level/surface_level, planet_type, area/surface_area_type, list/owned_areas)
 	// A bridge-off build already holds the queue. Give its templates the same
 	// footprint-local budget without fabricating a worker job.
+	var/datum/rd_planet_plan/load
 	if(footprint)
-		rd_begin_ruins()
+		load = rd_begin_ruins()
 	else
 		planet_ruin_area_instancing_begin(surface_level.z_value)
 	var/success = TRUE
@@ -969,8 +970,9 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	catch(var/exception/error)
 		log_mapping("Planet [name] ruin load failed: [error]")
 		success = FALSE
-	if(rd_ruin_budget)
-		rd_end_ruins()
+	if(load)
+		if(rd_ruin_budget == load)
+			rd_end_ruins()
 	else
 		planet_ruin_area_instancing_end(surface_level.z_value)
 	return success

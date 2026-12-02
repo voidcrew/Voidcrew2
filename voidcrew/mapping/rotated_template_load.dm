@@ -87,6 +87,8 @@
 	var/list/placed_turfs = list()
 
 	Master.StartLoadingMap()
+	if(SSatoms.initialized == INITIALIZATION_INNEW_REGULAR)
+		parsed.rd_receipt = new(returns_created_atoms ? list() : null)
 	// build_coordinate() yields through the reader's own tick check, which only hands SSatoms
 	// back while `loading` is set.
 	parsed.rd_begin_slice()
@@ -154,7 +156,7 @@
 	for(var/atom/held as anything in held_smoothers)
 		SSicon_smooth.remove_from_queues(held)
 
-	initTemplateBounds(bounds)
+	initTemplateBounds(bounds, rd_receipt = parsed.rd_receipt)
 
 	for(var/atom/held as anything in held_smoothers)
 		if(!QDELETED(held))
@@ -165,6 +167,8 @@
 
 	log_game("[name] loaded rotated [rotation] at [bottom_left.x],[bottom_left.y],[bottom_left.z]")
 	worldgen_end(probe)
+	if(parsed.rd_receipt?.created)
+		created_atoms = parsed.rd_receipt.created
 	return bounds
 
 /**

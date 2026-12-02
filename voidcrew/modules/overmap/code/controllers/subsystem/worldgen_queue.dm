@@ -386,6 +386,10 @@
 /// Drops the active claim without touching the waiting list. The next waiter's poll
 /// picks the queue up on its own.
 /datum/controller/subsystem/overmap/proc/worldgen_clear()
+	// A watchdog release can interrupt a stock planet mid-stamp.
+	var/obj/structure/overmap/planet/planet = worldgen_owner
+	if(istype(planet) && planet.rd_ruin_budget && !planet.rd_build)
+		planet.rd_end_ruins()
 	worldgen_owner = null
 	worldgen_active_ticket = null
 	worldgen_depth = 0

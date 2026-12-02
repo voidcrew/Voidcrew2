@@ -291,10 +291,12 @@
 		return
 	// VOIDCREW EDIT: the live planet loader finishes these markers before returning the template.
 	if(mapload && istype(src, /obj/effect/mob_spawn/corpse/human) && (spawn_when == CORPSE_INSTANT || spawn_when == CORPSE_ROUNDSTART))
-		var/datum/rd_planet_plan/budget = rd_template_budget(get_turf(src))
-		if(!isnull(budget?.template_corpses))
-			budget.template_corpses += src
+		// VOIDCREW EDIT ADDITION START: only the owning load finishes this corpse.
+		var/datum/rd_template_load/receipt = rd_deferred_load(get_turf(src))
+		if(!isnull(receipt?.corpses))
+			receipt.corpses += src
 			return
+		// VOIDCREW EDIT ADDITION END
 	switch(spawn_when)
 		if(CORPSE_INSTANT)
 			INVOKE_ASYNC(src, PROC_REF(create))

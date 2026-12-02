@@ -19,10 +19,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/list/ruin_turfs
 	var/list/ruin_minerals
 	var/list/courses = list()
-	/// Local to the current template's InitializeAtoms call. Nested loads replace and restore it.
-	var/list/template_corpses
-	/// Actual visual requests from this ruin. The loader finishes them outside NPC construction.
-	var/list/template_appearances
+	/// Active initialization receipts, in entry order for nested loads on this footprint.
+	var/list/template_loads
 	var/deadline
 	var/work_left
 
@@ -36,11 +34,10 @@ GLOBAL_VAR(rd_parent_mineral)
 		RD_CALL("rd_job_free")(job)
 		job = null
 	courses = null
-	template_corpses = null
+	template_loads = null
 	committed_areas = null
 	ruin_turfs = null
 	ruin_minerals = null
-	template_appearances = null
 	site = null
 	surface = null
 	cave = null
@@ -426,10 +423,11 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/placed = station.load(center, centered = TRUE)
 	var/reader_yielded = budget.reader_slices && !budget.took_map_loading && !Master.rd_ruin_reader
 	// Drive the same deferred appearance path even when the chosen ruins contain no undead.
-	owner.rd_build.template_appearances = list()
+	var/datum/rd_template_load/receipt = new
+	receipt.begin_deferred(budget, list(center.x, center.y, center.z, center.x, center.y, center.z))
 	var/mob/living/basic/zombie/zombie = new(center)
-	var/list/requests = owner.rd_build.template_appearances
-	owner.rd_build.template_appearances = null
+	var/list/requests = receipt.appearances
+	receipt.end_deferred()
 	owner.rd_build.finish_template_appearances(requests)
 	var/zombie_ready = length(requests) && zombie.icon == 'icons/mob/human/human.dmi' && length(zombie.overlays)
 	qdel(zombie)

@@ -15,7 +15,7 @@
 	#endif
 
 	// VOIDCREW EDIT: nested New() calls inherit the active ruin initializer's source.
-	var/list/planet_batch
+	var/datum/rd_template_load/planet_batch // VOIDCREW EDIT: one receipt per template invocation.
 	if(length(rd_init_batches))
 		planet_batch = rd_init_batches[get_initialized_source()]
 	var/result = A.Initialize(arglist(arguments))
@@ -32,7 +32,7 @@
 			EMPTY_BLOCK_GUARD // Pass
 		if(INITIALIZE_HINT_LATELOAD)
 			if(arguments[1]) //mapload
-				var/list/late = planet_batch ? planet_batch["late"] : late_loaders
+				var/list/late = planet_batch ? planet_batch.late : late_loaders // VOIDCREW EDIT: route by init source.
 				late += A
 			else
 				A.LateInitialize()
@@ -54,7 +54,7 @@
 			/// Sends a signal that the new atom `src`, has been created at `loc`
 			SEND_SIGNAL(location, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON, A, arguments[1])
 		if(from_template && ispath(the_type, /atom/movable))
-			var/list/collect = planet_batch ? planet_batch["created"] : created_atoms
+			var/list/collect = planet_batch ? planet_batch.created : created_atoms // VOIDCREW EDIT: route by init source.
 			if(collect)
 				collect += A.get_all_contents()
 

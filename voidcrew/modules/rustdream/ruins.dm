@@ -34,6 +34,7 @@
 	var/rd_use_preloader = FALSE
 	var/list/rd_preloader_attributes
 	var/rd_preloader_path
+	var/datum/rd_template_load/rd_receipt
 
 /datum/parsed_map/proc/rd_swap_preloader()
 	var/enabled = GLOB.use_preloader
@@ -50,12 +51,18 @@
 	if(rd_budget)
 		while(Master.map_loading || Master.rd_ruin_reader)
 			sleep(world.tick_lag)
+		if(QDELETED(rd_budget) || (rd_budget.site && (QDELETED(rd_budget.site) || !rd_budget.site.owner)))
+			throw EXCEPTION("Planet footprint released during map read")
 		Master.rd_ruin_reader = src
 	rd_swap_preloader()
 	SSatoms.map_loader_begin(REF(src))
+	if(rd_receipt)
+		SSatoms.rd_init_batches[REF(src)] = rd_receipt
 	loading = TRUE
 
 /datum/parsed_map/proc/rd_end_slice()
+	if(rd_receipt)
+		SSatoms.rd_init_batches -= REF(src)
 	SSatoms.map_loader_stop(REF(src))
 	rd_swap_preloader()
 	loading = FALSE
@@ -75,6 +82,65 @@
 	if(resume_read)
 		rd_begin_slice()
 
+/// The same receipt follows immediate initializers in New, ordinary initializers
+/// and the late pass. Nested loads and two calls on one template have distinct receipts.
+/datum/rd_template_load
+	var/list/late = list()
+	var/list/created
+	var/datum/rd_planet_plan/budget
+	var/list/bounds
+	var/list/corpses
+	var/list/appearances
+
+/datum/rd_template_load/New(list/collect)
+	created = collect
+
+/datum/rd_template_load/proc/begin_deferred(datum/rd_planet_plan/plan, list/template_bounds)
+	budget = plan
+	bounds = template_bounds
+	corpses = list()
+	appearances = list()
+	LAZYADD(plan.template_loads, src)
+
+/datum/rd_template_load/proc/end_deferred()
+	LAZYREMOVE(budget.template_loads, src)
+	budget = null
+
+/// Late callbacks run after SSatoms restores its source. Resolve those by their
+/// own template rectangle (innermost first), including on a packed z-level.
+/proc/rd_deferred_load(turf/tile)
+	var/datum/rd_planet_plan/plan = rd_template_budget(tile)
+	if(!length(plan?.template_loads))
+		return
+	var/datum/rd_template_load/active = SSatoms.rd_init_batches[SSatoms.get_initialized_source()]
+	if(active)
+		return active.budget == plan ? active : null
+	for(var/i in length(plan.template_loads) to 1 step -1)
+		var/datum/rd_template_load/load = plan.template_loads[i]
+		var/list/bounds = load.bounds
+		if(tile.x >= bounds[MAP_MINX] && tile.x <= bounds[MAP_MAXX] && tile.y >= bounds[MAP_MINY] && tile.y <= bounds[MAP_MAXY] && tile.z >= bounds[MAP_MINZ] && tile.z <= bounds[MAP_MAXZ])
+			return load
+
+/datum/map_template/proc/rd_initialize_bounds_atoms(list/atoms, list/bounds, datum/rd_planet_plan/budget, datum/rd_template_load/receipt)
+	if(!receipt && budget)
+		receipt = new(returns_created_atoms ? created_atoms : null)
+	if(!budget)
+		SSatoms.InitializeAtoms(atoms, returns_created_atoms ? created_atoms : null, rd_receipt = receipt)
+		return
+	receipt.begin_deferred(budget, bounds)
+	try
+		SSatoms.InitializeAtoms(atoms, rd_budget = budget, rd_receipt = receipt)
+		var/list/markers = receipt.corpses
+		receipt.corpses = null
+		budget.create_template_corpses(markers)
+		var/list/requests = receipt.appearances
+		receipt.appearances = null
+		budget.finish_template_appearances(requests)
+	catch(var/exception/error)
+		receipt.end_deferred()
+		throw error
+	receipt.end_deferred()
+
 /// Only a footprint currently stamping ruins lends its budget to template work.
 /proc/rd_template_budget(turf/origin)
 	if(!length(GLOB.rd_initializing_planets))
@@ -90,6 +156,7 @@
 	if(!rd_build)
 		rd_ruin_budget.deadline = world.time
 	GLOB.rd_initializing_planets |= rd_ruin_budget
+	return rd_ruin_budget
 
 /obj/structure/overmap/planet/proc/rd_end_ruins()
 	rd_ruin_budget.finish_terrain_smoothing()
@@ -296,9 +363,12 @@
 			neighbor.atmos_adjacent_turfs?.Remove(border)
 		border.atmos_adjacent_turfs?.Cut()
 	var/list/bindings = list("origin" = origin)
-	var/source = "ruin [job]/[index]"
 	var/result
-	SSatoms.map_loader_begin(source)
+	var/datum/rd_template_load/receipt = new
+	var/datum/parsed_map/reader = new
+	reader.rd_budget = budget
+	reader.rd_receipt = receipt
+	reader.rd_begin_slice()
 	try
 		for(var/area_type in rd_area_paths)
 			var/area/instance = GLOB.areas_by_type[area_type]
@@ -309,9 +379,9 @@
 			bindings[area_type] = instance
 		result = RD_CALL("rd_ruin_spawn")(job, index, bindings)
 	catch(var/exception/error)
-		SSatoms.map_loader_stop(source)
+		reader.rd_end_slice()
 		throw error
-	SSatoms.map_loader_stop(source)
+	reader.rd_end_slice()
 	if(istext(result))
 		return load(corner)
 	if(!islist(result))
@@ -323,7 +393,7 @@
 	if(budget?.committed_areas)
 		budget.record_ruin_bounds(bounds)
 	// Includes pre-existing movables, areas, turfs, late loaders, power, pipes and border air.
-	initTemplateBounds(bounds, budget)
+	initTemplateBounds(bounds, budget, receipt)
 	if(has_ceiling)
 		generate_ceiling(get_affected_turfs(corner), budget)
 #ifdef RUSTDREAM_BENCH
