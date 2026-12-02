@@ -156,7 +156,17 @@ SUBSYSTEM_DEF(rd_dist_probe)
 
 		var/t0 = REALTIMEOFDAY
 		rand_seed(seed)
-		surface_area.RunTerrainGeneration()
+		var/datum/rd_planet_plan/plan
+		if(using_engine && rd_has("planet", 2))
+			plan = contact.rd_acquire_plan()
+			if(!plan)
+				rustg_file_write("missing v2 plan for [planet_key]", done_file)
+				shutdown()
+				return
+			engine_seed = plan.seed
+			plan.install(surface_area, fp)
+		else
+			surface_area.RunTerrainGeneration()
 		var/gen_ds = REALTIMEOFDAY - t0
 
 		var/rd_dump_text = null
@@ -167,16 +177,13 @@ SUBSYSTEM_DEF(rd_dist_probe)
 		var/list/rd_dump_counts = list()
 		var/rd_dump_closed = 0
 		if(using_engine)
-			var/datum/planet/pdef = new planet_template
-			var/handle = pdef.rd_type_handle()
-			qdel(pdef)
-			var/job = call_ext("rustdream", "byond:rd_planet_submit")(handle, list(
-				"seed" = engine_seed,
-				"width" = fp.get_width(),
-				"height" = fp.get_height(),
-				"band" = 1,
-				"deadline" = null,
-			))
+			var/job = plan?.job
+			if(!job)
+				var/datum/planet/pdef = new planet_template
+				var/handle = pdef.rd_type_handle()
+				qdel(pdef)
+				job = RD_CALL("rd_planet_submit")(handle, list("seed" = engine_seed,
+					"width" = fp.get_width(), "height" = fp.get_height(), "band" = 1, "deadline" = null))
 			if(job && rd_job_wait(job) == RD_JOB_DONE)
 				var/list/info = call_ext("rustdream", "byond:rd_planet_info")(job)
 				rd_info_cave = info["cave_tiles"]
@@ -188,12 +195,18 @@ SUBSYSTEM_DEF(rd_dist_probe)
 					if(!length(line))
 						continue
 					var/list/parts = splittext(line, "\t")
+					if(plan)
+						if(parts[1] != "turf")
+							continue
+						parts.Cut(1,2)
 					if(length(parts) == 2)
 						var/cnt = text2num(parts[2])
 						rd_dump_counts[parts[1]] = cnt
 						if(findtext(parts[1], "/turf/closed/") == 1)
 							rd_dump_closed += cnt
-			if(job)
+			if(plan)
+				qdel(plan)
+			else if(job)
 				call_ext("rustdream", "byond:rd_job_free")(job)
 
 		var/list/turf_counts = list()
