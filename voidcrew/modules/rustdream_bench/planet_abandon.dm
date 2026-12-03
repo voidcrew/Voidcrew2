@@ -47,6 +47,12 @@
 	abandon_mark("loaded", list("name" = site.name, "decks" = dimensions, "native" = !!site.rd_native_ground,
 		"recipe" = !!site.rd_authored_recipe_ground, "timer_ds" = site.get_interior_hold_remaining()))
 
+/// Preserve relative arrival times on the real-timer playtest replay. A busy
+/// build may overrun the scheduled time. Its timestamps are kept in the log.
+/datum/controller/subsystem/rustdream_bench/proc/abandon_wait_until(target_ms)
+	while(rustg_time_milliseconds("planet_abandon") < target_ms)
+		sleep(2 SECONDS)
+
 /datum/controller/subsystem/rustdream_bench/proc/abandon_picture(client/player, label, list/expected)
 	sleep(3 * world.tick_lag)
 	var/turf/eye = get_turf(player.eye)
@@ -74,6 +80,7 @@
 	var/turf/neighbor = locate(center.x + 2, center.y, center.z)
 	var/before = tile.type
 	var/neighbor_before = neighbor.type
+	var/placed_type
 	if(player)
 		player.mob.forceMove(center)
 		player.mob.reset_perspective(null)
@@ -85,17 +92,21 @@
 		builder.InterceptClickOn(player.mob, "left=1", neighbor)
 		if(tile.type == before || neighbor.type == neighbor_before)
 			throw EXCEPTION("Build mode did not replace both turfs")
+		placed_type = tile.type
 		builder.InterceptClickOn(player.mob, "right=1", tile)
 		togglebuildmode(player.mob)
 	else
 		// Exercise the identical mutations without ever sending the area to a link.
 		tile.place_on_top(/turf/open/floor/plating, flags = CHANGETURF_INHERIT_AIR)
 		neighbor.place_on_top(/turf/open/floor/plating, flags = CHANGETURF_INHERIT_AIR)
+		placed_type = tile.type
 		tile.ScrapeAway(flags = CHANGETURF_INHERIT_AIR)
-	if(tile.type != before || neighbor.type == neighbor_before)
+	// place_on_top saves an open turf itself and a closed turf's existing
+	// baseturfs. Both can be scraped, but only an open turf must be restored.
+	if(placed_type == before || tile.type == placed_type || (ispath(before, /turf/open) && tile.type != before) || neighbor.type == neighbor_before)
 		throw EXCEPTION("Unexpected edited turf types after placing and scraping")
 	abandon_mark("edited", list("z" = center.z, "x" = tile.x, "y" = tile.y,
-		"scraped_back_to" = "[tile.type]", "remaining_change" = "[neighbor.type]"))
+		"before" = "[before]", "placed" = "[placed_type]", "after_scrape" = "[tile.type]", "remaining_change" = "[neighbor.type]"))
 
 /datum/controller/subsystem/rustdream_bench/proc/abandon_disconnect(session, list/expected)
 	rustg_file_write(json_encode(expected), "[out_dir]/disconnect-[session].json")
@@ -130,13 +141,20 @@
 	abandon_mark("round", report)
 	var/list/waiting = list()
 	var/list/stacks = list()
+	var/natural_owner = canonical && isnull(short_delay)
+	var/mycelial_begin_ms
 	var/client/player
+	if(natural_owner)
+		// Login was 27s before the first Mycelial allocation.
+		abandon_wait_until(873000)
 	if(connect)
 		player = abandon_connect(1)
 	var/turf/home = player ? get_turf(player.mob) : null
 	if(canonical)
 		// The last planet to unload in the saved round was a shared Mycelial
 		// resident, distinct from the two whole-level admin creations.
+		if(natural_owner)
+			abandon_wait_until(900000)
 		var/obj/structure/overmap/planet/mycelial
 		for(var/obj/structure/overmap/planet/mycelial_abyss/contact in GLOB.overmap_planets)
 			if(contact.zone_band == ZONE_RED && !contact.loaded && !contact.loading)
@@ -145,8 +163,11 @@
 					break
 		if(!mycelial)
 			mycelial = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/mycelial_abyss, 4, ZONE_RED)
+		mycelial_begin_ms = rustg_time_milliseconds("planet_abandon")
 		abandon_build(mycelial, player.mob, FALSE)
 		waiting += mycelial
+		if(natural_owner)
+			abandon_wait_until(mycelial_begin_ms + 69000)
 		var/obj/structure/overmap/planet/lava = find_or_spawn_planet("lava")
 		abandon_build(lava, player.mob, FALSE)
 		waiting += lava
@@ -154,12 +175,16 @@
 	var/guest_key = player?.ckey
 	for(var/s = 1 to sessions)
 		if(connect && s > 1)
+			if(natural_owner && s == 2)
+				abandon_wait_until(mycelial_begin_ms + 273000)
 			player = abandon_connect(s)
 			if(player.ckey != guest_key)
 				throw EXCEPTION("Reconnect changed guest identity")
 		var/list/expected = list()
-		if(!plain && (s == 1 || (canonical && s == 2)))
+		if(!plain && (s == 1 || (canonical && s == 3)))
 			// Same contact placement and Build Now path as spawn_stacked_planet.
+			if(natural_owner)
+				abandon_wait_until(mycelial_begin_ms + (s == 1 ? 91000 : 353000))
 			var/obj/structure/overmap/planet/site = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep/full, 1, ZONE_GREEN)
 			abandon_build(site, player?.mob, TRUE)
 			stacks += site
@@ -169,6 +194,9 @@
 		if(edit && s == 1)
 			abandon_edit(stacks[1], player)
 		if(connect)
+			if(natural_owner)
+				var/list/leave_offsets_ms = list(268000, 291000, 398000)
+				abandon_wait_until(mycelial_begin_ms + leave_offsets_ms[s])
 			// The unedited control leaves the planet before disconnect. The
 			// edited replay drops the socket with the ghost still on a depth.
 			if(variant == "seen")
