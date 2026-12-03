@@ -213,13 +213,13 @@
 				throw EXCEPTION("Recipe band cancelled at depth [depth]")
 			if(receipt["preserved_partial"])
 				throw EXCEPTION("Recipe band interrupted at depth [depth]")
+			uninstalled_stack_layers -= layer
+			committed_areas = receipt["area_tiles"]
 			// Band commits can yield. If the ring changed while it was being
 			// written, let the ordinary final smoothing pass observe it.
 			if(perimeter && receipt["tiles"] > receipt["eager"])
 				var/list/live_perimeter = recipe_perimeter(layer, areas)
 				generator.rd_baked_depths[depth] = live_perimeter && compare_list(perimeter["ring"], live_perimeter["ring"])
-			uninstalled_stack_layers -= layer
-			committed_areas = receipt["area_tiles"]
 			publish_committed_areas(receipt, layer.z_value)
 			receipts[depth] = receipt
 #ifdef RUSTDREAM_BENCH
