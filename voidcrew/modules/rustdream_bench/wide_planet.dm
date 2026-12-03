@@ -165,9 +165,12 @@
 	rand_seed(base_seed)
 	wide_begin("load")
 	ship.request_site_load(target, null)
-	while(isnull(wide_ready_ms))
+	var/survey_deadline = world.time + 2 MINUTES
+	while(isnull(wide_ready_ms) && world.time < survey_deadline)
 		sleep(world.tick_lag)
 	report["load"] = wide_end("load")
+	if(isnull(wide_ready_ms))
+		throw EXCEPTION("Survey did not publish a completion signal within two minutes")
 	report["load"]["finished_signal_ms"] = wide_ready_ms
 	report["load"]["stages"] = stage_records
 	var/datum/map_footprint/site = target.footprint
@@ -197,6 +200,22 @@
 		if(can_dock != SHUTTLE_CAN_DOCK || !site.contains_coords(bounds[1], bounds[2], z) || !site.contains_coords(bounds[3], bounds[4], z))
 			throw EXCEPTION("Hull rejected by berth [length(berths)]")
 	report["both_dockable_ms"] = wide_ready_ms
+	report["planned_ruins"] = target.rd_planned_ruins
+	report["stamped_at_ready"] = target.rd_stamped_ruins
+	var/inspected = 0
+	var/blocked = 0
+	for(var/list/pad as anything in rd_planet_berth_rectangles())
+		var/x = site.low_x + pad["x"]
+		var/y = site.low_y + pad["y"]
+		for(var/turf/tile as anything in block(locate(x, y, z), locate(x + pad["width"] - 1, y + pad["height"] - 1, z)))
+			inspected++
+			if(tile.density || tile.planet_river || (locate(/obj/structure/flora) in tile))
+				blocked++
+			CHECK_TICK
+	report["berth_tiles_checked"] = inspected
+	report["berth_tiles_obstructed"] = blocked
+	if(blocked || inspected != 2 * RESERVE_DOCK_MAX_SIZE_LONG * RESERVE_DOCK_MAX_SIZE_SHORT)
+		throw EXCEPTION("Generated landing pads have [blocked] obstructed cells out of [inspected]")
 	request_memory_sample("loaded", biome)
 	wide_save(report, "both berths dockable")
 
@@ -228,6 +247,7 @@
 		if(!berths[index]["launched"])
 			break
 	wide_save(report, "hull visits measured")
+	report["stamped_before_release"] = target.rd_stamped_ruins
 
 	target.preserve_level = FALSE
 	target.cancel_despawn_timer()
@@ -345,4 +365,3 @@
 	qdel(surveyor)
 	return result
 #endif
-
