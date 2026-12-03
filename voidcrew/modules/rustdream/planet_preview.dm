@@ -73,13 +73,8 @@
 		for(var/list/layer as anything in spec["level_specs"])
 			rd_preview_appearance(appearances, layer["link_type"])
 			rd_preview_appearance(appearances, layer["landing_turf"])
-	var/padding = RESERVE_DOCK_DEFAULT_PADDING
-	var/first = padding + 1
-	var/list/docks = list(
-		list("name" = "primary", "x" = first, "y" = first, "width" = RESERVE_DOCK_MAX_SIZE_LONG, "height" = RESERVE_DOCK_MAX_SIZE_SHORT),
-		list("name" = "secondary", "x" = first + RESERVE_DOCK_MAX_SIZE_LONG + padding, "y" = first, "width" = RESERVE_DOCK_MAX_SIZE_LONG, "height" = RESERVE_DOCK_MAX_SIZE_SHORT))
 	return list("spec" = spec, "levels" = definition.planet_levels, "size" = definition.planet_size,
-		"areas" = areas, "stack_areas" = stack_areas, "docks" = docks)
+		"areas" = areas, "stack_areas" = stack_areas, "docks" = rd_planet_berth_rectangles())
 
 /proc/rd_write_planet_preview(destination)
 	var/list/planets = list()

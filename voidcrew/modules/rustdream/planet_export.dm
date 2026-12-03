@@ -201,6 +201,8 @@
 		rd_population_band(ZONE_PLANET_MOB_CHANCE_MULT_RED, ZONE_PLANET_MOB_UPGRADE_PROB_RED, ZONE_PLANET_SPAWNER_BUDGET_RED, ZONE_PLANET_ANOMALY_BUDGET_RED, TRUE, anomalies))
 	// get_dock_strip_top_y() is inclusive of both the anchor row and the top row.
 	spec["dock_strip_rows"] = 1 + RESERVE_DOCK_DEFAULT_PADDING + RESERVE_DOCK_MAX_SIZE_SHORT + PLANET_DOCK_HOSTILE_CLEARANCE
+	if(planet_size > PLANET_FULL_SIZE)
+		spec["wide_docks"] = rd_planet_berth_rectangles()
 	if((offline || rd_has("ruin")) && ispath(ruin_settings, /datum/planet_ruins))
 		var/datum/planet_ruins/settings = new ruin_settings
 		if(settings.enabled && !settings.validation_error())
@@ -209,6 +211,14 @@
 				spec["ruins"] = pool
 		qdel(settings)
 	return TRUE
+
+/// Worker coordinates are zero-based offsets from the survey footprint's southwest tile.
+/proc/rd_planet_berth_rectangles()
+	var/padding = RESERVE_DOCK_DEFAULT_PADDING
+	var/first = padding + 1
+	return list(
+		list("name" = "primary", "x" = first, "y" = first, "width" = RESERVE_DOCK_MAX_SIZE_LONG, "height" = RESERVE_DOCK_MAX_SIZE_SHORT),
+		list("name" = "secondary", "x" = first + RESERVE_DOCK_MAX_SIZE_LONG + padding, "y" = first, "width" = RESERVE_DOCK_MAX_SIZE_LONG, "height" = RESERVE_DOCK_MAX_SIZE_SHORT))
 
 /proc/rd_population_band(multiplier, upgrade, spawners, anomalies, bosses_allowed, list/anomaly_types)
 	return list("mob_chance_mult" = multiplier, "mob_upgrade_prob" = upgrade,

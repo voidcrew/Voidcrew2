@@ -30,13 +30,16 @@
 	plane = /turf/cordon::plane
 	return ..()
 
+/datum/space_level/proc/rd_cordon_plane_type()
+	var/static/list/planes = list(/turf/cordon/planet_stack, /turf/cordon/planet_stack/middle, /turf/cordon/planet_stack/deep)
+	return LAZYACCESS(planes, 1 + GET_Z_PLANE_OFFSET(z_value))
+
 /// The default area retains its membership. A reused level with a hull, live air,
 /// lights or other DM state takes the ordinary guarded paint and edge-repair path.
 /datum/space_level/proc/rd_place_stack_cordon(list/strips)
 	var/area/space_area = GLOB.areas_by_type[world.area]
-	var/static/list/planes = list(/turf/cordon/planet_stack, /turf/cordon/planet_stack/middle, /turf/cordon/planet_stack/deep)
-	var/index = 1 + GET_Z_PLANE_OFFSET(z_value)
-	if(index < 1 || index > length(planes) || SSatoms.initialized != INITIALIZATION_INNEW_REGULAR || GLOB.use_preloader)
+	var/cordon = rd_cordon_plane_type()
+	if(!cordon || SSatoms.initialized != INITIALIZATION_INNEW_REGULAR || GLOB.use_preloader)
 		return FALSE
 	try
 		if(!space_area?.area_has_base_lighting || space_area._listen_lookup?[COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON] || SSdcs._listen_lookup?[COMSIG_GLOB_ATOM_AFTER_POST_INIT])
@@ -52,7 +55,7 @@
 					return FALSE
 		// No yields between checking the substrate and replacing all nine empty strips.
 		for(var/list/strip as anything in strips)
-			if(!RD_CALL("rd_level_release")(z_value, strip[1], strip[2], strip[3] - strip[1] + 1, strip[4] - strip[2] + 1, planes[index], space_area))
+			if(!RD_CALL("rd_level_release")(z_value, strip[1], strip[2], strip[3] - strip[1] + 1, strip[4] - strip[2] + 1, cordon, space_area))
 				return FALSE
 	catch(var/exception/error)
 		log_mapping("Native stack cordon on z[z_value] fell back to guarded paint: [error]")
