@@ -37,6 +37,8 @@
 		return FALSE
 	if(world.maxx == PLANET_LARGE_SIZE && world.maxy == PLANET_LARGE_SIZE)
 		return TRUE
+	if(!RD_CALL("rd_preserve_turf_refs")(PLANET_LARGE_SIZE, PLANET_LARGE_SIZE))
+		return FALSE
 #ifdef RUSTDREAM_BENCH
 	var/start = world.time
 	var/strips = 0
