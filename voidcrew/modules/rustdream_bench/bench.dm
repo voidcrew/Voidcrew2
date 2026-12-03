@@ -148,6 +148,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!islist(cfg))
 		return
 	air_scenario = !!cfg["air_scenario"]
+	if(!isnull(cfg["load_planet"]))
+		load_planet = cfg["load_planet"]
 	if(!isnull(cfg["load_players"]))
 		load_players = clamp(round(text2num("[cfg["load_players"]]")), 0, 80)
 	if(!isnull(cfg["load_seconds"]))

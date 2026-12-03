@@ -45,8 +45,8 @@
 
 /datum/controller/subsystem/rustdream_bench/proc/busy_ready(obj/structure/overmap/planet/site, success)
 	SIGNAL_HANDLER
-	busy_mark(site.type == /obj/structure/overmap/planet/ice/deep/full ? "full_ready" : "packed_ready",
-		list("success" = success, "native_ground" = site.rd_native_ground, "width" = site.footprint?.get_width(),
+	busy_mark(istype(site, /obj/structure/overmap/planet/ice) ? "full_ready" : "packed_ready",
+		list("type" = "[site.type]", "success" = success, "native_ground" = site.rd_native_ground, "width" = site.footprint?.get_width(),
 		"height" = site.footprint?.get_height(), "levels" = site.footprint?.get_stack_z_values(),
 		"slot" = site.footprint?.slot_index, "berths" = !!(site.reserve_dock && site.reserve_dock_secondary)))
 
@@ -90,7 +90,8 @@
 		report["remaining_residents"] += list(list("loaded" = site.loaded, "awake" = live_resident_mobs(site)))
 
 /datum/controller/subsystem/rustdream_bench/proc/busy_flight(obj/structure/overmap/ship/phalanx, obj/structure/overmap/ship/other)
-	var/obj/structure/overmap/planet/full = busy_contact("ice_deep_full", base_seed)
+	var/small_landing = mode == "connected_round" && load_planet == "ice"
+	var/obj/structure/overmap/planet/full = busy_contact(small_landing ? "ice" : "ice_deep_full", base_seed)
 	var/obj/structure/overmap/planet/packed = busy_contact("lava", base_seed + 4)
 	if(!full || !packed)
 		return "Missing cold survey contacts"
@@ -122,8 +123,14 @@
 	deadline = world.time + 4 MINUTES
 	while((phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || !packed.loaded || packed.rd_build || full.rd_build) && world.time < deadline)
 		sleep(world.tick_lag)
-	if(phalanx.loc != full || phalanx.shuttle_is_in_transit() || !packed.loaded || !full.rd_native_ground || !packed.rd_native_ground || !full.footprint?.is_whole_level() || length(full.footprint.get_stack_z_values()) != 3 || !packed.footprint?.slot_index)
+	if(phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || phalanx.shuttle_is_in_transit() || !full.rd_native_ground || !packed.loaded || !packed.rd_native_ground || !packed.footprint?.slot_index || full.rd_build || packed.rd_build)
 		return "Incomplete landing or packed survey"
+	var/datum/map_footprint/landing = full.footprint
+	var/expected_side = small_landing ? MAP_SLOT_SIDE : PLANET_FULL_SIZE
+	if(!landing || landing.get_width() != expected_side || landing.get_height() != expected_side || length(landing.get_stack_z_values()) != (small_landing ? 1 : 3))
+		return "Unexpected landing footprint for [full.type]"
+	if(small_landing ? !landing.slot_index : !landing.is_whole_level())
+		return "Unexpected landing berth allocation for [full.type]"
 	busy_mark("launch_request")
 	COOLDOWN_RESET(phalanx, undock_cooldown)
 	var/refusal = phalanx.undock()
@@ -212,6 +219,7 @@
 	SSrustdream_bench.load_actions[action]++
 
 /datum/controller/subsystem/rustdream_bench
+	var/load_planet = "ice_deep_full"
 	var/load_players = 0
 	var/load_seconds = 180
 	var/load_join_timeout = 180
@@ -223,6 +231,23 @@
 	var/list/load_tick_wall
 	var/list/load_camps
 	var/load_air_pulses = 0
+	var/load_ice_repairs = 0
+	var/load_ice_last_repair_flight = 0
+
+// Native terrain installation can revisit an ice coordinate whose prior turf
+// was released while this shared element still had its old signal entry.
+/datum/element/contextual_screentip_tools/Attach(datum/target, tool_behaviors)
+	if(SSrustdream_bench?.connected_active && GLOB.rd_installing_mineral == target && istype(target, /turf/open/misc/ice) && _signal_procs?[target]?[COMSIG_ATOM_REQUESTING_CONTEXT_FROM_ITEM] == PROC_REF(on_requesting_context_from_item))
+		var/turf/tile = target
+		var/flight = SSrustdream_bench.load_cycles + 1
+		if(SSrustdream_bench.load_ice_last_repair_flight != flight)
+			var/listeners = target._listen_lookup?[COMSIG_ATOM_REQUESTING_CONTEXT_FROM_ITEM]
+			SSrustdream_bench.busy_mark("ice_screentip_reattach", list("flight" = flight, "x" = tile.x, "y" = tile.y, "z" = tile.z,
+				"target_lists_element" = listeners == src || (islist(listeners) && (src in listeners))))
+			SSrustdream_bench.load_ice_last_repair_flight = flight
+		SSrustdream_bench.load_ice_repairs++
+		Detach(target)
+	return ..()
 
 /datum/controller/subsystem/rustdream_bench/proc/connected_moved(mob/living/carbon/human/source)
 	SIGNAL_HANDLER
@@ -308,6 +333,7 @@
 	row["actions"] = load_actions
 	row["players_moved"] = length(load_movers)
 	row["cycles"] = load_cycles
+	row["ice_screentip_reattachments"] = load_ice_repairs
 	row["air_pulses"] = load_air_pulses
 	var/attacks = 0
 	for(var/obj/effect/abstract/rd_loaded_site/camp as anything in load_camps)
@@ -328,6 +354,9 @@
 
 /datum/controller/subsystem/rustdream_bench/proc/connected_course(list/report, obj/structure/overmap/ship/phalanx, obj/structure/overmap/ship/other, list/residents)
 	report["complete"] = FALSE
+	report["load_planet"] = load_planet
+	if(!(load_planet in list("ice_deep_full", "ice")))
+		throw EXCEPTION("Unsupported connected-round landing planet [load_planet]")
 	report["expected_players"] = load_players
 	report["requested_seconds"] = load_seconds
 	load_actions = list()
