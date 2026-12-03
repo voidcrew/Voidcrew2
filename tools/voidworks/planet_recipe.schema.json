@@ -1,0 +1,1348 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Voidcrew planet recipe, version 1",
+  "type": "object",
+  "properties": {
+    "recipe": {"const": 1},
+    "name": {"type": "string", "minLength": 1},
+    "sizes": {
+      "type": "object",
+      "properties": {
+        "min": {"type": "integer", "minimum": 1},
+        "max": {"type": "integer", "minimum": 1},
+        "note": {"type": "string"}
+      },
+      "required": ["min", "max"],
+      "additionalProperties": false
+    },
+    "levels": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1, "uniqueItems": true},
+    "params": {
+      "type": "object",
+      "properties": {"note": {"type": "string"}},
+      "patternProperties": {
+        "^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {"oneOf": [{"type": "number"}, {"$ref": "#/$defs/zoneValues"}]}
+      },
+      "additionalProperties": false
+    },
+    "kinds": {
+      "type": "object",
+      "properties": {"note": {"type": "string"}},
+      "patternProperties": {
+        "^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {
+          "oneOf": [
+            {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1, "uniqueItems": true},
+            {"const": "turfs"}
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "sets": {
+      "type": "object",
+      "properties": {"note": {"type": "string"}},
+      "patternProperties": {
+        "^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$"}
+        }
+      },
+      "additionalProperties": false
+    },
+    "layers": {"$ref": "#/$defs/layers"},
+    "areas": {
+      "type": "object",
+      "properties": {"note": {"type": "string"}},
+      "patternProperties": {"^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {"$ref": "#/$defs/classicType"}},
+      "additionalProperties": false
+    },
+    "biomes": {
+      "type": "object",
+      "properties": {"note": {"type": "string"}},
+      "patternProperties": {"^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {"$ref": "#/$defs/biome"}},
+      "additionalProperties": false
+    },
+    "connectors": {
+      "type": "object",
+      "properties": {"note": {"type": "string"}},
+      "patternProperties": {"^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {"$ref": "#/$defs/connector"}},
+      "additionalProperties": false
+    },
+    "stages": {"type": "array", "items": {"$ref": "#/$defs/stage"}},
+    "palette": {
+      "type": "object",
+      "properties": {"note": {"type": "string"}},
+      "patternProperties": {
+        "^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {
+          "type": "object",
+          "properties": {"note": {"type": "string"}},
+          "patternProperties": {"^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {"$ref": "#/$defs/paletteRow"}},
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "checks": {
+      "type": "object",
+      "properties": {
+        "retries": {"type": "integer", "minimum": 0},
+        "list": {"type": "array", "items": {"$ref": "#/$defs/check"}},
+        "note": {"type": "string"}
+      },
+      "required": ["retries", "list"],
+      "additionalProperties": false
+    },
+    "note": {"type": "string"}
+  },
+  "required": ["recipe", "name", "levels", "kinds", "stages"],
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "kinds": {
+        "type": "object",
+        "properties": {"note": {"type": "string"}},
+        "patternProperties": {"^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {"const": "turfs"}},
+        "additionalProperties": false
+      }
+    }
+  },
+  "then": {"required": ["biomes"]},
+  "else": {
+    "required": ["palette"],
+    "properties": {
+      "areas": {
+        "type": "object",
+        "properties": {"note": {"type": "string"}},
+        "patternProperties": {"^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {"$ref": "#/$defs/id"}},
+        "additionalProperties": false
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+    "classicType": {
+      "type": "string",
+      "pattern": "^(?!note$)(?:[A-Za-z_][A-Za-z0-9_]*|(?:/[A-Za-z_][A-Za-z0-9_]*)+)$",
+      "description": "Classic adapter tables may use DM type paths directly."
+    },
+    "expression": {
+      "type": ["number", "string"],
+      "minLength": 1,
+      "description": "Numeric literal or a recipe expression (Appendix B)."
+    },
+    "names": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+    "bounds": {
+      "type": "array",
+      "prefixItems": [{"$ref": "#/$defs/expression"}, {"$ref": "#/$defs/expression"}],
+      "items": false,
+      "minItems": 2
+    },
+    "zoneValues": {
+      "type": "array",
+      "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}],
+      "items": false,
+      "minItems": 3
+    },
+    "assignments": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/expression"}],
+        "items": false,
+        "minItems": 2
+      }
+    },
+    "stepSize": {
+      "type": "array",
+      "prefixItems": [{"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}],
+      "items": false,
+      "minItems": 2
+    },
+    "box": {
+      "type": "array",
+      "prefixItems": [
+        {"$ref": "#/$defs/expression"},
+        {"$ref": "#/$defs/expression"},
+        {"$ref": "#/$defs/expression"},
+        {"$ref": "#/$defs/expression"}
+      ],
+      "items": false,
+      "minItems": 4
+    },
+    "weightedTurfs": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [{"$ref": "#/$defs/id"}, {"type": "number", "exclusiveMinimum": 0}],
+        "items": false,
+        "minItems": 2
+      },
+      "minItems": 1
+    },
+    "weightedTypes": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [{"$ref": "#/$defs/classicType"}, {"type": "number", "minimum": 0}],
+        "items": false,
+        "minItems": 2
+      }
+    },
+    "paletteRow": {
+      "type": "object",
+      "properties": {
+        "turf": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/weightedTurfs"}]},
+        "area": {"$ref": "#/$defs/id"},
+        "vertical": {"enum": ["solid", "open", "window"]},
+        "note": {"type": "string"}
+      },
+      "required": ["turf"],
+      "additionalProperties": false
+    },
+    "localLayer": {
+      "oneOf": [
+        {"$ref": "#/$defs/id"},
+        {
+          "type": "object",
+          "properties": {
+            "name": {"$ref": "#/$defs/id"},
+            "level": {"$ref": "#/$defs/id"},
+            "note": {"type": "string"}
+          },
+          "required": ["name", "level"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "layers": {
+      "type": "object",
+      "properties": {
+        "fields": {"type": "array", "items": {"$ref": "#/$defs/localLayer"}},
+        "masks": {"type": "array", "items": {"$ref": "#/$defs/localLayer"}},
+        "tags": {
+          "type": "object",
+          "properties": {"note": {"type": "string"}},
+          "patternProperties": {
+            "^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {
+              "type": "object",
+              "properties": {
+                "levels": {"$ref": "#/$defs/names"},
+                "values": {"oneOf": [{"$ref": "#/$defs/names"}, {"const": "biomes"}]},
+                "note": {"type": "string"}
+              },
+              "required": ["levels", "values"],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "sites": {"$ref": "#/$defs/names"},
+        "note": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "population": {
+      "type": "object",
+      "properties": {
+        "chance": {"type": "number"},
+        "list": {"$ref": "#/$defs/weightedTypes"},
+        "note": {"type": "string"}
+      },
+      "required": ["chance", "list"],
+      "additionalProperties": false
+    },
+    "biome": {
+      "type": "object",
+      "properties": {
+        "key": {"$ref": "#/$defs/classicType"},
+        "inherit": {"$ref": "#/$defs/id"},
+        "open": {"$ref": "#/$defs/weightedTypes"},
+        "closed": {"$ref": "#/$defs/weightedTypes"},
+        "flora": {"$ref": "#/$defs/population"},
+        "features": {"$ref": "#/$defs/population"},
+        "mobs": {"$ref": "#/$defs/population"},
+        "dangerous": {"$ref": "#/$defs/weightedTypes"},
+        "megafauna": {"$ref": "#/$defs/weightedTypes"},
+        "note": {"type": "string"}
+      },
+      "required": ["key", "open"],
+      "additionalProperties": false
+    },
+    "region": {
+      "type": "object",
+      "properties": {
+        "x": {"$ref": "#/$defs/bounds"},
+        "y": {"$ref": "#/$defs/bounds"},
+        "step": {"$ref": "#/$defs/stepSize"},
+        "note": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "connector": {
+      "type": "object",
+      "properties": {
+        "object": {"$ref": "#/$defs/id"},
+        "on": {"enum": ["upper", "lower"]},
+        "dir": {"enum": ["north", "east", "south", "west"]},
+        "moves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "array",
+                "prefixItems": [{"type": "integer"}, {"type": "integer"}, {"enum": ["upper", "lower"]}],
+                "items": false,
+                "minItems": 3
+              },
+              "to": {
+                "oneOf": [
+                  {
+                    "type": "array",
+                    "prefixItems": [{"type": "integer"}, {"type": "integer"}, {"enum": ["upper", "lower"]}],
+                    "items": false,
+                    "minItems": 3
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [{"const": "adjacent"}, {"enum": ["upper", "lower"]}],
+                    "items": false,
+                    "minItems": 2
+                  }
+                ]
+              },
+              "both": {"type": "boolean"},
+              "note": {"type": "string"}
+            },
+            "required": ["from", "to"],
+            "additionalProperties": false
+          }
+        },
+        "catches_fall": {"type": "boolean"},
+        "note": {"type": "string"}
+      },
+      "required": ["object", "on", "moves"],
+      "additionalProperties": false
+    },
+    "paintRules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "when": {"$ref": "#/$defs/expression"},
+          "set": {"$ref": "#/$defs/id"},
+          "note": {"type": "string"}
+        },
+        "required": ["set"],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
+    "featureStep": {
+      "type": "object",
+      "properties": {
+        "paint": {
+          "type": "object",
+          "properties": {
+            "level": {"$ref": "#/$defs/id"},
+            "box": {"$ref": "#/$defs/box"},
+            "margin": {"type": "integer", "minimum": 0},
+            "clamp": {
+              "type": "object",
+              "properties": {
+                "x": {"$ref": "#/$defs/bounds"},
+                "y": {"$ref": "#/$defs/bounds"},
+                "note": {"type": "string"}
+              },
+              "required": ["x", "y"],
+              "additionalProperties": false
+            },
+            "with": {"$ref": "#/$defs/assignments"},
+            "when": {"$ref": "#/$defs/expression"},
+            "set": {"$ref": "#/$defs/id"},
+            "rules": {"$ref": "#/$defs/paintRules"},
+            "note": {"type": "string"}
+          },
+          "required": ["level", "box"],
+          "additionalProperties": false,
+          "oneOf": [{"required": ["set"]}, {"required": ["rules"]}],
+          "not": {"required": ["clamp", "margin"]}
+        },
+        "tag": {
+          "type": "object",
+          "properties": {
+            "level": {"$ref": "#/$defs/id"},
+            "box": {"$ref": "#/$defs/box"},
+            "when": {"$ref": "#/$defs/expression"},
+            "set": {
+              "type": "object",
+              "properties": {"note": {"type": "string"}},
+              "patternProperties": {"^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {"$ref": "#/$defs/expression"}},
+              "additionalProperties": false
+            },
+            "note": {"type": "string"}
+          },
+          "required": ["level", "box", "set"],
+          "additionalProperties": false
+        },
+        "mask": {
+          "type": "object",
+          "properties": {
+            "mask": {"$ref": "#/$defs/id"},
+            "level": {"$ref": "#/$defs/id"},
+            "box": {"$ref": "#/$defs/box"},
+            "margin": {"type": "integer", "minimum": 0},
+            "when": {"$ref": "#/$defs/expression"},
+            "set": {"$ref": "#/$defs/expression"},
+            "note": {"type": "string"}
+          },
+          "required": ["mask", "box", "set"],
+          "additionalProperties": false
+        },
+        "site": {
+          "type": "object",
+          "properties": {
+            "list": {"$ref": "#/$defs/id"},
+            "level": {"$ref": "#/$defs/id"},
+            "at": {"$ref": "#/$defs/bounds"},
+            "when": {"$ref": "#/$defs/expression"},
+            "note": {"type": "string"}
+          },
+          "required": ["list", "level", "at"],
+          "additionalProperties": false
+        },
+        "count": {"$ref": "#/$defs/id"},
+        "group": {
+          "type": "object",
+          "properties": {
+            "when": {"$ref": "#/$defs/expression"},
+            "steps": {"type": "array", "items": {"$ref": "#/$defs/featureStep"}, "minItems": 1},
+            "note": {"type": "string"}
+          },
+          "required": ["when", "steps"],
+          "additionalProperties": false
+        },
+        "note": {"type": "string"}
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {"required": ["paint"]},
+        {"required": ["tag"]},
+        {"required": ["mask"]},
+        {"required": ["site"]},
+        {"required": ["count"]},
+        {"required": ["group"]}
+      ]
+    },
+    "check": {
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "#/$defs/id"},
+        "count": {"$ref": "#/$defs/id"},
+        "reached": {"$ref": "#/$defs/id"},
+        "level": {"$ref": "#/$defs/id"},
+        "none": {"$ref": "#/$defs/expression"},
+        "some": {"$ref": "#/$defs/expression"},
+        "min": {"type": "number"},
+        "max": {"type": "number"},
+        "on_fail": {"enum": ["retry", "fail"]},
+        "note": {"type": "string"}
+      },
+      "required": ["name"],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": ["count"],
+          "not": {
+            "anyOf": [
+              {"required": ["level"]},
+              {"required": ["none"]},
+              {"required": ["some"]},
+              {"required": ["reached"]}
+            ]
+          }
+        },
+        {
+          "required": ["reached", "on_fail"],
+          "not": {
+            "anyOf": [
+              {"required": ["level"]},
+              {"required": ["count"]},
+              {"required": ["none"]},
+              {"required": ["some"]},
+              {"required": ["min"]},
+              {"required": ["max"]}
+            ]
+          }
+        },
+        {
+          "required": ["level"],
+          "oneOf": [{"required": ["none"]}, {"required": ["some"]}],
+          "not": {"anyOf": [{"required": ["count"]}, {"required": ["reached"]}, {"required": ["max"]}]}
+        }
+      ]
+    },
+    "checkStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "check"},
+        "name": {"$ref": "#/$defs/id"},
+        "count": {"$ref": "#/$defs/id"},
+        "reached": {"$ref": "#/$defs/id"},
+        "level": {"$ref": "#/$defs/id"},
+        "none": {"$ref": "#/$defs/expression"},
+        "some": {"$ref": "#/$defs/expression"},
+        "min": {"type": "number"},
+        "max": {"type": "number"},
+        "on_fail": {"enum": ["retry", "fail"]},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "name"],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": ["count"],
+          "not": {
+            "anyOf": [
+              {"required": ["level"]},
+              {"required": ["none"]},
+              {"required": ["some"]},
+              {"required": ["reached"]}
+            ]
+          }
+        },
+        {
+          "required": ["reached", "on_fail"],
+          "not": {
+            "anyOf": [
+              {"required": ["level"]},
+              {"required": ["count"]},
+              {"required": ["none"]},
+              {"required": ["some"]},
+              {"required": ["min"]},
+              {"required": ["max"]}
+            ]
+          }
+        },
+        {
+          "required": ["level"],
+          "oneOf": [{"required": ["none"]}, {"required": ["some"]}],
+          "not": {"anyOf": [{"required": ["count"]}, {"required": ["reached"]}, {"required": ["max"]}]}
+        }
+      ]
+    },
+    "noiseStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "noise"},
+        "out": {"$ref": "#/$defs/id"},
+        "type": {"enum": ["value", "gradient"]},
+        "stream": {"type": "integer"},
+        "octaves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "period": {"type": "number", "exclusiveMinimum": 0},
+              "weight": {"type": "number"},
+              "note": {"type": "string"}
+            },
+            "required": ["period", "weight"],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "warp": {
+          "type": "object",
+          "properties": {"period": {"type": "number"}, "amp": {"type": "number"}, "note": {"type": "string"}},
+          "required": ["period", "amp"],
+          "additionalProperties": false
+        },
+        "level": {"$ref": "#/$defs/id"},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "out", "type", "stream", "octaves"],
+      "additionalProperties": false
+    },
+    "classic_climateStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "classic_climate"},
+        "zoom": {"type": "number"},
+        "out": {
+          "type": "object",
+          "properties": {
+            "heat": {"$ref": "#/$defs/id"},
+            "humidity": {"$ref": "#/$defs/id"},
+            "height": {"$ref": "#/$defs/id"},
+            "note": {"type": "string"}
+          },
+          "required": ["heat", "humidity", "height"],
+          "additionalProperties": false
+        },
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "zoom", "out"],
+      "additionalProperties": false
+    },
+    "automatonStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "automaton"},
+        "out": {"$ref": "#/$defs/id"},
+        "fill": {"type": "number"},
+        "iterations": {"type": "integer", "minimum": 0},
+        "birth": {"type": "integer", "minimum": 0},
+        "death": {"type": "integer", "minimum": 0},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "out", "fill", "iterations", "birth", "death"],
+      "additionalProperties": false
+    },
+    "fieldsStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "fields"},
+        "set": {"$ref": "#/$defs/assignments"},
+        "level": {"$ref": "#/$defs/id"},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "set"],
+      "additionalProperties": false
+    },
+    "smoothStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "smooth"},
+        "masks": {"$ref": "#/$defs/names"},
+        "passes": {"type": "integer", "minimum": 1},
+        "on": {"type": "integer", "minimum": 0},
+        "off": {"type": "integer", "minimum": 0},
+        "grow": {"type": "integer", "minimum": 0},
+        "shrink": {"type": "integer", "minimum": 0},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "masks"],
+      "additionalProperties": false,
+      "oneOf": [{"required": ["on", "off", "passes"]}, {"required": ["grow"]}, {"required": ["shrink"]}],
+      "dependentRequired": {"on": ["off", "passes"], "off": ["on", "passes"]}
+    },
+    "bandsStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "bands"},
+        "out": {"$ref": "#/$defs/id"},
+        "field": {"$ref": "#/$defs/id"},
+        "shares": {"type": "array", "items": {"type": "number"}},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "out", "field", "shares"],
+      "additionalProperties": false
+    },
+    "biomeStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "biome"},
+        "out": {"$ref": "#/$defs/id"},
+        "level": {"$ref": "#/$defs/id"},
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "when": {"$ref": "#/$defs/expression"},
+              "rows": {"$ref": "#/$defs/id"},
+              "cols": {"$ref": "#/$defs/id"},
+              "table": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/id"}}},
+              "note": {"type": "string"}
+            },
+            "required": ["rows", "cols", "table"],
+            "additionalProperties": false
+          }
+        },
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "out", "level", "rules"],
+      "additionalProperties": false
+    },
+    "paintStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "paint"},
+        "level": {"$ref": "#/$defs/id"},
+        "rules": {"$ref": "#/$defs/paintRules"},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "level", "rules"],
+      "additionalProperties": false
+    },
+    "terrainStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "terrain"},
+        "level": {"$ref": "#/$defs/id"},
+        "biome": {"$ref": "#/$defs/id"},
+        "closed": {"$ref": "#/$defs/id"},
+        "cave": {"$ref": "#/$defs/id"},
+        "areas": {
+          "type": "object",
+          "properties": {
+            "surface": {"$ref": "#/$defs/id"},
+            "cave": {"$ref": "#/$defs/id"},
+            "note": {"type": "string"}
+          },
+          "required": ["surface", "cave"],
+          "additionalProperties": false
+        },
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "level", "biome", "closed", "cave", "areas"],
+      "additionalProperties": false
+    },
+    "pointStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "point"},
+        "out": {"$ref": "#/$defs/id"},
+        "level": {"$ref": "#/$defs/id"},
+        "count": {"$ref": "#/$defs/expression"},
+        "x": {"$ref": "#/$defs/bounds"},
+        "y": {"$ref": "#/$defs/bounds"},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "out", "level", "count", "x", "y"],
+      "additionalProperties": false
+    },
+    "sitesStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "sites"},
+        "out": {"$ref": "#/$defs/id"},
+        "append": {"type": "boolean"},
+        "level": {"$ref": "#/$defs/id"},
+        "region": {"$ref": "#/$defs/region"},
+        "with": {"$ref": "#/$defs/assignments"},
+        "require": {"$ref": "#/$defs/expression"},
+        "score": {"$ref": "#/$defs/expression"},
+        "select": {"enum": ["best", "scan", "shuffled"]},
+        "ties": {"const": "scan"},
+        "tries": {"type": "integer", "minimum": 0},
+        "max": {"$ref": "#/$defs/expression"},
+        "spacing": {
+          "type": "object",
+          "properties": {
+            "self": {
+              "oneOf": [
+                {"type": "number"},
+                {
+                  "type": "array",
+                  "prefixItems": [{"type": "number"}, {"type": "number"}],
+                  "items": false,
+                  "minItems": 2
+                }
+              ]
+            },
+            "lists": {
+              "type": "object",
+              "properties": {"note": {"type": "string"}},
+              "patternProperties": {"^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {"type": "number"}},
+              "additionalProperties": false
+            },
+            "note": {"type": "string"}
+          },
+          "required": ["self"],
+          "additionalProperties": false
+        },
+        "connector": {"$ref": "#/$defs/id"},
+        "attrs": {"$ref": "#/$defs/assignments"},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "out", "level", "region", "require", "select", "max", "spacing"],
+      "additionalProperties": false
+    },
+    "featureStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "feature"},
+        "for": {"$ref": "#/$defs/id"},
+        "let": {"$ref": "#/$defs/assignments"},
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/featureStep"}, "minItems": 1},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "for", "steps"],
+      "additionalProperties": false
+    },
+    "networkStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "network"},
+        "out": {"$ref": "#/$defs/id"},
+        "level": {"$ref": "#/$defs/id"},
+        "nodes": {"$ref": "#/$defs/names"},
+        "order": {"const": "nearest_tree"},
+        "passable": {"$ref": "#/$defs/expression"},
+        "cost": {"$ref": "#/$defs/expression"},
+        "cheap_on_out": {"type": "number"},
+        "no_2x2": {"type": "boolean"},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "out", "level", "nodes", "order", "passable", "cost"],
+      "additionalProperties": false
+    },
+    "riversStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "rivers"},
+        "level": {"$ref": "#/$defs/id"},
+        "turf": {"$ref": "#/$defs/classicType"},
+        "nodes": {"type": "integer", "minimum": 0},
+        "spread": {"type": "number"},
+        "loss": {"type": "number"},
+        "detour": {"type": "number"},
+        "biomes": {"$ref": "#/$defs/names"},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "level", "turf", "nodes", "spread", "loss", "detour"],
+      "additionalProperties": false
+    },
+    "oreStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "ore"},
+        "level": {"$ref": "#/$defs/id"},
+        "chance": {"$ref": "#/$defs/zoneValues"},
+        "profile": {
+          "type": "object",
+          "properties": {"note": {"type": "string"}},
+          "patternProperties": {
+            "^(?!note$)(?:[A-Za-z_][A-Za-z0-9_]*|(?:/[A-Za-z_][A-Za-z0-9_]*)+)$": {"$ref": "#/$defs/zoneValues"}
+          },
+          "additionalProperties": false
+        },
+        "spread": {
+          "type": "object",
+          "properties": {"note": {"type": "string"}},
+          "patternProperties": {"^(?!note$)(?:[A-Za-z_][A-Za-z0-9_]*|(?:/[A-Za-z_][A-Za-z0-9_]*)+)$": {"type": "number"}},
+          "additionalProperties": false
+        },
+        "amount": {
+          "type": "array",
+          "prefixItems": [{"type": "integer"}, {"type": "integer"}],
+          "items": false,
+          "minItems": 2
+        },
+        "walls": {
+          "type": "object",
+          "properties": {"note": {"type": "string"}},
+          "patternProperties": {
+            "^(?!note$)(?:[A-Za-z_][A-Za-z0-9_]*|(?:/[A-Za-z_][A-Za-z0-9_]*)+)$": {
+              "type": "object",
+              "properties": {"specials": {"$ref": "#/$defs/weightedTypes"}, "note": {"type": "string"}},
+              "required": ["specials"],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "level", "chance", "profile", "spread", "amount", "walls"],
+      "additionalProperties": false
+    },
+    "dock_stripStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "dock_strip"},
+        "level": {"$ref": "#/$defs/id"},
+        "rows": {"type": "integer", "minimum": 0},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "level", "rows"],
+      "additionalProperties": false
+    },
+    "ruinsStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "ruins"},
+        "level": {"$ref": "#/$defs/id"},
+        "theme": {"$ref": "#/$defs/id"},
+        "budget": {"$ref": "#/$defs/expression"},
+        "mineral_budget": {"$ref": "#/$defs/expression"},
+        "tries": {"type": "integer", "minimum": 0},
+        "margin": {"type": "integer", "minimum": 0},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "level", "theme", "budget", "mineral_budget", "tries", "margin"],
+      "additionalProperties": false
+    },
+    "reachStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "reach"},
+        "start": {
+          "type": "object",
+          "properties": {
+            "level": {"$ref": "#/$defs/id"},
+            "x": {"$ref": "#/$defs/expression"},
+            "y": {"$ref": "#/$defs/expression"},
+            "note": {"type": "string"}
+          },
+          "required": ["level", "x", "y"],
+          "additionalProperties": false
+        },
+        "walk": {
+          "type": "object",
+          "properties": {"note": {"type": "string"}},
+          "patternProperties": {"^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {"$ref": "#/$defs/id"}},
+          "additionalProperties": false
+        },
+        "connectors": {
+          "type": "object",
+          "properties": {"note": {"type": "string"}},
+          "patternProperties": {"^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {"$ref": "#/$defs/names"}},
+          "additionalProperties": false
+        },
+        "falls": {"enum": ["caught_only", "any", "none"]},
+        "out": {"$ref": "#/$defs/id"},
+        "require": {"$ref": "#/$defs/names"},
+        "repair": {
+          "type": "object",
+          "properties": {
+            "mode": {"enum": ["corridor", "cheapest"]},
+            "level": {"$ref": "#/$defs/id"},
+            "kind": {"$ref": "#/$defs/id"},
+            "width": {"type": "integer", "minimum": 1},
+            "note": {"type": "string"}
+          },
+          "required": ["mode", "level", "kind", "width"],
+          "additionalProperties": false
+        },
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "start", "walk", "connectors", "falls", "out", "require"],
+      "additionalProperties": false
+    },
+    "scatterRow": {
+      "type": "object",
+      "properties": {
+        "below": {"$ref": "#/$defs/expression"},
+        "above": {"$ref": "#/$defs/expression"},
+        "place": {"$ref": "#/$defs/id"},
+        "group": {"$ref": "#/$defs/id"},
+        "spacing": {"type": "number"},
+        "arg": {"$ref": "#/$defs/expression"},
+        "vars": {
+          "type": "object",
+          "properties": {"note": {"type": "string"}},
+          "patternProperties": {"^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {"$ref": "#/$defs/expression"}},
+          "additionalProperties": false
+        },
+        "unless": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["place"],
+      "additionalProperties": false,
+      "oneOf": [{"required": ["below"]}, {"required": ["above"]}]
+    },
+    "scatterTable": {
+      "type": "object",
+      "properties": {
+        "kinds": {"$ref": "#/$defs/names"},
+        "biomes": {"$ref": "#/$defs/names"},
+        "where": {"$ref": "#/$defs/expression"},
+        "rows": {"type": "array", "items": {"$ref": "#/$defs/scatterRow"}},
+        "note": {"type": "string"}
+      },
+      "required": ["rows"],
+      "additionalProperties": false,
+      "oneOf": [{"required": ["kinds"]}, {"required": ["biomes"]}]
+    },
+    "scatterRoll": {
+      "type": "object",
+      "properties": {
+        "chance": {"$ref": "#/$defs/expression"},
+        "pick": {"$ref": "#/$defs/expression"},
+        "as": {"$ref": "#/$defs/id"},
+        "unique_within": {"type": "integer", "minimum": 0},
+        "never": {"type": "array", "items": {"$ref": "#/$defs/classicType"}},
+        "hand_over": {
+          "type": "object",
+          "properties": {
+            "parent": {"$ref": "#/$defs/classicType"},
+            "to": {"$ref": "#/$defs/id"},
+            "note": {"type": "string"}
+          },
+          "required": ["parent", "to"],
+          "additionalProperties": false
+        },
+        "note": {"type": "string"}
+      },
+      "required": ["chance", "pick", "as"],
+      "additionalProperties": false
+    },
+    "scatterStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "scatter"},
+        "level": {"$ref": "#/$defs/id"},
+        "where": {"$ref": "#/$defs/expression"},
+        "order": {"enum": ["hashed", "scan"]},
+        "groups": {
+          "type": "object",
+          "properties": {"note": {"type": "string"}},
+          "patternProperties": {
+            "^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {
+              "type": "object",
+              "properties": {
+                "cap": {"type": "integer", "minimum": 0},
+                "spacing": {"type": "number"},
+                "note": {"type": "string"}
+              },
+              "required": ["cap"],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "tables": {"type": "array", "items": {"$ref": "#/$defs/scatterTable"}},
+        "rolls": {"type": "array", "items": {"$ref": "#/$defs/scatterRoll"}},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "level", "where", "order"],
+      "additionalProperties": false,
+      "oneOf": [{"required": ["tables"]}, {"required": ["rolls"]}]
+    },
+    "faunaTable": {
+      "type": "object",
+      "properties": {
+        "kinds": {"$ref": "#/$defs/names"},
+        "biomes": {"$ref": "#/$defs/names"},
+        "default": {"$ref": "#/$defs/id"},
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "below": {"$ref": "#/$defs/expression"},
+              "mob": {"$ref": "#/$defs/id"},
+              "note": {"type": "string"}
+            },
+            "required": ["below", "mob"],
+            "additionalProperties": false
+          }
+        },
+        "note": {"type": "string"}
+      },
+      "required": ["default", "rows"],
+      "additionalProperties": false,
+      "oneOf": [{"required": ["kinds"]}, {"required": ["biomes"]}]
+    },
+    "faunaStage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "stage": {"const": "fauna"},
+            "level": {"$ref": "#/$defs/id"},
+            "where": {"$ref": "#/$defs/expression"},
+            "when": {"$ref": "#/$defs/expression"},
+            "mode": {"const": "classic"},
+            "chance": {"$ref": "#/$defs/expression"},
+            "pick": {"$ref": "#/$defs/expression"},
+            "upgrade": {
+              "type": "object",
+              "properties": {
+                "chance": {"$ref": "#/$defs/expression"},
+                "pick": {"$ref": "#/$defs/expression"},
+                "note": {"type": "string"}
+              },
+              "required": ["chance", "pick"],
+              "additionalProperties": false
+            },
+            "megafauna": {
+              "type": "object",
+              "properties": {
+                "marker": {"$ref": "#/$defs/id"},
+                "bands": {"type": "array", "items": {"enum": [0, 1, 2]}},
+                "rerolls": {"type": "integer", "minimum": 0},
+                "pick": {"$ref": "#/$defs/expression"},
+                "max": {"type": "integer", "minimum": 0},
+                "note": {"type": "string"}
+              },
+              "required": ["marker", "bands", "rerolls", "pick", "max"],
+              "additionalProperties": false
+            },
+            "spawners": {
+              "type": "object",
+              "properties": {
+                "parent": {"$ref": "#/$defs/classicType"},
+                "budget": {"$ref": "#/$defs/zoneValues"},
+                "spacing": {"type": "number"},
+                "note": {"type": "string"}
+              },
+              "required": ["parent", "budget", "spacing"],
+              "additionalProperties": false
+            },
+            "anomalies": {
+              "type": "object",
+              "properties": {
+                "budget": {"$ref": "#/$defs/zoneValues"},
+                "spacing": {"type": "number"},
+                "tries": {"type": "integer", "minimum": 0},
+                "list": {"$ref": "#/$defs/weightedTypes"},
+                "note": {"type": "string"}
+              },
+              "required": ["budget", "spacing", "tries", "list"],
+              "additionalProperties": false
+            },
+            "avoid": {"$ref": "#/$defs/expression"},
+            "note": {"type": "string"}
+          },
+          "required": [
+            "stage",
+            "level",
+            "where",
+            "mode",
+            "chance",
+            "pick",
+            "upgrade",
+            "megafauna",
+            "spawners",
+            "anomalies",
+            "avoid"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "stage": {"const": "fauna"},
+            "level": {"$ref": "#/$defs/id"},
+            "where": {"$ref": "#/$defs/expression"},
+            "when": {"$ref": "#/$defs/expression"},
+            "step": {"$ref": "#/$defs/stepSize"},
+            "chance": {"$ref": "#/$defs/expression"},
+            "cap": {"type": "integer", "minimum": 0},
+            "tables": {"type": "array", "items": {"$ref": "#/$defs/faunaTable"}},
+            "note": {"type": "string"}
+          },
+          "required": ["stage", "level", "where", "step", "chance", "cap", "tables"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "landmarksStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "landmarks"},
+        "pads": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {"$ref": "#/$defs/id"},
+              "level": {"$ref": "#/$defs/id"},
+              "region": {"$ref": "#/$defs/region"},
+              "require": {"$ref": "#/$defs/expression"},
+              "at": {"$ref": "#/$defs/id"},
+              "spacing": {"type": "number"},
+              "reserve": {"$ref": "#/$defs/stepSize"},
+              "prefab": {"$ref": "#/$defs/id"},
+              "note": {"type": "string"}
+            },
+            "required": ["name", "level", "reserve", "prefab"],
+            "additionalProperties": false
+          }
+        },
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "pads"],
+      "additionalProperties": false
+    },
+    "decorateStage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "stage": {"const": "decorate"},
+            "level": {"$ref": "#/$defs/id"},
+            "kind": {"const": "junction"},
+            "when": {"$ref": "#/$defs/expression"},
+            "from": {"$ref": "#/$defs/id"},
+            "object": {"$ref": "#/$defs/id"},
+            "state": {"type": "string"},
+            "light": {
+              "type": "object",
+              "properties": {
+                "when": {"$ref": "#/$defs/expression"},
+                "range": {"type": "number"},
+                "power": {"type": "number"},
+                "color": {"type": "string"},
+                "note": {"type": "string"}
+              },
+              "required": ["when", "range", "power", "color"],
+              "additionalProperties": false
+            },
+            "note": {"type": "string"}
+          },
+          "required": ["stage", "level", "kind", "from", "state", "object"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "stage": {"const": "decorate"},
+            "level": {"$ref": "#/$defs/id"},
+            "kind": {"const": "edge"},
+            "when": {"$ref": "#/$defs/expression"},
+            "from": {"$ref": "#/$defs/names"},
+            "against": {"$ref": "#/$defs/id"},
+            "sides": {"type": "array", "items": {"enum": ["n", "e", "s", "w"]}},
+            "object": {"$ref": "#/$defs/id"},
+            "state": {"type": "string"},
+            "light": {
+              "type": "object",
+              "properties": {
+                "when": {"$ref": "#/$defs/expression"},
+                "range": {"type": "number"},
+                "power": {"type": "number"},
+                "color": {"type": "string"},
+                "note": {"type": "string"}
+              },
+              "required": ["when", "range", "power", "color"],
+              "additionalProperties": false
+            },
+            "note": {"type": "string"}
+          },
+          "required": ["stage", "level", "kind", "from", "state", "against", "sides", "object"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "stage": {"const": "decorate"},
+            "level": {"$ref": "#/$defs/id"},
+            "kind": {"const": "tag"},
+            "when": {"$ref": "#/$defs/expression"},
+            "from": {"$ref": "#/$defs/id"},
+            "objects": {
+              "type": "object",
+              "properties": {"note": {"type": "string"}},
+              "patternProperties": {"^(?!note$)[A-Za-z_][A-Za-z0-9_]*$": {"$ref": "#/$defs/id"}},
+              "additionalProperties": false
+            },
+            "state": {"type": "string"},
+            "light": {
+              "type": "object",
+              "properties": {
+                "when": {"$ref": "#/$defs/expression"},
+                "range": {"type": "number"},
+                "power": {"type": "number"},
+                "color": {"type": "string"},
+                "note": {"type": "string"}
+              },
+              "required": ["when", "range", "power", "color"],
+              "additionalProperties": false
+            },
+            "note": {"type": "string"}
+          },
+          "required": ["stage", "level", "kind", "from", "state", "objects"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "placeStage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "stage": {"const": "place"},
+            "when": {"$ref": "#/$defs/expression"},
+            "at": {"$ref": "#/$defs/id"},
+            "connector": {"$ref": "#/$defs/id"},
+            "note": {"type": "string"}
+          },
+          "required": ["stage", "at", "connector"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "stage": {"const": "place"},
+            "when": {"$ref": "#/$defs/expression"},
+            "at": {"$ref": "#/$defs/id"},
+            "object": {"$ref": "#/$defs/id"},
+            "level": {"$ref": "#/$defs/id"},
+            "offsets": {"type": "array", "items": {"$ref": "#/$defs/bounds"}},
+            "note": {"type": "string"}
+          },
+          "required": ["stage", "at", "object", "level"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "scriptStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "script"},
+        "proc": {"$ref": "#/$defs/id"},
+        "reads": {"$ref": "#/$defs/names"},
+        "writes": {"$ref": "#/$defs/names"},
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "proc", "reads", "writes"],
+      "additionalProperties": false,
+      "description": "Reserved stage."
+    },
+    "stage": {
+      "oneOf": [
+        {"$ref": "#/$defs/automatonStage"},
+        {"$ref": "#/$defs/bandsStage"},
+        {"$ref": "#/$defs/biomeStage"},
+        {"$ref": "#/$defs/checkStage"},
+        {"$ref": "#/$defs/classic_climateStage"},
+        {"$ref": "#/$defs/decorateStage"},
+        {"$ref": "#/$defs/dock_stripStage"},
+        {"$ref": "#/$defs/faunaStage"},
+        {"$ref": "#/$defs/featureStage"},
+        {"$ref": "#/$defs/fieldsStage"},
+        {"$ref": "#/$defs/landmarksStage"},
+        {"$ref": "#/$defs/networkStage"},
+        {"$ref": "#/$defs/noiseStage"},
+        {"$ref": "#/$defs/oreStage"},
+        {"$ref": "#/$defs/paintStage"},
+        {"$ref": "#/$defs/placeStage"},
+        {"$ref": "#/$defs/pointStage"},
+        {"$ref": "#/$defs/reachStage"},
+        {"$ref": "#/$defs/riversStage"},
+        {"$ref": "#/$defs/ruinsStage"},
+        {"$ref": "#/$defs/scatterStage"},
+        {"$ref": "#/$defs/scriptStage"},
+        {"$ref": "#/$defs/sitesStage"},
+        {"$ref": "#/$defs/smoothStage"},
+        {"$ref": "#/$defs/terrainStage"}
+      ]
+    }
+  }
+}

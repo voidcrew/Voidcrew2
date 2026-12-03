@@ -6,6 +6,7 @@ tools/voidworks/compatibility.json needs a bump (see tools/voidworks/README.md).
 """
 
 import argparse
+from fnmatch import fnmatchcase
 import sys
 
 
@@ -22,6 +23,9 @@ WATCHED = {
     "voidcrew/edits/jobs.dm": "ship crew roles",
     "voidcrew/datums/mapgen/planets/_planet.dm": "planet definitions",
     "voidcrew/datums/mapgen/planet_settings.dm": "planet environment and ruin settings",
+    "_maps/voidcrew/planets/recipes/*": "planet recipe documents",
+    "voidcrew/datums/mapgen/planet_recipe.dm": "planet recipe definitions and palette bindings",
+    "tools/voidworks/planet_recipe.schema.json": "the planet recipe schema",
     "voidcrew/datums/mapgen/planet_rivers.dm": "planet rivers",
     "voidcrew/datums/mapgen/PlanetGenerator.dm": "the planet generator",
     "voidcrew/datums/mapgen/biomes/_biome.dm": "planet biomes",
@@ -35,7 +39,8 @@ def reminders(changed):
     changed = {name.strip().replace("\\", "/") for name in changed if name.strip()}
     if DECLARATION in changed:
         return []
-    return [(name, WATCHED[name]) for name in sorted(changed) if name in WATCHED]
+    return [(name, description) for name in sorted(changed)
+            for pattern, description in WATCHED.items() if fnmatchcase(name, pattern)]
 
 
 def main(argv=None, stdin=None):
