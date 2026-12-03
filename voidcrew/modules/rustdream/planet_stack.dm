@@ -181,6 +181,8 @@
 		"levels" = stack_levels,
 		"surface_z" = site.z_value,
 		"gen_ms" = info["gen_ms"],
+		"worker_attempts" = worker_attempts,
+		"worker_wait_ms" = worker_wait_ms,
 		"commit_ms" = stack_commit_ms,
 		"convert_ms" = stack_convert_ms,
 		"eager_counts" = stack_eager_counts,
@@ -193,7 +195,7 @@
 /// must fit together, since a new arrival can invalidate admission across any sleep.
 /datum/rd_planet_plan/proc/claim_stack_commit_tick(reserve_ms)
 	check_budget(reserve_ms)
-	while(Master.rd_stack_commit_tick == world.time)
+	while(Master.rd_stack_commit_tick == world.time || Master.rd_band_handle)
 		yield_budget(reserve_ms, next_tick = TRUE)
 	Master.rd_stack_commit_tick = world.time
 
@@ -228,18 +230,19 @@
 		for(var/depth in 1 to stack_levels)
 			var/datum/map_footprint/layer = layers[depth]
 			if(!prepare_dense_substrate(layer))
-				layer.zone.rd_foreign_substrate = TRUE
+				site.rd_failed_at = refused_at
 				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
-			var/reserve_ms = layer.is_whole_level() && !rd_has("level_commit_bands") ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS
+			var/reserve_ms = layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS
 			claim_stack_commit_tick(reserve_ms)
 			if(!can_replace_stack_layer(layer))
-				layer.zone.rd_foreign_substrate = TRUE
+				site.rd_failed_at = refused_at
 				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
 			var/list/receipt = commit_terrain_level(depth, layer, areas_by_depth[depth])
 			if(!islist(receipt))
 				throw EXCEPTION("Missing terrain receipt for depth [depth]")
 			receipts += list(receipt)
-			uninstalled_stack_layers -= layer
+			if(!receipt["preserved_partial"])
+				uninstalled_stack_layers -= layer
 			Master.rd_stack_commit_tick = world.time
 			committed_areas = receipts[1]["area_tiles"]
 			// Enable the wash before publishing membership so it stays on the area.
@@ -248,6 +251,8 @@
 			if(istype(deep) && receipt["area_tiles"][deep])
 				deep.set_base_lighting(new_alpha = initial(deep.base_lighting_alpha))
 			publish_committed_areas(receipt, layer.z_value)
+			if(receipt["preserved_partial"])
+				throw EXCEPTION("Occupied partial terrain on z[layer.z_value] retained for recovery")
 	catch(var/exception/error)
 		// load_level rolls back committed depths. It must never clear the substrate
 		// on a later depth where admission detected someone else's live state.

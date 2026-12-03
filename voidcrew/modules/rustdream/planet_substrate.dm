@@ -16,7 +16,29 @@
 		tile.adopt_lighting_from_raw_swap(state[1], state[2], state[3], state[4], state[5])
 		tile.lighting_corners_initialised = state[6]
 
+/// Keep only a refused slot out of the pool. Its presence also stops the last
+/// healthy sibling's teardown from treating these foreign turfs as its own.
+/datum/map_footprint/var/turf/rd_failed_at
+/datum/rd_planet_plan/var/turf/refused_at
+
+/datum/map_footprint/proc/can_retry_stack_claim()
+	if(!rd_failed_at || owner || length(rd_failed_at.contents))
+		return FALSE
+	var/turf/open/space/space = rd_failed_at
+	if(!istype(space) || (space.type != /turf/open/space/basic && space.type != /turf/open/space))
+		return FALSE
+	if(space.loc != GLOB.areas_by_type[world.area] || (space.turf_flags & (NO_RUINS | RESERVATION_TURF | UNUSED_RESERVATION_TURF)))
+		return FALSE
+	var/datum/map_footprint/layer = footprint_for_z(space.z)
+	if(!layer || space.rd_substrate_blocker(layer))
+		return FALSE
+	for(var/turf/other as anything in space.atmos_adjacent_turfs)
+		if(!layer.contains_turf(other))
+			return FALSE
+	return TRUE
+
 /datum/rd_planet_plan/proc/substrate_refused(datum/map_footprint/layer, turf/tile, reason)
+	refused_at = tile
 	WRITE_LOG(GLOB.worldgen_log, "RD_SUBSTRATE_REFUSED [layer.describe()] tile=([tile.x],[tile.y],[tile.z]) type=[tile.type] area=[tile.loc?.type] reason=[reason]")
 	return FALSE
 

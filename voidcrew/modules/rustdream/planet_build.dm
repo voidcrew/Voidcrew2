@@ -216,16 +216,70 @@
 	if(x1 <= x2 && y1 <= y2)
 		ruin_turfs |= block(x1, y1, site.z_value, x2, y2, site.z_value)
 
+/// The engine has one live band cursor per world; one-shot calls on other
+/// footprints do not use it. Never suspend a DM listener across a budget yield.
+/datum/controller/master/var/rd_band_handle = 0
+
+/datum/rd_planet_plan/proc/commit_terrain_bands(depth, datum/map_footprint/layer, list/areas)
+	var/handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, GLOB.areas_by_type[world.area])
+	if(!handle)
+		throw EXCEPTION("Could not begin banded terrain on z[layer.z_value]")
+	Master.rd_band_handle = handle
+	var/turf/conflict
+	var/list/receipt
+	try
+		while(TRUE)
+			check_budget(2)
+			check_substrate_bounds(layer)
+			var/list/step = RD_CALL("rd_level_band")(handle, 8, 2000)
+			if(!conflict && length(step["conflicts"]))
+				conflict = step["conflicts"][1]
+				// A newer write on an uninstalled coordinate belongs to its writer.
+				// Cancel to basic space, then take the same live admission path as a reuse.
+				try
+					RD_CALL("rd_level_cancel")(handle)
+					Master.rd_band_handle = 0
+				catch(var/exception/cancel_error)
+					// Someone also moved onto an installed span. Complete the cursor,
+					// preserving its skipped tiles, and retain this occupied lease.
+					log_mapping("Partial stack on z[layer.z_value] could not reset: [cancel_error.desc]")
+				if(!Master.rd_band_handle)
+					return null
+			if(step["done"])
+				break
+		receipt = RD_CALL("rd_level_finish")(handle)
+		Master.rd_band_handle = 0
+	catch(var/exception/error)
+		if(Master.rd_band_handle == handle)
+			RD_CALL("rd_level_cancel")(handle)
+			Master.rd_band_handle = 0
+		throw error
+	if(conflict)
+		site.rd_failed_at = conflict
+		receipt["preserved_partial"] = TRUE
+	return receipt
+
 /datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas)
 	var/list/receipt
-	var/list/watches = substrate_watches?[layer]
-	rd_set_substrate_watches(watches, TRUE)
-	try
-		receipt = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
-	catch(var/exception/error)
+	if(stack_levels > 1 && layer.is_whole_level() && rd_has("level_commit_bands") && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+		receipt = commit_terrain_bands(depth, layer, areas)
+		if(!receipt)
+			if(!prepare_dense_substrate(layer))
+				site.rd_failed_at = refused_at
+				throw EXCEPTION("Changed substrate after band cancellation on z[layer.z_value]")
+			claim_stack_commit_tick(RD_PLANET_FULL_INSTALL_RESERVE_MS)
+			if(!can_replace_stack_layer(layer))
+				site.rd_failed_at = refused_at
+				throw EXCEPTION("Changed substrate after band cancellation on z[layer.z_value]")
+	if(!receipt)
+		var/list/watches = substrate_watches?[layer]
+		rd_set_substrate_watches(watches, TRUE)
+		try
+			receipt = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
+		catch(var/exception/error)
+			rd_set_substrate_watches(watches, FALSE)
+			throw error
 		rd_set_substrate_watches(watches, FALSE)
-		throw error
-	rd_set_substrate_watches(watches, FALSE)
 	LAZYREMOVE(substrate_watches, layer)
 	rd_restore_substrate_corners(substrate_corners?[layer])
 	LAZYREMOVE(substrate_corners, layer)
@@ -300,10 +354,12 @@
 
 /datum/rd_planet_plan/proc/publish_committed_areas(list/receipt, z_level)
 	for(var/area/previous as anything in receipt["previous_areas"])
-		check_budget()
+		if(stack_levels > 1)
+			check_budget()
 		previous.rd_refresh_turfs(z_level)
 	for(var/area/region as anything in receipt["area_tiles"])
-		check_budget()
+		if(stack_levels > 1)
+			check_budget()
 		region.rd_refresh_turfs(z_level)
 		region.reg_in_areas_in_z()
 

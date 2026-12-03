@@ -56,6 +56,9 @@ GLOBAL_VAR(rd_parent_mineral)
 /datum/rd_planet_plan
 	var/const/mob_reserve_ms = RD_PLANET_MOB_RESERVE_MS
 	var/job
+	var/recipe_handle
+	var/worker_attempts = 0
+	var/worker_wait_ms = 0
 	var/seed
 	var/size
 	var/band
@@ -139,22 +142,53 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(!handle)
 		return
 	var/datum/rd_planet_plan/plan = new
+	plan.recipe_handle = handle
 	plan.use_level_commit = rd_can_commit_planet()
 	plan.stack_levels = levels
 	plan.recipe = recipe
 	plan.band = band
 	plan.size = size
 	plan.seed = worker_seed || rand(1, 16777215)
-	var/list/request = list("width" = size, "height" = size, "band" = band, "seed" = plan.seed, "deadline" = null)
-	if(levels > 1)
-		request["levels"] = levels
-	plan.job = RD_CALL("rd_planet_submit")(handle, request)
-	if(!plan.job)
+	if(!plan.submit_worker())
 		qdel(plan)
 		return
 	rd_prewarm = plan
 	rd_set_prewarm_expiry(TRUE)
 	return plan
+
+/datum/rd_planet_plan/proc/submit_worker()
+	var/list/request = list("width" = size, "height" = size, "band" = band, "seed" = seed, "deadline" = null)
+	if(stack_levels > 1)
+		request["levels"] = stack_levels
+	job = RD_CALL("rd_planet_submit")(recipe_handle, request)
+	worker_attempts++
+	return job
+
+/// Final ruin reservations sometimes enclose a pocket which the worker cannot
+/// connect to a shaft. Retry that layout failure before claiming any live ground.
+/datum/rd_planet_plan/proc/can_retry_worker(reason)
+	return stack_levels > 1 && size > MAP_SLOT_SIDE && worker_attempts < 64 && reason == "reserved ruins isolate open space from level links"
+
+/datum/rd_planet_plan/proc/await_worker()
+	var/static/clock_started = FALSE
+	if(!clock_started)
+		rustg_time_reset("rd_planet_workers")
+		clock_started = TRUE
+	var/start = rustg_time_milliseconds("rd_planet_workers")
+	while(job)
+		var/status = rd_job_wait(job)
+		worker_wait_ms = rustg_time_milliseconds("rd_planet_workers") - start
+		if(status == RD_JOB_DONE)
+			return TRUE
+		var/reason = RD_CALL("rd_job_error")(job)
+		WRITE_LOG(GLOB.worldgen_log, "RD_WORKER_REFUSED size=[size] levels=[stack_levels] attempt=[worker_attempts] seed=[seed] status=[status] reason=[reason]")
+		if(status != RD_JOB_FAILED || !can_retry_worker(reason))
+			return FALSE
+		RD_CALL("rd_job_free")(job)
+		job = null
+		seed = (seed % 16777215) + 1
+		submit_worker()
+	return FALSE
 
 /obj/structure/overmap/planet/proc/rd_set_prewarm_expiry(expire)
 	if(rd_expiry)
@@ -178,7 +212,7 @@ GLOBAL_VAR(rd_parent_mineral)
 			return
 		rd_prewarm = null
 		rd_drop_prewarm()
-		if(rd_job_wait(plan.job) != RD_JOB_DONE)
+		if(!plan.await_worker())
 			qdel(plan)
 			return
 		plan.info = RD_CALL("rd_planet_info")(plan.job)
@@ -227,7 +261,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(status == RD_JOB_QUEUED || status == RD_JOB_RUNNING)
 		rd_schedule_approach_poll()
 		return
-	if(status != RD_JOB_DONE)
+	if(status != RD_JOB_DONE && (status != RD_JOB_FAILED || !rd_prewarm.can_retry_worker(RD_CALL("rd_job_error")(rd_prewarm.job))))
 		rd_drop_prewarm()
 		return
 	rd_approach_release_at = 0

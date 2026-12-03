@@ -63,7 +63,8 @@
 /// Index of the lowest unclaimed slot, or 0 when the zone is full.
 /datum/map_zone/proc/first_free_slot_index()
 	for(var/index in 1 to slot_capacity)
-		if(!slots[index])
+		var/datum/map_footprint/held = slots[index]
+		if(!held || (held.rd_failed_at && held.can_retry_stack_claim()))
 			return index
 	return 0
 
@@ -87,13 +88,11 @@
 /// answers TRUE for every class - it is free to take the caller's class on.
 /datum/map_zone/var/rd_minting = FALSE
 /datum/map_zone/var/rd_clearing_last_slot = FALSE
-/// An uncommitted layer held foreign ground or a live occupant. Do not recycle it into a new tenant.
-/datum/map_zone/var/rd_foreign_substrate = FALSE
 
 /datum/map_zone/proc/has_free_slot(wanted_class, wanted_depth = 1)
 	if(stack_depth != wanted_depth)
 		return FALSE
-	if(rd_clearing_last_slot || rd_foreign_substrate || cordon_is_breached())
+	if(rd_clearing_last_slot || cordon_is_breached())
 		return FALSE
 	if(!used_slot_count())
 		return TRUE
@@ -114,7 +113,7 @@
 		return null
 	// Belt to has_free_slot()'s braces - find_free_slot() and claim_free_slot() are separate
 	// calls and the band can be reported breached between them.
-	if(rd_clearing_last_slot || rd_foreign_substrate || cordon_is_breached())
+	if(rd_clearing_last_slot || cordon_is_breached())
 		return null
 	if(!used_slot_count())
 		// Free zone: (re)deal it as the caller's class.
@@ -142,7 +141,7 @@
 /datum/map_zone/proc/claim_stack_slot(new_tenant_class = MAP_TENANT_CLASS_PLANET_STACK, atom/new_owner, expected_depth = PLANET_STACK_DEPTH)
 	if(stack_depth != expected_depth || expected_depth < 2)
 		return null
-	if(rd_clearing_last_slot || rd_foreign_substrate || cordon_is_breached())
+	if(rd_clearing_last_slot || cordon_is_breached())
 		return null
 	if(!used_slot_count())
 		set_tenant_class(new_tenant_class)
@@ -153,6 +152,10 @@
 	if(!index)
 		return null
 
+	// A refused slot retains its lease until the blocking coordinate clears. The
+	// incoming stack still revalidates every depth before any native replacement.
+	if(slots[index])
+		qdel(slots[index])
 	var/datum/map_footprint/footprint = new(src, tenant_class, index, new_owner)
 	footprint.init_stack(stack_depth)
 	slots[index] = footprint
