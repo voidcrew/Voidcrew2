@@ -181,6 +181,7 @@
 	. = ..()
 	var/total = size * size
 	var/datum/wg2_rng/rng = new(seed)
+	var/datum/rd_planet_plan/recipe_budget = throttled ? SSovermap.worldgen_recipe_budget : null
 
 	z3_grid = new /list(total)
 	z2_grid = new /list(total)
@@ -323,6 +324,7 @@
 	var/list/wf_candidates = list()
 	var/list/wf_scores = new /list(total)
 	for(var/ly in (dock_top_y + 12) to (size - 18))
+		recipe_budget?.check_budget(1)
 		var/row = (ly - 1) * size
 		for(var/lx in 16 to (size - 20))
 			var/idx = row + lx
@@ -365,6 +367,7 @@
 	var/list/used_wf_y = list()
 	var/list/remaining_cands = wf_candidates.Copy()
 	while(waterfall_count < 3 && length(remaining_cands))
+		recipe_budget?.check_budget(1)
 		var/best_idx = 0
 		var/best_sc = -999
 		for(var/c_idx in remaining_cands)
@@ -395,6 +398,7 @@
 	var/list/chasm_bx = list()
 	var/list/chasm_by = list()
 	for(var/ly in 16 to (size - 16) step 3)
+		recipe_budget?.check_budget(1)
 		if(chasm_bridge_count >= 5)
 			break
 		var/row = (ly - 1) * size
@@ -501,6 +505,7 @@
 	// fallback anchors a 1-tile terrace cliff buttress behind the stair if safe.
 	for(var/pass_mode in list(1, 2))
 		for(var/ly in (dock_top_y + 4) to (size - 14))
+			recipe_budget?.check_budget(1)
 			if(length(ramps_32) >= 5)
 				break
 			var/row = (ly - 1) * size
@@ -524,6 +529,7 @@
 	// 5B: Z2 <-> Z1 Root Ramps (dir=NORTH climbs from Z1(lx,ly) UP onto Z2(lx,ly+1))
 	for(var/pass_mode in list(1, 2))
 		for(var/ly in 14 to (size - 12))
+			recipe_budget?.check_budget(1)
 			if(length(ramps_21) >= 5)
 				break
 			var/row = (ly - 1) * size
@@ -546,6 +552,7 @@
 
 	// 5C: Cushion-Cap Safe Drop Pads on Z2 directly below scenic Z3 cliff edges
 	for(var/ly in (dock_top_y + 4) to (size - 14))
+		recipe_budget?.check_budget(1)
 		if(length(cushions_z2) >= 6)
 			break
 		var/row = (ly - 1) * size
@@ -561,6 +568,7 @@
 	// 5D: Updraft Spore-Chimneys (Z1 -> Z2 and Z2 -> Z3, with guaranteed >= 2 Z1 vent fallback!)
 	for(var/min_sep in list(18, 9))
 		for(var/ly in 14 to (size - 12))
+			recipe_budget?.check_budget(1)
 			if(length(updrafts_z1) >= 4)
 				break
 			var/row = (ly - 1) * size
@@ -574,6 +582,7 @@
 							updrafts_z1 += idx
 	if(length(updrafts_z1) < 2)
 		for(var/ly in 22 to (size - 20) step 6)
+			recipe_budget?.check_budget(1)
 			if(length(updrafts_z1) >= 2)
 				break
 			var/row = (ly - 1) * size
@@ -602,6 +611,7 @@
 					updrafts_z1 += idx
 
 	for(var/ly in (dock_top_y + 4) to (size - 14))
+		recipe_budget?.check_budget(1)
 		if(length(updrafts_z2) >= 4)
 			break
 		var/row = (ly - 1) * size
@@ -616,6 +626,7 @@
 
 	// 5D-CLEANUP: Strict Bridge Integrity Guard — strip any orphan/stray bridge tile sitting on dry land!
 	for(var/ly in 2 to (size - 1))
+		recipe_budget?.check_budget(1)
 		var/row = (ly - 1) * size
 		for(var/lx in 2 to (size - 1))
 			var/idx = row + lx
@@ -639,6 +650,8 @@
 		var/best_z1 = 0
 		var/best_d = 999999
 		for(var/i in 1 to total)
+			if(recipe_budget && !(i % 256))
+				recipe_budget.check_budget(1)
 			if(vis[i])
 				var/tx = ((i - 1) % size) + 1
 				var/ty = round((i - 1) / size) + 1
