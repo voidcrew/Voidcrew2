@@ -573,14 +573,12 @@
 		if(plane_offset && length(ground.lighting_effects) > plane_offset)
 			tile.luminosity = 1
 			tile.add_overlay(ground.lighting_effects[plane_offset + 1])
+		if(budget_due() || (legacy_ruin_budget && Master.map_loading))
 #ifdef RUSTDREAM_BENCH
-		var/start_tick = world.time
-		var/before = rustg_time_milliseconds("bench_build")
+			active_ms += rustg_time_milliseconds("bench_build") - slice_start
 #endif
-		check_budget()
+			yield_budget()
 #ifdef RUSTDREAM_BENCH
-		if(start_tick != world.time)
-			active_ms += before - slice_start
 			slice_start = rustg_time_milliseconds("bench_build")
 	var/eager_end = rustg_time_milliseconds("bench_build")
 	active_ms += eager_end - slice_start
@@ -590,13 +588,7 @@
 #endif
 	var/receiver_batch = SSlighting.rd_terrain_lighting_v2 ? RD_NATIVE_RECEIVER_BATCH : RD_TERRAIN_BATCH
 	for(var/offset = 1; offset <= length(eager_receivers); offset += receiver_batch)
-#ifdef RUSTDREAM_BENCH
-		var/before_check = rustg_time_milliseconds("bench_build")
-#endif
-		check_budget()
-#ifdef RUSTDREAM_BENCH
-		receiver_wait_ms += rustg_time_milliseconds("bench_build") - before_check
-#endif
+		check_receiver_budget()
 		var/batch_end = min(offset + receiver_batch, length(eager_receivers) + 1)
 		rd_publish_terrain_receivers(eager_receivers.Copy(offset, batch_end), layer, area_tiles)
 	var/list/lighting = receipt["lighting_tiles"]
@@ -626,6 +618,18 @@
 	WRITE_LOG(GLOB.worldgen_log, "RD_LIGHT_PHASES depth=[depth] terrain_holders=[SSlighting.rd_terrain_holders] holder_ms=[SSlighting.rd_terrain_holder_ms] region_plans=[SSrustdream_bench.terrain_receiver_runs] region_ms=[SSlighting.rd_receiver_run_ms] drain_rows=[SSlighting.rd_render_rows] render_ms=[SSlighting.rd_render_ms]")
 #endif
 
+/// Only actual waits need a timestamp.
+/datum/rd_planet_plan/proc/check_receiver_budget()
+	if(!budget_due() && !(legacy_ruin_budget && Master.map_loading))
+		return
+#ifdef RUSTDREAM_BENCH
+	var/before = rustg_time_milliseconds("bench_build")
+#endif
+	yield_budget()
+#ifdef RUSTDREAM_BENCH
+	receiver_wait_ms += rustg_time_milliseconds("bench_build") - before
+#endif
+
 /// The cursor visits depths in commit order and charges for inspected entries,
 /// including already-lit or replaced turfs. Never yield inside a claimed batch.
 /datum/rd_planet_plan/proc/install_image_lighting(list/lighting, datum/map_footprint/layer, list/areas, planned_light)
@@ -635,17 +639,22 @@
 	if(isnull(use_terrain_light_cursor))
 		use_terrain_light_cursor = rd_has("level_lighting")
 	var/unregistered = use_terrain_light_cursor && SSlighting.rd_terrain_lighting_v2 && SSlighting.rd_renderer_owned && planned_light
-	var/batch_size = unregistered ? RD_NATIVE_RECEIVER_BATCH : RD_TERRAIN_BATCH
+	var/bulk_receivers = unregistered && SSlighting.initialized && rd_has("terrain_holder_batches")
+	var/batch_size = bulk_receivers ? 96 : (unregistered ? RD_NATIVE_RECEIVER_BATCH : RD_TERRAIN_BATCH)
 	for(var/offset = 1; offset <= length(lighting); offset += batch_size)
-#ifdef RUSTDREAM_BENCH
-		var/before_check = rustg_time_milliseconds("bench_build")
-#endif
-		check_budget()
-#ifdef RUSTDREAM_BENCH
-		receiver_wait_ms += rustg_time_milliseconds("bench_build") - before_check
-#endif
+		check_receiver_budget()
 		var/count = min(batch_size, length(lighting) - offset + 1)
 		var/list/batch = use_terrain_light_cursor ? RD_CALL("rd_planet_take")(job, unregistered ? "lighting_unregistered" : "lighting", count) : lighting.Copy(offset, offset + count)
+		if(bulk_receivers && length(batch))
+			var/list/installed = RD_CALL("rd_light_terrain_batch")(layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), /datum/lighting_object, GLOB.default_lighting_underlays_by_z[layer.z_value], batch, areas, AMBIENT_BLEED_RANGE, SSlighting.rd_native)
+			if(islist(installed))
+				rd_finish_receiver_plan(installed)
+				built += length(batch)
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench.terrain_receiver_runs++
+				SSrustdream_bench.terrain_receiver_tiles += length(batch)
+#endif
+				continue
 		if(SSlighting.rd_native && planned_light)
 			built += rd_publish_terrain_receivers(batch, layer, areas, unregistered)
 			continue
@@ -708,23 +717,27 @@
 #ifdef RUSTDREAM_BENCH
 		SSlighting.rd_receiver_run_ms += (TICK_USAGE_REAL - plan_start) * world.tick_lag
 #endif
-		for(var/turf/tile as anything in plan["visibility_changed"])
-			tile.rd_dirty_overlay_cell()
-		for(var/turf/tile as anything in plan["rejected"])
-			// A previous constructor may have installed a holder on another rejected tile.
-			rd_build_terrain_light(tile, TRUE)
+		rd_finish_receiver_plan(plan)
 		return
 	RD_CALL("rd_light_region")(first.z, first.x, first.y, length(run), 1, TRUE)
 	for(var/turf/tile as anything in run)
 		new /datum/lighting_object(tile, planned_interior = TRUE, registered = TRUE)
 
+/proc/rd_finish_receiver_plan(list/plan)
+	for(var/turf/tile as anything in plan["visibility_changed"])
+		tile.rd_dirty_overlay_cell()
+	for(var/turf/tile as anything in plan["rejected"])
+		// A previous constructor may have installed a holder on another rejected tile.
+		rd_build_terrain_light(tile, TRUE)
+
 /// All eager endpoints on this depth are initialized. The bridge validates its
 /// retained worker masks, both live ends and the supplied placement before publishing.
 /datum/rd_planet_plan/proc/finish_terrain_air(list/candidates, datum/map_footprint/layer, depth, native_air)
 	var/rejected_count = 0
-	for(var/offset = 1; offset <= length(candidates); offset += RD_TERRAIN_BATCH)
-		check_budget()
-		var/list/batch = candidates.Copy(offset, min(offset + RD_TERRAIN_BATCH, length(candidates) + 1))
+	var/batch_size = native_air ? 128 : RD_TERRAIN_BATCH
+	for(var/offset = 1; offset <= length(candidates); offset += batch_size)
+		check_budget(2)
+		var/list/batch = candidates.Copy(offset, min(offset + batch_size, length(candidates) + 1))
 		var/list/rejected = native_air ? RD_CALL("rd_level_finish_air")(job, depth, layer.z_value, layer.low_x, layer.low_y, batch) : batch
 		for(var/turf/tile as anything in rejected)
 			CALCULATE_ADJACENT_TURFS(tile, NORMAL_TURF)
