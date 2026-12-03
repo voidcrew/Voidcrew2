@@ -7,6 +7,7 @@
 /// The calculation backend owns live registrations for the lifetime of the world.
 /datum/controller/subsystem/lighting
 	var/static/rd_native = FALSE
+	var/static/rd_renderer_owned = FALSE
 	var/static/rd_configured = FALSE
 	/// Last tick on which the renderer consumed rows. Initialize and the MC can overlap.
 	var/static/rd_render_tick = -1
@@ -29,6 +30,7 @@
 	rd_native = CONFIG_GET(number/rustdream_native_lighting) && rd_has("lighting", 1)
 	if(!rd_native)
 		return
+	rd_renderer_owned = rd_has("renderer_owned_holders")
 	wait = 1
 	for(var/datum/component/overlay_lighting/glow)
 		if(glow.current_holder?.affected_dynamic_lights?[glow])
@@ -357,9 +359,13 @@
 	// Never abandon a destructive read. Check the tick between small batches,
 	// and cap total rows even during subsystem initialization.
 	for(var/batch in 1 to 8)
-		var/list/rows = RD_CALL("rd_light_drain")(16)
+		var/list/rows = rd_renderer_owned ? RD_CALL("rd_light_drain")(16, TRUE) : RD_CALL("rd_light_drain")(16)
 		for(var/list/row as anything in rows)
 			var/turf/tile = row[1]
+			// A two-field row was applied by the renderer. The mask stays private until DM observes it.
+			if(length(row) == 2)
+				tile.rd_dirty_overlay_cell()
+				continue
 			if(length(row) == 1)
 				if(tile.lighting_object)
 					qdel(tile.lighting_object, force = TRUE)
