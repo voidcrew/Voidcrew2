@@ -44,6 +44,10 @@
 
 ///Loop through a list with relative coordinate lists to mark those tiles and hide our parent when someone enters those tiles
 /datum/component/seethrough/proc/setup_perimeter(atom/parent)
+	// VOIDCREW EDIT ADDITION START: a prior movement timer may outlive its parent.
+	if(QDELETED(src) || QDELETED(parent))
+		return
+	// VOIDCREW EDIT ADDITION END
 	watched_turfs = list()
 
 	for(var/list/coordinates as anything in relative_turf_coords)
@@ -151,10 +155,7 @@
 		var/image/trickery_image = tricked_mobs[fool]
 		fool.client?.images -= trickery_image
 		UnregisterSignal(fool, COMSIG_MOB_LOGOUT)
-		var/datum/hud/our_hud = fool.hud_used
-
-		for(var/atom/movable/screen/plane_master/seethrough in our_hud.get_true_plane_masters(SEETHROUGH_PLANE))
-			seethrough.hide_plane(fool)
+		// VOIDCREW EDIT: as on ordinary exit, another perimeter may still use the shared plane.
 
 	tricked_mobs.Cut()
 

@@ -131,7 +131,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 					break
 			if(complete)
 #ifdef RUSTDREAM_BENCH
-				WRITE_LOG(GLOB.worldgen_log, "RD_STACK_CERTIFICATE regions=[length(regions)] clean=1")
+				WRITE_LOG(GLOB.worldgen_log, "RD_STACK_CERTIFICATE regions=[length(regions)] clean=1 wait_ms=[release_wait_ms]")
 #endif
 				break
 			if(attempt == 3)
@@ -234,6 +234,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/width = rect[3] - rect[1] + 1
 	var/strip_height = max(1, round(4096 / width))
 	var/list/by_flags = list()
+	var/list/retiring = list()
 	var/list/registrations = list()
 #ifdef RUSTDREAM_BENCH
 	var/sync_ms = 0
@@ -309,6 +310,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 				if(flags & (RD_CLEAN_UNKNOWN | RD_CLEAN_SHAFT))
 					var/turf/tile = row[1]
 					tile.rd_retiring_birth = row[3]
+					retiring += list(row)
+					if(flags == RD_CLEAN_UNKNOWN)
+						continue
 				var/key = "[flags]"
 				var/list/bucket = by_flags[key]
 				if(!bucket)
@@ -334,8 +338,19 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 		flag_ms[key] += rustg_time_milliseconds("bench_build") - start - (budget.release_wait_ms - before_wait)
 #endif
+	// A corner still shared during the lighting pass can become idle when a
+	// later row releases its source. Retire unknowns only after those callbacks.
 #ifdef RUSTDREAM_BENCH
-	WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_PHASE z=[z_value] rect=[json_encode(rect)] index_ms=[sync_ms] rows_ms=[rows_ms] flags_ms=[json_encode(flag_ms)] wait_ms=[budget.release_wait_ms-wait_start]")
+	var/retire_start = rustg_time_milliseconds("bench_build")
+	var/retire_wait = budget.release_wait_ms
+#endif
+	var/retired = 0
+	for(var/list/row as anything in retiring)
+		if(!(retired++ % 32))
+			budget.check_budget()
+		rd_retire_candidate(row)
+#ifdef RUSTDREAM_BENCH
+	WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_PHASE z=[z_value] rect=[json_encode(rect)] index_ms=[sync_ms] rows_ms=[rows_ms] flags_ms=[json_encode(flag_ms)] retire_ms=[rustg_time_milliseconds("bench_build") - retire_start - (budget.release_wait_ms - retire_wait)] wait_ms=[budget.release_wait_ms-wait_start]")
 #endif
 
 /datum/space_level/proc/rd_clean_candidate(list/row, datum/rd_planet_plan/budget)
@@ -370,27 +385,28 @@ SUBSYSTEM_DEF(rd_cleanup)
 			SSair.remove_from_active(open)
 	if(flags & RD_CLEAN_STAR)
 		GLOB.starlight -= tile
-	// A shaft prototype itself is an obligation. Unknown instance state gets the
-	// original subtype's Destroy. Keep live shared lighting and occupants intact.
-	if((isopenspaceturf(tile) || (flags & RD_CLEAN_UNKNOWN)) && tile.type != /turf/open/space/basic && !length(tile.contents) && !tile.lighting_object && !tile.light && !length(tile.light_sources))
-		if(tile.lighting_corner_NE || tile.lighting_corner_NW || tile.lighting_corner_SE || tile.lighting_corner_SW)
-			return FALSE
-		// The holder, component and light destructors above can replace a turf,
-		// even with the same prototype in the same tick. Require its exact birth.
-		if(tile.rd_retiring_birth != row[3])
-			return
-		tile.changing_turf = TRUE
-		qdel(tile)
-		if(tile.rd_retiring_birth != row[3])
-			return
-		if(!QDELETED(tile))
-			tile.changing_turf = FALSE
-			throw EXCEPTION("Turf refused deletion at [tile.x],[tile.y],[z_value]")
-		if(length(tile.contents))
-			throw EXCEPTION("Occupant arrived during turf Destroy at [tile.x],[tile.y],[z_value]")
-		tile.rd_replace_retired_turf()
-		return TRUE
-	return FALSE
+/// A shaft prototype or unknown instance state gets the original subtype's
+/// Destroy. Preserve live occupants, shared lighting and any newer birth.
+/datum/space_level/proc/rd_retire_candidate(list/row)
+	var/turf/tile = row[1]
+	if(tile.rd_retiring_birth != row[3] || tile.type == /turf/open/space/basic)
+		return
+	if(!(row[2] & RD_CLEAN_UNKNOWN) && !isopenspaceturf(tile))
+		return
+	if(length(tile.contents) || tile.lighting_object || tile.light || length(tile.light_sources))
+		return
+	if(tile.lighting_corner_NE || tile.lighting_corner_NW || tile.lighting_corner_SE || tile.lighting_corner_SW)
+		return
+	tile.changing_turf = TRUE
+	qdel(tile)
+	if(tile.rd_retiring_birth != row[3])
+		return
+	if(!QDELETED(tile))
+		tile.changing_turf = FALSE
+		throw EXCEPTION("Turf refused deletion at [tile.x],[tile.y],[z_value]")
+	if(length(tile.contents))
+		throw EXCEPTION("Occupant arrived during turf Destroy at [tile.x],[tile.y],[z_value]")
+	tile.rd_replace_retired_turf()
 
 /// An adjacent live cell may share again as soon as DM yields. Remove the
 /// processing entry before replacement and repair both sides while still here.
@@ -485,6 +501,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 /datum/space_level/proc/rd_checked_bands(list/rect, datum/rd_planet_plan/budget, area/reset, list/vacated, atomic = FALSE)
 	var/width = rect[3] - rect[1] + 1
 	var/height = rect[4] - rect[2] + 1
+#ifdef RUSTDREAM_BENCH
+	var/band_start = rustg_time_milliseconds("bench_build")
+	var/band_wait = budget.release_wait_ms
+#endif
 	var/handle
 	while(!handle)
 		if(Master.rd_unclosed_band)
@@ -536,7 +556,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 	if(!islist(cert) || cert["checked"] != width * height || (cert["clean"] && (cert["exception_count"] || cert["registration_count"] || cert["resized"] || cert["plane_links"] || length(cert["written_behind"]) || length(cert["conflicts"]) || receipt["tiles"] != width * height)))
 		throw EXCEPTION("Incomplete checked release receipt on z[z_value]")
 #ifdef RUSTDREAM_BENCH
-	WRITE_LOG(GLOB.worldgen_log, "RD_CERTIFICATE z=[z_value] rect=[json_encode(rect)] checked=[cert["checked"]] clean=[cert["clean"]] exceptions=[cert["exception_count"]] registrations=[cert["registration_count"]] behind=[length(cert["written_behind"])] conflicts=[length(cert["conflicts"])] native_ms=[receipt["ms"]] publication=[atomic]")
+	WRITE_LOG(GLOB.worldgen_log, "RD_CERTIFICATE z=[z_value] rect=[json_encode(rect)] checked=[cert["checked"]] clean=[cert["clean"]] exceptions=[cert["exception_count"]] registrations=[cert["registration_count"]] behind=[length(cert["written_behind"])] conflicts=[length(cert["conflicts"])] native_ms=[receipt["ms"]] publication=[atomic] band_wall_ms=[rustg_time_milliseconds("bench_build") - band_start] band_wait_ms=[budget.release_wait_ms - band_wait]")
 	if(!cert["clean"] && length(cert["exceptions"]))
 		var/list/example = cert["exceptions"][1]
 		var/turf/tile = example[1]
