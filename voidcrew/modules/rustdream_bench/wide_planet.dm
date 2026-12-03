@@ -117,7 +117,7 @@
 		if(mode == "wide_planet")
 			wide_course(report)
 	catch(var/exception/error)
-		report["error"] = "[error.desc] ([error.file]:[error.line])"
+		report["error"] = "[error] ([error.file]:[error.line])"
 		landing_subsystem_ms = null
 		tick_monitor_active = FALSE
 		GLOB.rustdream_bench_counting = FALSE
@@ -135,11 +135,12 @@
 	UnregisterSignal(site, COMSIG_VOIDCREW_SITE_LOAD_FINISHED)
 
 /datum/controller/subsystem/rustdream_bench/proc/wide_course(list/report)
-	var/pair = report["requested"] in list("ice_pair", "lava_pair")
-	var/biome = replacetext(report["requested"], "_pair", "")
+	var/setting = report["requested"]
+	var/biome = replacetext(setting, "_pair", "")
+	var/pair = setting != biome
 	if(!(biome in list("lava", "ice")) || !rd_can_commit_planet() || !SSrd_cleanup.can_fire)
 		throw EXCEPTION("Missing configured wide planet or tile/checked-unload capability")
-	var/wanted = biome == "lava" ? /obj/structure/overmap/planet/lava/big : /obj/structure/overmap/planet/ice/big
+	var/wanted = rd_large_planet_marker()
 	var/obj/structure/overmap/planet/target
 	var/obj/structure/overmap/planet/second
 	for(var/obj/structure/overmap/planet/site as anything in GLOB.overmap_planets)
@@ -150,6 +151,8 @@
 				second = site
 			else
 				throw EXCEPTION("Unexpected extra wide contact on the chart")
+	report["wide_contacts"] = list("wanted" = "[wanted]", "pair" = pair, "first" = "[target?.type]", "second" = "[second?.type]",
+		"first_loaded" = target?.loaded, "second_loaded" = second?.loaded)
 	if(!target || target.loaded || target.mapzone || (pair && (!second || second.loaded || second.mapzone)))
 		throw EXCEPTION("Missing cold [wanted] on the chart")
 	target.rd_drop_prewarm()
