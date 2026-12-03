@@ -1,7 +1,8 @@
 /// Opt in to terrain installation from the authored generator's own plan.
 /datum/config_entry/flag/rustdream_recipe_planets
 
-/datum/worldgen_v2/var/rd_terrain_installed = FALSE
+/// The committed recipe job supplying the live terrain for authored placement.
+/datum/worldgen_v2/var/rd_terrain_job
 /// Indexed by depth on a committed recipe. Live eager initializers still request smoothing.
 /datum/worldgen_v2/var/list/rd_baked_depths
 /// The authored realization queues ordinary AfterChange air rebuilds at each placement.
@@ -270,7 +271,7 @@
 			stack_eager_wall_ms[depth] = rustg_time_milliseconds("bench_build") - start
 #endif
 		finish_terrain_smoothing()
-		generator.rd_terrain_installed = TRUE
+		generator.rd_terrain_job = job
 #ifdef RUSTDREAM_BENCH
 		contact.rd_stack_last_metrics = list("plan_ms" = plan_ms, "export_ms" = export_ms, "gen_ms" = info["gen_ms"], "worker_wait_ms" = worker_wait_ms,
 			"commit_ms" = stack_commit_ms, "eager_counts" = stack_eager_counts, "image_counts" = image_counts, "eager_types" = eager_types, "eager_wall_ms" = stack_eager_wall_ms)

@@ -9,6 +9,7 @@
 	var/static/rd_native = FALSE
 	var/static/rd_publication_timing = FALSE
 	var/static/rd_renderer_owned = FALSE
+	var/static/rd_retire_plan = FALSE
 	var/static/rd_publish_rects = FALSE
 	var/static/rd_ambient_neighbors = FALSE
 	/// Read-only queries over the live turf grid support either lighting backend.
@@ -44,6 +45,7 @@
 		return
 	rd_publication_timing = rd_has("lighting", 2)
 	rd_renderer_owned = rd_has("renderer_owned_holders")
+	rd_retire_plan = rd_has("light_retire_plan")
 	rd_publish_rects = rd_has("light_publish_rects")
 	rd_ambient_neighbors = rd_has("light_ambient_neighbors", 2)
 	rd_terrain_lighting_v2 = rd_has("level_lighting", 2)
@@ -271,7 +273,18 @@
 
 /// Overrides include both destinations, so they also follow changes to ordinary neighbors.
 /datum/controller/subsystem/mapping/proc/rd_refresh_level_links(z)
+	var/datum/rd_planet_plan/recipe_budget = SSovermap?.worldgen_recipe_budget
+	var/area/default_area = GLOB.areas_by_type[world.area]
+	// A virgin basic-space row has no explicit link, reservation or transparency
+	// trait. Those cells inherit the level links published by rd_light_stack.
+	var/skip_virgin = recipe_budget && default_area && rd_has("level_pristine")
 	for(var/y in 1 to world.maxy)
+		// This timer can run before the authored planner resumes. Bound its own
+		// turn without borrowing the planner's ticket or its ownership checks.
+		if(recipe_budget && TICK_USAGE_REAL >= 60)
+			sleep(world.tick_lag)
+		if(skip_virgin && RD_CALL("rd_region_pristine")(z, 1, y, world.maxx, 1, /turf/open/space/basic, default_area))
+			continue
 		for(var/x in 1 to world.maxx)
 			var/turf/tile = locate(x, y, z)
 			tile.rd_light_links()

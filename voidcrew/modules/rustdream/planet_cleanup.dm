@@ -20,13 +20,15 @@ SUBSYSTEM_DEF(rd_cleanup)
 	wait = 1
 	init_stage = INITSTAGE_MAX
 	dependencies = list(/datum/controller/subsystem/rd_planet_tiles)
+	/// Checked recipe releases drive this same journal to readiness at every read.
+	var/active_recipe_releases = 0
 
 /datum/controller/subsystem/rd_cleanup/Initialize()
 	can_fire = CONFIG_GET(flag/rustdream_checked_unload) && rd_can_commit_planet() && rd_has("level_cleanup")
 	return SS_INIT_SUCCESS
 
 /datum/controller/subsystem/rd_cleanup/fire()
-	if(!CONFIG_GET(flag/rustdream_checked_unload) || !rd_can_commit_planet() || !rd_has("level_cleanup"))
+	if(active_recipe_releases || !CONFIG_GET(flag/rustdream_checked_unload) || !rd_can_commit_planet() || !rd_has("level_cleanup"))
 		return
 	// At most three two-millisecond slices; stop as soon as the journal drains.
 	for(var/slice in 1 to 3)
@@ -35,18 +37,43 @@ SUBSYSTEM_DEF(rd_cleanup)
 
 /datum/map_footprint/var/rd_cleanup_pending = FALSE
 /datum/rd_planet_plan/var/cleanup_deadline
+/datum/rd_planet_plan/var/driving_cleanup_index = FALSE
 /// A single rectangle can stay under its native write watch right up to publication.
 /datum/rd_planet_plan/var/single_wide_release = FALSE
 
-/datum/rd_planet_plan/proc/wait_cleanup_index()
+/datum/rd_planet_plan/proc/wait_cleanup_index(index_advanced = FALSE)
 	if(world.time >= cleanup_deadline)
 		throw EXCEPTION("Cleanup index or band did not become ready before the lease deadline")
-	yield_budget(2)
+	if(recipe_headroom && index_advanced)
+		// The last sync did bounded work. Take another slice if it fits after due MC work.
+		check_budget(2)
+	else
+		yield_budget(2)
 
 
 /// One checked handle at a time. The list of rectangles is frozen under the slot
 /// lease. On a shared z only the departing footprint is eligible.
 /datum/rd_planet_plan/proc/release_checked_stack(datum/map_zone/zone, datum/map_footprint/root, whole_level)
+	if(!recipe_headroom)
+		return release_checked_regions(zone, root, whole_level)
+	// A shaft detach dirties the shared transparency element's registration map.
+	// Let successive changes accumulate until a real reader needs the new index.
+	// Other checked readers can still sync it themselves during a budget yield.
+	driving_cleanup_index = TRUE
+	SSrd_cleanup.active_recipe_releases++
+	try
+		. = release_checked_regions(zone, root, whole_level)
+	catch(var/exception/error)
+		finish_cleanup_index()
+		throw error
+	finish_cleanup_index()
+
+/datum/rd_planet_plan/proc/finish_cleanup_index()
+	if(driving_cleanup_index)
+		driving_cleanup_index = FALSE
+		SSrd_cleanup.active_recipe_releases--
+
+/datum/rd_planet_plan/proc/release_checked_regions(datum/map_zone/zone, datum/map_footprint/root, whole_level)
 	cleanup_deadline = world.time + 4 MINUTES
 	var/list/regions = list()
 	var/area/reset = GLOB.areas_by_type[world.area]
@@ -124,10 +151,13 @@ SUBSYSTEM_DEF(rd_cleanup)
 		for(var/attempt = 1; attempt <= 3; attempt++)
 			if(attempt == 3 && !single_wide_release)
 				read_only_seal = FALSE
-			if(read_only_seal)
-				check_budget(single_wide_release ? 4 : 6)
-			while(Master.rd_band_handle || !RD_CALL("rd_cleanup_sync")())
-				wait_cleanup_index()
+			while(TRUE)
+				if(read_only_seal)
+					// The complete three-depth seal can take 17 ms in one turn.
+					check_budget(single_wide_release ? 4 : min(18, 50 * world.tick_lag))
+				if(!Master.rd_band_handle && RD_CALL("rd_cleanup_sync")())
+					break
+				wait_cleanup_index(index_advanced = !Master.rd_band_handle)
 			var/complete = TRUE
 			for(var/list/region as anything in regions)
 				var/datum/space_level/level = region[1]
@@ -141,7 +171,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 					if(clean == 1)
 						continue
 					if(clean == -1)
-						wait_cleanup_index()
+						wait_cleanup_index(index_advanced = TRUE)
 					if(!single_wide_release)
 						// A yield or repair invalidates every earlier rectangle's seal.
 						if(clean == -1)
@@ -219,6 +249,8 @@ SUBSYSTEM_DEF(rd_cleanup)
 			throw EXCEPTION("Observer refused evacuation")
 
 /datum/space_level/proc/rd_clear_checked_contents(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers)
+	// Destructors publish map and lighting changes after DM dispatch. The first
+	// burst on a quiet map is the largest; subsequent bursts have measured output.
 	for(var/pass in 1 to 5)
 		var/list/members = RD_CALL("rd_region_contents")(z_value, rect[1], rect[2], rect[3]-rect[1]+1, rect[4]-rect[2]+1)
 		if(!length(members))
@@ -242,12 +274,14 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/moved = rustg_time_milliseconds("bench_build")
 		var/observer_wait = budget.release_wait_ms - wait_start
 #endif
+		var/first_destroy_tick = world.time
 		for(var/atom/movable/member in members)
 			// Humans synchronously retire anatomy and equipped items. Full containers
 			// can recursively destroy their contents. Reserve their measured cost before
 			// rechecking the member's current location and evacuating any new occupants.
 			var/reserve_ms = 0
 			if(budget.recipe_headroom)
+				reserve_ms = min(first_destroy_tick == world.time ? 12 : 6, 24 * world.tick_lag)
 				if(ishuman(member))
 					reserve_ms = 26
 				else if(istype(member, /obj/structure/closet))
@@ -304,10 +338,14 @@ SUBSYSTEM_DEF(rd_cleanup)
 /datum/space_level/proc/rd_prepare_checked(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers, inspect_registrations = FALSE)
 	rd_clear_checked_contents(rect, budget, holding, observers)
 	var/width = rect[3] - rect[1] + 1
-	var/strip_height = max(1, round(4096 / width))
+	var/strip_height = max(1, round((budget.recipe_headroom ? 1024 : 4096) / width))
 	var/list/by_flags = list()
 	var/list/retiring = list()
 	var/list/registrations = list()
+	var/candidate_batch = budget.recipe_headroom ? 8 : 32
+	var/retirement_batch = budget.recipe_headroom ? 16 : 32
+	var/callback_reserve = budget.recipe_headroom ? 1 : 0
+	var/anonymous_holders = budget.recipe_headroom && SSlighting.rd_native && SSlighting.rd_renderer_owned
 #ifdef RUSTDREAM_BENCH
 	var/sync_ms = 0
 	var/rows_ms = 0
@@ -377,7 +415,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 				sync_ms += rustg_time_milliseconds("bench_build") - start
 #endif
-				budget.wait_cleanup_index()
+				budget.wait_cleanup_index(index_advanced = TRUE)
 				offset = 0
 				strip_regs.Cut()
 				continue
@@ -420,9 +458,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 #endif
 		var/count = 0
 		for(var/list/row as anything in bucket)
-			if(!(count++ % 32))
-				budget.check_budget()
-			rd_clean_candidate(row, budget)
+			if(!(count++ % candidate_batch))
+				budget.check_budget(callback_reserve)
+			rd_clean_candidate(row, budget, anonymous_holders)
 #ifdef RUSTDREAM_BENCH
 		flag_ms[key] += rustg_time_milliseconds("bench_build") - start - (budget.release_wait_ms - before_wait)
 		flag_wait_ms[key] += budget.release_wait_ms - before_wait
@@ -435,18 +473,22 @@ SUBSYSTEM_DEF(rd_cleanup)
 #endif
 	var/retired = 0
 	for(var/list/row as anything in retiring)
-		if(!(retired++ % 32))
-			budget.check_budget()
-		rd_retire_candidate(row)
+		if(!(retired++ % retirement_batch))
+			budget.check_budget(callback_reserve)
+		rd_retire_candidate(row, anonymous_holders)
 #ifdef RUSTDREAM_BENCH
 	WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_PHASE z=[z_value] rect=[json_encode(rect)] index_ms=[sync_ms] rows_ms=[rows_ms] flags_ms=[json_encode(flag_ms)] retire_ms=[rustg_time_milliseconds("bench_build") - retire_start - (budget.release_wait_ms - retire_wait)] wait_ms=[budget.release_wait_ms-wait_start] index_wait_ms=[index_wait] rows_wait_ms=[rows_wait] flag_wait_ms=[json_encode(flag_wait_ms)] retire_wait_ms=[budget.release_wait_ms-retire_wait]")
 #endif
 
-/datum/space_level/proc/rd_clean_candidate(list/row, datum/rd_planet_plan/budget)
+/datum/space_level/proc/rd_clean_candidate(list/row, datum/rd_planet_plan/budget, anonymous_holders)
 	var/turf/tile = row[1]
 	var/flags = row[2]
-	var/datum/lighting_object/holder = (flags & RD_CLEAN_HOLDER) ? tile.lighting_object : null
-	if((flags & RD_CLEAN_HOLDER) && holder)
+	if((flags & (RD_CLEAN_UNKNOWN | RD_CLEAN_SHAFT)) && tile.rd_retiring_birth != row[3])
+		return
+	var/datum/lighting_object/holder
+	if(flags & RD_CLEAN_HOLDER)
+		holder = anonymous_holders ? RD_CALL("rd_light_dm_holder")(tile) : tile.lighting_object
+	if(holder)
 		if(SSlighting.rd_native && istype(budget, /datum/rd_planet_plan/whole_release))
 			holder.rd_releasing_plane = TRUE
 		qdel(holder, force = TRUE)
@@ -476,13 +518,16 @@ SUBSYSTEM_DEF(rd_cleanup)
 		GLOB.starlight -= tile
 /// A shaft prototype or unknown instance state gets the original subtype's
 /// Destroy. Preserve live occupants, shared lighting and any newer birth.
-/datum/space_level/proc/rd_retire_candidate(list/row)
+/datum/space_level/proc/rd_retire_candidate(list/row, renderer_owned)
 	var/turf/tile = row[1]
 	if(tile.rd_retiring_birth != row[3] || tile.type == /turf/open/space/basic)
 		return
 	if(!(row[2] & RD_CLEAN_UNKNOWN) && !isopenspaceturf(tile))
 		return
-	if(length(tile.contents) || tile.lighting_object || tile.light || length(tile.light_sources))
+	if(length(tile.contents) || tile.light || length(tile.light_sources))
+		return
+	// Reading lighting_object would itself create a holder on an anonymous receiver.
+	if(renderer_owned ? RD_CALL("rd_light_dm_holder")(tile) : tile.lighting_object)
 		return
 	if(tile.lighting_corner_NE || tile.lighting_corner_NW || tile.lighting_corner_SE || tile.lighting_corner_SW)
 		return
@@ -495,14 +540,24 @@ SUBSYSTEM_DEF(rd_cleanup)
 		throw EXCEPTION("Turf refused deletion at [tile.x],[tile.y],[z_value]")
 	if(length(tile.contents))
 		throw EXCEPTION("Occupant arrived during turf Destroy at [tile.x],[tile.y],[z_value]")
-	tile.rd_replace_retired_turf()
+	tile.rd_replace_retired_turf(renderer_owned ? row[3] : null)
 
 /// An adjacent live cell may share again as soon as DM yields. Remove the
 /// processing entry before replacement and repair both sides while still here.
-/turf/proc/rd_replace_retired_turf()
+/turf/proc/rd_replace_retired_turf(renderer_birth)
 	var/turf/open/open = src
 	if(isopenturf(open) && (open.excited || open.excited_group))
 		SSair.remove_from_active(open)
+	if(renderer_birth)
+		if(rd_retiring_birth != renderer_birth)
+			return
+		// Destroy and air callbacks can publish new owners. Keep the lease if one arrived.
+		if(length(contents) || RD_CALL("rd_light_dm_holder")(src) || rd_light_registered || light || length(light_sources) || lighting_corner_NE || lighting_corner_NW || lighting_corner_SE || lighting_corner_SW)
+			throw EXCEPTION("Live state arrived during turf Destroy at [x],[y],[z]")
+		if(SSlighting.rd_retire_plan)
+			// Raw new observes the old coordinate. Retire only this generation's
+			// unobserved mask before that read can synthesize a DM lighting object.
+			RD_CALL("rd_light_retire_plan")(src, renderer_birth)
 	var/turf/replacement = new /turf/open/space/basic(src)
 	replacement.immediate_calculate_adjacent_turfs()
 
@@ -524,7 +579,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 			// An arrival or salvage can race the last admission query.
 			rd_prepare_checked(rect, budget, holding, observers)
 			continue
-		rd_repair_release_areas(vacated, reset)
+		// Cordon strips generally keep their existing default area. A clean receipt
+		// with only that area changed no membership in the level's area lists.
+		if(!budget.recipe_headroom || !cert["clean"] || length(vacated) != 1 || vacated[1] != reset)
+			rd_repair_release_areas(vacated, reset)
 		if(cert["clean"])
 #ifdef RUSTDREAM_BENCH
 			if(SSrustdream_bench?.mode == "shared_unload")
@@ -591,7 +649,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/width = rect[3] - rect[1] + 1
 	var/height = rect[4] - rect[2] + 1
 	var/can_yield = !atomic || budget.single_wide_release
-	var/verify_rows = can_yield && width > 255 && rd_has("level_cleanup", 2) ? max(1, round(2048 / width)) : 0
+	var/bounded_finish = width > 255 || (budget.recipe_headroom && width * height > 2048)
+	var/verify_rows = can_yield && bounded_finish && rd_has("level_cleanup", 2) ? max(1, round(2048 / width)) : 0
+	var/recipe_rows = budget.recipe_headroom && width <= 255 ? clamp(round(512 / width), 1, height) : 0
 #ifdef RUSTDREAM_BENCH
 	var/band_start = rustg_time_milliseconds("bench_build")
 	var/band_wait = budget.release_wait_ms
@@ -605,7 +665,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		if(!handle)
 			if(!can_yield)
 				return null
-			budget.wait_cleanup_index()
+			budget.wait_cleanup_index(index_advanced = !Master.rd_band_handle)
 	Master.rd_band_handle = handle
 	var/list/receipt
 	try
@@ -616,9 +676,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 			var/list/step
 			if(done)
 				step = verify_rows ? RD_CALL("rd_level_finish")(handle, verify_rows) : RD_CALL("rd_level_finish")(handle)
-			else if(budget.recipe_headroom && width < 16)
-				// One small block covers many narrow cordon rows per obligation query.
-				step = RD_CALL("rd_level_band")(handle, min(height, round(128 / width)))
+			else if(recipe_rows)
+				// A single bounded obligation query can cover several adjacent rows.
+				step = RD_CALL("rd_level_band")(handle, recipe_rows)
 			else
 				step = RD_CALL("rd_level_band")(handle, height, 2000)
 			if(!step["ready"])
@@ -630,7 +690,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 					vacated |= SSmapping.areas_in_z["[z_value]"] || list()
 					vacated |= reset
 					return null
-				budget.wait_cleanup_index()
+				budget.wait_cleanup_index(index_advanced = TRUE)
 			else if(done)
 				receipt = step
 			else

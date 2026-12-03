@@ -80,7 +80,7 @@
 	list/reserved_z3,
 )
 	var/list/placed_landmarks = list()
-	var/datum/rd_planet_plan/budget = rd_terrain_installed ? SSovermap.worldgen_recipe_budget : null
+	var/datum/rd_planet_plan/budget = rd_terrain_job ? SSovermap.worldgen_recipe_budget : null
 
 	budget?.check_budget(4)
 	// 1) Z3 Overgrown Survey Lookout (north of dock strip, overlooking chasm)
@@ -141,7 +141,7 @@
 	list/valid_cells,
 	list/avoid_turfs,
 )
-	var/datum/rd_planet_plan/budget = rd_terrain_installed ? SSovermap.worldgen_recipe_budget : null
+	var/datum/rd_planet_plan/budget = rd_terrain_job ? SSovermap.worldgen_recipe_budget : null
 	for(var/ly in y_min to y_max step 3)
 		budget?.check_budget(2)
 		for(var/lx in 12 to (size - 12) step 3)
