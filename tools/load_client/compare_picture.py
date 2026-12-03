@@ -83,9 +83,17 @@ def compare(truth, wire, emit):
             body = look(entry)
             key = ("turf", *pos) if pos else ("atom", *label(body or {}))
             keyed[key].append(entry)
+        unmatched = []
         for child in expected:
             pos = child.get("coord")
             key = ("turf", *pos) if pos else ("atom", *label(child))
+            exact = next((i for i, entry in enumerate(keyed[key])
+                          if look(entry) is not None and not differences(child, look(entry))), None)
+            if exact is not None:
+                keyed[key].pop(exact)
+            else:
+                unmatched.append((key, child))
+        for key, child in unmatched:
             if not keyed[key]:
                 issue("vis_child_unmatched_dm", where, dm=child)
                 continue
