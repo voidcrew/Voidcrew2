@@ -17,6 +17,9 @@ def run(spec, game, memory, terminate):
         re.fullmatch(r"/datum/unit_test/(?:\w+/)*\w+", path) for path in focus
     ):
         raise ValueError("test_only requires a nonempty list of unit test paths")
+    skip = config.get("test_skip", [])
+    if not isinstance(skip, list) or not all(re.fullmatch(r"/datum/unit_test/(?:\w+/)*\w+", p) for p in skip):
+        raise ValueError("test_skip must be a list of unit test paths")
     out = Path(spec["dest_raw_dir"])
     out.mkdir(parents=True, exist_ok=True)
     result = game / "data/unit_tests.json"
@@ -39,7 +42,8 @@ def run(spec, game, memory, terminate):
         settings.write_bytes(re.sub(rb"(?mi)^(HUB|TTS_HTTP_URL|TTS_HTTP_TOKEN|TOAST_NOTIFICATION_ON_INIT)(?=\s|$)",
                                     rb"#\1", settings.read_bytes()))
         log_dir = config_dir.name
-        params = urlencode({"test_only": ",".join(focus), "log-directory": log_dir, "config-directory": log_dir})
+        params = urlencode({"test_only": ",".join(focus), "test_skip": ",".join(skip),
+                            "log-directory": log_dir, "config-directory": log_dir})
         cmd = [str(spec["rustdream_bin"]), str(spec["dmb_path"]), "--auto", "--quiet", "--listen",
                f"127.0.0.1:{spec['port']}", "-trusted", "-params", params,
                "--boot-max-rss-mib", str(limit), "--boot-wall-limit", str(timeout)]
@@ -95,9 +99,11 @@ def run(spec, game, memory, terminate):
         reason = reason or "missing or empty result object"
     elif any(not any(name == p or name.startswith(p + "/") for p in focus) for name in results):
         reason = "result outside requested focus"
+    elif any(name == p or name.startswith(p + "/") for name in results for p in skip):
+        reason = "excluded test appeared in results"
     elif any(not any(name == p or name.startswith(p + "/") for name in results) for p in focus):
         reason = "requested focus missing from results"
-    summary = dict(focus=focus, boot_s=boot, result_s=completed, wall_s=round(time.monotonic()-started, 2),
+    summary = dict(focus=focus, skip=skip, boot_s=boot, result_s=completed, wall_s=round(time.monotonic()-started, 2),
                    peak_rss_mib=round(peak / 1024**2, 1), pid=proc.pid, exit_code=proc.returncode,
                    reason=reason, rows=len(results) if isinstance(results, dict) else 0)
     (out / "unit_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
