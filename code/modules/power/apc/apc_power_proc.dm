@@ -147,8 +147,18 @@
 	if(nightshift_lights == on)
 		return //no change
 	nightshift_lights = on
+	// VOIDCREW EDIT START - a wide planet area can contain long runs without a fixture.
+	var/rd_wide = SSmapping.rd_original_maxx && world.maxx > SSmapping.rd_original_maxx
+	var/rd_tiles_checked = 0
+	// VOIDCREW EDIT END
 	for (var/list/zlevel_turfs as anything in area.get_zlevel_turf_lists())
 		for(var/turf/area_turf as anything in zlevel_turfs)
+			// VOIDCREW EDIT START - yield during empty stretches in the area scan.
+			if(rd_wide && !(++rd_tiles_checked % 128))
+				CHECK_TICK
+				if(QDELETED(src))
+					return
+			// VOIDCREW EDIT END
 			for(var/obj/machinery/light/night_light in area_turf)
 				if(night_light.nightshift_allowed)
 					night_light.nightshift_enabled = nightshift_lights

@@ -263,8 +263,10 @@
 		rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
 		return
 
-	if(keep_cached_map && cached_map) // VOIDCREW EDIT: only the completed immutable model cache is reusable.
-		cached_map.modelCache = parsed.modelCache
+	// VOIDCREW EDIT START: retain completed model dictionaries for later stamps from the same definition.
+	if(parsed.rd_cache_source)
+		parsed.rd_cache_source.modelCache = parsed.modelCache
+	// VOIDCREW EDIT END
 	require_area_resort()
 
 	//initialize things that are normally initialized after map load
