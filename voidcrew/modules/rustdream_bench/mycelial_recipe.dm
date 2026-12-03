@@ -1,0 +1,300 @@
+#ifdef RUSTDREAM_BENCH
+/// Configure before subsystem OnConfigLoad hooks latch the lighting and cleanup settings.
+/datum/controller/master/OnConfigLoad()
+	var/job_path = "data/rustdream_bench_job.json"
+	if(fexists(job_path))
+		var/list/job = json_decode(file2text(job_path))
+		if(islist(job) && (job["mode"] in list("mycelial_dm", "mycelial_recipe")))
+			CONFIG_SET(number/rustdream_native_lighting, 1)
+			CONFIG_SET(flag/rustdream_checked_unload, TRUE)
+			CONFIG_SET(flag/rustdream_recipe_planets, job["mode"] == "mycelial_recipe")
+	return ..()
+
+/datum/controller/subsystem/rustdream_bench
+	var/list/mycelial_phases
+
+	/// Retain the submitted lists until after the dock timer stops so preview can replay the job.
+	var/list/mycelial_inputs
+
+/datum/planet_recipe/mycelial_abyss/export_inputs(datum/worldgen_v2/mycelial_abyss/generator, list/document, datum/rd_planet_plan/plan)
+	. = ..()
+	if(SSrustdream_bench?.mycelial_phases)
+		SSrustdream_bench.mycelial_inputs = .
+
+/// These wrappers measure the same authored generator on both paths, including its yields.
+/datum/worldgen_v2/mycelial_abyss/plan(seed, size = 123, throttled = FALSE)
+	var/list/phases = SSrustdream_bench?.mycelial_phases
+	if(!phases)
+		return ..()
+	var/start = rustg_time_milliseconds("bench_build")
+	. = ..()
+	phases["plan_ms"] = rustg_time_milliseconds("bench_build") - start
+	phases["plan_seed"] = plan_seed
+	phases["plan_size"] = plan_size
+
+/datum/worldgen_v2/mycelial_abyss/realize_stack(datum/map_footprint/primary_fp, list/datum/space_level/levels, list/area/layer_areas, zone_band = ZONE_GREEN, throttled = TRUE)
+	var/list/phases = SSrustdream_bench?.mycelial_phases
+	if(!phases)
+		return ..()
+	var/start = rustg_time_milliseconds("bench_build")
+	. = ..()
+	phases["dm_realization_ms"] = rustg_time_milliseconds("bench_build") - start
+
+/datum/worldgen_v2/mycelial_abyss/populate_flora_stack(ox, oy, z1_val, z2_val, z3_val, size, zone_band = ZONE_GREEN, throttled = TRUE)
+	var/list/phases = SSrustdream_bench?.mycelial_phases
+	if(!phases)
+		return ..()
+	var/start = rustg_time_milliseconds("bench_build")
+	. = ..()
+	phases["flora_excluding_landmarks_ms"] = rustg_time_milliseconds("bench_build") - start - phases["landmarks_ms"]
+
+/datum/worldgen_v2/mycelial_abyss/populate_landmarks_stack(ox, oy, z1_val, z2_val, z3_val, size, zone_band, list/reserved_z1, list/reserved_z2, list/reserved_z3)
+	var/list/phases = SSrustdream_bench?.mycelial_phases
+	if(!phases)
+		return ..()
+	var/start = rustg_time_milliseconds("bench_build")
+	. = ..()
+	phases["landmarks_ms"] = rustg_time_milliseconds("bench_build") - start
+	phases["landmarks"] = .
+
+/datum/worldgen_v2/mycelial_abyss/register_fauna_spawns(ox, oy, z1_val, z2_val, z3_val, size, zone_band = ZONE_GREEN)
+	var/list/phases = SSrustdream_bench?.mycelial_phases
+	if(!phases)
+		return ..()
+	var/start = rustg_time_milliseconds("bench_build")
+	. = ..()
+	phases["fauna_ms"] = rustg_time_milliseconds("bench_build") - start
+
+/datum/controller/subsystem/rustdream_bench/proc/run_mycelial_recipe()
+	var/list/report = list("mode" = mode, "seed" = base_seed, "zone_band" = ZONE_RED,
+		"recipe_enabled" = CONFIG_GET(flag/rustdream_recipe_planets),
+		"native_lighting" = !!SSlighting.rd_native, "checked_unload" = CONFIG_GET(flag/rustdream_checked_unload),
+		"subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()),
+		"boot_runtimes" = GLOB.total_runtimes, "log_directory" = GLOB.log_directory)
+	var/list/errors = list()
+	report["errors"] = errors
+	try
+		mycelial_lifecycle(report, errors)
+	catch(var/exception/error)
+		errors += "[error.desc] ([error.file]:[error.line])"
+	mycelial_phases = null
+	report["total_runtimes"] = GLOB.total_runtimes
+	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
+	rustg_file_write("done", "[out_dir]/done.txt")
+	sleep(2)
+	shutdown()
+
+/datum/controller/subsystem/rustdream_bench/proc/mycelial_lifecycle(list/report, list/errors)
+	if(!report["native_lighting"] || !report["checked_unload"] || (report["recipe_enabled"] != (mode == "mycelial_recipe")))
+		throw EXCEPTION("Benchmark configuration did not take effect")
+	var/obj/structure/overmap/planet/contact = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/mycelial_abyss, 1, ZONE_RED, strict_band = TRUE)
+	if(!contact || contact.loaded || length(GLOB.clients))
+		throw EXCEPTION("Expected a new headless red-band contact")
+	contact.worldgen_seed = base_seed
+	rand_seed(base_seed)
+	sleep(world.tick_lag)
+	mycelial_phases = list()
+	report["authored"] = mycelial_phases
+	begin_measurement("build")
+	var/problem = contact.load_level()
+	report["dock_ms"] = rustg_time_milliseconds("bench_build")
+	sleep(world.tick_lag)
+	end_measurement()
+	report["build_ticks"] = summarize_ticks(tick_samples)
+	report["build_stages"] = stage_records.Copy()
+	report["lighting_settle_ms"] = lighting_settle_ms
+	report["ready_runtimes"] = GLOB.total_runtimes
+	if(mycelial_inputs)
+		rustg_file_write(json_encode(mycelial_inputs), "[out_dir]/recipe-inputs.json")
+		mycelial_inputs = null
+	mycelial_phases = null
+	if(problem || !contact.loaded || !contact.reserve_dock || !contact.reserve_dock_secondary)
+		throw EXCEPTION("Failed to reach both docks: [problem]")
+	contact.cancel_despawn_timer()
+	report["recipe_metrics"] = contact.rd_stack_last_metrics
+	report["rd_native_ground"] = !!contact.rd_native_ground
+	if(islist(contact.rd_stack_last_metrics) != (mode == "mycelial_recipe"))
+		errors += "Build path did not match requested mode"
+
+	var/datum/map_footprint/root = contact.footprint
+	var/datum/map_zone/zone = contact.mapzone
+	var/key = contact.planet_key
+	var/datum/planet_mob_tracker/tracker = SSplanet_mobs.tracked_planets[key]
+	var/slot = root.slot_index
+	var/list/docks = list()
+	for(var/obj/docking_port/stationary/port as anything in list(contact.reserve_dock, contact.reserve_dock_secondary))
+		docks += list(list(port.x - root.low_x, port.y - root.low_y, port.z - root.z_value, port.dir, port.width, port.height))
+	report["docks"] = docks
+
+	// Pending smoothing can change icon_state and the junction after the ready signal.
+	// Wait outside the build window and check the snapshot for queued cells as well.
+	var/smooth_start = world.time
+	while(rd_census_smoothing_pending() && world.time < smooth_start + 20 SECONDS)
+		sleep(world.tick_lag)
+	report["smoothing_wait_ds"] = world.time - smooth_start
+	var/list/layers = list()
+	var/list/bounds = list()
+	var/depth = 0
+	for(var/datum/map_footprint/layer as anything in root.get_stack_footprints())
+		depth++
+		bounds += list(list(layer.low_x, layer.low_y, layer.high_x, layer.high_y, layer.z_value))
+		var/list/counts = mycelial_capture_depth(layer, depth, tracker)
+		layers += list(counts)
+		if(counts["queued"])
+			errors += "Depth [depth] still has [counts["queued"]] queued cells at capture"
+	report["layers"] = layers
+	if(depth != 3 || !tracker)
+		errors += "Expected three depths and one live fauna tracker"
+	var/list/climates = list()
+	for(var/area/region as anything in contact.weather_site?.owned_areas)
+		climates += "[region.type]"
+	report["weather_areas"] = climates
+	rustg_file_write(json_encode(report), "[out_dir]/ready.json")
+
+	sleep(world.tick_lag)
+	begin_measurement("release")
+	report["unload_return"] = contact.unload_level()
+	report["release_ms"] = rustg_time_milliseconds("bench_build")
+	sleep(world.tick_lag)
+	end_measurement()
+	report["release_ticks"] = summarize_ticks(tick_samples)
+	report["slot_returned"] = !zone.taken || !zone.slots[slot]
+	report["tracker_removed"] = !SSplanet_mobs.tracked_planets[key]
+	report["release_runtimes"] = GLOB.total_runtimes
+	if(!report["slot_returned"] || !report["tracker_removed"] || contact.loaded || contact.footprint || contact.mapzone)
+		errors += "Release retained the lease, tracker or footprint"
+	var/list/remains = list()
+	for(var/list/rect as anything in bounds)
+		var/dirty = 0
+		var/holders = 0
+		var/members = 0
+		for(var/y in rect[2] to rect[4])
+			for(var/x in rect[1] to rect[3])
+				var/turf/tile = locate(x, y, rect[5])
+				if(tile.type != /turf/open/space/basic || tile.loc != GLOB.areas_by_type[world.area])
+					dirty++
+				for(var/atom/movable/member as anything in tile.contents)
+					if(istype(member, /obj/effect/abstract/z_holder))
+						holders++
+					if(!isobserver(member) && member != tile.lighting_object)
+						members++
+			CHECK_TICK
+		remains += list(list("z" = rect[5], "dirty_turfs" = dirty, "holders" = holders, "members" = members))
+		if(dirty || holders || members)
+			errors += "Release of z[rect[5]] retained [dirty] turfs, [holders] shaft holders and [members] movables"
+	report["post_release"] = remains
+
+/// Gas IDs key the mole counts. Nine significant digits round-trip DM floats.
+/proc/rd_mycelial_air(turf/open/tile, list/shared_cache)
+	var/datum/gas_mixture/air = tile.return_air_readonly()
+	if(!air)
+		return null
+	var/list/contents = shared_cache[air]
+	var/is_shared = !!tile.has_shared_planet_air()
+	if(!contents)
+		var/list/composition = list()
+		for(var/gas in air.gases)
+			composition["[gas]"] = num2text(air.gases[gas][MOLES], 9)
+		contents = list(num2text(air.temperature, 9), num2text(air.volume, 9), composition)
+		if(is_shared)
+			shared_cache[air] = contents
+	return list(tile.planetary_atmos, is_shared, contents)
+
+/datum/controller/subsystem/rustdream_bench/proc/mycelial_capture_depth(datum/map_footprint/layer, depth, datum/planet_mob_tracker/tracker)
+	var/list/types = list()
+	var/list/areas = list()
+	var/list/connectors = list()
+	var/list/objects = list()
+	var/list/bosses = list()
+	var/list/indices = new/list(layer.get_width() * layer.get_height())
+	var/list/state_to_id = list()
+	var/list/palette = list()
+	var/list/shared_cache = list()
+	var/list/icon_cache = list()
+	var/shafts = 0
+	var/water = 0
+	var/walls = 0
+	var/visible_lower = 0
+	var/projected = 0
+	var/eligible = 0
+	var/shared_air = 0
+	var/spawns = 0
+	var/queued = 0
+	var/index = 0
+	for(var/y in layer.low_y to layer.high_y)
+		for(var/x in layer.low_x to layer.high_x)
+			var/turf/tile = locate(x, y, layer.z_value)
+			var/area/region = tile.loc
+			types["[tile.type]"]++
+			areas["[region.type]"]++
+			if(isopenspaceturf(tile))
+				shafts++
+				var/turf/below = GET_TURF_BELOW(tile)
+				var/area/overmap_encounter/planetoid/lower = below?.loc
+				if(istype(lower) && lower.project_shaft_wash)
+					eligible++
+					if(below in tile.vis_contents)
+						visible_lower++
+					if(lower.projected_wash && (lower.projected_wash in tile.vis_contents))
+						projected++
+			if(istype(tile, /turf/open/water/mycelial))
+				water++
+			if(istype(tile, /turf/closed/mineral/mycelial))
+				walls++
+			if(tracker?.surface_spawn_turfs?[tile])
+				spawns++
+			if(tile.smoothing_flags & SMOOTH_QUEUED)
+				queued++
+			var/list/air
+			if(isopenturf(tile))
+				var/turf/open/floor = tile
+				if(floor.has_shared_planet_air())
+					shared_air++
+				air = rd_mycelial_air(floor, shared_cache)
+
+			var/icon_value = tile.icon
+			var/icon_id = isnull(icon_value) ? null : "[icon_value]"
+			if(istype(icon_value, /icon))
+				if(!icon_cache[icon_value])
+					icon_cache[icon_value] = md5(icon2base64(icon_value))
+				icon_id = "icon-md5-[icon_cache[icon_value]]"
+			var/matrix/m = tile.transform
+			var/list/transform = m ? list(num2text(m.a, 9), num2text(m.b, 9), num2text(m.c, 9), num2text(m.d, 9), num2text(m.e, 9), num2text(m.f, 9)) : null
+			var/ore_type
+			var/ore_amount
+			var/mined_turf
+			if(istype(tile, /turf/closed/mineral))
+				var/turf/closed/mineral/rock = tile
+				ore_type = rock.mineralType ? "[rock.mineralType]" : null
+				ore_amount = rock.mineralAmt
+				mined_turf = rock.turf_type ? "[rock.turf_type]" : null
+			var/list/state = list("[tile.type]", "[region.type]", icon_id, tile.icon_state, tile.dir, tile.smoothing_junction,
+				tile.pixel_x, tile.pixel_y, tile.pixel_w, tile.pixel_z, transform, tile.opacity, tile.density,
+				list(tile.blocks_air, tile.initial_gas_mix, air), ore_type, ore_amount, mined_turf)
+			var/state_key = json_encode(state)
+			var/state_id = state_to_id[state_key]
+			if(!state_id)
+				palette += list(state)
+				state_id = length(palette)
+				state_to_id[state_key] = state_id
+			indices[++index] = state_id
+
+			for(var/obj/item in tile)
+				if(istype(item, /obj/structure) || istype(item, /obj/effect/overlay) || istype(item, /obj/item) || istype(item, /obj/machinery))
+					objects["[item.type]"]++
+				if(istype(item, /obj/structure/stairs/mycelial_root_ramp) || istype(item, /obj/structure/mycelial_updraft_chimney) || istype(item, /obj/structure/mycelial_cushion_cap) || istype(item, /obj/effect/overlay/mycelial_waterfall))
+					connectors["[item.type]"]++
+			for(var/mob/living/basic/mycelial_sovereign/boss in tile)
+				var/turf/home = boss.home_turf
+				bosses += list(list("x" = x - layer.low_x, "y" = y - layer.low_y, "in_sanctum" = istype(region, /area/overmap_encounter/planetoid/mycelial_sanctum),
+					"home_x" = home?.x - layer.low_x, "home_y" = home?.y - layer.low_y, "home_z" = home?.z == tile.z))
+		CHECK_TICK
+
+	var/list/grid = list("depth" = depth, "width" = layer.get_width(), "height" = layer.get_height(), "origin" = list(layer.low_x, layer.low_y, layer.z_value),
+		"fields" = list("turf", "area", "icon", "icon_state", "dir", "junction", "pixel_x", "pixel_y", "pixel_w", "pixel_z", "transform", "opacity", "density", "air", "mineralType", "mineralAmt", "turf_type"),
+		"palette" = palette, "cells" = indices)
+	rustg_file_write(json_encode(grid), "[out_dir]/depth-[depth].json")
+	return list("depth" = depth, "z" = layer.z_value, "cells" = index, "types" = types, "areas" = areas, "objects" = objects,
+		"connectors" = connectors, "bosses" = bosses, "shafts" = shafts, "water" = water, "walls" = walls, "spawns" = spawns,
+		"eligible_shafts" = eligible, "visible_lower_turfs" = visible_lower, "shafts_with_wash" = projected, "shared_air" = shared_air, "queued" = queued)
+#endif
