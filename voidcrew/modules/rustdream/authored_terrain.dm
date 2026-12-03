@@ -31,6 +31,22 @@
 					classes[path] = rd_tile_class_spec(path, null)
 	return TRUE
 
+/// An earlier signal handler can replace this turf, even with another of its type.
+/datum/rd_planet_plan/proc/publish_authored_multiz(list/receipt)
+	if(!SSmapping.max_plane_offset)
+		return
+	for(var/turf/tile as anything in receipt["image_multiz"])
+		if(!RD_CALL("rd_planet_image_current")(job, 1, tile))
+			continue
+		var/turf/neighbor = GET_TURF_ABOVE(tile)
+		if(neighbor)
+			neighbor.multiz_turf_new(tile, DOWN)
+			if(!RD_CALL("rd_planet_image_current")(job, 1, tile))
+				continue
+		neighbor = GET_TURF_BELOW(tile)
+		if(neighbor)
+			neighbor.multiz_turf_new(tile, UP)
+
 /datum/worldgen_v2/mycelial_abyss/proc/rd_install_depth(datum/map_footprint/layer, area/overmap_encounter/planetoid/region, geological_level, throttled)
 	var/size = plan_size
 	var/list/padded = new/list((size + 2) * (size + 2))
@@ -60,7 +76,10 @@
 					if(!classes[path])
 						classes[path] = rd_tile_class_spec(path, null)
 				SSovermap.worldgen_yield(throttled, min_iterations = 1)
-			install.job = RD_CALL("rd_planet_from_grid")(list("width" = size, "height" = size, "padded" = padded, "areas" = area_keys, "classes" = classes))
+			var/list/grid = list("width" = size, "height" = size, "padded" = padded, "areas" = area_keys, "classes" = classes)
+			if(rd_has("level_smoothed", 2))
+				grid["image_multiz"] = TRUE
+			install.job = RD_CALL("rd_planet_from_grid")(grid)
 			if(install.job && rd_job_wait(install.job) == RD_JOB_DONE && install.prepare_dense_substrate(layer))
 				install.info = RD_CALL("rd_planet_info")(install.job)
 				install.claim_stack_commit_tick(RD_PLANET_NATIVE_RESERVE_MS)
@@ -70,6 +89,7 @@
 					if(!receipt || receipt["tiles"] != size * size)
 						throw EXCEPTION("Incomplete authored terrain commit on z[layer.z_value]")
 					committed = TRUE
+					install.publish_authored_multiz(receipt)
 #ifdef RUSTDREAM_BENCH
 					if(SSrustdream_bench?.mode == "mycelial_appearance_native")
 						var/list/by_type = list()
