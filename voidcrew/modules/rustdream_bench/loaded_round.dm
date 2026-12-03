@@ -1,0 +1,306 @@
+#ifdef RUSTDREAM_BENCH
+// The markers delimit awake-round work in the engine trace. Setup and census run outside.
+/proc/rdprof_begin_sample()
+	return TRUE
+
+/proc/rdprof_end_sample()
+	return TRUE
+
+#define LOADED_PULSES 12
+
+/datum/controller/subsystem/rustdream_bench
+	var/list/loaded_awake
+	var/list/loaded_sites
+	var/list/loaded_levels
+
+// Mirror the game's human NPC spike harness. Only actors enrolled in this run see a player.
+/mob/living/carbon/human/npc/npc_players_on_level()
+	if(SSrustdream_bench?.loaded_awake?[src])
+		return TRUE
+	return ..()
+
+/datum/ai_controller/get_expected_ai_status()
+	var/mob/living/actor = pawn
+	if(SSrustdream_bench?.loaded_awake?[actor] && istype(actor) && actor.stat != DEAD && !actor.client && isturf(actor.loc) && able_to_run && !on_failed_planning_timeout)
+		return AI_STATUS_ON
+	return ..()
+
+/datum/controller/subsystem/rustdream_bench/proc/loaded_adopt(mob/living/actor)
+	if(!actor)
+		return
+	loaded_awake[actor] = TRUE
+	if(actor.ai_controller)
+		actor.ai_controller.can_idle = FALSE
+		actor.ai_controller.reset_ai_status()
+
+/// A breathable camp with a separate leaking pressure cell. Its occupants stay on this physical z.
+/// The surrounding planet, working hull or outpost runs all its usual processing as well.
+/obj/effect/abstract/rd_loaded_site
+	anchored = TRUE
+	var/site_name
+	var/list/actors = list()
+	var/list/veins = list()
+	var/obj/machinery/portable_atmospherics/canister/air/supply
+	var/turf/open/leak
+	var/mob/living/carbon/human/sparring_target
+	var/mob/living/basic/trooper/assailant
+	var/pulse = 0
+	var/mined = 0
+	var/paths = 0
+	var/path_steps = 0
+	var/attacks = 0
+	var/initial_moles
+
+/obj/effect/abstract/rd_loaded_site/proc/at(dx, dy)
+	return locate(x + dx, y + dy, z)
+
+/obj/effect/abstract/rd_loaded_site/proc/adopt(mob/living/actor)
+	actors += actor
+	SSrustdream_bench.loaded_adopt(actor)
+
+/obj/effect/abstract/rd_loaded_site/proc/equip_site(is_planet)
+	var/area/misc/testroom/camp = new
+	var/datum/gas_mixture/room_air = SSair.parse_gas_string(OPENTURF_DEFAULT_ATMOS, /datum/gas_mixture/turf)
+	for(var/dy in 0 to 13)
+		for(var/dx in 0 to 16)
+			var/turf/tile = at(dx, dy)
+			var/edge = dx == 0 || dx == 16 || dy == 0 || dy == 13 || dy == 10
+			tile = tile.ChangeTurf(edge ? /turf/closed/indestructible : /turf/open/floor/iron)
+			tile.change_area(tile.loc, camp)
+			if(!edge)
+				var/turf/open/floor = tile
+				floor.copy_air(room_air)
+		CHECK_TICK
+	// The canister feeds an open hole opposite it across a separate 30-tile deck.
+	var/turf/end_wall = at(16, 12)
+	leak = end_wall.ChangeTurf(/turf/open/space)
+	leak.immediate_calculate_adjacent_turfs()
+	for(var/turf/open/neighbor in leak.atmos_adjacent_turfs)
+		SSair.add_to_active(neighbor)
+	supply = new(at(1, 11))
+	supply.release_pressure = 3 * ONE_ATMOSPHERE
+	initial_moles = supply.air_contents.total_moles()
+	if(is_planet)
+		for(var/i in 1 to LOADED_PULSES)
+			var/turf/floor = at(i, 8)
+			veins += floor.ChangeTurf(/turf/closed/mineral, /turf/open/floor/iron)
+	// Each of the eight workplaces has local AI and a production damage chain.
+	// As in the spike harness, targets can be hit repeatedly throughout the window.
+	sparring_target = new(at(12, 3))
+	sparring_target.faction = list("bench_target")
+	sparring_target.physiology.brute_mod = 0
+	sparring_target.physiology.burn_mod = 0
+	sparring_target.physiology.bleed_mod = 0
+	sparring_target.physiology.stamina_mod = 0
+	adopt(sparring_target)
+	assailant = new /mob/living/basic/trooper/pirate/melee(at(11, 3))
+	adopt(assailant)
+	RegisterSignal(assailant, COMSIG_HOSTILE_PRE_ATTACKINGTARGET, PROC_REF(count_attack))
+	for(var/i in 1 to 14)
+		var/mob/living/basic/mouse/worker = new(at(i, 2 + (i % 4)))
+		worker.status_flags |= GODMODE
+		adopt(worker)
+	for(var/i in 1 to 3)
+		var/mob/living/carbon/human/npc/ambient_npc/outpost/worker/janitor/worker = new(at(2 + i, 6))
+		worker.status_flags |= GODMODE
+		adopt(worker)
+		new /obj/effect/decal/cleanable/dirt(at(2 + i, 7))
+
+/obj/effect/abstract/rd_loaded_site/proc/count_attack()
+	SIGNAL_HANDLER
+	attacks++
+
+/obj/effect/abstract/rd_loaded_site/proc/path_returned(list/path)
+	if(length(path))
+		paths++
+		path_steps += length(path)
+
+/// Called in a deterministic order by the fixture. The path search runs under SSpathfinder.
+/obj/effect/abstract/rd_loaded_site/process(seconds_per_tick)
+	pulse++
+	if(length(veins))
+		var/turf/closed/mineral/vein = veins[pulse]
+		if(istype(vein))
+			var/miner_x = vein.x
+			var/miner_y = vein.y
+			vein.gets_drilled(null)
+			var/turf/open/opened = locate(miner_x, miner_y, z)
+			mined += istype(opened)
+	SSpathfinder.pathfind(sparring_target, at(1, 1 + (pulse % 6)), max_distance = 30, mintargetdist = 1, on_finish = list(CALLBACK(src, PROC_REF(path_returned))))
+	if(assailant.Adjacent(sparring_target) && assailant.stat == CONSCIOUS)
+		assailant.melee_attack(sparring_target)
+
+/obj/effect/abstract/rd_loaded_site/proc/census()
+	var/alive = 0
+	var/local = 0
+	var/awake = 0
+	var/ambient_active = 0
+	var/guards_on_duty = 0
+	var/guards_on_activity = 0
+	for(var/mob/living/actor in actors)
+		alive += actor.stat != DEAD
+		local += get_turf(actor)?.z == z
+		awake += actor.ai_controller?.ai_status == AI_STATUS_ON
+		var/mob/living/carbon/human/npc/ambient_npc/ambient = actor
+		if(istype(ambient) && ambient.activity)
+			ambient_active++
+		var/mob/living/carbon/human/npc/outpost_prison_guard/guard = actor
+		if(istype(guard))
+			guards_on_duty += guard.on_duty()
+			guards_on_activity += !!(guard.activity || guard.response)
+	return list("name" = site_name, "z" = z, "enrolled" = length(actors), "alive" = alive, "local" = local, "mined" = mined,
+		"canisters" = !!supply, "awake" = awake, "ambient_active" = ambient_active, "guards_on_duty" = guards_on_duty, "guards_on_activity" = guards_on_activity,
+		"paths" = paths, "path_steps" = path_steps, "attacks_attempted" = attacks, "moles_released" = initial_moles - supply.air_contents.total_moles())
+
+/datum/controller/subsystem/rustdream_bench/proc/loaded_camp(label, turf/origin, planet = FALSE)
+	if(!origin || loaded_levels["[origin.z]"])
+		return null
+	var/obj/effect/abstract/rd_loaded_site/site = new(origin)
+	site.site_name = label
+	loaded_levels["[site.z]"] = TRUE
+	loaded_sites += site
+	site.equip_site(planet)
+	rustg_file_append("[json_encode(list("label" = label, "z" = site.z, "wt" = world.time))]\n", "[out_dir]/sites.ndjson")
+	return site
+
+/datum/controller/subsystem/rustdream_bench/proc/loaded_planet(key, seed)
+	var/obj/structure/overmap/planet/planet = busy_contact(key, seed)
+	planet.preserve_level = TRUE
+	rand_seed(seed)
+	if(planet.load_level() || !planet.loaded)
+		return FALSE
+	var/datum/planet_mob_tracker/tracker = SSplanet_mobs.tracked_planets[planet.planet_key]
+	if(tracker && !tracker.populated)
+		SSplanet_mobs.spawn_planet_mobs(tracker)
+	for(var/mob/living/actor in GLOB.mob_living_list)
+		if(planet.footprint.contains_turf(get_turf(actor)))
+			loaded_adopt(actor)
+	live_resident_mobs(planet, TRUE)
+	for(var/datum/map_footprint/deck as anything in planet.footprint.get_stack_footprints())
+		var/turf/start = locate(deck.low_x + 5, deck.low_y + 5, deck.z_value)
+		if(!loaded_camp(key, start, TRUE))
+			return FALSE
+	return TRUE
+
+/datum/controller/subsystem/rustdream_bench/proc/loaded_outpost()
+	var/turf/marker = SSovermap.get_unused_overmap_square()
+	var/obj/structure/overmap/dynamic/player_outpost/home = new(marker)
+	home.shell_template = new /datum/map_template/player_outpost/clean
+	home.founder_ckey = "benchmark"
+	if(!home.load_level())
+		return FALSE
+	var/datum/outpost_upgrade/prison/wing = new(home)
+	home.outpost_upgrades["prison"] = wing
+	var/turf/southwest = locate(home.template_bottom_left.x, home.template_bottom_left.y + home.shell_template.height + 3, home.upgrade_level_z())
+	if(home.place_outpost_upgrade(wing, southwest, 0, null) || !wing.prison)
+		return FALSE
+	var/turf/camp = locate(home.build_bounds[1] + 2, home.build_bounds[2] + 2, home.upgrade_level_z())
+	var/obj/effect/abstract/rd_loaded_site/site = loaded_camp("outpost prison", camp)
+	if(!site)
+		return FALSE
+	for(var/i in 1 to 3)
+		var/datum/outpost_guard_record/payroll = wing.prison.add_guard_record(TRUE)
+		if(!payroll.guard)
+			return FALSE
+		site.adopt(payroll.guard)
+	return TRUE
+
+/datum/controller/subsystem/rustdream_bench/proc/loaded_ship(index)
+	var/obj/structure/overmap/ship/ship = index == 1 ? SSovermap.initial_ship : SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/goon)
+	var/obj/docking_port/mobile/port = ship?.shuttle
+	if(!port)
+		return FALSE
+	var/turf/camp
+	if(index == 1)
+		var/datum/turf_reservation/bunk = SSmapping.request_turf_block_reservation(20, 16, z_reservation = port.z, requester = "loaded-round camp")
+		camp = bunk?.bottom_left_turfs?[1]
+	else
+		if(SSmapping.at_z_level_ceiling())
+			return FALSE
+		var/datum/space_level/level = SSmapping.add_new_zlevel("Benchmark berth [index]", list(ZTRAIT_LINKAGE = UNAFFECTED), mint_reason = "occupied loaded-round hull")
+		var/obj/docking_port/stationary/berth = new(locate(120, 120, level.z_value))
+		berth.dir = port.dir
+		berth.width = port.width
+		berth.height = port.height
+		berth.dwidth = port.dwidth
+		berth.dheight = port.dheight
+		var/list/bounds = berth.return_coords()
+		initialize_uninitialized_block_turfs(locate(bounds[1], bounds[2], level.z_value), locate(bounds[3], bounds[4], level.z_value))
+		if(port.initiate_docking(berth) != DOCKING_SUCCESS || port.z != level.z_value)
+			return FALSE
+		camp = locate(68, 68, level.z_value)
+	var/obj/effect/abstract/rd_loaded_site/site = loaded_camp("crew hull [index]", camp)
+	if(!site)
+		return FALSE
+	var/crew = 0
+	for(var/turf/tile as anything in port.return_ordered_turfs(port.x, port.y, port.z, port.dir))
+		if(!tile || !port.shuttle_areas[tile.loc] || !isfloorturf(tile) || tile.is_blocked_turf() || tile.return_air()?.return_pressure() < 60)
+			continue
+		var/mob/living/carbon/human/npc/faction_pirate/grey/melee/mate = new(tile)
+		pirate_crew_enlist_defender(mate, ship)
+		site.adopt(mate)
+		if(++crew == 6)
+			break
+	return crew > 0
+
+/datum/controller/subsystem/rustdream_bench/proc/run_loaded_round()
+	var/list/report = list("mode" = mode, "seed" = base_seed, "clients" = length(GLOB.clients), "tick_lag" = world.tick_lag,
+		"log_directory" = GLOB.log_directory, "boot_runtimes" = GLOB.total_runtimes, "subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()))
+	loaded_sites = list()
+	loaded_awake = list()
+	loaded_levels = list()
+	busy_seeds = list()
+	var/problem
+	for(var/key in list("beach", "ice_deep"))
+		if(!loaded_planet(key, base_seed + 1 + length(loaded_sites)))
+			problem = "Building [key]"
+			break
+	if(!problem && !loaded_outpost())
+		problem = "Building player outpost or prison guard duty"
+	var/hulls = 0
+	while(!problem && (length(loaded_levels) < 8 || hulls < 2))
+		if(!loaded_ship(++hulls))
+			problem = "Building occupied hull [hulls]"
+	if(!problem)
+		// Let map initialization drain before observing the active workload.
+		sleep(5 SECONDS)
+		loaded_sample(report)
+	if(problem)
+		report["error"] = problem
+	report["runtimes_total"] = GLOB.total_runtimes
+	report["occupied_levels"] = length(loaded_levels)
+	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
+	rustg_file_write("done", "[out_dir]/done.txt")
+	shutdown()
+
+/datum/controller/subsystem/rustdream_bench/proc/loaded_sample(list/report)
+	var/runtime_start = GLOB.total_runtimes
+	report["setup_runtimes"] = runtime_start - report["boot_runtimes"]
+	report["world_living_before"] = length(GLOB.mob_living_list)
+	rand_seed(base_seed)
+	var/list/fire_counts = list(SSair.times_fired, SSmobs.times_fired, SSmachines.times_fired, SSpathfinder.times_fired)
+	for(var/obj/effect/abstract/rd_loaded_site/site in loaded_sites)
+		site.supply.valve_open = TRUE
+	current_stage = "loaded"
+	tick_samples.Cut()
+	rustg_time_reset("bench_tick_wall")
+	tick_monitor_active = TRUE
+	rdprof_begin_sample()
+	for(var/n in 1 to LOADED_PULSES)
+		for(var/obj/effect/abstract/rd_loaded_site/site in loaded_sites)
+			site.process(2)
+		sleep(2 SECONDS)
+	rdprof_end_sample()
+	tick_monitor_active = FALSE
+	report["runtimes"] = GLOB.total_runtimes - runtime_start
+	report["world_living_after"] = length(GLOB.mob_living_list)
+	report["fires_air_mobs_machines_pathfinder"] = list(SSair.times_fired - fire_counts[1], SSmobs.times_fired - fire_counts[2], SSmachines.times_fired - fire_counts[3], SSpathfinder.times_fired - fire_counts[4])
+	report["ticks"] = tick_samples
+	report["tick_summary"] = summarize_ticks(tick_samples)
+	var/list/census = list()
+	for(var/obj/effect/abstract/rd_loaded_site/site in loaded_sites)
+		census += list(site.census())
+	report["sites"] = census
+
+#undef LOADED_PULSES
+#endif
