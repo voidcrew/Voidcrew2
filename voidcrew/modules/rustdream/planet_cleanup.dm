@@ -119,29 +119,41 @@ SUBSYSTEM_DEF(rd_cleanup)
 						border.air_update_turf(TRUE, TRUE)
 		// Check all reset rectangles in one turn. A single wide region can yield
 		// because its native watch remains live through its final receipt.
-		var/read_only_seal = recipe_headroom && rd_has("level_cleanup_seal")
 		single_wide_release = length(regions) == 1 && root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
+		var/read_only_seal = single_wide_release ? rd_has("level_cleanup_seal", 2) : (recipe_headroom && rd_has("level_cleanup_seal"))
 		for(var/attempt = 1; attempt <= 3; attempt++)
+			if(attempt == 3 && !single_wide_release)
+				read_only_seal = FALSE
 			if(read_only_seal)
-				check_budget(6)
+				check_budget(single_wide_release ? 4 : 6)
 			while(Master.rd_band_handle || !RD_CALL("rd_cleanup_sync")())
 				wait_cleanup_index()
 			var/complete = TRUE
 			for(var/list/region as anything in regions)
 				var/datum/space_level/level = region[1]
 				var/list/rect = region[2]
-				if(read_only_seal && attempt < 3)
-					var/clean = RD_CALL("rd_region_released")(level.z_value, rect[1], rect[2], rect[3]-rect[1]+1, rect[4]-rect[2]+1, /turf/open/space/basic, reset)
+				if(read_only_seal)
+					var/clean
+					if(single_wide_release)
+						clean = level.rd_seal_wide_region(rect, reset)
+					else
+						clean = RD_CALL("rd_region_released")(level.z_value, rect[1], rect[2], rect[3]-rect[1]+1, rect[4]-rect[2]+1, /turf/open/space/basic, reset)
 					if(clean == 1)
 						continue
-					if(clean < 0)
+					if(clean == -1)
 						wait_cleanup_index()
-						attempt--
-					else
-						level.rd_prepare_checked(rect, src, holding, observers)
-						level.rd_certify_region(rect, src, reset, holding, observers)
-					complete = FALSE
-					break
+					if(!single_wide_release)
+						// A yield or repair invalidates every earlier rectangle's seal.
+						if(clean == -1)
+							attempt--
+						else
+							level.rd_prepare_checked(rect, src, holding, observers)
+							level.rd_certify_region(rect, src, reset, holding, observers)
+						complete = FALSE
+						break
+					// The wide lease has only this rectangle. Its paged watch
+					// covers writes during the fallback, including after timeout.
+					read_only_seal = FALSE
 				var/list/vacated = list()
 				var/list/cert
 				try
@@ -158,7 +170,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 					break
 			if(complete)
 #ifdef RUSTDREAM_BENCH
-				WRITE_LOG(GLOB.worldgen_log, "RD_STACK_CERTIFICATE regions=[length(regions)] clean=1 readonly=[read_only_seal && attempt < 3] wait_ms=[release_wait_ms]")
+				WRITE_LOG(GLOB.worldgen_log, "RD_STACK_CERTIFICATE regions=[length(regions)] clean=1 wait_ms=[release_wait_ms] readonly=[read_only_seal]")
 #endif
 				break
 			if(attempt == 3)
@@ -177,13 +189,18 @@ SUBSYSTEM_DEF(rd_cleanup)
 		if(!QDELETED(ghost) && ghost.loc == holding && destination && (!map_footprint_containing_turf(destination) || retained?.contains_turf(destination)))
 			ghost.forceMove(destination)
 
+/datum/space_level/proc/rd_seal_wide_region(list/rect, area/reset)
+	return RD_CALL("rd_region_released")(z_value, rect[1], rect[2], rect[3] - rect[1] + 1, rect[4] - rect[2] + 1, /turf/open/space/basic, reset, 4000)
+
 /// A coordinate reference follows replacements. Mark only the queried birth
 /// which may need its subtype Destroy. A raw or same-type ChangeTurf resets
 /// this instance field. No callback or yield separates a strip query from marking.
 /turf/var/tmp/rd_retiring_birth
 
 /datum/space_level/proc/rd_evacuate_mobs(atom/movable/member, turf/tile, turf/holding, list/observers)
-	for(var/mob/body in member.get_all_contents_type(/mob))
+	// get_all_contents visits the same breadth-first order without shifting the
+	// unvisited tail for each child of a stocked container or equipped body.
+	for(var/mob/body in member.get_all_contents())
 		if(get_turf(body) != tile)
 			continue
 		var/mob/dead/observer
@@ -214,7 +231,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 #endif
 		var/visited = 0
 		for(var/atom/movable/member in members)
-			if(!(visited++ % 64))
+			if(!(visited++ % 64) || (budget.recipe_headroom && length(member.contents)))
 				budget.check_budget()
 			var/turf/tile = member.loc
 			if(!isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, rect[1], rect[3]) || !ISINRANGE(tile.y, rect[2], rect[4]))
@@ -223,9 +240,19 @@ SUBSYSTEM_DEF(rd_cleanup)
 				rd_evacuate_mobs(member, tile, holding, observers)
 #ifdef RUSTDREAM_BENCH
 		var/moved = rustg_time_milliseconds("bench_build")
+		var/observer_wait = budget.release_wait_ms - wait_start
 #endif
 		for(var/atom/movable/member in members)
-			budget.check_budget()
+			// Humans synchronously retire anatomy and equipped items. Full containers
+			// can recursively destroy their contents. Reserve their measured cost before
+			// rechecking the member's current location and evacuating any new occupants.
+			var/reserve_ms = 0
+			if(budget.recipe_headroom)
+				if(ishuman(member))
+					reserve_ms = 26
+				else if(istype(member, /obj/structure/closet))
+					reserve_ms = 16
+			budget.check_budget(reserve_ms)
 			var/turf/tile = member.loc
 			if(QDELETED(member) || !isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, rect[1], rect[3]) || !ISINRANGE(tile.y, rect[2], rect[4]))
 				continue
@@ -271,7 +298,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 
 #ifdef RUSTDREAM_BENCH
 		var/waits = budget.release_wait_ms - wait_start
-		WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_CONTENTS z=[z_value] pass=[pass] observers_ms=[moved-start] destroy_ms=[rustg_time_milliseconds("bench_build")-moved-waits] wait_ms=[waits]")
+		WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_CONTENTS z=[z_value] pass=[pass] observers_ms=[moved-start-observer_wait] destroy_ms=[rustg_time_milliseconds("bench_build")-moved-(waits-observer_wait)] observers_wait_ms=[observer_wait] destroy_wait_ms=[waits-observer_wait] wait_ms=[waits]")
 #endif
 
 /datum/space_level/proc/rd_prepare_checked(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers, inspect_registrations = FALSE)
@@ -285,6 +312,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/sync_ms = 0
 	var/rows_ms = 0
 	var/list/flag_ms = list()
+	var/list/flag_wait_ms = list()
 	var/wait_start = budget.release_wait_ms
 #endif
 	// A legacy cave has a DM lighting holder on almost every tile. Retire those
@@ -311,9 +339,13 @@ SUBSYSTEM_DEF(rd_cleanup)
 						throw EXCEPTION("Lighting holder refused deletion at [tile.x],[tile.y],[z_value]")
 #ifdef RUSTDREAM_BENCH
 		flag_ms["[RD_CLEAN_HOLDER]"] = rustg_time_milliseconds("bench_build") - start - (budget.release_wait_ms - before_wait)
+		flag_wait_ms["[RD_CLEAN_HOLDER]"] = budget.release_wait_ms - before_wait
 #endif
 	// Flush the journal once after the destructor phase. Subsequent strip reads
 	// ask for another slice only when independent world activity dirties the index.
+#ifdef RUSTDREAM_BENCH
+	var/index_wait_start = budget.release_wait_ms
+#endif
 	while(TRUE)
 		budget.check_budget(2)
 #ifdef RUSTDREAM_BENCH
@@ -327,6 +359,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 			break
 		if(world.time >= budget.cleanup_deadline)
 			throw EXCEPTION("Cleanup index did not drain before the lease deadline")
+#ifdef RUSTDREAM_BENCH
+	var/index_wait = budget.release_wait_ms - index_wait_start
+	var/rows_wait_start = budget.release_wait_ms
+#endif
 	for(var/y = rect[2]; y <= rect[4]; y += strip_height)
 		var/height = min(strip_height, rect[4] - y + 1)
 		var/offset = 0
@@ -373,6 +409,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 			break
 	for(var/list/reg as anything in registrations)
 		rd_unregister_coordinate(reg[1], reg[2], reg[3])
+#ifdef RUSTDREAM_BENCH
+	var/rows_wait = budget.release_wait_ms - rows_wait_start
+#endif
 	for(var/key in by_flags)
 		var/list/bucket = by_flags[key]
 #ifdef RUSTDREAM_BENCH
@@ -386,6 +425,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			rd_clean_candidate(row, budget)
 #ifdef RUSTDREAM_BENCH
 		flag_ms[key] += rustg_time_milliseconds("bench_build") - start - (budget.release_wait_ms - before_wait)
+		flag_wait_ms[key] += budget.release_wait_ms - before_wait
 #endif
 	// A corner still shared during the lighting pass can become idle when a
 	// later row releases its source. Retire unknowns only after those callbacks.
@@ -399,7 +439,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			budget.check_budget()
 		rd_retire_candidate(row)
 #ifdef RUSTDREAM_BENCH
-	WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_PHASE z=[z_value] rect=[json_encode(rect)] index_ms=[sync_ms] rows_ms=[rows_ms] flags_ms=[json_encode(flag_ms)] retire_ms=[rustg_time_milliseconds("bench_build") - retire_start - (budget.release_wait_ms - retire_wait)] wait_ms=[budget.release_wait_ms-wait_start]")
+	WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_PHASE z=[z_value] rect=[json_encode(rect)] index_ms=[sync_ms] rows_ms=[rows_ms] flags_ms=[json_encode(flag_ms)] retire_ms=[rustg_time_milliseconds("bench_build") - retire_start - (budget.release_wait_ms - retire_wait)] wait_ms=[budget.release_wait_ms-wait_start] index_wait_ms=[index_wait] rows_wait_ms=[rows_wait] flag_wait_ms=[json_encode(flag_wait_ms)] retire_wait_ms=[budget.release_wait_ms-retire_wait]")
 #endif
 
 /datum/space_level/proc/rd_clean_candidate(list/row, datum/rd_planet_plan/budget)

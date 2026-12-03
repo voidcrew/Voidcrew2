@@ -1389,6 +1389,10 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	reserve_dock_secondary.dheight = 0
 	reserve_dock_secondary.dwidth = 0
 
+	if(footprint?.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET)
+		reserve_dock.mark_reserve_home()
+		reserve_dock_secondary.mark_reserve_home()
+
 /obj/structure/overmap/planet/attack_ghost(mob/user)
 	if(reserve_dock)
 		user.forceMove(get_turf(reserve_dock))

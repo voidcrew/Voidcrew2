@@ -255,6 +255,8 @@
 				site.rd_failed_at = refused_at
 				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
 			var/reserve_ms = layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS
+			if(recipe_headroom && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+				reserve_ms = 2
 			claim_stack_commit_tick(reserve_ms)
 			if(!can_replace_stack_layer(layer))
 				site.rd_failed_at = refused_at

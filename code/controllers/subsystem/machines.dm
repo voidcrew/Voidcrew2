@@ -90,9 +90,16 @@ SUBSYSTEM_DEF(machines)
 	return ..()
 
 /datum/controller/subsystem/machines/fire(resumed = FALSE)
-	if (!resumed)
+	// VOIDCREW EDIT START - on expanded worlds share powernet resets across MC dispatches.
+	if(rd_resetting_powernets || (!resumed && SSmapping.rd_original_maxx && world.maxx > SSmapping.rd_original_maxx))
+		if(!rd_reset_planet_powernets())
+			return
+		resumed = FALSE
+	else if(!resumed)
 		for(var/datum/powernet/powernet as anything in powernets)
 			powernet.reset() //reset the power state.
+	if(!resumed)
+	// VOIDCREW EDIT END
 		current_part = SSMACHINES_MACHINES_EARLY
 		src.currentrun = processing_early.Copy()
 

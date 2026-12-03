@@ -890,6 +890,8 @@ SUBSYSTEM_DEF(overmap)
 	var/large_marker = rd_large_planet_marker()
 	if(large_marker && SSmapping.rd_enable_large_planet())
 		spawn_dynamic_planet(large_marker, 1, ZONE_GREEN, layout)
+		if(CONFIG_GET(string/rustdream_big_planet) in list("ice_pair", "lava_pair"))
+			spawn_dynamic_planet(large_marker, 2, ZONE_GREEN, layout)
 
 	qdel(layout)
 
@@ -921,7 +923,7 @@ SUBSYSTEM_DEF(overmap)
 	// Several planets of a type in one round would otherwise be several identical
 	// contacts on the chart, with no way to say which one a mission or a helm order
 	// meant. Set before the identity copy, which is what stamps it onto the name.
-	if(dynamic_planets_per_type > 1)
+	if(dynamic_planets_per_type > 1 || pass > 1)
 		planet_to_spawn.designation = planet_designation(pass)
 
 	// Copy the planet datum's identity onto the marker now, rather than waiting on
@@ -1740,7 +1742,7 @@ SUBSYSTEM_DEF(overmap)
  * this path sleeps.
  */
 /datum/controller/subsystem/overmap/proc/claim_free_slot(tenant_class, atom/new_owner, create_zone = TRUE, zone_name = "Dynamic Overmap Encounter")
-	if(tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && has_large_planet_lease())
+	if(tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT)
 		return null
 	var/list/found = find_free_slot(tenant_class)
 	var/datum/map_zone/mapzone = length(found) ? found[1] : null
