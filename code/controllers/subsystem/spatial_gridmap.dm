@@ -191,25 +191,16 @@ SUBSYSTEM_DEF(spatial_grid)
 	for(var/z_level in 1 to length(grids_by_z_level))
 		var/list/z_level_gridmap = grids_by_z_level[z_level]
 
-		for(var/cell_row_for_expanded_y_axis in 1 to cells_on_y_axis)
-
-			if(cell_row_for_expanded_y_axis > old_y_axis)//we are past the old length of the number of rows, so add to the list
+		// VOIDCREW EDIT START: existing grid indices are stable. A new row needs all its columns.
+		for(var/y in 1 to cells_on_y_axis)
+			var/first_column = old_x_axis + 1
+			if(y > old_y_axis)
 				z_level_gridmap += list(list())
-
-			//now we know theres a row at this position, so add cells to it that need to be added and update the ones that already exist
-			var/list/cell_row = z_level_gridmap[cell_row_for_expanded_y_axis]
-
-			for(var/grid_cell_for_expanded_x_axis in 1 to cells_on_x_axis)
-
-				if(grid_cell_for_expanded_x_axis > old_x_axis)
-					var/datum/spatial_grid_cell/new_cell_inserted = new(grid_cell_for_expanded_x_axis, cell_row_for_expanded_y_axis, z_level)
-					cell_row += new_cell_inserted
-					continue
-
-				//now we know the cell index we're at contains an already existing cell that needs its x and y values updated
-				var/datum/spatial_grid_cell/old_cell_that_needs_updating = cell_row[grid_cell_for_expanded_x_axis]
-				old_cell_that_needs_updating.cell_x = grid_cell_for_expanded_x_axis
-				old_cell_that_needs_updating.cell_y = cell_row_for_expanded_y_axis
+				first_column = 1
+			var/list/cell_row = z_level_gridmap[y]
+			for(var/x in first_column to cells_on_x_axis)
+				cell_row += new /datum/spatial_grid_cell(x, y, z_level)
+		// VOIDCREW EDIT END
 
 ///the left or bottom side index of a box composed of spatial grid cells with the given actual center x or y coordinate
 #define BOUNDING_BOX_MIN(center_coord) max(GET_SPATIAL_INDEX(center_coord - range), 1)

@@ -218,6 +218,19 @@ SUBSYSTEM_DEF(overmap_zones)
  * Finds the overmap object whose loaded interior contains the given turf.
  */
 /datum/controller/subsystem/overmap_zones/proc/get_overmap_object_for_turf(turf/T)
+	if(!GLOB.position_lookup_mode || !T)
+		return walk_overmap_object_for_turf(T)
+	if(!interior_positions)
+		build_interior_positions()
+	var/obj/structure/overmap/holder
+	if(T.z <= length(interior_positions))
+		var/list/rows = interior_positions[T.z]
+		holder = rows?[T.y]?[T.x]
+	if(GLOB.position_lookup_mode == 2)
+		check_position_lookup("overmap", T, holder, walk_overmap_object_for_turf(T))
+	return holder
+
+/datum/controller/subsystem/overmap_zones/proc/walk_overmap_object_for_turf(turf/T)
 	// Space ruins: a lattice slot on a shared z-level, bounds check
 	for(var/obj/structure/overmap/space_ruin/ruin as anything in GLOB.space_ruin_signals)
 		if(ruin.footprint?.contains_turf(T))

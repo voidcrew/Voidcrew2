@@ -613,3 +613,25 @@
 	stealth_scans(guard, 2)
 	entry = stealth_ai.notice_map[REF(person)]
 	TEST_ASSERT(entry && entry[1] > 0, "A guard didn't notice someone carrying a lit light in the dark")
+
+/datum/unit_test/voidcrew_light_host_signals/Run()
+	var/turf/tile = run_loc_floor_bottom_left
+	var/obj/item/lamp = allocate(/obj/item, tile)
+	var/obj/item/carrier = allocate(/obj/item, tile)
+	var/previous_setting = GLOB.optimize_signal_updates
+	for(var/enabled in list(FALSE, TRUE))
+		GLOB.optimize_signal_updates = enabled
+		var/datum/light_source/ground = allocate(/datum/light_source, tile, tile)
+		var/datum/light_source/carried = allocate(/datum/light_source, lamp, carrier)
+		GLOB.optimize_signal_updates = previous_setting
+
+		TEST_ASSERT(ground in tile.light_sources, "Turf lost its light source")
+		TEST_ASSERT_EQUAL(!!ground._signal_procs?[tile]?[COMSIG_TURF_NO_LONGER_BLOCK_LIGHT], !enabled, "Unexpected opacity subscription on turf")
+		for(var/obj/item/host as anything in list(lamp, carrier))
+			TEST_ASSERT(carried._signal_procs[host][COMSIG_MOVABLE_MOVED], "Movable light host lost its movement hook")
+			TEST_ASSERT(carried._signal_procs[host][COMSIG_TURF_NO_LONGER_BLOCK_LIGHT], "Movable light host lost its opacity hook")
+		SEND_SIGNAL(carrier, COMSIG_TURF_NO_LONGER_BLOCK_LIGHT)
+		TEST_ASSERT_EQUAL(carried.needs_update, LIGHTING_FORCE_UPDATE, "A contained light failed to queue after opacity changed")
+		qdel(ground)
+		qdel(carried)
+		TEST_ASSERT(!(ground in tile.light_sources) && !(carried in lamp.light_sources) && !(carried in carrier.light_sources), "A deleted light is still attached to its host")

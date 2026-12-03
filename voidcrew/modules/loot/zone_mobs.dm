@@ -139,7 +139,7 @@
 		// A nonhuman's entire New/Initialize chain owns the synchronous construction context.
 		// Suspend before entering it, after pinning this roll, location and zone.
 		if(budget && !wave && !ispath(mob_path, /mob/living/carbon/human/npc))
-			budget.check_budget(RD_PLANET_MOB_RESERVE_MS)
+			budget.check_budget(budget.mob_reserve_ms)
 			if(QDELETED(src))
 				return
 #ifdef RUSTDREAM_BENCH

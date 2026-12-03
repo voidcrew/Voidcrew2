@@ -103,6 +103,7 @@ GLOBAL_LIST_EMPTY(trader_outposts)
 /obj/structure/overmap/trader_outpost/Initialize(mapload)
 	. = ..()
 	GLOB.trader_outposts += src
+	SSovermap_zones?.interior_positions = null
 	berths = new /list(OUTPOST_MAX_BERTHS)
 	ensure_main_shop()
 	if(SSovermap_zones.initialized)
@@ -146,6 +147,7 @@ GLOBAL_LIST_EMPTY(trader_outposts)
 		deltimer(restock_timer)
 		restock_timer = null
 	GLOB.trader_outposts -= src
+	SSovermap_zones?.interior_positions = null
 	// Admin deletion must not leak six hangar reservations
 	for(var/datum/outpost_berth/berth as anything in berths)
 		if(berth)
@@ -202,6 +204,7 @@ GLOBAL_LIST_EMPTY(trader_outposts)
 		else
 			// Ships use separate hangar reservations; this block is only the concourse.
 			reservation = SSmapping.request_turf_block_reservation(outpost_template.width, outpost_template.height, 1, requester = "trader outpost '[name]' concourse")
+			SSovermap_zones?.interior_positions = null
 			if(reservation)
 				template_bottom_left = reservation.bottom_left_turfs[1]
 				if(outpost_template.load(template_bottom_left))
@@ -211,6 +214,7 @@ GLOBAL_LIST_EMPTY(trader_outposts)
 		log_mapping("TRADER OUTPOST: Failed to load '[name]': [e]")
 	if(!load_success)
 		QDEL_NULL(reservation)
+		SSovermap_zones?.interior_positions = null
 		template_bottom_left = null
 	loaded = load_success
 	// Outside the try: a runtime there unwinds the whole load (outpost_network.dm)

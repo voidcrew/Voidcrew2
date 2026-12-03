@@ -202,8 +202,11 @@
 
 /// Replace the per-z view and discard queued removals which describe the old view.
 /area/proc/rd_refresh_turfs(z_level)
+	rd_set_z_turfs(z_level, RD_CALL("rd_area_turfs")(src, z_level))
+
+/area/proc/rd_set_z_turfs(z_level, list/members)
 	LISTASSERTLEN(turfs_by_zlevel, z_level, list())
-	turfs_by_zlevel[z_level] = RD_CALL("rd_area_turfs")(src, z_level)
+	turfs_by_zlevel[z_level] = members
 	if(length(turfs_to_uncontain_by_zlevel) >= z_level)
 		turfs_to_uncontain_by_zlevel[z_level] = list()
 		trim_trailing_empty_uncontain_lists()
@@ -239,7 +242,11 @@
 	return !Master.rd_unclosed_band && rd_has("level_commit_bands")
 
 /datum/rd_planet_plan/proc/commit_terrain_bands(depth, datum/map_footprint/layer, list/areas)
-	var/handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, GLOB.areas_by_type[world.area])
+	var/handle
+	if(layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && rd_has("level_commit_bands", 2))
+		handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, GLOB.areas_by_type[world.area], /turf/open)
+	else
+		handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, GLOB.areas_by_type[world.area])
 	if(!handle)
 		throw EXCEPTION("Could not begin banded terrain on z[layer.z_value]")
 	Master.rd_band_handle = handle
@@ -295,6 +302,8 @@
 				return null // Re-admit after a successful cancel.
 			throw error
 	Master.rd_band_handle = 0
+	if(islist(receipt["area_lists"]))
+		publish_banded_areas(receipt, layer.z_value)
 #ifdef RUSTDREAM_BENCH
 	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_BANDS op=commit z=[layer.z_value] calls=[bands] max_ms=[max_band_ms] ticks=[1 + (world.time - start_tick) / world.tick_lag] conflicts=[!!conflict]")
 #endif
@@ -305,7 +314,7 @@
 
 /datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas)
 	var/list/receipt
-	if(stack_levels > 1 && layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+	if((stack_levels > 1 || layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
 		receipt = commit_terrain_bands(depth, layer, areas)
 		if(!receipt)
 			if(!prepare_dense_substrate(layer))
@@ -409,18 +418,55 @@
 	finish_terrain_smoothing()
 
 /datum/rd_planet_plan/proc/publish_committed_areas(list/receipt, z_level)
+	if(receipt["areas_published"])
+		return
 	for(var/area/previous as anything in receipt["previous_areas"])
-		if(stack_levels > 1)
+		if(stack_levels > 1 || size == PLANET_LARGE_SIZE)
 			check_budget()
 		previous.rd_refresh_turfs(z_level)
 	for(var/area/region as anything in receipt["area_tiles"])
-		if(stack_levels > 1)
+		if(stack_levels > 1 || size == PLANET_LARGE_SIZE)
 			check_budget()
 		region.rd_refresh_turfs(z_level)
 		region.reg_in_areas_in_z()
 
+/// The watch spans the full physical plane. Finish omits these lists if a
+/// coordinate changed between bands. Publish all pointers before callbacks or
+/// yields, preserving live change_area() bookkeeping from here onward.
+/datum/rd_planet_plan/proc/publish_banded_areas(list/receipt, z_level)
+	var/list/views = receipt["area_lists"]
+	for(var/area/previous as anything in receipt["previous_areas"])
+		if(!views[previous])
+			previous.rd_set_z_turfs(z_level, list())
+	for(var/area/region as anything in views)
+		region.rd_set_z_turfs(z_level, views[region])
+	var/list/counts = receipt["area_type_counts"]
+	for(var/area/overmap_encounter/planetoid/region as anything in views)
+		if(!region.outdoors && length(region.get_zlevel_turf_lists()) == 1)
+			region.rd_install_open_count = counts[region]
+		region.reg_in_areas_in_z()
+		region.rd_install_open_count = null
+	receipt["areas_published"] = TRUE
+
+/area/overmap_encounter/planetoid/var/rd_install_open_count
+
+/area/overmap_encounter/planetoid/update_areasize()
+	if(isnull(rd_install_open_count))
+		if(!outdoors && world.maxx >= PLANET_LARGE_SIZE && rd_has("level_area_lists"))
+			areasize = RD_CALL("rd_area_count_type")(get_zlevel_turf_lists(), /turf/open)
+			return
+		return ..()
+	areasize = rd_install_open_count
+	rd_install_open_count = null
+
 /datum/rd_planet_plan/var/needs_terrain_bleed = FALSE
 /// All depths share one forward-only cursor. Choose its mode once per placement.
+/proc/rd_keep_area_members(list/members, list/departures)
+	return RD_CALL("rd_area_keep_members")(members, departures)
+
+/turf/open/lava/proc/rd_surrounded_by_lava()
+	return RD_CALL("rd_region_all_type")(z, x - 1, y - 1, 3, 3, /turf/open/lava)
+
 /datum/rd_planet_plan/var/use_terrain_light_cursor
 #ifdef RUSTDREAM_BENCH
 /datum/rd_planet_plan/var/receiver_wait_ms = 0
@@ -431,6 +477,7 @@
 	var/z_level = layer.z_value
 	var/plane_offset = GET_Z_PLANE_OFFSET(z_level)
 	var/unstacked = !plane_offset && !GET_LOWEST_STACK_OFFSET(z_level) && length(SSmapping.z_level_to_stack[z_level]) <= 1
+	var/list/wide_river_masks = unstacked && layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET ? list() : null
 	var/v3_images = rd_has("level_image", 3)
 	var/supported_plane = unstacked || rd_has("level_stack")
 	var/use_local_rows = unstacked && !v3_images
@@ -490,18 +537,32 @@
 #endif
 		else
 			var/baked_lava = unstacked && interior && tile.type == /turf/open/lava/smooth/lava_land_surface/planetary && !(tile.smoothing_flags & SMOOTH_QUEUED)
-			if(baked_lava)
-				GLOB.rd_baked_lava = tile
-			GLOB.rd_installing_mineral = tile
-			SSatoms.InitAtom(tile, FALSE, list(FALSE))
-			GLOB.rd_installing_mineral = null
+			var/wide_river = wide_river_masks && (tile.type == /turf/open/lava/smooth/lava_land_surface/planetary || tile.type == /turf/open/lava/plasma/planetary)
+			if(wide_river)
+				GLOB.rd_wide_river_tile = tile
+				GLOB.rd_wide_river_masks = wide_river_masks
+			try
+				if(baked_lava)
+					GLOB.rd_baked_lava = tile
+				GLOB.rd_installing_mineral = tile
+				SSatoms.InitAtom(tile, FALSE, list(FALSE))
+				GLOB.rd_installing_mineral = null
+				if(baked_lava)
+					if(!(tile.smoothing_flags & SMOOTH_QUEUED))
+						tile.smooth_icon()
+					GLOB.rd_baked_lava = null
+			catch(var/exception/error)
+				GLOB.rd_installing_mineral = null
+				GLOB.rd_baked_lava = null
+				GLOB.rd_wide_river_tile = null
+				GLOB.rd_wide_river_masks = null
+				throw error
 #ifdef RUSTDREAM_BENCH
 			init_calls++
 #endif
-			if(baked_lava)
-				if(!(tile.smoothing_flags & SMOOTH_QUEUED))
-					tile.smooth_icon()
-				GLOB.rd_baked_lava = null
+			if(wide_river)
+				GLOB.rd_wide_river_tile = null
+				GLOB.rd_wide_river_masks = null
 		if(isopenturf(tile) && SSair.initialized)
 			if(native_air)
 				air_tiles += tile
@@ -521,14 +582,12 @@
 		if(plane_offset && length(ground.lighting_effects) > plane_offset)
 			tile.luminosity = 1
 			tile.add_overlay(ground.lighting_effects[plane_offset + 1])
+		if(budget_due() || (legacy_ruin_budget && Master.map_loading))
 #ifdef RUSTDREAM_BENCH
-		var/start_tick = world.time
-		var/before = rustg_time_milliseconds("bench_build")
+			active_ms += rustg_time_milliseconds("bench_build") - slice_start
 #endif
-		check_budget()
+			yield_budget()
 #ifdef RUSTDREAM_BENCH
-		if(start_tick != world.time)
-			active_ms += before - slice_start
 			slice_start = rustg_time_milliseconds("bench_build")
 	var/eager_end = rustg_time_milliseconds("bench_build")
 	active_ms += eager_end - slice_start
@@ -538,13 +597,7 @@
 #endif
 	var/receiver_batch = SSlighting.rd_terrain_lighting_v2 ? RD_NATIVE_RECEIVER_BATCH : RD_TERRAIN_BATCH
 	for(var/offset = 1; offset <= length(eager_receivers); offset += receiver_batch)
-#ifdef RUSTDREAM_BENCH
-		var/before_check = rustg_time_milliseconds("bench_build")
-#endif
-		check_budget()
-#ifdef RUSTDREAM_BENCH
-		receiver_wait_ms += rustg_time_milliseconds("bench_build") - before_check
-#endif
+		check_receiver_budget()
 		var/batch_end = min(offset + receiver_batch, length(eager_receivers) + 1)
 		rd_publish_terrain_receivers(eager_receivers.Copy(offset, batch_end), layer, area_tiles)
 	var/list/lighting = receipt["lighting_tiles"]
@@ -571,7 +624,19 @@
 		" convert_ms=[receipt["convert_ms"]] install_ms=[receipt["ms"]] eager_wall_ms=[eager_end-start] eager_active_ms=[active_ms] depth=[depth] images=[receipt["tiles"]-length(eager)]" + \
 		" lighting_candidates=[length(lighting)] lighting_only=[receipt["lighting_built"]] sources=[length(receipt["source_tiles"])] air_boundary=[length(receipt["air_boundary"])]" + \
 		" native_air=[receipt["air_finished"]] air_rejected=[rejected_count] source_ms=[receipt["source_ms"]] lighting_wall_ms=[light_end-eager_end] lighting_active_ms=[light_end-eager_end-receiver_wait_ms] lighting_wait_ms=[receiver_wait_ms] air_wall_ms=[air_end-light_end] bleed_wall_ms=[end-air_end]")
-	WRITE_LOG(GLOB.worldgen_log, "RD_LIGHT_PHASES depth=[depth] terrain_holders=[SSlighting.rd_terrain_holders] holder_ms=[SSlighting.rd_terrain_holder_ms] region_plans=[SSrustdream_bench.terrain_receiver_runs] region_ms=[SSlighting.rd_receiver_run_ms] drain_rows=[SSlighting.rd_render_rows] render_ms=[SSlighting.rd_render_ms]")
+	WRITE_LOG(GLOB.worldgen_log, "RD_LIGHT_PHASES depth=[depth] terrain_holders=[SSlighting.rd_terrain_holders] holder_ms=[SSlighting.rd_terrain_holder_ms] region_plans=[SSrustdream_bench.terrain_receiver_runs] legacy_masks=[legacy_masks_installed] region_ms=[SSlighting.rd_receiver_run_ms] drain_rows=[SSlighting.rd_render_rows] render_ms=[SSlighting.rd_render_ms]")
+#endif
+
+/// Only actual waits need a timestamp.
+/datum/rd_planet_plan/proc/check_receiver_budget()
+	if(!budget_due() && !(legacy_ruin_budget && Master.map_loading))
+		return
+#ifdef RUSTDREAM_BENCH
+	var/before = rustg_time_milliseconds("bench_build")
+#endif
+	yield_budget()
+#ifdef RUSTDREAM_BENCH
+	receiver_wait_ms += rustg_time_milliseconds("bench_build") - before
 #endif
 
 /// The cursor visits depths in commit order and charges for inspected entries,
@@ -583,17 +648,25 @@
 	if(isnull(use_terrain_light_cursor))
 		use_terrain_light_cursor = rd_has("level_lighting")
 	var/unregistered = use_terrain_light_cursor && SSlighting.rd_terrain_lighting_v2 && SSlighting.rd_renderer_owned && planned_light
-	var/batch_size = unregistered ? RD_NATIVE_RECEIVER_BATCH : RD_TERRAIN_BATCH
+	// Legacy mode installs real holders with private masks. It has no native receiver registry.
+	var/legacy_batch = layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && !SSlighting.rd_native && planned_light && use_terrain_light_cursor
+	var/bulk_receivers = SSlighting.initialized && rd_has("lighting") && ((unregistered && rd_has("terrain_holder_batches")) || (legacy_batch && rd_has("legacy_terrain_holder_batches")))
+	var/batch_size = bulk_receivers ? 96 : (unregistered ? RD_NATIVE_RECEIVER_BATCH : RD_TERRAIN_BATCH)
 	for(var/offset = 1; offset <= length(lighting); offset += batch_size)
-#ifdef RUSTDREAM_BENCH
-		var/before_check = rustg_time_milliseconds("bench_build")
-#endif
-		check_budget()
-#ifdef RUSTDREAM_BENCH
-		receiver_wait_ms += rustg_time_milliseconds("bench_build") - before_check
-#endif
+		check_receiver_budget()
 		var/count = min(batch_size, length(lighting) - offset + 1)
 		var/list/batch = use_terrain_light_cursor ? RD_CALL("rd_planet_take")(job, unregistered ? "lighting_unregistered" : "lighting", count) : lighting.Copy(offset, offset + count)
+		if(bulk_receivers && length(batch))
+			var/list/installed = RD_CALL("rd_light_terrain_batch")(layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), /datum/lighting_object, GLOB.default_lighting_underlays_by_z[layer.z_value], batch, areas, AMBIENT_BLEED_RANGE, SSlighting.rd_native)
+			if(islist(installed))
+				rd_finish_receiver_plan(installed)
+				built += length(batch)
+#ifdef RUSTDREAM_BENCH
+				legacy_masks_installed += installed["legacy_installed"] || 0
+				SSrustdream_bench.terrain_receiver_runs++
+				SSrustdream_bench.terrain_receiver_tiles += length(batch)
+#endif
+				continue
 		if(SSlighting.rd_native && planned_light)
 			built += rd_publish_terrain_receivers(batch, layer, areas, unregistered)
 			continue
@@ -656,23 +729,27 @@
 #ifdef RUSTDREAM_BENCH
 		SSlighting.rd_receiver_run_ms += (TICK_USAGE_REAL - plan_start) * world.tick_lag
 #endif
-		for(var/turf/tile as anything in plan["visibility_changed"])
-			tile.rd_dirty_overlay_cell()
-		for(var/turf/tile as anything in plan["rejected"])
-			// A previous constructor may have installed a holder on another rejected tile.
-			rd_build_terrain_light(tile, TRUE)
+		rd_finish_receiver_plan(plan)
 		return
 	RD_CALL("rd_light_region")(first.z, first.x, first.y, length(run), 1, TRUE)
 	for(var/turf/tile as anything in run)
 		new /datum/lighting_object(tile, planned_interior = TRUE, registered = TRUE)
 
+/proc/rd_finish_receiver_plan(list/plan)
+	for(var/turf/tile as anything in plan["visibility_changed"])
+		tile.rd_dirty_overlay_cell()
+	for(var/turf/tile as anything in plan["rejected"])
+		// A previous constructor may have installed a holder on another rejected tile.
+		rd_build_terrain_light(tile, TRUE)
+
 /// All eager endpoints on this depth are initialized. The bridge validates its
 /// retained worker masks, both live ends and the supplied placement before publishing.
 /datum/rd_planet_plan/proc/finish_terrain_air(list/candidates, datum/map_footprint/layer, depth, native_air)
 	var/rejected_count = 0
-	for(var/offset = 1; offset <= length(candidates); offset += RD_TERRAIN_BATCH)
-		check_budget()
-		var/list/batch = candidates.Copy(offset, min(offset + RD_TERRAIN_BATCH, length(candidates) + 1))
+	var/batch_size = native_air ? 128 : RD_TERRAIN_BATCH
+	for(var/offset = 1; offset <= length(candidates); offset += batch_size)
+		check_budget(2)
+		var/list/batch = candidates.Copy(offset, min(offset + batch_size, length(candidates) + 1))
 		var/list/rejected = native_air ? RD_CALL("rd_level_finish_air")(job, depth, layer.z_value, layer.low_x, layer.low_y, batch) : batch
 		for(var/turf/tile as anything in rejected)
 			CALCULATE_ADJACENT_TURFS(tile, NORMAL_TURF)

@@ -125,7 +125,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		// These isolated loopback worlds admit regular guest players without local admin powers.
 		CONFIG_SET(flag/guest_ban, FALSE)
 		CONFIG_SET(flag/enable_localhost_rank, FALSE)
-	if(mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "loaded_round", "lighting", "lighting_levels", "shared_unload"))
+	if(mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "loaded_round", "lighting", "lighting_levels", "shared_unload", "wide_idle", "wide_planet"))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -147,6 +147,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	prewarm_plan = cfg["prewarm"]
 	if(!islist(cfg))
 		return
+	if(!isnull(cfg["loaded_profile_pulse"]))
+		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
 	air_scenario = !!cfg["air_scenario"]
 	if(!isnull(cfg["load_planet"]))
 		load_planet = cfg["load_planet"]
@@ -156,6 +158,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 		load_seconds = clamp(text2num("[cfg["load_seconds"]]"), 1, 21600)
 	if(!isnull(cfg["load_join_timeout"]))
 		load_join_timeout = clamp(text2num("[cfg["load_join_timeout"]]"), 1, 900)
+	wide_residents = !!cfg["wide_residents"]
+	wide_after_idle = cfg["wide_after_idle"]
+	loaded_path = !!cfg["loaded_path"]
+	loaded_sense = !!cfg["loaded_sense"]
 	if(!isnull(cfg["loaded_profile_pulse"]))
 		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
 	background_load_ms = max(0, text2num("[cfg["background_load_ms"]]"))
@@ -910,6 +916,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 	SSticker.roundend_check_paused = TRUE
 	if(mode == "planet_preview")
 		run_planet_preview()
+		return
+	if(mode == "wide_idle" || mode == "wide_planet")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wide_planet()
 		return
 	if(mode == "certification_ice" || mode == "certification_probe")
 		run_image_certification()

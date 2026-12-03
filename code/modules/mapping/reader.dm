@@ -1120,8 +1120,15 @@ GLOBAL_LIST_EMPTY(map_model_default)
 		turf_blacklist.Cut()
 	parsed_bounds.Cut()
 	bounds.Cut()
-	grid_models.Cut()
-	gridSets.Cut()
+	// VOIDCREW EDIT START: a template reader borrows its definition's grid and models.
+	if(rd_cache_source)
+		grid_models = null
+		gridSets = null
+		rd_cache_source = null
+	else
+		grid_models.Cut()
+		gridSets.Cut()
+	// VOIDCREW EDIT END
 	return QDEL_HINT_HARDDEL_NOW
 
 #undef MAP_DMM

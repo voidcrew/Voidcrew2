@@ -229,6 +229,7 @@ SUBSYSTEM_DEF(shuttle)
 	for(var/thing in mobile_docking_ports)
 		if(!thing)
 			mobile_docking_ports.Remove(thing)
+			invalidate_port_areas() // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
 			continue
 		var/obj/docking_port/mobile/port = thing
 		port.check()
@@ -754,6 +755,7 @@ SUBSYSTEM_DEF(shuttle)
 	initialized = SSshuttle.initialized
 	if (istype(SSshuttle.mobile_docking_ports))
 		mobile_docking_ports = SSshuttle.mobile_docking_ports
+		invalidate_port_areas() // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
 	if (istype(SSshuttle.stationary_docking_ports))
 		stationary_docking_ports = SSshuttle.stationary_docking_ports
 	if (istype(SSshuttle.transit_docking_ports))
@@ -815,11 +817,23 @@ SUBSYSTEM_DEF(shuttle)
 	var/area/current = get_area(A)
 	if(istype(current, /area/shuttle) && !istype(current, /area/shuttle/transit))
 		return TRUE
+	if(GLOB.position_lookup_mode) // VOIDCREW EDIT: preserve the area shortcut and the implicit null on misses.
+		return get_containing_shuttle(A) ? TRUE : null
 	for(var/obj/docking_port/mobile/M in mobile_docking_ports)
 		if(M.is_in_shuttle_bounds(A))
 			return TRUE
 
 /datum/controller/subsystem/shuttle/proc/get_containing_shuttle(atom/A)
+	// VOIDCREW EDIT START: query the area index and check registration order against the walk in debug worlds.
+	if(GLOB.position_lookup_mode)
+		var/obj/docking_port/mobile/match = indexed_containing_shuttle(A)
+		if(GLOB.position_lookup_mode == 2)
+			check_position_lookup("shuttle", get_turf(A), match, walk_containing_shuttle(A))
+		return match
+	return walk_containing_shuttle(A)
+
+/datum/controller/subsystem/shuttle/proc/walk_containing_shuttle(atom/A)
+	// VOIDCREW EDIT END
 	var/list/mobile_docking_ports_cache = mobile_docking_ports
 	for(var/i in 1 to mobile_docking_ports_cache.len)
 		var/obj/docking_port/port = mobile_docking_ports_cache[i]
