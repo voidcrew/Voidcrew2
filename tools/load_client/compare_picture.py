@@ -19,7 +19,12 @@ def markers(path):
 
 
 def label(atom):
-    return atom.get("name") or "", atom.get("icon_state") or ""
+    # Raw appearance names retain BYOND's \proper / \improper prefixes.
+    # The receiver exposes the invalid UTF-8 FF byte as U+FFFD.
+    name = atom.get("name") or ""
+    if name.startswith(("\ufffd\x15", "\ufffd\x16")):
+        name = name[2:]
+    return name, atom.get("icon_state") or ""
 
 
 def compare(truth, wire, emit):
@@ -58,7 +63,14 @@ def compare(truth, wire, emit):
         result = {}
         for dm, raw in (("plane", "plane"), ("layer", "layer"), ("dir", "dir"),
                         ("overlays", "overlay_count"), ("underlays", "underlay_count")):
-            if received.get(raw) is not None and expected.get(dm) != received[raw]:
+            if received.get(raw) is None:
+                continue
+            a, b = expected.get(dm), received[raw]
+            if dm == "layer" and a is not None:
+                # The writer collapses negative layers to -1. Game json_encode
+                # rounds the remaining single-precision values to six digits.
+                a, b = format(-1 if a < 0 else a, ".6g"), format(b, ".6g")
+            if a != b:
                 result[dm] = [expected.get(dm), received[raw]]
         if label(expected) != label(received):
             result["name_and_state"] = [label(expected), label(received)]

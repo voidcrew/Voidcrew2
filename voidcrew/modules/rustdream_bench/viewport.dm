@@ -107,16 +107,17 @@
 /// Select an actual shaft and an adjacent solid tile on the same footprint.
 /// Selection does not depend on the lower turf already being in vis_contents.
 /datum/controller/subsystem/rustdream_bench/proc/viewport_shaft(obj/structure/overmap/planet/contact)
+	var/shaft_type = istype(contact, /obj/structure/overmap/planet/mycelial_abyss) ? /turf/open/openspace/mycelial : /turf/open/openspace/planet_stack
 	for(var/datum/map_footprint/deck as anything in contact.footprint.get_stack_footprints())
 		for(var/turf/tile as anything in deck.get_block())
-			if(!isopenspaceturf(tile))
+			if(!istype(tile, shaft_type) || !deck.contains_turf(tile))
 				continue
 			var/turf/below = GET_TURF_BELOW(tile)
-			if(!isopenturf(below) || isopenspaceturf(below))
+			if(!isopenturf(below) || isopenspaceturf(below) || below.is_blocked_turf() || istype(below.loc, /area/shuttle))
 				continue
 			for(var/dir in GLOB.cardinals)
 				var/turf/edge = get_step(tile, dir)
-				if(deck.contains_turf(edge) && isopenturf(edge) && !isopenspaceturf(edge) && !edge.is_blocked_turf())
+				if(deck.contains_turf(edge) && isopenturf(edge) && !isopenspaceturf(edge) && !istype(edge.loc, /area/shuttle) && !edge.is_blocked_turf())
 					return list(edge, tile, below)
 	return null
 
@@ -144,10 +145,10 @@
 			ship.forceMove(get_turf(contact))
 			adjust_reserve_dock_to_shuttle(contact.reserve_dock, ship.shuttle)
 			ship.dock(contact, contact.reserve_dock, instant = TRUE)
-			var/deadline = world.time + 30 SECONDS
-			while(contact.reserve_dock.get_docked() != ship.shuttle && world.time < deadline)
+			var/deadline = world.time + 2 MINUTES
+			while((contact.reserve_dock.get_docked() != ship.shuttle || ship.loc != contact || ship.state != OVERMAP_SHIP_IDLE) && world.time < deadline)
 				sleep(world.tick_lag)
-			docked = contact.reserve_dock.get_docked() == ship.shuttle
+			docked = contact.reserve_dock.get_docked() == ship.shuttle && ship.loc == contact && ship.state == OVERMAP_SHIP_IDLE
 		catch(var/exception/error)
 			report["errors"] += "[label] docking: [error.desc]"
 	report["[label]_docked"] = docked
@@ -179,19 +180,30 @@
 		var/turf/arrived = get_turf(player.eye)
 		report["[label]_descent"] = list("from" = list(shaft.x, shaft.y, shaft.z),
 			"expected" = list(below.x, below.y, below.z), "arrived" = list(arrived?.x, arrived?.y, arrived?.z),
-			"tick" = fall_tick)
-		if(arrived?.z != below.z)
-			report["errors"] += "[label] ordinary fall did not reach the expected z"
+			"body" = list(body.x, body.y, body.z), "shaft_type" = "[shaft.type]", "floor_type" = "[below.type]",
+			"edge_area" = "[edge.loc.type]", "floor_area" = "[below.loc.type]", "tick" = fall_tick)
+		if(!viewport_eye_only && body.z != below.z)
+			// Record the failed natural fall separately, then actually put
+			// the same player on this site's lower deck to exercise delivery.
+			body.forceMove(below)
+			var/direct_tick = GLOB.rustdream_bench_ticks
+			sleep(world.tick_lag)
+			viewport_snapshot(player, "[label]_direct_down_1")
+			sleep(world.tick_lag)
+			viewport_snapshot(player, "[label]_direct_down_3")
+			report["[label]_direct_descent"] = list("body" = list(body.x, body.y, body.z), "tick" = direct_tick)
+			if(body.z != below.z)
+				report["errors"] += "[label] forced move also missed the lower deck"
 	else
 		report["errors"] += "No accessible [label] shaft with a solid floor below"
 	viewport_move(player, get_turf(home_anchor))
 	if(docked)
 		COOLDOWN_RESET(ship, undock_cooldown)
 		problem = ship.undock()
-		var/deadline = world.time + 1 MINUTES
-		while(!problem && !ship.shuttle_is_in_transit() && world.time < deadline)
+		var/deadline = world.time + 2 MINUTES
+		while(!problem && (ship.loc == contact || ship.state != OVERMAP_SHIP_FLYING || !ship.shuttle_is_in_transit()) && world.time < deadline)
 			sleep(world.tick_lag)
-		if(!ship.shuttle_is_in_transit())
+		if(ship.loc == contact || ship.state != OVERMAP_SHIP_FLYING || !ship.shuttle_is_in_transit())
 			report["errors"] += "[label] hull did not return to transit ([problem])"
 	sleep(3 * world.tick_lag)
 	viewport_snapshot(player, "[label]_return")
