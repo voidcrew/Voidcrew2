@@ -14,6 +14,9 @@ SUBSYSTEM_DEF(ai_controllers)
 	var/our_cost
 	/// The tick cost of all currently processed AI, being summed together
 	var/summing_cost
+	/// Forward position in the planning pass, including across MC pauses.
+	var/list/planning_run
+	var/next_controller
 
 /datum/controller/subsystem/ai_controllers/Initialize()
 	setup_subtrees()
@@ -25,24 +28,28 @@ SUBSYSTEM_DEF(ai_controllers)
 	return ..()
 
 /datum/controller/subsystem/ai_controllers/fire(resumed)
+	var/timer = TICK_USAGE_REAL
 	if(!resumed)
 		summing_cost = 0
-	var/timer = TICK_USAGE_REAL
-	for(var/datum/ai_controller/ai_controller as anything in GLOB.ai_controllers_by_status[planning_status])
-		if(!ai_controller.able_to_plan)
-			continue
-		ai_controller.SelectBehaviors(wait * 0.1)
+		planning_run = GLOB.ai_controllers_by_status[planning_status].Copy()
+		next_controller = 1
 
-		if(!length(ai_controller.current_behaviors)) //Still no plan
-			ai_controller.planning_failed()
+	var/list/controllers = planning_run
+	var/count = length(controllers)
+	while(next_controller <= count)
+		var/datum/ai_controller/ai_controller = controllers[next_controller]
+		controllers[next_controller++] = null
+		if(!QDELETED(ai_controller) && ai_controller.ai_status == planning_status && ai_controller.able_to_plan)
+			ai_controller.SelectBehaviors(wait * 0.1)
+			if(!length(ai_controller.current_behaviors))
+				ai_controller.planning_failed()
 
-		if(MC_TICK_CHECK)
-			break
+		if(next_controller <= count && MC_TICK_CHECK)
+			summing_cost += TICK_DELTA_TO_MS(TICK_USAGE_REAL - timer)
+			return
 
+	planning_run = null
 	summing_cost += TICK_DELTA_TO_MS(TICK_USAGE_REAL - timer)
-	if(MC_TICK_CHECK)
-		return
-
 	our_cost = MC_AVERAGE(our_cost, summing_cost)
 
 ///Creates all instances of ai_subtrees and assigns them to the ai_subtrees list.
