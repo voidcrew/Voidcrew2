@@ -15,7 +15,7 @@
 SUBSYSTEM_DEF(rd_cleanup)
 	name = "Planet cleanup index"
 	flags = SS_BACKGROUND
-	wait = 2
+	wait = 1
 	init_stage = INITSTAGE_MAX
 	dependencies = list(/datum/controller/subsystem/rd_planet_tiles)
 
@@ -26,13 +26,24 @@ SUBSYSTEM_DEF(rd_cleanup)
 /datum/controller/subsystem/rd_cleanup/fire()
 	if(!rd_can_commit_planet() || !rd_has("level_cleanup"))
 		return
-	RD_CALL("rd_cleanup_sync")()
+	// At most three two-millisecond slices; stop as soon as the journal drains.
+	for(var/slice in 1 to 3)
+		if(RD_CALL("rd_cleanup_sync")() || MC_TICK_CHECK)
+			break
 
 /datum/map_footprint/var/rd_cleanup_pending = FALSE
+/datum/rd_planet_plan/var/cleanup_deadline
+
+/datum/rd_planet_plan/proc/wait_cleanup_index()
+	if(world.time >= cleanup_deadline)
+		throw EXCEPTION("Cleanup index or band did not become ready before the lease deadline")
+	yield_budget(2)
+
 
 /// One checked handle at a time. The list of rectangles is frozen under the slot
 /// lease. On a shared z only the departing footprint is eligible.
 /datum/rd_planet_plan/proc/release_checked_stack(datum/map_zone/zone, datum/map_footprint/root, whole_level)
+	cleanup_deadline = world.time + 4 MINUTES
 	var/list/regions = list()
 	var/area/reset = GLOB.areas_by_type[world.area]
 	var/list/observers = list()
@@ -65,7 +76,14 @@ SUBSYSTEM_DEF(rd_cleanup)
 		for(var/list/region as anything in regions)
 			var/datum/space_level/level = region[1]
 			var/list/rect = region[2]
+#ifdef RUSTDREAM_BENCH
+			var/start = rustg_time_milliseconds("bench_build")
+			WRITE_LOG(GLOB.worldgen_log, "RD_CLEANUP_BEGIN z=[level.z_value] rect=[json_encode(rect)]")
+#endif
 			level.rd_prepare_checked(rect, src, holding, observers)
+#ifdef RUSTDREAM_BENCH
+			WRITE_LOG(GLOB.worldgen_log, "RD_CLEANUP_PREPARED z=[level.z_value] ms=[rustg_time_milliseconds("bench_build") - start]")
+#endif
 			level.rd_scrub_release_air(rect)
 			level.rd_certify_region(rect, src, reset, holding, observers)
 		for(var/datum/space_level/level as anything in zone.z_levels)
@@ -90,13 +108,19 @@ SUBSYSTEM_DEF(rd_cleanup)
 		// The v1 API has no read-only multi-rectangle seal.
 		for(var/attempt in 1 to 3)
 			while(Master.rd_band_handle || !RD_CALL("rd_cleanup_sync")())
-				yield_budget(2)
+				wait_cleanup_index()
 			var/complete = TRUE
 			for(var/list/region as anything in regions)
 				var/datum/space_level/level = region[1]
 				var/list/rect = region[2]
 				var/list/vacated = list()
-				var/list/cert = level.rd_checked_bands(rect, src, reset, vacated, atomic = TRUE)
+				var/list/cert
+				try
+					cert = level.rd_checked_bands(rect, src, reset, vacated, atomic = TRUE)
+				catch(var/exception/error)
+					if(Master.rd_unclosed_band || !findtext(error.desc, "contains a movable"))
+						level.rd_repair_release_areas(vacated, reset)
+						throw error
 				if(!cert || !cert["clean"] || length(vacated - reset))
 					level.rd_repair_release_areas(vacated, reset)
 					level.rd_prepare_checked(rect, src, holding, observers)
@@ -124,7 +148,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		if(!QDELETED(ghost) && ghost.loc == holding && destination && (!map_footprint_containing_turf(destination) || retained?.contains_turf(destination)))
 			ghost.forceMove(destination)
 
-/datum/space_level/proc/rd_prepare_checked(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers)
+/datum/space_level/proc/rd_prepare_checked(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers, inspect_registrations = FALSE)
 	// Query a row at a time. Discard the unconsumed suffix after a yield or a
 	// replacement. Only the bridge knows whether a saved turf generation is current.
 	for(var/y in rect[2] to rect[4])
@@ -134,7 +158,24 @@ SUBSYSTEM_DEF(rd_cleanup)
 			var/end_x = min(x + 63, rect[3])
 			var/list/page = RD_CALL("rd_region_obligations")(z_value, x, y, end_x - x + 1, 1)
 			if(!page["ready"])
-				budget.yield_budget(2)
+				budget.wait_cleanup_index()
+				continue
+			if(inspect_registrations && page["registration_count"])
+				var/list/targets = list()
+				// Pages count registrations, not tiles. Narrow to individual targets
+				// if the first page was truncated, including registrations 65 onward.
+				if(page["registration_count"] > length(page["registrations"]))
+					for(var/list/candidate as anything in page["rows"])
+						targets |= candidate[1]
+				else
+					for(var/list/reg as anything in page["registrations"])
+						targets |= reg[1]
+				for(var/turf/target as anything in targets)
+					budget.check_budget()
+					rd_reconcile_coordinate(target, budget, holding, observers)
+				// Requery this span after owner callbacks before touching its other rows.
+				rd_prepare_checked(list(x, y, end_x, y), budget, holding, observers)
+				x = end_x + 1
 				continue
 			var/tick = world.time
 			var/list/rows = page["rows"]
@@ -157,7 +198,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		do
 			page = RD_CALL("rd_region_obligations")(z_value, tile.x, tile.y, 1, 1)
 			if(!page["ready"])
-				budget.yield_budget(2)
+				budget.wait_cleanup_index()
 		while(!page["ready"])
 		if(!length(page["rows"]))
 			return
@@ -191,7 +232,22 @@ SUBSYSTEM_DEF(rd_cleanup)
 				if(istype(member, /obj/machinery/duct))
 					var/obj/machinery/duct/duct = member
 					duct.drop_on_wrench = null
-				qdel(member)
+				try
+					qdel(member)
+				catch(var/exception/error)
+					// Match the ordinary release's interrupted-Destroy recovery for a
+					// partially initialized stamp. A refusal never takes this branch.
+					if(!member)
+						continue
+					if(member.gc_destroyed != GC_CURRENTLY_BEING_QDELETED || (member.loc && member.loc != tile))
+						throw error
+					for(var/atom/movable/child as anything in member.contents.Copy())
+						child.forceMove(tile)
+						if(child?.loc == member)
+							throw error
+					SSgarbage.Queue(member, GC_QUEUE_HARDDELETE)
+					if(member.loc)
+						member.moveToNullspace()
 		// A destruction can release salvage, ghostize a body, or replace this turf.
 		// The caller gets a fresh row for the remaining work before admission.
 		return TRUE
@@ -274,11 +330,12 @@ SUBSYSTEM_DEF(rd_cleanup)
 		dirty |= cert["written_behind"]
 		for(var/list/row as anything in cert["exceptions"])
 			dirty |= row[1]
-		for(var/turf/tile as anything in dirty)
-			budget.check_budget()
-			rd_reconcile_coordinate(tile, budget, holding, observers)
-		if(cert["exception_count"] > length(dirty))
-			rd_prepare_checked(rect, budget, holding, observers)
+		if(length(dirty) > 64 || cert["exception_count"] > length(dirty))
+			rd_prepare_checked(rect, budget, holding, observers, inspect_registrations = TRUE)
+		else
+			for(var/turf/tile as anything in dirty)
+				budget.check_budget()
+				rd_reconcile_coordinate(tile, budget, holding, observers)
 		rd_scrub_release_air(rect)
 
 /datum/space_level/proc/rd_reconcile_coordinate(turf/tile, datum/rd_planet_plan/budget, turf/holding, list/observers)
@@ -288,7 +345,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/list/page = RD_CALL("rd_region_obligations")(z_value, tile.x, tile.y, 1, 1, offset)
 		if(!page["ready"])
 			// Registration order can change during a yield. Restart this one cell.
-			budget.yield_budget(2)
+			budget.wait_cleanup_index()
 			offset = 0
 			registrations.Cut()
 			continue
@@ -330,6 +387,18 @@ SUBSYSTEM_DEF(rd_cleanup)
 			var/datum/component/component = owner
 			if(istype(component) && component.parent == tile && !QDELETED(component))
 				qdel(component)
+		if("trait_sources")
+			var/datum/element/give_turf_traits/traits = owner
+			if(istype(traits))
+				for(var/source in traits.trait_sources?[tile]?.Copy())
+					var/atom/movable/member = locate(source)
+					if(member?.loc == tile)
+						continue
+					LAZYREMOVEASSOC(traits.trait_sources, tile, source)
+					for(var/trait in traits.traits)
+						REMOVE_TRAIT(tile, trait, source)
+				if(!traits.trait_sources?[tile])
+					traits.UnregisterSignal(tile, COMSIG_TURF_CHANGE)
 		if("turf_list")
 			var/datum/excited_group/group = owner
 			if(istype(group) && (tile in group.turf_list))
@@ -349,7 +418,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		if(!handle)
 			if(atomic)
 				return null
-			budget.yield_budget(2)
+			budget.wait_cleanup_index()
 	Master.rd_band_handle = handle
 	var/list/receipt
 	try
@@ -369,7 +438,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 					vacated |= SSmapping.areas_in_z["[z_value]"] || list()
 					vacated |= reset
 					return null
-				budget.yield_budget(2)
+				budget.wait_cleanup_index()
 			else if(done)
 				receipt = step
 			else

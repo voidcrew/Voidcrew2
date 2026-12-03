@@ -181,6 +181,8 @@
 /datum/map_zone/proc/release_slot(datum/map_footprint/footprint)
 	. = FALSE
 	var/datum/map_footprint/root = footprint?.get_stack_root()
+	if(root?.rd_cleanup_pending)
+		return FALSE
 	if(root)
 		var/index = root.slot_index
 		if(index >= 1 && index <= length(slots) && slots[index] == root)
