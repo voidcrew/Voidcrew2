@@ -304,7 +304,7 @@ GLOBAL_LIST_EMPTY(teleportlocs)
 			var/list/kept_turfs
 			// VOIDCREW EDIT: a tiny ruin can remove five cells from a 260,100-turf area.
 			if(contained_count >= 8192 && rd_has("level_area_lists"))
-				kept_turfs = RD_CALL("rd_area_keep_members")(contained_turfs, turfs_to_cut)
+				kept_turfs = rd_keep_area_members(contained_turfs, turfs_to_cut)
 			if(isnull(kept_turfs))
 				var/list/cut_counts = list()
 				for (var/turf/gone as anything in turfs_to_cut)

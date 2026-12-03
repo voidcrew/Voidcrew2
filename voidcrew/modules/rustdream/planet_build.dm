@@ -461,6 +461,12 @@
 
 /datum/rd_planet_plan/var/needs_terrain_bleed = FALSE
 /// All depths share one forward-only cursor. Choose its mode once per placement.
+/proc/rd_keep_area_members(list/members, list/departures)
+	return RD_CALL("rd_area_keep_members")(members, departures)
+
+/turf/open/lava/proc/rd_surrounded_by_lava()
+	return RD_CALL("rd_region_all_type")(z, x - 1, y - 1, 3, 3, /turf/open/lava)
+
 /datum/rd_planet_plan/var/use_terrain_light_cursor
 #ifdef RUSTDREAM_BENCH
 /datum/rd_planet_plan/var/receiver_wait_ms = 0

@@ -114,8 +114,7 @@
 		return
 	// A committed river can test its live eight neighbors in one bounded call.
 	if(GLOB.rd_installing_mineral == src && SSrd_planet_tiles.region_all_type && !GET_LOWEST_STACK_OFFSET(z) && x > 1 && x < world.maxx && y > 1 && y < world.maxy)
-		var/inside_river = RD_CALL("rd_region_all_type")(z, x - 1, y - 1, 3, 3, /turf/open/lava)
-		set_light(l_on = !inside_river)
+		set_light(l_on = !rd_surrounded_by_lava())
 		return
 	// VOIDCREW EDIT ADDITION END
 	var/border_turf = FALSE
