@@ -98,8 +98,14 @@
 		listeners = contained_listeners
 	// VOIDCREW EDIT END
 
+	// VOIDCREW EDIT ADDITION START - share the source pressure across this sound's listeners.
+	var/source_pressure
+	if(pressure_affected && length(listeners))
+		var/datum/gas_mixture/source_env = turf_source.return_air_readonly()
+		source_pressure = source_env?.return_pressure() || 0
+	// VOIDCREW EDIT ADDITION END
 	for(var/mob/listening_mob in listeners)//had nulls sneak in here, hence the typecheck
-		listening_mob.playsound_local(turf_source, soundin, vol, vary, frequency, falloff_exponent, channel, pressure_affected, S, maxdistance, falloff_distance, 1, use_reverb, volume_preference)
+		listening_mob.playsound_local(turf_source, soundin, vol, vary, frequency, falloff_exponent, channel, pressure_affected, S, maxdistance, falloff_distance, 1, use_reverb, volume_preference, source_pressure) // VOIDCREW EDIT - reuse the emission pressure.
 
 	return listeners
 
@@ -123,7 +129,7 @@
  * * use_reverb - bool default TRUE, determines if our sound has reverb
  * * volume_preference - Optional: Will be checked to modify the volume of the sound.
  */
-/mob/proc/playsound_local(turf/turf_source, soundin, vol as num, vary, frequency, falloff_exponent = SOUND_FALLOFF_EXPONENT, channel = 0, pressure_affected = TRUE, sound/sound_to_use, max_distance, falloff_distance = SOUND_DEFAULT_FALLOFF_DISTANCE, distance_multiplier = 1, use_reverb = TRUE, datum/preference/numeric/volume/volume_preference = null)
+/mob/proc/playsound_local(turf/turf_source, soundin, vol as num, vary, frequency, falloff_exponent = SOUND_FALLOFF_EXPONENT, channel = 0, pressure_affected = TRUE, sound/sound_to_use, max_distance, falloff_distance = SOUND_DEFAULT_FALLOFF_DISTANCE, distance_multiplier = 1, use_reverb = TRUE, datum/preference/numeric/volume/volume_preference = null, source_pressure = null) // VOIDCREW EDIT - direct callers resolve source pressure locally.
 	if(!client || !can_hear())
 		return
 
@@ -155,10 +161,14 @@
 			//Atmosphere affects sound
 			var/pressure_factor = 1
 			var/datum/gas_mixture/hearer_env = turf_loc.return_air_readonly() // VOIDCREW EDIT: read only; must not materialize a planetary turf's air
-			var/datum/gas_mixture/source_env = turf_source.return_air_readonly() // VOIDCREW EDIT: planetary shared air: observations must not materialize planetary gas (voidcrew/edits/planetary_shared_air.dm)
+			// VOIDCREW EDIT CHANGE START - preserve direct calls and read planetary air without materializing it.
+			if(isnull(source_pressure))
+				var/datum/gas_mixture/source_env = turf_source.return_air_readonly()
+				source_pressure = source_env?.return_pressure() || 0
 
-			if(hearer_env && source_env)
-				var/pressure = min(hearer_env.return_pressure(), source_env.return_pressure())
+			if(hearer_env)
+				var/pressure = min(hearer_env.return_pressure(), source_pressure)
+				// VOIDCREW EDIT CHANGE END
 				if(pressure < ONE_ATMOSPHERE)
 					pressure_factor = max((pressure - SOUND_MINIMUM_PRESSURE)/(ONE_ATMOSPHERE - SOUND_MINIMUM_PRESSURE), 0)
 			else //space
