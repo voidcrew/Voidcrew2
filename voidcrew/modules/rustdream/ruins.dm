@@ -542,10 +542,16 @@
 	while(active_ruin)
 		if(!build_owner_valid())
 			throw EXCEPTION("Ruin load cancelled")
+		var/list/views = active_ruin.collect_guard_views()
 		if(late_running && !urgent_ruin && length(GLOB.clients))
 			var/best_distance = RD_RUIN_GUARD_RADIUS + 1
 			for(var/datum/rd_ruin_site/candidate as anything in pending_ruins)
-				var/distance = candidate.guard_distance()
+				var/distance = candidate.ingress_requested ? 0 : candidate.nearest_guard_view(views)
+#ifdef RUSTDREAM_RUIN_SHADOW
+				GLOB.rd_guard_comparisons++
+				if(distance != candidate.guard_distance())
+					GLOB.rd_guard_disagreements++
+#endif
 				if(distance < best_distance)
 					best_distance = distance
 					urgent_ruin = candidate
@@ -554,7 +560,13 @@
 			stamp_guarded_ruin(priority)
 			urgent_ruin = null
 			continue
-		if(!active_ruin.view_blocked())
+		var/blocked = !active_ruin.nearest_guard_view(views) || active_ruin.display_blocked()
+#ifdef RUSTDREAM_RUIN_SHADOW
+		GLOB.rd_block_comparisons++
+		if(blocked != active_ruin.view_blocked())
+			GLOB.rd_guard_disagreements++
+#endif
+		if(!blocked)
 			ruin_guard_tick = world.time
 			return
 		if(Master.rd_service_owner == src)

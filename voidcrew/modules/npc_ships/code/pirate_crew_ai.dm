@@ -603,9 +603,12 @@
 	// the container on their own.
 	for(var/mob/living/player in GLOB.alive_player_list)
 		var/atom/player_loc = player.loc
-		if(!ismecha(player_loc) && !istype(player_loc, /obj/structure/closet) && !istype(player_loc, /obj/machinery/disposal) && !istype(player_loc, /obj/machinery/sleeper))
+		if(!isobj(player_loc))
 			continue
-		var/atom/candidate = ismecha(player_loc) ? player_loc : player
+		var/in_mech = ismecha(player_loc)
+		if(!in_mech && !istype(player_loc, /obj/structure/closet) && !istype(player_loc, /obj/machinery/disposal) && !istype(player_loc, /obj/machinery/sleeper))
+			continue
+		var/atom/candidate = in_mech ? player_loc : player
 		var/turf/candidate_turf = get_turf(candidate)
 		if(!candidate_turf || candidate_turf.z != pawn_turf.z)
 			continue
