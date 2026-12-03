@@ -2,6 +2,8 @@
 /// The lead's paired worlds use the same DMB and seed, changing only the lighting capability.
 GLOBAL_VAR(rd_lighting_boot_start)
 GLOBAL_VAR_INIT(rd_bench_round_helpers, FALSE)
+/// Loaded worlds may verify every setup query, then time just the selected lookup mode.
+GLOBAL_VAR(rd_bench_loaded_query_mode)
 
 /datum/controller/configuration/Load(_directory)
 	. = ..()
@@ -18,6 +20,9 @@ GLOBAL_VAR_INIT(rd_bench_round_helpers, FALSE)
 			if(job["profile_round_helpers"])
 				GLOB.rd_bench_round_helpers = TRUE
 				GLOB.position_lookup_mode = job["position_lookup_mode"]
+				if(job["mode"] == "loaded_round" && job["check_loaded_setup"])
+					GLOB.rd_bench_loaded_query_mode = GLOB.position_lookup_mode
+					GLOB.position_lookup_mode = 2
 				GLOB.optimize_signal_updates = !!job["optimize_signal_updates"]
 			if(job["mode"] == "lighting_levels")
 				GLOB.rd_census_seed = job["base_seed"]

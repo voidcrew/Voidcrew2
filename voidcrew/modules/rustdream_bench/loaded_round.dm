@@ -354,6 +354,9 @@
 			report["profile_after_ticks"] = length(tick_samples)
 			report["loaded_profile_pulse"] = n
 			trace_runtime_start = GLOB.total_runtimes
+			if(!isnull(GLOB.rd_bench_loaded_query_mode))
+				report["setup_position_checks"] = GLOB.position_lookup_checks
+				GLOB.position_lookup_mode = GLOB.rd_bench_loaded_query_mode
 			rdprof_begin_sample()
 		for(var/obj/effect/abstract/rd_loaded_site/site in loaded_sites)
 			site.process(2)
