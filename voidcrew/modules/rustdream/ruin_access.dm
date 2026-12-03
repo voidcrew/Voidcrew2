@@ -32,20 +32,54 @@ GLOBAL_LIST_EMPTY(rd_ruin_holds_by_z)
 		return FALSE
 	return eye.z == corner.z || (corner.z in SSmapping.z_level_to_stack[eye.z])
 
-/// Scopes change view, and panning or recoil can shift the viewport away from the eye.
-/// Widen both sides conservatively, including a tile for fractional scrolling.
-/datum/rd_ruin_site/proc/screen_distance(client/viewer, turf/eye)
-	if(!could_project_to(eye))
-		return INFINITY
+/proc/rd_ruin_view_size(client/viewer)
 	var/static/list/view_sizes = list()
 	var/key = "[viewer.view]"
 	var/list/size = view_sizes[key]
 	if(!size)
 		size = getviewsize(viewer.view)
 		view_sizes[key] = size
+	return size
+
+/// Scopes change view, and panning or recoil can shift the viewport away from the eye.
+/// Widen both sides conservatively, including a tile for fractional scrolling.
+/datum/rd_ruin_site/proc/screen_distance(client/viewer, turf/eye)
+	if(!could_project_to(eye))
+		return INFINITY
+	var/list/size = rd_ruin_view_size(viewer)
 	var/half_x = CEILING((size[1] - 1) / 2 + abs(viewer.pixel_x + viewer.pixel_w) / ICON_SIZE_X, 1) + 1
 	var/half_y = CEILING((size[2] - 1) / 2 + abs(viewer.pixel_y + viewer.pixel_z) / ICON_SIZE_Y, 1) + 1
 	return distance(eye, half_x, half_y)
+
+/// Every pending yard in this plan is on this physical level. Only the main eye projects down.
+/// Each row holds an eye or body turf and its two half-extents. No caller keeps it across a yield.
+/datum/rd_ruin_site/proc/collect_guard_views()
+	var/list/views = list()
+	for(var/client/viewer as anything in GLOB.clients)
+		var/turf/body = get_turf(viewer.mob)
+		var/turf/eye = get_turf(viewer.eye || viewer.mob)
+		if(body && body != eye && body.z == corner.z)
+			views += list(list(body, 0, 0))
+		if(!could_project_to(eye))
+			continue
+		var/list/size = rd_ruin_view_size(viewer)
+		var/half_x = CEILING((size[1] - 1) / 2 + abs(viewer.pixel_x + viewer.pixel_w) / ICON_SIZE_X, 1) + 1
+		var/half_y = CEILING((size[2] - 1) / 2 + abs(viewer.pixel_y + viewer.pixel_z) / ICON_SIZE_Y, 1) + 1
+		views += list(list(eye, half_x, half_y))
+	return views
+
+/datum/rd_ruin_site/proc/nearest_guard_view(list/views)
+	var/nearest = INFINITY
+	for(var/list/view_rect as anything in views)
+		nearest = min(nearest, distance(view_rect[1], view_rect[2], view_rect[3]))
+		if(!nearest)
+			break
+	return nearest
+
+#ifdef RUSTDREAM_RUIN_SHADOW
+GLOBAL_VAR_INIT(rd_guard_comparisons, 0)
+GLOBAL_VAR_INIT(rd_block_comparisons, 0)
+GLOBAL_VAR_INIT(rd_guard_disagreements, 0)
 
 /datum/rd_ruin_site/proc/guard_distance()
 	if(ingress_requested)
@@ -59,6 +93,7 @@ GLOBAL_LIST_EMPTY(rd_ruin_holds_by_z)
 		// A zoomed/panned camera needs the same lead time as a body on approach.
 		nearest = min(nearest, screen_distance(viewer, eye))
 	return nearest
+#endif
 
 /datum/rd_ruin_site/proc/shows_tiles(list/tiles)
 	for(var/turf/tile in tiles)
@@ -66,6 +101,18 @@ GLOBAL_LIST_EMPTY(rd_ruin_holds_by_z)
 			return TRUE
 	return FALSE
 
+/datum/rd_ruin_site/proc/display_blocked()
+	for(var/client/viewer as anything in GLOB.clients)
+		// These displays stream live map turfs independently of the main eye.
+		for(var/atom/movable/screen/map_view/display in viewer.screen)
+			if(shows_tiles(display.vis_contents))
+				return TRUE
+		for(var/atom/movable/screen/movable/pic_in_pic/picture in viewer.screen)
+			if(shows_tiles(picture.viewing_turfs))
+				return TRUE
+	return FALSE
+
+#ifdef RUSTDREAM_RUIN_SHADOW
 /datum/rd_ruin_site/proc/view_blocked()
 	for(var/client/viewer as anything in GLOB.clients)
 		var/turf/body = get_turf(viewer.mob)
@@ -81,6 +128,7 @@ GLOBAL_LIST_EMPTY(rd_ruin_holds_by_z)
 			if(shows_tiles(picture.viewing_turfs))
 				return TRUE
 	return FALSE
+#endif
 
 /// Movement into a reserved yard, including a client carried in a mech, locker or nested carrier.
 /// Only a newly intersecting view is held. A viewer already looking in can always back out.

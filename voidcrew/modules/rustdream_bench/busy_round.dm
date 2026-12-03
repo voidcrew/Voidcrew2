@@ -498,6 +498,11 @@
 	tick_monitor_active = FALSE
 	report["complete"] = TRUE
 	report["elapsed_ms"] = rustg_time_milliseconds("load_window")
+#ifdef RUSTDREAM_RUIN_SHADOW
+	report["ruin_distance_comparisons"] = GLOB.rd_guard_comparisons
+	report["ruin_visibility_comparisons"] = GLOB.rd_block_comparisons
+	report["ruin_disagreements"] = GLOB.rd_guard_disagreements
+#endif
 	report["completed_flights"] = load_cycles
 	report["actions"] = load_actions
 	report["moves_by_slot"] = load_movers
