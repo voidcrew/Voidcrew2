@@ -2,6 +2,8 @@
 	/// Number of consecutive z-levels this planet definition generates (1 = single-level
 	/// planet; 3 = surface, caves and deep caves built through WP-44/WP-45).
 	var/planet_levels = 1
+	/// Claim one entire z-level per depth instead of a cell of the shared lattice.
+	var/whole_level = FALSE
 
 /// Optional per-depth v2 level_specs list (surface-to-deep). Null lets the engine pick
 /// its defaults (cave_only 0/1/1, CA +0/+5/+10, rivers 1/0/0, 2 links per pair spaced 12).
@@ -179,6 +181,8 @@
 		"levels" = stack_levels,
 		"surface_z" = site.z_value,
 		"gen_ms" = info["gen_ms"],
+		"worker_attempts" = worker_attempts,
+		"worker_wait_ms" = worker_wait_ms,
 		"commit_ms" = stack_commit_ms,
 		"convert_ms" = stack_convert_ms,
 		"eager_counts" = stack_eager_counts,
@@ -187,8 +191,15 @@
 		"links" = stack_placed_links,
 	)
 
-/// Prepare the entire column before the first native install. The worker commits all depths
-/// in one tick. Smoothing may resume only after the last depth's eager tiles are initialized.
+/// Claim a distinct tick for each depth. The final live check and the one-shot install
+/// must fit together, since a new arrival can invalidate admission across any sleep.
+/datum/rd_planet_plan/proc/claim_stack_commit_tick(reserve_ms)
+	check_budget(reserve_ms)
+	while(Master.rd_stack_commit_tick == world.time || Master.rd_band_handle)
+		yield_budget(reserve_ms, next_tick = TRUE)
+	Master.rd_stack_commit_tick = world.time
+
+/// Hold smoothers from the first replacement until the last depth has initialized.
 /datum/rd_planet_plan/proc/install_stack_terrain()
 	var/list/layers = site.get_stack_footprints()
 
@@ -213,36 +224,51 @@
 	cave = areas_by_depth[1][2]
 
 	var/list/receipts = list()
-	// Reserve before the batch. A budget check inside it could expose a partial stack.
+	uninstalled_stack_layers = layers.Copy()
+	GLOB.rd_initializing_planets += src
 	try
-		for(var/datum/map_footprint/layer as anything in layers)
-			if(!prepare_dense_substrate(layer))
-				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
-		check_budget(RD_PLANET_NATIVE_RESERVE_MS * stack_levels)
-		for(var/datum/map_footprint/layer as anything in layers)
-			if(!can_replace_stack_layer(layer))
-				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
 		for(var/depth in 1 to stack_levels)
-			var/list/receipt = commit_terrain_level(depth, layers[depth], areas_by_depth[depth])
+			var/datum/map_footprint/layer = layers[depth]
+			if(!prepare_dense_substrate(layer))
+				site.rd_failed_at = refused_at
+				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
+			var/reserve_ms = layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS
+			claim_stack_commit_tick(reserve_ms)
+			if(!can_replace_stack_layer(layer))
+				site.rd_failed_at = refused_at
+				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
+			var/list/receipt = commit_terrain_level(depth, layer, areas_by_depth[depth])
 			if(!islist(receipt))
 				throw EXCEPTION("Missing terrain receipt for depth [depth]")
 			receipts += list(receipt)
+			if(!receipt["preserved_partial"])
+				uninstalled_stack_layers -= layer
+			Master.rd_stack_commit_tick = world.time
+			committed_areas = receipts[1]["area_tiles"]
+			// Enable the wash before publishing membership so it stays on the area.
+			check_budget()
+			var/area/overmap_encounter/planetoid/cave/stack_deep/deep = areas_by_depth[depth][2]
+			if(istype(deep) && receipt["area_tiles"][deep])
+				deep.set_base_lighting(new_alpha = initial(deep.base_lighting_alpha))
+			publish_committed_areas(receipt, layer.z_value)
+			if(receipt["preserved_partial"])
+				throw EXCEPTION("Occupied partial terrain on z[layer.z_value] retained for recovery")
 	catch(var/exception/error)
-		// load_level owns rollback. Publish successful receipts so the shared teardown
-		// can release their areas and cordons, and delete areas the engine never used.
+		// load_level rolls back committed depths. It must never clear the substrate
+		// on a later depth where admission detected someone else's live state.
 		for(var/depth in 1 to stack_levels)
 			var/list/receipt = depth <= length(receipts) ? receipts[depth] : null
-			if(receipt)
-				var/datum/map_footprint/layer = layers[depth]
-				publish_committed_areas(receipt, layer.z_value)
-				committed_areas = receipts[1]["area_tiles"]
 			var/list/used = receipt?["area_tiles"]
+			var/datum/map_footprint/layer = layers[depth]
 			for(var/area/region as anything in areas_by_depth[depth])
-				if(!used?[region])
+				if(site.rd_unclosed_band_z == layer.z_value && RD_CALL("rd_area_turf_count")(region, layer.z_value))
+					region.rd_refresh_turfs(layer.z_value)
+					region.reg_in_areas_in_z()
+				else if(!used?[region])
 					qdel(region)
 		throw error
 
-	committed_areas = receipts[1]["area_tiles"]
+	uninstalled_stack_layers = null
 	ruin_turfs = list()
 	stack_population_areas = list()
 	stack_commit_ms = list()
@@ -251,15 +277,8 @@
 	stack_eager_wall_ms = list()
 	info = RD_CALL("rd_planet_info")(job)
 	for(var/depth in 1 to stack_levels)
-		var/datum/map_footprint/layer = layers[depth]
 		var/list/receipt = receipts[depth]
 		var/list/area_tiles = receipt["area_tiles"]
-		// The deep wash belongs to this area. Enabling it before its membership
-		// is published keeps the native image free of a second, per-tile wash.
-		var/area/overmap_encounter/planetoid/cave/stack_deep/deep = areas_by_depth[depth][2]
-		if(istype(deep) && area_tiles[deep])
-			deep.set_base_lighting(new_alpha = initial(deep.base_lighting_alpha))
-		publish_committed_areas(receipt, layer.z_value)
 		for(var/area/region as anything in areas_by_depth[depth])
 			if(area_tiles[region])
 				stack_population_areas[region] = TRUE
@@ -268,7 +287,6 @@
 					cave = null
 				qdel(region)
 	// All layers now have their final area indices, including when a later initializer fails.
-	GLOB.rd_initializing_planets += src
 	for(var/depth in 1 to stack_levels)
 		var/datum/map_footprint/layer = layers[depth]
 		var/list/receipt = receipts[depth]
@@ -429,6 +447,15 @@
 /datum/planet/snow/deep
 	planet_levels = PLANET_STACK_DEPTH
 
+/datum/planet/snow/deep/full
+	whole_level = TRUE
+	planet_size = PLANET_FULL_SIZE
+	ruin_settings = /datum/planet_ruins/snow/full
+
+/datum/planet_ruins/snow/full
+	budget_multiplier = (PLANET_FULL_SIZE * PLANET_FULL_SIZE) / (MAP_SLOT_SIDE * MAP_SLOT_SIDE)
+	mineral_budget = 15 * (PLANET_FULL_SIZE * PLANET_FULL_SIZE) / (MAP_SLOT_SIDE * MAP_SLOT_SIDE)
+
 /datum/planet/snow/deep/rd_level_specs()
 	return list(
 		list(
@@ -463,6 +490,13 @@
 /obj/structure/overmap/planet/ice/deep
 	planet = /datum/overmap/planet/ice/deep
 
+/datum/overmap/planet/ice/deep/full
+	name = "Full-size Deep Frozen Planet"
+	planet_template = /datum/planet/snow/deep/full
+
+/obj/structure/overmap/planet/ice/deep/full
+	planet = /datum/overmap/planet/ice/deep/full
+
 ADMIN_VERB(spawn_stacked_planet, R_ADMIN|R_DEBUG, "Overmap: Spawn Stacked Planet", "Place an opt-in three-level Deep Frozen Planet contact on the overmap.", ADMIN_CATEGORY_DEBUG)
 	var/list/band_choices = list(
 		"Green" = ZONE_GREEN,
@@ -472,8 +506,12 @@ ADMIN_VERB(spawn_stacked_planet, R_ADMIN|R_DEBUG, "Overmap: Spawn Stacked Planet
 	var/band_label = tgui_input_list(user, "Which zone band should the three-level planet spawn in?", "Spawn Stacked Planet", band_choices)
 	if(!band_label)
 		return
+	var/list/footprints = list("Shared slot" = /obj/structure/overmap/planet/ice/deep, "Whole levels" = /obj/structure/overmap/planet/ice/deep/full)
+	var/footprint_label = tgui_input_list(user, "Which footprint should this planet occupy?", "Spawn Stacked Planet", footprints)
+	if(!footprint_label)
+		return
 	var/wanted_band = band_choices[band_label]
-	var/obj/structure/overmap/planet/spawned = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep, 1, wanted_band)
+	var/obj/structure/overmap/planet/spawned = SSovermap.spawn_dynamic_planet(footprints[footprint_label], 1, wanted_band)
 	if(!spawned)
 		to_chat(user, span_warning("Could not place a Deep Frozen Planet on the overmap (no free square)."))
 		return

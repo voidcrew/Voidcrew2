@@ -216,16 +216,84 @@
 	if(x1 <= x2 && y1 <= y2)
 		ruin_turfs |= block(x1, y1, site.z_value, x2, y2, site.z_value)
 
+/// The engine has one live band cursor per world; one-shot calls on other
+/// footprints do not use it. Never suspend a DM listener across a budget yield.
+/datum/controller/master/var/rd_band_handle = 0
+/// A broken engine cursor can refuse both closure paths. Other footprints can
+/// still use the synchronous API, which does not acquire the shared cursor.
+/datum/controller/master/var/rd_unclosed_band = 0
+
+/datum/rd_planet_plan/proc/commit_terrain_bands(depth, datum/map_footprint/layer, list/areas)
+	var/handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, GLOB.areas_by_type[world.area])
+	if(!handle)
+		throw EXCEPTION("Could not begin banded terrain on z[layer.z_value]")
+	Master.rd_band_handle = handle
+	var/turf/conflict
+	var/draining = FALSE
+	var/list/receipt
+	while(!receipt)
+		try
+			check_budget(2)
+			check_substrate_bounds(layer)
+			var/list/step = RD_CALL("rd_level_band")(handle, 8, 2000)
+			if(!conflict && length(step["conflicts"]))
+				conflict = step["conflicts"][1]
+				throw EXCEPTION("Substrate changed during banded terrain commit")
+			if(step["done"])
+				receipt = RD_CALL("rd_level_finish")(handle)
+				if(!islist(receipt))
+					throw EXCEPTION("Missing banded terrain receipt")
+		catch(var/exception/error)
+			if(draining)
+				// Neither cancel nor finish was possible. Protect the affected lease
+				// and its live areas. An engine-level failure must not block peer builds.
+				Master.rd_unclosed_band = handle
+				Master.rd_band_handle = 0
+				site.rd_failed_at = conflict
+				site.rd_unclosed_band_z = layer.z_value
+				log_mapping("Unclosed terrain band [handle] on z[layer.z_value]: [error.desc]")
+				throw error
+			try
+				RD_CALL("rd_level_cancel")(handle)
+			catch(var/exception/cancel_error)
+				// A movable on an already published span can refuse cancellation.
+				// Finish the cursor without touching skipped cells; retain this layer.
+				draining = TRUE
+				if(!conflict)
+					conflict = locate(layer.low_x, layer.low_y, layer.z_value)
+				log_mapping("Partial stack on z[layer.z_value] could not reset: [cancel_error.desc]")
+				continue
+			Master.rd_band_handle = 0
+			if(conflict)
+				return null // Re-admit after a successful cancel.
+			throw error
+	Master.rd_band_handle = 0
+	if(draining)
+		site.rd_failed_at = conflict
+		receipt["preserved_partial"] = TRUE
+	return receipt
+
 /datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas)
 	var/list/receipt
-	var/list/watches = substrate_watches?[layer]
-	rd_set_substrate_watches(watches, TRUE)
-	try
-		receipt = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
-	catch(var/exception/error)
+	if(stack_levels > 1 && layer.is_whole_level() && !Master.rd_unclosed_band && rd_has("level_commit_bands") && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+		receipt = commit_terrain_bands(depth, layer, areas)
+		if(!receipt)
+			if(!prepare_dense_substrate(layer))
+				site.rd_failed_at = refused_at
+				throw EXCEPTION("Changed substrate after band cancellation on z[layer.z_value]")
+			claim_stack_commit_tick(RD_PLANET_FULL_INSTALL_RESERVE_MS)
+			if(!can_replace_stack_layer(layer))
+				site.rd_failed_at = refused_at
+				throw EXCEPTION("Changed substrate after band cancellation on z[layer.z_value]")
+	if(!receipt)
+		var/list/watches = substrate_watches?[layer]
+		rd_set_substrate_watches(watches, TRUE)
+		try
+			receipt = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
+		catch(var/exception/error)
+			rd_set_substrate_watches(watches, FALSE)
+			throw error
 		rd_set_substrate_watches(watches, FALSE)
-		throw error
-	rd_set_substrate_watches(watches, FALSE)
 	LAZYREMOVE(substrate_watches, layer)
 	rd_restore_substrate_corners(substrate_corners?[layer])
 	LAZYREMOVE(substrate_corners, layer)
@@ -310,8 +378,12 @@
 
 /datum/rd_planet_plan/proc/publish_committed_areas(list/receipt, z_level)
 	for(var/area/previous as anything in receipt["previous_areas"])
+		if(stack_levels > 1)
+			check_budget()
 		previous.rd_refresh_turfs(z_level)
 	for(var/area/region as anything in receipt["area_tiles"])
+		if(stack_levels > 1)
+			check_budget()
 		region.rd_refresh_turfs(z_level)
 		region.reg_in_areas_in_z()
 

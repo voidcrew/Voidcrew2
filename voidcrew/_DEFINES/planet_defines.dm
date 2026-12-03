@@ -91,6 +91,9 @@
 /// rectangle across consecutive z-levels. Packed 4 stacks per 3-z stack zone; never mixed
 /// onto a single-level zone.
 #define MAP_TENANT_CLASS_PLANET_STACK "planet_stack"
+/// Exclusive from the claim through the final release, including during a multi-depth build.
+#define MAP_TENANT_CLASS_WHOLE_PLANET "whole_planet"
+#define PLANET_FULL_SIZE 255
 /// Default number of consecutive z-levels claimed by a stacked terrain planet.
 #define PLANET_STACK_DEPTH 3
 

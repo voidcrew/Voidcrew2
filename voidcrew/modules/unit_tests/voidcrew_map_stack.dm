@@ -21,6 +21,23 @@
  * tests compile before voidcrew/_DEFINES in tgstation.dme (same convention as
  * voidcrew_map_packing.dm).
  */
+/datum/unit_test/voidcrew_whole_planet_claim/Run()
+	var/datum/map_zone/zone = allocate(/datum/map_zone)
+	zone.stack_depth = 3
+	var/datum/map_footprint/full = zone.claim_stack_slot("whole_planet")
+	TEST_ASSERT_NOTNULL(full, "An empty stack must accept a whole planet")
+	TEST_ASSERT_EQUAL(zone.slot_capacity, 1, "Another tenant could be dealt the same levels")
+	TEST_ASSERT_NULL(zone.claim_stack_slot("planet_stack"), "A packed planet claimed an occupied whole level")
+	TEST_ASSERT_NULL(zone.claim_stack_slot("whole_planet"), "Two whole planets claimed the same levels")
+	var/list/rect = map_slot_rect(full.tenant_class, full.slot_index)
+	TEST_ASSERT_EQUAL(jointext(rect, ","), "1,1,[world.maxx],[world.maxy]", "Whole planet claim omitted part of the level")
+	TEST_ASSERT(zone.release_slot(full), "Exclusive stack could not be recycled")
+	var/datum/map_footprint/packed = zone.claim_stack_slot("planet_stack")
+	TEST_ASSERT_NOTNULL(packed, "Released whole levels did not return to the stack pool")
+	TEST_ASSERT_EQUAL(zone.slot_capacity, 4, "Recycled stack lost its shared lattice")
+	TEST_ASSERT_NULL(zone.claim_stack_slot("whole_planet"), "A whole planet displaced a packed tenant")
+	zone.release_slot(packed)
+
 /datum/unit_test/voidcrew_map_stack_slots
 
 /datum/unit_test/voidcrew_map_stack_slots/Run()

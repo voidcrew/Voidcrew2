@@ -1,6 +1,9 @@
 GLOBAL_VAR(rd_installing_mineral)
 GLOBAL_VAR(rd_parent_mineral)
 
+/// Stack depth commits share the VM's tick, even across simultaneous approaches.
+/datum/controller/master/var/rd_stack_commit_tick = -1
+
 /// Plans with a waiting CPU continuation. Readers waiting on the preloader do not take a turn.
 /datum/controller/master/var/list/rd_budget_waiters = list()
 
@@ -53,6 +56,9 @@ GLOBAL_VAR(rd_parent_mineral)
 /datum/rd_planet_plan
 	var/const/mob_reserve_ms = RD_PLANET_MOB_RESERVE_MS
 	var/job
+	var/recipe_handle
+	var/worker_attempts = 0
+	var/worker_wait_ms = 0
 	var/seed
 	var/size
 	var/band
@@ -60,6 +66,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/list/info
 	var/use_level_commit = FALSE
 	var/list/committed_areas
+	/// Until every depth commits, rollback may clear only depths whose receipts we own.
+	var/list/uninstalled_stack_layers
 	var/list/ruin_turfs
 	var/list/ruin_minerals
 	/// Active initialization receipts, in entry order for nested loads on this footprint.
@@ -118,7 +126,12 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/levels = initial(recipe.planet_levels)
 	if(levels > 1 && !rd_can_commit_planet())
 		return
-	var/size = min(initial(recipe.planet_size), MAP_SLOT_SIDE)
+	var/size = initial(recipe.planet_size)
+	if(initial(recipe.whole_level))
+		if(size != world.maxx || size != world.maxy)
+			return
+	else
+		size = min(size, MAP_SLOT_SIDE)
 	var/band = clamp(get_effective_zone_band() - ZONE_GREEN, 0, 2)
 	if(rd_prewarm && rd_prewarm.recipe == recipe && rd_prewarm.size == size && rd_prewarm.band == band && (isnull(worker_seed) || rd_prewarm.seed == worker_seed))
 		return rd_prewarm
@@ -129,22 +142,53 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(!handle)
 		return
 	var/datum/rd_planet_plan/plan = new
+	plan.recipe_handle = handle
 	plan.use_level_commit = rd_can_commit_planet()
 	plan.stack_levels = levels
 	plan.recipe = recipe
 	plan.band = band
 	plan.size = size
 	plan.seed = worker_seed || rand(1, 16777215)
-	var/list/request = list("width" = size, "height" = size, "band" = band, "seed" = plan.seed, "deadline" = null)
-	if(levels > 1)
-		request["levels"] = levels
-	plan.job = RD_CALL("rd_planet_submit")(handle, request)
-	if(!plan.job)
+	if(!plan.submit_worker())
 		qdel(plan)
 		return
 	rd_prewarm = plan
 	rd_set_prewarm_expiry(TRUE)
 	return plan
+
+/datum/rd_planet_plan/proc/submit_worker()
+	var/list/request = list("width" = size, "height" = size, "band" = band, "seed" = seed, "deadline" = null)
+	if(stack_levels > 1)
+		request["levels"] = stack_levels
+	job = RD_CALL("rd_planet_submit")(recipe_handle, request)
+	worker_attempts++
+	return job
+
+/// Final ruin reservations sometimes enclose a pocket which the worker cannot
+/// connect to a shaft. Retry that layout failure before claiming any live ground.
+/datum/rd_planet_plan/proc/can_retry_worker(reason)
+	return stack_levels > 1 && size > MAP_SLOT_SIDE && worker_attempts < 64 && reason == "reserved ruins isolate open space from level links"
+
+/datum/rd_planet_plan/proc/await_worker()
+	var/static/clock_started = FALSE
+	if(!clock_started)
+		rustg_time_reset("rd_planet_workers")
+		clock_started = TRUE
+	var/start = rustg_time_milliseconds("rd_planet_workers")
+	while(job)
+		var/status = rd_job_wait(job)
+		worker_wait_ms = rustg_time_milliseconds("rd_planet_workers") - start
+		if(status == RD_JOB_DONE)
+			return TRUE
+		var/reason = RD_CALL("rd_job_error")(job)
+		WRITE_LOG(GLOB.worldgen_log, "RD_WORKER_REFUSED size=[size] levels=[stack_levels] attempt=[worker_attempts] seed=[seed] status=[status] reason=[reason]")
+		if(status != RD_JOB_FAILED || !can_retry_worker(reason))
+			return FALSE
+		RD_CALL("rd_job_free")(job)
+		job = null
+		seed = (seed % 16777215) + 1
+		submit_worker()
+	return FALSE
 
 /obj/structure/overmap/planet/proc/rd_set_prewarm_expiry(expire)
 	if(rd_expiry)
@@ -168,7 +212,7 @@ GLOBAL_VAR(rd_parent_mineral)
 			return
 		rd_prewarm = null
 		rd_drop_prewarm()
-		if(rd_job_wait(plan.job) != RD_JOB_DONE)
+		if(!plan.await_worker())
 			qdel(plan)
 			return
 		plan.info = RD_CALL("rd_planet_info")(plan.job)
@@ -217,7 +261,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(status == RD_JOB_QUEUED || status == RD_JOB_RUNNING)
 		rd_schedule_approach_poll()
 		return
-	if(status != RD_JOB_DONE)
+	if(status != RD_JOB_DONE && (status != RD_JOB_FAILED || !rd_prewarm.can_retry_worker(RD_CALL("rd_job_error")(rd_prewarm.job))))
 		rd_drop_prewarm()
 		return
 	rd_approach_release_at = 0
@@ -307,7 +351,7 @@ GLOBAL_VAR(rd_parent_mineral)
 
 /// Parsed readers and atom initializers have returned their globals before entering.
 /// sleep(0) puts this continuation behind the VM's other due tasks in the same tick.
-/datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0)
+/datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, next_tick = FALSE)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.on_worldgen_slice_yield()
 #endif
@@ -327,7 +371,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	waiting_reserve_ms = reserve_ms
 	Master.rd_budget_waiters |= src
 	var/large_unit = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag
-	var/handoff = now_ms < min(100 * world.tick_lag, Master.rd_tick_end_ms) && now_ms + reserve_ms < (large_unit ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms)
+	var/handoff = !next_tick && now_ms < min(100 * world.tick_lag, Master.rd_tick_end_ms) && now_ms + reserve_ms < (large_unit ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_budget_stop(src, handoff ? "peer" : (reserve_ms ? "headroom" : "tick"))
 #endif
@@ -342,7 +386,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		now_ms = TICK_USAGE_REAL * world.tick_lag
 		open_budget_tick(now_ms)
 		var/reserve_end_ms = (large_unit || world.time != start_tick) ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms
-		if(now_ms < min(100 * world.tick_lag, Master.rd_tick_end_ms) && now_ms + reserve_ms < reserve_end_ms)
+		if((!next_tick || world.time != start_tick) && now_ms < min(100 * world.tick_lag, Master.rd_tick_end_ms) && now_ms + reserve_ms < reserve_end_ms)
 			break
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_wait(src, reserve_ms ? "headroom" : "tick")

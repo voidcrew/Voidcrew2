@@ -63,7 +63,8 @@
 /// Index of the lowest unclaimed slot, or 0 when the zone is full.
 /datum/map_zone/proc/first_free_slot_index()
 	for(var/index in 1 to slot_capacity)
-		if(!slots[index])
+		var/datum/map_footprint/held = slots[index]
+		if(!held || (held.rd_failed_at && held.can_retry_stack_claim()))
 			return index
 	return 0
 
@@ -151,6 +152,10 @@
 	if(!index)
 		return null
 
+	// A refused slot retains its lease until the blocking coordinate clears. The
+	// incoming stack still revalidates every depth before any native replacement.
+	if(slots[index])
+		qdel(slots[index])
 	var/datum/map_footprint/footprint = new(src, tenant_class, index, new_owner)
 	footprint.init_stack(stack_depth)
 	slots[index] = footprint
@@ -246,6 +251,8 @@
 		// Weather is one climate per z. Only the last tenant out may tear it down.
 		if(whole_level)
 			SSweather.set_z_level_weather_trait(zlevel, null)
+		if(budget?.uninstalled_stack_layers && (layer_footprint in budget.uninstalled_stack_layers))
+			continue
 		if(budget?.use_level_commit && layer_footprint && zlevel.rd_release_planet(layer_footprint, whole_level, budget))
 			continue
 		zlevel.clear_reservation(throttled, layer_footprint, whole_level)
