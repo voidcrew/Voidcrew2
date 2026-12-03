@@ -170,6 +170,9 @@ def compile_bench_dmb(byond_bin: Path, heavy_script: Path, owner: str, raw_dir: 
 def exec_single_run(spec_path: Path) -> int:
     """Invoked inside `heavy.py run world` to run one engine process cleanly."""
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    if spec["job_config"]["mode"] == "unit_tests":
+        from unit_tests import run
+        return run(spec, GAME_ROOT, query_process_memory, terminate_pid)
     engine = spec["engine"]
     run_id = spec["run_id"]
     port = int(spec["port"])
@@ -950,7 +953,13 @@ def main() -> int:
     ap.add_argument("--only-summarize", action="store_true")
     ap.add_argument("--profile-planet", default="lava")
     ap.add_argument("--_exec-single", type=Path, default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--unit-tests", type=Path, metavar="SPEC", help="Run one focused CIBUILDING world inside a world slot.")
     args = ap.parse_args()
+
+    if args.unit_tests is not None:
+        spec = json.loads(args.unit_tests.read_text(encoding="utf-8"))
+        from unit_tests import run
+        return run(spec, GAME_ROOT, query_process_memory, terminate_pid)
 
     if args._exec_single is not None:
         return exec_single_run(args._exec_single)
