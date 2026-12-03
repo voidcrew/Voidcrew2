@@ -147,7 +147,7 @@
 				if(below)
 					shafts[tile] = below
 				tile.UnregisterSignal(tile, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
-			if(tile.lighting_corner_NE || tile.lighting_corner_SE || tile.lighting_corner_SW || tile.lighting_corner_NW || tile.light)
+			if(tile.lighting_corner_NE || tile.lighting_corner_SE || tile.lighting_corner_SW || tile.lighting_corner_NW || tile.light || tile.rd_light_registered)
 				tile.scrub_lighting_for_teardown()
 			else if(tile.lighting_object)
 				qdel(tile.lighting_object, force = TRUE)

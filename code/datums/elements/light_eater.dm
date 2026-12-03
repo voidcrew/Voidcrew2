@@ -76,6 +76,16 @@
 /datum/element/light_eater/proc/table_buffet(atom/commisary, datum/devourer)
 	. = list()
 	SEND_SIGNAL(commisary, COMSIG_LIGHT_EATER_QUEUE, ., devourer)
+	// VOIDCREW EDIT START: emitter identities on the same owner or holder.
+	if(SSlighting.rd_native)
+		if(commisary.rd_light_registered)
+			.[commisary] = TRUE
+		if(ismovable(commisary))
+			var/atom/movable/holder = commisary
+			for(var/atom/lamp as anything in holder.rd_carried_lights)
+				.[lamp] = TRUE
+		return
+	// VOIDCREW EDIT END
 	for(var/datum/light_source/morsel as anything in commisary.light_sources)
 		.[morsel.source_atom] = TRUE
 

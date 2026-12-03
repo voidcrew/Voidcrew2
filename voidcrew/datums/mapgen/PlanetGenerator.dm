@@ -346,6 +346,8 @@
 				CALCULATE_ADJACENT_TURFS(fast_turf, NORMAL_TURF)
 			fast_turf.adopt_lighting_from_raw_swap(corner_ne, corner_se, corner_sw, corner_nw, old_dynamic_lumcount)
 			fast_turf.turf_flags |= carryover_flags
+			if(carryover_flags & RESERVATION_TURF)
+				fast_turf.rd_light_links()
 			fast_turf.assemble_baseturfs(initial(fast_turf.baseturfs) || fast_turf.type)
 			// NOT optional, and the reason the first cut of this shipped razor-hard edges.
 			// Ambient-lit ground carries no lighting object, so the only thing softening the

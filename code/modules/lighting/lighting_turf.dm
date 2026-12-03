@@ -8,6 +8,12 @@
 /turf/proc/lighting_clear_overlay()
 	if (lighting_object)
 		qdel(lighting_object, force=TRUE)
+	// VOIDCREW EDIT START: raw replacement can discard the holder.
+	else if(SSlighting.rd_native && rd_light_receiver())
+		rd_set_receiver(FALSE)
+		luminosity = 1
+		rd_light_neighbors()
+	// VOIDCREW EDIT END
 
 // Builds a lighting object for us, but only if our area is dynamic.
 /turf/proc/lighting_build_overlay()
@@ -18,6 +24,10 @@
 
 // Used to get a scaled lumcount.
 /turf/proc/get_lumcount(minlum = 0, maxlum = 1)
+	// VOIDCREW EDIT START: use the published unrounded corner sums.
+	if(SSlighting?.rd_native)
+		return rd_lumcount(minlum, maxlum, dynamic_lumcount)
+	// VOIDCREW EDIT END
 	if (!lighting_object)
 		return 1
 
@@ -50,7 +60,7 @@
 // itself as too dark to allow sight and see_in_dark becomes useful.
 // So basically if this returns true the tile is unlit black.
 /turf/proc/is_softly_lit()
-	if (!lighting_object)
+	if (!rd_light_receiver()) // VOIDCREW EDIT
 		return FALSE
 
 	return !(luminosity || dynamic_lumcount)
@@ -96,7 +106,14 @@
 
 ///Transfer the lighting of one area to another
 /turf/proc/transfer_area_lighting(area/old_area, area/new_area)
-	if(SSlighting.initialized && !space_lit)
+	// VOIDCREW EDIT START: area policy and the base-light floor can both change.
+	if(SSlighting.initialized && SSlighting.rd_native)
+		rd_refresh_receiver()
+		update_ambient_bleed()
+		if(lighting_object && ((new_area.ambient_lighting && !new_area.static_lighting && new_area.base_lighting_alpha) != (old_area.ambient_lighting && !old_area.static_lighting && old_area.base_lighting_alpha)))
+			reconsider_ambient_bleed_neighbors()
+	else if(SSlighting.initialized && !space_lit)
+		// VOIDCREW EDIT END
 		// VOIDCREW EDIT START: Update ambient bleed on area transfers and tolerate live z-level growth (voidcrew/edits/lighting.dm).
 		var/static_lighting_changed = (new_area.static_lighting != old_area.static_lighting)
 		// VOIDCREW EDIT START: remembered so the ambient bleed block below can tell whether this

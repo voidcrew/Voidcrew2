@@ -137,7 +137,7 @@ All ShuttleMove procs go here
 /atom/movable/proc/afterShuttleMove(turf/oldT, list/movement_force, shuttle_dir, shuttle_preferred_direction, move_dir, rotation)
 	SHOULD_CALL_PARENT(TRUE)
 	SEND_SIGNAL(src, COMSIG_ATOM_AFTER_SHUTTLE_MOVE, oldT)
-	if(light)
+	if(light || rd_light_registered) // VOIDCREW EDIT: a native emitter has no source datum.
 		update_light()
 	if(rotation)
 		shuttleRotate(rotation)

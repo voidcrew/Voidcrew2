@@ -3,6 +3,8 @@
 	GLOB.light_debug_enabled = TRUE
 	var/list/sum = list()
 	var/total = 0
+	if(SSlighting.rd_native) // VOIDCREW EDIT: discover native emitters for the lighting editor.
+		total += rd_debug_lights(sum) // VOIDCREW EDIT
 	for(var/datum/light_source/source)
 		if(!source.source_atom)
 			continue
@@ -68,7 +70,7 @@ GLOBAL_LIST_EMPTY(light_debugged_atoms)
 /atom/proc/undebug_lights()
 	// I don't really want to undebug a light if it's off rn
 	// Loses control if we turn it back on again
-	if(isturf(src) || !HAS_TRAIT(src, TRAIT_LIGHTING_DEBUGGED) || !light)
+	if(isturf(src) || !HAS_TRAIT(src, TRAIT_LIGHTING_DEBUGGED) || !(light || rd_light_registered)) // VOIDCREW EDIT: native emitter
 		return
 	REMOVE_TRAIT(src, TRAIT_LIGHTING_DEBUGGED, LIGHT_DEBUG_TRAIT)
 	GLOB.light_debugged_atoms -= WEAKREF(src)
@@ -286,14 +288,19 @@ GLOBAL_LIST_EMPTY(light_debugged_atoms)
 /// Hides all the lights around a source temporarially, for the sake of figuring out how bad a light bleeds
 /// (Except for turf lights, because they're a part of the "scene" and rarely modified)
 /proc/isolate_light(atom/source, delay = 7 SECONDS)
-	var/list/datum/lighting_corner/interesting_corners = source.light?.effect_str
-
+	// VOIDCREW EDIT START: the native editor computes shared lit vertices on demand.
 	var/list/atom/sources = list()
-	for(var/datum/lighting_corner/corner as anything in interesting_corners)
-		for(var/datum/light_source/target_spotted as anything in corner.affecting)
-			if(isturf(target_spotted.source_atom))
-				continue
-			sources[target_spotted.source_atom] = TRUE
+	if(SSlighting.rd_native)
+		sources = rd_editor_overlapping_lights(source)
+	else
+		var/list/datum/lighting_corner/interesting_corners = source.light?.effect_str
+
+		for(var/datum/lighting_corner/corner as anything in interesting_corners)
+			for(var/datum/light_source/target_spotted as anything in corner.affecting)
+				if(isturf(target_spotted.source_atom))
+					continue
+				sources[target_spotted.source_atom] = TRUE
+	// VOIDCREW EDIT END
 
 	sources -= source // Please don't disable yourself
 	if(!length(sources))
@@ -308,9 +315,9 @@ GLOBAL_LIST_EMPTY(light_debugged_atoms)
 	// Now we sleep until the lighting system has processed them
 	var/current_tick = SSlighting.times_fired
 
-	UNTIL(SSlighting.times_fired > current_tick || QDELETED(source) || !source.light)
+	UNTIL(SSlighting.times_fired > current_tick || QDELETED(source) || !(source.light || source.rd_light_registered)) // VOIDCREW EDIT: native emitter
 
-	if(QDELETED(source) || !source.light)
+	if(QDELETED(source) || !(source.light || source.rd_light_registered)) // VOIDCREW EDIT: native emitter
 		repopulate_lights(sources)
 		return
 

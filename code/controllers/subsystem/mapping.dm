@@ -215,6 +215,7 @@ SUBSYSTEM_DEF(mapping)
 				old_area.turfs_to_uncontain_by_zlevel[reserving_turf.z] += reserving_turf
 			// VOIDCREW EDIT ADDITION END
 			reserving_turf.turf_flags = UNUSED_RESERVATION_TURF
+			reserving_turf.rd_light_links(force = TRUE) // VOIDCREW EDIT: restore the ordinary level links.
 			// reservation turfs are not allowed to interact with atmos at all
 			reserving_turf.blocks_air = TRUE
 			// VOIDCREW EDIT ADDITION START - darken a released reservation turf.
@@ -280,6 +281,7 @@ SUBSYSTEM_DEF(mapping)
 	multiz_levels[z_level] = new /list(LARGEST_Z_LEVEL_INDEX)
 	multiz_levels[z_level][Z_LEVEL_UP] = !!z_above
 	multiz_levels[z_level][Z_LEVEL_DOWN] = !!z_below
+	rd_light_stack(z_level) // VOIDCREW EDIT
 
 /datum/controller/subsystem/mapping/proc/calculate_z_level_gravity(z_level_number)
 	if(!isnum(z_level_number) || z_level_number < 1)
@@ -911,6 +913,10 @@ ADMIN_VERB(load_away_mission, R_FUN, "Load Away Mission", "Load a specific away 
 
 	var/old_max = max_plane_offset
 	max_plane_offset = max(max_plane_offset, plane_offset)
+	// VOIDCREW EDIT START: also update the lower members of a growing stack.
+	for(var/z_level in z_stack)
+		rd_light_stack(z_level)
+	// VOIDCREW EDIT END
 	if(max_plane_offset == old_max)
 		return
 

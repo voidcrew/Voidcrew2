@@ -120,19 +120,30 @@ GLOBAL_LIST_EMPTY(starlight)
 /// Updates starlight. Called when we're unsure of a turf's starlight state
 /// Returns TRUE if we succeed, FALSE otherwise
 /turf/open/space/proc/update_starlight()
-	for(var/t in RANGE_TURFS(1, src)) //RANGE_TURFS is in code\__HELPERS\game.dm
+	for(var/turf/t as anything in RANGE_TURFS(1, src)) // VOIDCREW EDIT: check native receivers. RANGE_TURFS is in code\__HELPERS\game.dm
 		// I've got a lot of cordons near spaceturfs, be good kids
 		if(isspaceturf(t) || istype(t, /turf/cordon))
 			//let's NOT update this that much pls
 			continue
-		enable_starlight()
+		// VOIDCREW EDIT START: the neighbor must read static light.
+		if(SSlighting?.rd_native && !t.rd_light_receiver())
+			continue
+		enable_starlight(TRUE)
+		// VOIDCREW EDIT END
 		return TRUE
-	GLOB.starlight -= src
-	set_light(l_on = FALSE)
+	// VOIDCREW EDIT START: clearing an already-dark native neighbor is a no-op.
+	if(light_on || !SSlighting?.rd_native)
+		GLOB.starlight -= src
+		set_light(l_on = FALSE)
+	// VOIDCREW EDIT END
 	return FALSE
 
 /// Turns on the stars, if they aren't already
-/turf/open/space/proc/enable_starlight()
+// VOIDCREW EDIT START: direct callers also check the native boundary.
+/turf/open/space/proc/enable_starlight(known_receiver = FALSE)
+	if(SSlighting?.rd_native && !known_receiver && !rd_starlight_target_near())
+		return
+	// VOIDCREW EDIT END
 	if(!light_on)
 		set_light(l_on = TRUE, l_range = GLOB.starlight_range, l_power = GLOB.starlight_power, l_color = GLOB.starlight_color)
 		GLOB.starlight += src
@@ -330,7 +341,11 @@ GLOBAL_LIST_EMPTY(starlight)
 		return TRUE
 	return FALSE
 
-/turf/open/space/openspace/enable_starlight()
+// VOIDCREW EDIT START: direct callers also check the native boundary.
+/turf/open/space/openspace/enable_starlight(known_receiver = FALSE)
+	if(SSlighting?.rd_native && !known_receiver && !rd_starlight_target_near())
+		return
+	// VOIDCREW EDIT END
 	var/turf/below = GET_TURF_BELOW(src)
 	// Override = TRUE beacuse we could have our starlight updated many times without a failure, which'd trigger this
 	RegisterSignal(below, COMSIG_TURF_CHANGE, PROC_REF(on_below_change), override = TRUE)

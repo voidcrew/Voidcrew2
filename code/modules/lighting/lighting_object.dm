@@ -11,7 +11,7 @@
 // Global list of lighting underlays, indexed by z level
 GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 
-/datum/lighting_object/New(turf/source, planned_interior = FALSE) // VOIDCREW EDIT: native planet terrain handles its own ambient boundary.
+/datum/lighting_object/New(turf/source, planned_interior = FALSE, registered = FALSE) // VOIDCREW EDIT: native planet terrain handles its own ambient boundary.
 	if(!isturf(source))
 		qdel(src, force=TRUE)
 		stack_trace("a lighting object was assigned to [source], a non turf! ")
@@ -27,6 +27,11 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 		stack_trace("a lighting object was assigned to a turf that already had a lighting object!")
 
 	affected_turf.lighting_object = src
+	// VOIDCREW EDIT START: the native receiver only owns its underlay.
+	if(SSlighting.rd_native)
+		rd_build(planned_interior, registered)
+		return
+	// VOIDCREW EDIT END
 	// VOIDCREW EDIT ADDITION START: the committed footprint already knows its cave boundaries.
 	if(planned_interior)
 		if(source.lighting_corner_NE || source.lighting_corner_SE || source.lighting_corner_SW || source.lighting_corner_NW)
@@ -71,11 +76,20 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 /datum/lighting_object/Destroy(force)
 	if (!force)
 		return QDEL_HINT_LETMELIVE
-	SSlighting.objects_queue -= src
+	// VOIDCREW EDIT START: also covers direct qdel callers.
+	if(SSlighting.rd_native && isturf(affected_turf))
+		affected_turf.rd_set_receiver(FALSE)
+	else if(SSlighting.objects_queue)
+		SSlighting.objects_queue -= src
+	// VOIDCREW EDIT END
 	if (isturf(affected_turf))
 		affected_turf.lighting_object = null
 		affected_turf.luminosity = 1
 		affected_turf.underlays -= current_underlay
+		// VOIDCREW EDIT START: retiring the receiver can retire edge lights.
+		if(SSlighting.rd_native)
+			affected_turf.rd_light_neighbors()
+		// VOIDCREW EDIT END
 	affected_turf = null
 	return ..()
 
@@ -88,6 +102,13 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 	// Oh it's also shorter line wise.
 	// Including with these comments.
 
+	// VOIDCREW EDIT START: direct refreshes read the published tile, without consuming the cursor.
+	if(SSlighting.rd_native)
+		var/list/colors = src.affected_turf.rd_light_colors()
+		if(colors)
+			rd_apply(colors, 1)
+		return
+	// END VOIDCREW EDIT
 	var/static/datum/lighting_corner/dummy/dummy_lighting_corner = new
 
 	var/turf/affected_turf = src.affected_turf

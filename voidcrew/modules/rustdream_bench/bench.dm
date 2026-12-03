@@ -120,7 +120,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	load_job_config()
 
-	if(mode in list("throttled", "concurrent_landings", "live_round", "shared_unload"))
+	if(mode in list("throttled", "concurrent_landings", "live_round", "lighting", "lighting_levels", "shared_unload"))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -560,7 +560,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		area_types[akey] = (area_types[akey] || 0) + 1
 		if(tile.lighting_object)
 			lighting_objects++
-		if(tile.light)
+		if(tile.light || tile.rd_light_registered)
 			turf_lights++
 		if(tile.generating_biome)
 			with_biome++
@@ -879,6 +879,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 	UNTIL(Master.init_stage_completed >= INITSTAGE_MAX && SSticker.current_state >= GAME_STATE_PREGAME)
 	SSticker.delay_end = TRUE
 	SSticker.roundend_check_paused = TRUE
+	if(mode == "lighting" || mode == "lighting_levels")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		rd_lighting_run()
+		return
 	if(mode == "live_round")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_live_landings()

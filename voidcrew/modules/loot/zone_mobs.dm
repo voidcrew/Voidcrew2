@@ -116,6 +116,10 @@
 			count_range = count_red
 	if(!length(table))
 		return
+#ifdef RUSTDREAM_BENCH
+	if(GLOB.rd_census_seed)
+		rd_census_seed_roll(src, 401)
+#endif
 	var/amount = rand(count_range[1], count_range[2])
 	if(amount < 1)
 		return
@@ -123,6 +127,10 @@
 	var/list/open_turfs = get_scatter_turfs(spawn_budget)
 	for(var/_ in 1 to amount)
 		budget?.check_budget()
+#ifdef RUSTDREAM_BENCH
+		if(GLOB.rd_census_seed)
+			rd_census_seed_roll(src, 409 + _)
+#endif
 		var/mob_path = pick_weight(table)
 		if(!mob_path)
 			continue

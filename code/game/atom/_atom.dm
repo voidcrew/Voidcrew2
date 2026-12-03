@@ -174,6 +174,10 @@
 	LAZYNULL(managed_overlays)
 	if(ai_controller)
 		QDEL_NULL(ai_controller)
+	// VOIDCREW EDIT START: remove at soft deletion.
+	if(rd_light_registered)
+		rd_remove_light()
+	// VOIDCREW EDIT END
 	if(light)
 		QDEL_NULL(light)
 	if (length(light_sources))
@@ -708,6 +712,7 @@
 	base_pixel_x = new_value
 
 	pixel_x = pixel_x + base_pixel_x - .
+	rd_light_offset_changed() // VOIDCREW EDIT
 
 ///Setter for the `base_pixel_y` variable to append behavior related to its changing.
 /atom/proc/set_base_pixel_y(new_value)
@@ -717,6 +722,7 @@
 	base_pixel_y = new_value
 
 	pixel_y = pixel_y + base_pixel_y - .
+	rd_light_offset_changed() // VOIDCREW EDIT
 
 // Not a valid operation, turfs and movables handle block differently
 /atom/proc/set_explosion_block(explosion_block)

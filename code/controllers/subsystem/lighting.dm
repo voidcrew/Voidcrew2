@@ -52,10 +52,19 @@ SUBSYSTEM_DEF(lighting)
 					continue
 				// END VOIDCREW EDIT
 				new /datum/lighting_object(area_turf)
+				// VOIDCREW EDIT START: bound native publication without changing legacy initialization order.
+				if(rd_native)
+					CHECK_TICK
+				// VOIDCREW EDIT END
 			CHECK_TICK
 		CHECK_TICK
 
 /datum/controller/subsystem/lighting/fire(resumed, init_tick_checks)
+	// VOIDCREW EDIT START: one bounded reader of the native lighting cursor.
+	if(rd_native)
+		rd_render()
+		return
+	// VOIDCREW EDIT END
 	MC_SPLIT_TICK_INIT(3)
 	if(!init_tick_checks)
 		MC_SPLIT_TICK
@@ -152,4 +161,6 @@ SUBSYSTEM_DEF(lighting)
 
 /datum/controller/subsystem/lighting/Recover()
 	initialized = SSlighting.initialized
+	if(rd_native) // VOIDCREW EDIT: preserve the renderer cadence after MC recovery.
+		wait = 1 // VOIDCREW EDIT
 	..()

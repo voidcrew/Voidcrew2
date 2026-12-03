@@ -32,9 +32,7 @@
 		// orphans its /datum/light_source into an uncollectable cycle with its corners - see
 		// /turf/proc/release_light_for_raw_swap() and voidcrew/mapping/rivers.dm, which fixed
 		// the voidcrew copy of this generator for exactly this reason.
-		if(SSlighting.initialized)
-			cur_turf.release_light_for_raw_swap() // VOIDCREW EDIT: overmap river generation: release lighting before mid-round raw turf swaps (voidcrew/mapping/rivers.dm)
-		cur_turf = new turf_type(cur_turf)
+		cur_turf = rd_raw_lighting_swap(cur_turf, turf_type) // VOIDCREW EDIT: rustdream/lighting.dm
 		var/turf/target_turf = get_turf(pick(river_nodes - waypoints))
 		if(!target_turf)
 			break
@@ -65,9 +63,7 @@
 			else
 				// Workaround around ChangeTurf that's safe because of when this proc is called
 				// VOIDCREW EDIT: see the identical guard above.
-				if(SSlighting.initialized)
-					cur_turf.release_light_for_raw_swap() // VOIDCREW EDIT: overmap river generation: release lighting before mid-round raw turf swaps (voidcrew/mapping/rivers.dm)
-				var/turf/river_turf = new turf_type(cur_turf)
+				var/turf/river_turf = rd_raw_lighting_swap(cur_turf, turf_type) // VOIDCREW EDIT: rustdream/lighting.dm
 				river_turf.Spread(25, 11, whitelist_area)
 
 	for(var/waypoints_spawned in river_nodes)
@@ -121,7 +117,7 @@
 		else if(ismineralturf(diagonal_canidate))
 			var/turf/closed/mineral/diagonal_mineral = diagonal_canidate
 			// SEE ABOVE, THIS IS ONLY VERY RARELY SAFE
-			new diagonal_mineral.turf_type(diagonal_mineral)
+			rd_raw_lighting_swap(diagonal_mineral, diagonal_mineral.turf_type, release_legacy = FALSE) // VOIDCREW EDIT
 
 #undef RANDOM_UPPER_X
 #undef RANDOM_UPPER_Y

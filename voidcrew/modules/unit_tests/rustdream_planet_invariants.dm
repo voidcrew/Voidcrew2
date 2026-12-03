@@ -300,7 +300,13 @@
 			var/datum/lighting_object/light = tile.lighting_object
 			if(!(light && light.affected_turf == tile))
 				return TEST_FAIL("Missing cave lighting object at ([tile.x],[tile.y]).")
-			if(light && !light.needs_update && !tile.lighting_corner_NE && !tile.lighting_corner_SE && !tile.lighting_corner_SW && !tile.lighting_corner_NW)
+			var/no_contribution = !tile.lighting_corner_NE && !tile.lighting_corner_SE && !tile.lighting_corner_SW && !tile.lighting_corner_NW
+			if(SSlighting.rd_native)
+				var/list/published = tile.rd_light_colors()
+				if(!published || !no_contribution)
+					return TEST_FAIL("Native cave receiver missing or legacy corners allocated.")
+				no_contribution = !published[1]
+			if(light && !light.needs_update && no_contribution)
 				if(light.current_underlay.icon_state != "lighting_dark")
 					return TEST_FAIL("Unlit cave has a stale underlay.")
 				if(tile.luminosity != !!tile_area.area_has_base_lighting)

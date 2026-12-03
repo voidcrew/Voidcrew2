@@ -103,7 +103,7 @@
 /// with a dimmer edge light would be a visible downgrade. AMBIENT_BLEED_RANGE is below
 /// every light range any turf type in the codebase declares, so it doubles as the marker
 /// for "this light is one of ours and safe to touch".
-/turf/proc/enable_ambient_bleed(area/our_area)
+/turf/proc/enable_ambient_bleed(area/our_area, list/rd_source_rows)
 	if(light_range && light_range != AMBIENT_BLEED_RANGE)
 		return
 	// Checked here and not only in ambient_bleed_area(), because callers that already
@@ -126,7 +126,7 @@
 	// light source rebuild set_light() would do, and this runs off a neighbour scan.
 	if(light_on && light_power == bleed_power && light_color == bleed_color)
 		return
-	set_light(l_range = AMBIENT_BLEED_RANGE, l_power = bleed_power, l_color = bleed_color, l_on = TRUE)
+	set_light(l_range = AMBIENT_BLEED_RANGE, l_power = bleed_power, l_color = bleed_color, l_on = TRUE, rd_source_rows = rd_source_rows)
 
 /// Turns our bleed light back off, leaving any light the turf provides itself alone.
 /turf/proc/disable_ambient_bleed()
@@ -136,7 +136,7 @@
 /// Called whenever we are unsure whether this turf should be bleeding. Lights up if any
 /// of the nine tiles around us reads light sources of its own, goes dark otherwise.
 /// Returns TRUE if we ended up lit. Mirrors /turf/open/space/proc/update_starlight.
-/turf/proc/update_ambient_bleed(area/our_area)
+/turf/proc/update_ambient_bleed(area/our_area, list/rd_source_rows)
 	our_area ||= ambient_bleed_area()
 	if(!our_area)
 		disable_ambient_bleed()
@@ -144,7 +144,7 @@
 	for(var/turf/neighbor as anything in RANGE_TURFS(1, src))
 		// No lighting object means nothing on that tile reads light sources at all, so
 		// there is nothing for us to add to.
-		if(!neighbor.lighting_object)
+		if(!neighbor.rd_light_receiver())
 			continue
 		var/area/neighbor_area = neighbor.loc
 		// Its own area already paints it, so it is not a dark edge and there is nothing to
@@ -157,7 +157,7 @@
 			continue
 		if(istype(neighbor, /turf/cordon))
 			continue
-		enable_ambient_bleed(our_area)
+		enable_ambient_bleed(our_area, rd_source_rows)
 		return TRUE
 	disable_ambient_bleed()
 	return FALSE
@@ -209,6 +209,6 @@
 	// area is not already painting it. Only a change in that answer can change what the
 	// tiles around us should be doing.
 	var/was_target = old_lighting_object && !was_ambient && !ispath(old_type, /turf/open/space) && !ispath(old_type, /turf/cordon)
-	var/is_target = lighting_object && !is_ambient && !isspaceturf(src) && !istype(src, /turf/cordon)
+	var/is_target = rd_light_receiver() && !is_ambient && !isspaceturf(src) && !istype(src, /turf/cordon)
 	if(was_target != is_target)
 		reconsider_ambient_bleed_neighbors()

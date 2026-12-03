@@ -263,6 +263,10 @@ GLOBAL_LIST_EMPTY(stealth_guard_torches)
 	if(!isturf(tile))
 		return
 	for(var/obj/effect/abstract/stealth_torch/torch as anything in GLOB.stealth_guard_torches)
+		if(SSlighting.rd_native)
+			if(torch.z == tile.z)
+				. += torch.rd_torch_share(tile) * 12
+			continue
 		var/datum/light_source/source = torch.light
 		var/list/strengths = source?.effect_str
 		if(!length(strengths) || torch.z != tile.z || get_dist(torch, tile) > STEALTH_TORCH_RANGE + 2)
@@ -280,6 +284,12 @@ GLOBAL_LIST_EMPTY(stealth_guard_torches)
 	// tg's overlay lights (flashlights, PDAs, helmet lights): light => reach + 1, listed only while lit
 	for(var/glow in who.affected_dynamic_lights)
 		. = max(., who.affected_dynamic_lights[glow] - 1)
+	if(SSlighting.rd_native)
+		if(who.rd_light_registered && !ismovable(who.loc))
+			. = max(., CEILING(who.light_range, 1))
+		for(var/atom/carried as anything in who.rd_carried_lights)
+			. = max(., CEILING(carried.light_range, 1))
+		return
 	// tg's static lights carried on the body (flares, lanterns)
 	for(var/datum/light_source/source as anything in who.light_sources)
 		if(source.top_atom == who)
@@ -420,7 +430,7 @@ GLOBAL_LIST_EMPTY(stealth_guard_torches)
 		// tg's light setters don't rebuild a COMPLEX_LIGHT source on their own (see /obj/item/flashlight/update_brightness()).
 		torch.update_light()
 	// The cone never shows ahead of the light on the floor: while the lamp waits on SSlighting, so does the cone.
-	if(torch.light?.needs_update)
+	if(torch.rd_light_waiting())
 		beam.stealth_queue(guard, beam_dir, reach)
 		// What still shows was aimed from where it stood then: cut it at the walls round where it stands now.
 		if(beam.shown_dir)
@@ -457,7 +467,7 @@ GLOBAL_LIST_EMPTY(stealth_guard_torches)
 	cone_timer = null
 	if(QDELETED(beam) || isnull(beam.pending_guard))
 		return
-	if(torch?.light?.needs_update && world.time < cone_wait_since + STEALTH_BEAM_WAIT_CAP)
+	if(torch?.rd_light_waiting() && world.time < cone_wait_since + STEALTH_BEAM_WAIT_CAP)
 		cone_timer = addtimer(CALLBACK(src, PROC_REF(stealth_cone_check)), world.tick_lag, TIMER_STOPPABLE)
 		return
 	beam.stealth_flush()

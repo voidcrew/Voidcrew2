@@ -18,6 +18,12 @@
 	var/datum/rd_template_load/planet_batch // VOIDCREW EDIT: one receipt per template invocation.
 	if(length(rd_init_batches))
 		planet_batch = rd_init_batches[get_initialized_source()]
+// VOIDCREW EDIT ADDITION START: seed the lighting census at this roll.
+#ifdef RUSTDREAM_BENCH
+	if(GLOB.rd_census_seed && !isspaceturf(A) && (isturf(A) || isturf(A.loc)))
+		rd_census_seed_roll(A, 31)
+#endif
+// VOIDCREW EDIT ADDITION END
 	var/result = A.Initialize(arglist(arguments))
 
 	#ifdef UNIT_TESTS

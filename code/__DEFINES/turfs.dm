@@ -126,12 +126,15 @@
 /// Defines a consistent light range for basalt turfs that have a smaller area of lava
 #define BASALT_LIGHT_RANGE_DIM 1.4
 
+// VOIDCREW EDIT START: publish topology after the transparency trait actually changes.
 /// Makes the set turf transparent
 #define ADD_TURF_TRANSPARENCY(modturf, source) \
 	if(!HAS_TRAIT(modturf, TURF_Z_TRANSPARENT_TRAIT)) { modturf.AddElement(/datum/element/turf_z_transparency) }; \
-	ADD_TRAIT(modturf, TURF_Z_TRANSPARENT_TRAIT, (source))
+	ADD_TRAIT(modturf, TURF_Z_TRANSPARENT_TRAIT, (source)); \
+	rd_refresh_light_links(modturf)
 
 /// Removes the transparency from the set turf
 #define REMOVE_TURF_TRANSPARENCY(modturf, source) \
 	REMOVE_TRAIT(modturf, TURF_Z_TRANSPARENT_TRAIT, (source)); \
-	if(!HAS_TRAIT(modturf, TURF_Z_TRANSPARENT_TRAIT)) { modturf.RemoveElement(/datum/element/turf_z_transparency) }
+	if(!HAS_TRAIT(modturf, TURF_Z_TRANSPARENT_TRAIT)) { modturf.RemoveElement(/datum/element/turf_z_transparency); rd_refresh_light_links(modturf) }
+// VOIDCREW EDIT END

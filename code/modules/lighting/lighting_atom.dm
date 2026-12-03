@@ -1,6 +1,6 @@
 
 // The proc you should always use to set the light of this atom.
-/atom/proc/set_light(l_range, l_power, l_color = NONSENSICAL_VALUE, l_angle, l_dir, l_height, l_on)
+/atom/proc/set_light(l_range, l_power, l_color = NONSENSICAL_VALUE, l_angle, l_dir, l_height, l_on, list/rd_source_rows) // VOIDCREW EDIT: terrain commit batch
 	// We null everything but l_dir, because we don't want to allow for modifications while frozen
 	if(light_flags & LIGHT_FROZEN)
 		l_range = null
@@ -16,6 +16,10 @@
 	if(SEND_SIGNAL(src, COMSIG_ATOM_SET_LIGHT, l_range, l_power, l_color, l_on) & COMPONENT_BLOCK_LIGHT_UPDATE)
 		return
 
+	// VOIDCREW EDIT START: publish one final native registration after signals.
+	var/was_setting_light = rd_setting_light
+	rd_setting_light = TRUE
+	// VOIDCREW EDIT END
 	if(!isnull(l_power))
 		set_light_power(l_power)
 
@@ -37,6 +41,12 @@
 	if(!isnull(l_height))
 		set_light_height(l_height)
 
+	// VOIDCREW EDIT START: preserve ordinary setter signals for terrain batch rows.
+	rd_setting_light = was_setting_light
+	if(rd_source_rows && SSlighting.rd_native)
+		rd_set_light(rd_source_rows)
+		return
+	// VOIDCREW EDIT END
 	update_light()
 
 /// Will update the light (duh).
@@ -47,6 +57,10 @@
 	if(light_system != COMPLEX_LIGHT)
 		CRASH("update_light() for [src] with following light_system value: [light_system]")
 
+	// VOIDCREW EDIT START: sources made before config follow the ordinary registration lifecycle.
+	if(SSlighting.rd_native)
+		return rd_set_light()
+	// VOIDCREW EDIT END
 	if (!light_power || !light_range || !light_on) // We won't emit light anyways, destroy the light source.
 		QDEL_NULL(light)
 	else
@@ -113,6 +127,7 @@
 	. = light_power
 	light_power = new_power
 	SEND_SIGNAL(src, COMSIG_ATOM_UPDATE_LIGHT_POWER, .)
+	rd_changed_light() // VOIDCREW EDIT: individual native emitter edits.
 	return .
 
 /// Setter for the light range of this atom.
@@ -124,6 +139,7 @@
 	. = light_range
 	light_range = new_range
 	SEND_SIGNAL(src, COMSIG_ATOM_UPDATE_LIGHT_RANGE, .)
+	rd_changed_light() // VOIDCREW EDIT: individual native emitter edits.
 	return .
 
 /// Setter for the light color of this atom.
@@ -135,6 +151,7 @@
 	. = light_color
 	light_color = new_color
 	SEND_SIGNAL(src, COMSIG_ATOM_UPDATE_LIGHT_COLOR, .)
+	rd_changed_light() // VOIDCREW EDIT: individual native emitter edits.
 	return .
 
 /// Setter for the light angle of this atom
@@ -146,6 +163,7 @@
 	. = light_angle
 	light_angle = new_value
 	SEND_SIGNAL(src, COMSIG_ATOM_UPDATE_LIGHT_ANGLE, .)
+	rd_changed_light() // VOIDCREW EDIT: individual native emitter edits.
 	return .
 
 /// Setter for the light direction of this atom
@@ -158,6 +176,7 @@
 	. = light_dir
 	light_dir = new_value
 	SEND_SIGNAL(src, COMSIG_ATOM_UPDATE_LIGHT_DIR, .)
+	rd_changed_light() // VOIDCREW EDIT: individual native emitter edits.
 	return .
 
 /// Setter for whether or not this atom's light is on.
@@ -169,6 +188,7 @@
 	. = light_on
 	light_on = new_value
 	SEND_SIGNAL(src, COMSIG_ATOM_UPDATE_LIGHT_ON, .)
+	rd_changed_light() // VOIDCREW EDIT: individual native emitter edits.
 	return .
 
 /// Setter for the height of our light
@@ -180,6 +200,7 @@
 	. = light_height
 	light_height = new_value
 	SEND_SIGNAL(src, COMSIG_ATOM_UPDATE_LIGHT_HEIGHT, .)
+	rd_changed_light() // VOIDCREW EDIT: individual native emitter edits.
 	return .
 
 /// Setter for the light flags of this atom.
@@ -191,6 +212,7 @@
 	. = light_flags
 	light_flags = new_value
 	SEND_SIGNAL(src, COMSIG_ATOM_UPDATE_LIGHT_FLAGS, .)
+	rd_changed_light() // VOIDCREW EDIT: individual native emitter edits.
 	return .
 
 /atom/proc/get_light_offset()
