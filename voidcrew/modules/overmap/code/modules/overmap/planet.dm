@@ -441,6 +441,7 @@
 	var/datum/planet/multiz/authored
 	if(ispath(planet_type, /datum/planet/multiz))
 		authored = new planet_type
+	var/authored_images = authored?.worldgen_type == /datum/worldgen_v2/mycelial_abyss && rd_can_commit_authored_images()
 	var/stack_levels = authored?.planet_levels || rd_build?.stack_levels || 1
 	var/stacked = stack_levels > 1
 	if(stacked)
@@ -546,7 +547,7 @@
 			footprint,
 		)
 	var/area/overmap_encounter/planetoid/surface_area
-	if(rd_build?.use_level_commit || rd_build?.info?["terrain"])
+	if(authored_images || rd_build?.use_level_commit || rd_build?.info?["terrain"])
 		surface_area = new surface_area_type
 	else
 		surface_area = surface_level.fill_in(area_override = surface_area_type, throttled = rd_build || TRUE, footprint = footprint)
@@ -567,6 +568,7 @@
 		planet_key = "[REF(src)]"
 		SSplanet_mobs.register_planet(planet_key, surface_level.z_value, footprint, zone_band)
 		var/datum/worldgen_v2/generator = new authored.worldgen_type
+		generator.use_image_terrain = authored_images
 		var/success = FALSE
 		try
 			var/list/layer_areas = list(surface_area)
@@ -576,7 +578,8 @@
 				var/datum/planet_layer/layer = authored.layer_for_depth(depth)
 				var/area_path = initial(layer.area_type)
 				var/area/overmap_encounter/planetoid/area = new area_path(null, GET_Z_PLANE_OFFSET(layer_site.z_value))
-				layer_site.level.fill_in(area_override = area, footprint = layer_site)
+				if(!authored_images)
+					layer_site.level.fill_in(area_override = area, footprint = layer_site)
 				area.zone_band = zone_band
 				layer_areas += area
 			var/seed = isnull(worldgen_seed) ? rand(1, 999999) : worldgen_seed

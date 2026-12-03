@@ -31,6 +31,7 @@
 /datum/worldgen_v2
 	var/plan_size = 123
 	var/plan_seed = 1
+	var/use_image_terrain = FALSE
 
 /datum/worldgen_v2/proc/plan(seed, size = 123, throttled = FALSE)
 	plan_seed = seed
@@ -1190,6 +1191,10 @@
 /datum/worldgen_v2/mycelial_abyss/proc/place_planned_turf(turf/target, turf_path)
 	var/turf/placed = target.ChangeTurf(turf_path, flags = CHANGETURF_IGNORE_AIR)
 	placed.assemble_baseturfs(initial(placed.baseturfs) || placed.type)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.mode == "mycelial_appearance_dm")
+		SSrustdream_bench.mycelial_after_init(placed)
+#endif
 	return placed
 
 /datum/worldgen_v2/mycelial_abyss/proc/spawn_waterfall_overlay(turf/tile, kind, mode)
@@ -1213,6 +1218,61 @@
 			wf = new /obj/effect/overlay/mycelial_waterfall/brink_mist(tile)
 			wf.set_waterfall_state("waterfall_brink_mist-[mode]")
 
+/datum/worldgen_v2/mycelial_abyss/proc/rd_z1_turf(cell, lx, ly)
+	var/turf_path = /turf/open/misc/mycelial/abyss_basalt
+	switch(cell)
+		if(WG2_Z1_WALL)
+			var/hash = (lx * 17 + ly * 31 + plan_seed) % 29
+			if(hash == 0)
+				turf_path = /turf/closed/mineral/mycelial/abyss/amethyst
+			else if(hash == 1)
+				turf_path = /turf/closed/mineral/mycelial/abyss/amber
+			else if(hash == 2)
+				turf_path = /turf/closed/mineral/mycelial/abyss/fungi
+			else
+				turf_path = /turf/closed/mineral/mycelial/abyss
+		if(WG2_Z1_CARPET)
+			turf_path = /turf/open/misc/mycelial/spore_carpet
+		if(WG2_Z1_SANCTUM)
+			turf_path = /turf/open/misc/mycelial/sanctum_floor
+		if(WG2_Z1_WATER)
+			turf_path = /turf/open/water/mycelial
+	return turf_path
+
+/datum/worldgen_v2/mycelial_abyss/proc/rd_z2_turf(cell)
+	var/turf_path = /turf/open/misc/mycelial/humus_loam
+	switch(cell)
+		if(WG2_OPEN)
+			turf_path = /turf/open/openspace/mycelial
+		if(WG2_Z2_LICHEN)
+			turf_path = /turf/open/misc/mycelial/gloom_lichen
+		if(WG2_Z2_CRYSTAL)
+			turf_path = /turf/open/misc/mycelial/crystal_terrace
+		if(WG2_Z2_WATER)
+			turf_path = /turf/open/water/mycelial
+		if(WG2_Z2_WALL)
+			turf_path = /turf/closed/mineral/mycelial/terrace
+		if(WG2_Z2_BRIDGE_WATER)
+			turf_path = /turf/open/misc/mycelial/root_bridge/water
+		if(WG2_Z2_BRIDGE_OPEN)
+			turf_path = /turf/open/misc/mycelial/root_bridge/chasm
+	return turf_path
+
+/datum/worldgen_v2/mycelial_abyss/proc/rd_z3_turf(cell)
+	var/turf_path = /turf/open/misc/mycelial/canopy_loam
+	switch(cell)
+		if(WG2_OPEN)
+			turf_path = /turf/open/openspace/mycelial
+		if(WG2_Z3_MOSS)
+			turf_path = /turf/open/misc/mycelial/canopy_moss
+		if(WG2_Z3_AMBER)
+			turf_path = /turf/open/misc/mycelial/amber_meadow
+		if(WG2_Z3_STONE)
+			turf_path = /turf/open/misc/mycelial/canopy_stone
+		if(WG2_Z3_WATER)
+			turf_path = /turf/open/water/mycelial
+	return turf_path
+
 /// Realizes the planned 3-tier world strictly BOTTOM-UP (Z1 -> Z2 -> Z3) so openspace
 /// turf_z_transparency binds cleanly to finished lower layers in one pass.
 /datum/worldgen_v2/mycelial_abyss/realize_stack(datum/map_footprint/primary_fp, list/datum/space_level/levels, list/area/layer_areas, zone_band = ZONE_GREEN, throttled = TRUE)
@@ -1227,8 +1287,11 @@
 	var/z3_val = levels[1].z_value
 
 	// --- LAYER 1 (Z1 MYCELIAL ABYSS + SOVEREIGN SANCTUM + BRANCHING VEINS) ---
+	var/list/image_depths = list(FALSE, FALSE, FALSE)
 	var/area/overmap_encounter/planetoid/mycelial_sanctum/sanctum_area = new(null, GET_Z_PLANE_OFFSET(z1_val))
 	sanctum_area.zone_band = zone_band
+	if(use_image_terrain)
+		image_depths[3] = rd_install_depth(primary_fp.footprint_for_depth(3), layer_areas[3], 1, throttled)
 
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
@@ -1238,25 +1301,7 @@
 			var/idx = row + lx
 			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z1_val)
 			var/cell = z1_grid[idx]
-			var/turf_path = /turf/open/misc/mycelial/abyss_basalt
-			switch(cell)
-				if(WG2_Z1_WALL)
-					var/hash = (lx * 17 + ly * 31 + plan_seed) % 29
-					if(hash == 0)
-						turf_path = /turf/closed/mineral/mycelial/abyss/amethyst
-					else if(hash == 1)
-						turf_path = /turf/closed/mineral/mycelial/abyss/amber
-					else if(hash == 2)
-						turf_path = /turf/closed/mineral/mycelial/abyss/fungi
-					else
-						turf_path = /turf/closed/mineral/mycelial/abyss
-				if(WG2_Z1_CARPET)
-					turf_path = /turf/open/misc/mycelial/spore_carpet
-				if(WG2_Z1_SANCTUM)
-					turf_path = /turf/open/misc/mycelial/sanctum_floor
-				if(WG2_Z1_WATER)
-					turf_path = /turf/open/water/mycelial
-			var/turf/placed = place_planned_turf(tile, turf_path)
+			var/turf/placed = image_depths[3] ? tile : place_planned_turf(tile, rd_z1_turf(cell, lx, ly))
 			if(cell == WG2_Z1_SANCTUM)
 				placed.change_area(get_area(placed), sanctum_area)
 			if(z1_vein[idx])
@@ -1277,6 +1322,8 @@
 			new /obj/structure/mycelial_sanctum_lantern(lt)
 
 	// --- LAYER 2 (Z2 ROOT TERRACES + RIVER & CHASM BRIDGES + CUSHION-CAPS) ---
+	if(use_image_terrain)
+		image_depths[2] = rd_install_depth(primary_fp.footprint_for_depth(2), layer_areas[2], 2, throttled)
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
 		for(var/lx in 1 to size)
@@ -1285,29 +1332,15 @@
 			var/idx = row + lx
 			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z2_val)
 			var/cell = z2_grid[idx]
-			var/turf_path = /turf/open/misc/mycelial/humus_loam
-			switch(cell)
-				if(WG2_OPEN)
-					turf_path = /turf/open/openspace/mycelial
-				if(WG2_Z2_LICHEN)
-					turf_path = /turf/open/misc/mycelial/gloom_lichen
-				if(WG2_Z2_CRYSTAL)
-					turf_path = /turf/open/misc/mycelial/crystal_terrace
-				if(WG2_Z2_WATER)
-					turf_path = /turf/open/water/mycelial
-				if(WG2_Z2_WALL)
-					turf_path = /turf/closed/mineral/mycelial/terrace
-				if(WG2_Z2_BRIDGE_WATER)
-					turf_path = /turf/open/misc/mycelial/root_bridge/water
-				if(WG2_Z2_BRIDGE_OPEN)
-					turf_path = /turf/open/misc/mycelial/root_bridge/chasm
-			var/turf/placed = place_planned_turf(tile, turf_path)
+			var/turf/placed = image_depths[2] ? tile : place_planned_turf(tile, rd_z2_turf(cell))
 			if(cell == WG2_OPEN && !wf_z2_kind[idx])
 				place_chasm_cliff_edges(placed, z2_grid, lx, ly, size, "z2", WG2_Z2_WATER)
 			if(wf_z2_kind[idx])
 				spawn_waterfall_overlay(placed, wf_z2_kind[idx], wf_z2_mode[idx])
 
 	// --- LAYER 3 (Z3 CANOPY SHELF + LAGOONS + WATERFALLS) ---
+	if(use_image_terrain)
+		image_depths[1] = rd_install_depth(primary_fp.footprint_for_depth(1), layer_areas[1], 3, throttled)
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
 		for(var/lx in 1 to size)
@@ -1316,19 +1349,7 @@
 			var/idx = row + lx
 			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z3_val)
 			var/cell = z3_grid[idx]
-			var/turf_path = /turf/open/misc/mycelial/canopy_loam
-			switch(cell)
-				if(WG2_OPEN)
-					turf_path = /turf/open/openspace/mycelial
-				if(WG2_Z3_MOSS)
-					turf_path = /turf/open/misc/mycelial/canopy_moss
-				if(WG2_Z3_AMBER)
-					turf_path = /turf/open/misc/mycelial/amber_meadow
-				if(WG2_Z3_STONE)
-					turf_path = /turf/open/misc/mycelial/canopy_stone
-				if(WG2_Z3_WATER)
-					turf_path = /turf/open/water/mycelial
-			var/turf/placed = place_planned_turf(tile, turf_path)
+			var/turf/placed = image_depths[1] ? tile : place_planned_turf(tile, rd_z3_turf(cell))
 			if(cell == WG2_OPEN && !wf_z3_kind[idx])
 				place_chasm_cliff_edges(placed, z3_grid, lx, ly, size, "z3", WG2_Z3_WATER)
 			if(wf_z3_kind[idx])
@@ -1380,6 +1401,8 @@
 
 	// Queue smoothing cleanly across all 3 realized footprints
 	for(var/stack_idx in 1 to PLANET_STACK_DEPTH)
+		if(image_depths[stack_idx])
+			continue
 		var/datum/map_footprint/lfp = primary_fp.footprint_for_depth(stack_idx)
 		for(var/turf/t as anything in lfp.get_block())
 			QUEUE_SMOOTH(t)

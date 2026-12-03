@@ -121,7 +121,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	load_job_config()
 
-	if(mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "loaded_round", "lighting", "lighting_levels", "shared_unload"))
+	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "loaded_round", "lighting", "lighting_levels", "shared_unload")))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -888,11 +888,18 @@ SUBSYSTEM_DEF(rustdream_bench)
 			quiet_windows = 0
 	return max_wait_sec
 
+/datum/controller/subsystem/rustdream_bench/proc/mycelial_benchmark_mode()
+	return mode in list("mycelial_appearance_dm", "mycelial_appearance_native", "mycelial_timing_dm", "mycelial_timing_native")
+
 /datum/controller/subsystem/rustdream_bench/proc/run_benchmark()
 	log_world("rustdream_bench: run_id=[run_id] mode=[mode] waiting for MC init")
 	UNTIL(Master.init_stage_completed >= INITSTAGE_MAX && SSticker.current_state >= GAME_STATE_PREGAME)
 	SSticker.delay_end = TRUE
 	SSticker.roundend_check_paused = TRUE
+	if(mycelial_benchmark_mode())
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_mycelial_appearance()
+		return
 	if(mode == "planet_preview")
 		run_planet_preview()
 		return
