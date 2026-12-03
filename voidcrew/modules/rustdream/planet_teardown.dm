@@ -241,10 +241,11 @@
 			receipt = rd_release_bands(reset_area, vacated, budget)
 		else
 			receipt = RD_CALL("rd_level_release")(z_value, x1, y1, w, h, /turf/open/space/basic, reset_area)
-		if(receipt)
-			rd_unlink_released_shafts(shafts)
 	catch(var/exception/error)
 		log_mapping("Native planet release on z[z_value] at ([x1],[y1]) declined: [error] ([error.file]:[error.line]) [error.desc]")
+	if(receipt || banded)
+		// Even a cancelled release can already have reset the rows containing a shaft.
+		rd_unlink_released_shafts(shafts)
 	for(var/mob/dead/ghost as anything in observers)
 		if(!QDELETED(ghost) && ghost.loc == holding_turf)
 			ghost.forceMove(observers[ghost])
@@ -253,7 +254,7 @@
 	vacated |= receipt["previous_areas"]
 	vacated |= reset_area
 #ifdef RUSTDREAM_BENCH
-	if(banded)
+	if(istype(budget, /datum/rd_planet_plan/whole_release))
 		WRITE_LOG(GLOB.worldgen_log, "RD_RELEASE_PHASES z=[z_value] movables=[movable_count] touched=[touched_count] contents_ms=[contents_end_ms - start_ms] contents_wait_ms=[contents_wait_ms] touched_ms=[touched_end_ms - contents_end_ms] touched_wait_ms=[touched_wait_ms] band_ms=[rustg_time_milliseconds("bench_build") - touched_end_ms] budget_wait_ms=[budget.release_wait_ms - start_wait]")
 	if(SSrustdream_bench?.mode == "shared_unload")
 		SSrustdream_bench.shared_native_tiles += receipt["tiles"]
@@ -296,6 +297,12 @@
 			RD_CALL("rd_level_cancel")(handle)
 		catch(var/exception/cancel_error)
 			Master.rd_unclosed_band = handle
+			var/turf/origin = locate(1, 1, z_value)
+			var/datum/map_footprint/layer = map_footprint_containing_turf(origin)
+			var/datum/map_footprint/root = layer?.get_stack_root()
+			if(root)
+				root.rd_failed_at = origin
+				root.rd_unclosed_band_z = z_value
 			log_mapping("Unclosed release band [handle] on z[z_value]: [cancel_error.desc]")
 		Master.rd_band_handle = 0
 		// A cancelled release keeps its completed rows. Repair their old area indices
@@ -305,12 +312,26 @@
 		throw error
 	Master.rd_band_handle = 0
 	vacated |= receipt["previous_areas"]
+	vacated |= reset_area
+	if(receipt["tiles"] + length(conflicts) != world.maxx * world.maxy)
+		return null
 #ifdef RUSTDREAM_BENCH
 	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_BANDS op=release z=[z_value] calls=[bands] max_ms=[max_band_ms] ticks=[1 + (world.time - start_tick) / world.tick_lag] conflicts=[length(conflicts)]")
 #endif
 	for(var/turf/tile as anything in conflicts)
 		budget.check_budget()
 		if(!rd_release_rect(list(tile.x, tile.y, tile.x, tile.y), reset_area, vacated, budget))
+			return null
+	// The bridge skips edits ahead of its cursor. An edit BEHIND it is already on
+	// reset space and is absent from conflicts. Keep the lease for the fallback sweep
+	// if a body, a newly changed turf or its registrations outlived this operation.
+	if(RD_CALL("rd_area_turf_count")(reset_area, z_value) != world.maxx * world.maxy || length(RD_CALL("rd_region_touched")(z_value, 1, 1, world.maxx, world.maxy)))
+		return null
+	for(var/atom/movable/member as anything in RD_CALL("rd_region_contents")(z_value, 1, 1, world.maxx, world.maxy))
+		if(!istype(member, /mob/dead))
+			return null
+	for(var/turf/tile as anything in block(1, 1, z_value, world.maxx, world.maxy, z_value))
+		if(tile.type != /turf/open/space/basic)
 			return null
 	return receipt
 
@@ -361,5 +382,7 @@
 /// the floor below each shaft still exists and must forget its former upstairs neighbour.
 /datum/space_level/proc/rd_unlink_released_shafts(list/shafts)
 	for(var/turf/opening as anything in shafts)
+		if(opening.type != /turf/open/space/basic)
+			continue
 		var/turf/below = shafts[opening]
 		LAZYREMOVE(below.atmos_adjacent_turfs, opening)
