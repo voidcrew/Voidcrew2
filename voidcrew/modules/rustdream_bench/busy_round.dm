@@ -46,7 +46,7 @@
 /datum/controller/subsystem/rustdream_bench/proc/busy_ready(obj/structure/overmap/planet/site, success)
 	SIGNAL_HANDLER
 	busy_mark(istype(site, /obj/structure/overmap/planet/ice) ? "full_ready" : "packed_ready",
-		list("type" = "[site.type]", "success" = success, "native_ground" = site.rd_native_ground, "width" = site.footprint?.get_width(),
+		list("type" = "[site.type]", "success" = success, "worker_built" = site.rd_built, "native_ground" = site.rd_native_ground, "width" = site.footprint?.get_width(),
 		"height" = site.footprint?.get_height(), "levels" = site.footprint?.get_stack_z_values(),
 		"slot" = site.footprint?.slot_index, "berths" = !!(site.reserve_dock && site.reserve_dock_secondary)))
 
@@ -123,14 +123,33 @@
 	deadline = world.time + 4 MINUTES
 	while((phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || !packed.loaded || packed.rd_build || full.rd_build) && world.time < deadline)
 		sleep(world.tick_lag)
-	if(phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || phalanx.shuttle_is_in_transit() || !full.rd_native_ground || !packed.loaded || !packed.rd_native_ground || !packed.footprint?.slot_index || full.rd_build || packed.rd_build)
+	if(phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || phalanx.shuttle_is_in_transit() || !full.loaded || !packed.loaded || !packed.footprint?.slot_index || full.rd_build || packed.rd_build)
 		return "Incomplete landing or packed survey"
+	if(!small_landing && (!full.rd_native_ground || !packed.rd_native_ground))
+		return "Full-size flight requires native ground at both sites"
 	var/datum/map_footprint/landing = full.footprint
 	var/expected_side = small_landing ? MAP_SLOT_SIDE : PLANET_FULL_SIZE
 	if(!landing || landing.get_width() != expected_side || landing.get_height() != expected_side || length(landing.get_stack_z_values()) != (small_landing ? 1 : 3))
 		return "Unexpected landing footprint for [full.type]"
 	if(small_landing ? !landing.slot_index : !landing.is_whole_level())
 		return "Unexpected landing berth allocation for [full.type]"
+	if(small_landing)
+		var/obj/docking_port/stationary/berth = phalanx.shuttle.get_docked()
+		if(!berth || (berth != full.reserve_dock && berth != full.reserve_dock_secondary))
+			return "Hull did not reach the ice berth"
+		if(packed.footprint.get_width() != MAP_SLOT_SIDE || packed.footprint.get_height() != MAP_SLOT_SIDE || length(packed.footprint.get_stack_z_values()) != 1)
+			return "Unexpected lava survey footprint"
+		for(var/obj/structure/overmap/planet/site as anything in list(full, packed))
+			if(!site.rd_built || !site.reserve_dock || !site.reserve_dock_secondary)
+				return "Incomplete worker installation or berths on [site.type]"
+	if(mode == "connected_round")
+		for(var/obj/structure/overmap/planet/site as anything in list(full, packed))
+			var/key = site == full ? "ice" : "lava"
+			var/list/counts = load_ground_counts[key]
+			counts[site.rd_native_ground ? "native" : "fallback"]++
+			if(!site.rd_native_ground)
+				busy_mark("compact_ground_fallback", list("flight" = load_cycles + 1, "site" = key, "slot" = site.footprint.slot_index,
+					"z" = site.footprint.z_value, "stamped_ruins" = site.rd_stamped_ruins))
 	busy_mark("launch_request")
 	COOLDOWN_RESET(phalanx, undock_cooldown)
 	var/refusal = phalanx.undock()
@@ -233,6 +252,7 @@
 	var/load_air_pulses = 0
 	var/load_ice_repairs = 0
 	var/load_ice_last_repair_flight = 0
+	var/list/load_ground_counts
 
 // Native terrain installation can revisit an ice coordinate whose prior turf
 // was released while this shared element still had its old signal entry.
@@ -345,6 +365,7 @@
 	row["players_moved"] = length(load_movers)
 	row["cycles"] = load_cycles
 	row["ice_screentip_reattachments"] = load_ice_repairs
+	row["ground_installations"] = load_ground_counts
 	row["air_pulses"] = load_air_pulses
 	var/attacks = 0
 	for(var/obj/effect/abstract/rd_loaded_site/camp as anything in load_camps)
@@ -370,6 +391,8 @@
 		throw EXCEPTION("Unsupported connected-round landing planet [load_planet]")
 	report["expected_players"] = load_players
 	report["requested_seconds"] = load_seconds
+	load_ground_counts = list("ice" = list("native" = 0, "fallback" = 0), "lava" = list("native" = 0, "fallback" = 0))
+	report["ground_installations"] = load_ground_counts
 	load_actions = list()
 	load_movers = list()
 	load_camps = list()
