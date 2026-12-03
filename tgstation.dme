@@ -7811,6 +7811,7 @@
 #include "voidcrew\modules\rustdream\planet_stack.dm"
 #include "voidcrew\modules\rustdream\planet_substrate.dm"
 #include "voidcrew\modules\rustdream\planet_teardown.dm"
+#include "voidcrew\modules\rustdream\ruin_access.dm"
 #include "voidcrew\modules\rustdream\ruins.dm"
 #include "voidcrew\modules\rustdream\template_dump.dm"
 #include "voidcrew\modules\rustdream_bench\background_load.dm"

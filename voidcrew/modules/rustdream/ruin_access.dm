@@ -1,0 +1,149 @@
+/// Holds are keyed by physical z. Coordinates survive a template's ChangeTurf calls.
+GLOBAL_LIST_EMPTY(rd_ruin_holds_by_z)
+
+/datum/rd_ruin_site
+	var/ingress_requested = FALSE
+
+/datum/rd_ruin_site/proc/hold()
+	var/key = "[corner.z]"
+	LAZYOR(GLOB.rd_ruin_holds_by_z[key], src)
+	// The same yard reservation that excludes ordinary planet population on a finished stamp.
+	for(var/turf/tile as anything in block(corner, locate(corner.x + ruin.width - 1, corner.y + ruin.height - 1, corner.z)))
+		tile.turf_flags |= NO_RUINS
+
+/datum/rd_ruin_site/proc/release()
+	if(!corner)
+		return
+	var/key = "[corner.z]"
+	var/list/held = GLOB.rd_ruin_holds_by_z[key]
+	held?.Remove(src)
+	if(!length(held))
+		GLOB.rd_ruin_holds_by_z -= key
+
+/// Signed axis gaps from the inclusive rectangle. Contact or overlap has distance zero.
+/datum/rd_ruin_site/proc/distance(turf/point, half_x = 0, half_y = 0)
+	if(!point)
+		return INFINITY
+	return max(0, corner.x - point.x - half_x, point.x - (corner.x + ruin.width - 1) - half_x, \
+		corner.y - point.y - half_y, point.y - (corner.y + ruin.height - 1) - half_y)
+
+/datum/rd_ruin_site/proc/could_project_to(turf/eye)
+	if(!eye || eye.z < corner.z)
+		return FALSE
+	return eye.z == corner.z || (corner.z in SSmapping.z_level_to_stack[eye.z])
+
+/// Scopes change view, and panning or recoil can shift the viewport away from the eye.
+/// Widen both sides conservatively, including a tile for fractional scrolling.
+/datum/rd_ruin_site/proc/screen_distance(client/viewer, turf/eye)
+	if(!could_project_to(eye))
+		return INFINITY
+	var/static/list/view_sizes = list()
+	var/key = "[viewer.view]"
+	var/list/size = view_sizes[key]
+	if(!size)
+		size = getviewsize(viewer.view)
+		view_sizes[key] = size
+	var/half_x = CEILING((size[1] - 1) / 2 + abs(viewer.pixel_x + viewer.pixel_w) / ICON_SIZE_X, 1) + 1
+	var/half_y = CEILING((size[2] - 1) / 2 + abs(viewer.pixel_y + viewer.pixel_z) / ICON_SIZE_Y, 1) + 1
+	return distance(eye, half_x, half_y)
+
+/datum/rd_ruin_site/proc/guard_distance()
+	if(ingress_requested)
+		return 0
+	var/nearest = INFINITY
+	for(var/client/viewer as anything in GLOB.clients)
+		var/turf/body = get_turf(viewer.mob)
+		if(body?.z == corner.z)
+			nearest = min(nearest, distance(body))
+		var/turf/eye = get_turf(viewer.eye || viewer.mob)
+		// A zoomed/panned camera needs the same lead time as a body on approach.
+		nearest = min(nearest, screen_distance(viewer, eye))
+	return nearest
+
+/datum/rd_ruin_site/proc/shows_tiles(list/tiles)
+	for(var/turf/tile in tiles)
+		if(could_project_to(tile) && !distance(tile))
+			return TRUE
+	return FALSE
+
+/datum/rd_ruin_site/proc/view_blocked()
+	for(var/client/viewer as anything in GLOB.clients)
+		var/turf/body = get_turf(viewer.mob)
+		if(body?.z == corner.z && !distance(body))
+			return TRUE
+		if(!screen_distance(viewer, get_turf(viewer.eye || viewer.mob)))
+			return TRUE
+		// These displays stream live map turfs independently of the main eye.
+		for(var/atom/movable/screen/map_view/display in viewer.screen)
+			if(shows_tiles(display.vis_contents))
+				return TRUE
+		for(var/atom/movable/screen/movable/pic_in_pic/picture in viewer.screen)
+			if(shows_tiles(picture.viewing_turfs))
+				return TRUE
+	return FALSE
+
+/// Movement into a reserved yard, including a client carried in a mech, locker or nested carrier.
+/// Only a newly intersecting view is held. A viewer already looking in can always back out.
+/proc/rd_ruin_blocks_move(atom/movable/mover, atom/destination, guard_view = TRUE)
+	var/turf/target = get_turf(destination)
+	if(!target || !length(GLOB.clients))
+		return FALSE
+	var/list/held = GLOB.rd_ruin_holds_by_z["[target.z]"]
+	if(!length(held))
+		return FALSE
+	for(var/client/viewer as anything in GLOB.clients)
+		var/mob/body = viewer.mob
+		var/atom/eye = viewer.eye || body
+		var/moves_body = mover == body || mover.contains(body)
+		var/moves_eye = mover == eye || mover.contains(eye)
+		if(!moves_body && !moves_eye)
+			continue
+		var/turf/old_eye = get_turf(eye)
+		for(var/datum/rd_ruin_site/site as anything in held)
+			if(!site.distance(target) || (guard_view && moves_eye && !site.screen_distance(viewer, target) && site.screen_distance(viewer, old_eye)))
+				site.ingress_requested = TRUE
+				return TRUE
+	return FALSE
+
+/// Use the reservation check shared by normal docking, survey ports and forced shuttle moves.
+/// The whole hull must be admitted before the first turf or passenger transfers.
+/proc/rd_ruin_blocks_dock(obj/docking_port/mobile/hull, obj/docking_port/stationary/dock)
+	var/list/held = GLOB.rd_ruin_holds_by_z["[dock.z]"]
+	if(!length(held))
+		return FALSE
+	var/list/bounds = hull.return_coords(dock.x, dock.y, dock.dir)
+	for(var/datum/rd_ruin_site/site as anything in held)
+		if(max(bounds[1], bounds[3]) < site.corner.x || min(bounds[1], bounds[3]) >= site.corner.x + site.ruin.width)
+			continue
+		if(max(bounds[2], bounds[4]) < site.corner.y || min(bounds[2], bounds[4]) >= site.corner.y + site.ruin.height)
+			continue
+		site.ingress_requested = TRUE
+		return TRUE
+	return FALSE
+
+/// Login fires during client attachment and can precede registration in GLOB.clients.
+/proc/rd_held_ruin_at(turf/point, list/held)
+	for(var/datum/rd_ruin_site/site as anything in held)
+		if(!site.distance(point))
+			return site
+
+/// Taking control of a mob already inside a yard (including reconnecting) bypasses Move.
+/// Admit the new player on nearby dry, unclaimed ground within the same planet.
+/mob/proc/rd_admit_ruin_login()
+	var/turf/here = get_turf(src)
+	var/list/held = GLOB.rd_ruin_holds_by_z["[here?.z]"]
+	var/datum/rd_ruin_site/site = rd_held_ruin_at(here, held)
+	if(!site)
+		return
+	site.ingress_requested = TRUE
+	var/datum/map_footprint/planet = map_footprint_containing_turf(here)
+	if(!planet)
+		return
+	for(var/turf/open/ground in spiral_range_turfs(max(site.ruin.width, site.ruin.height) + 2, here))
+		if(!planet.contains_turf(ground) || isgroundlessturf(ground) || islava(ground) || ground.is_blocked_turf())
+			continue
+		if(!rd_held_ruin_at(ground, held))
+			forceMove(ground)
+			return
+	// The berth anchor is on the reserved, ruin-free landing strip.
+	forceMove(locate(planet.low_x + RESERVE_DOCK_DEFAULT_PADDING + 1, planet.low_y + RESERVE_DOCK_DEFAULT_PADDING + 1, here.z))

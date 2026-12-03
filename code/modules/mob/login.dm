@@ -31,6 +31,10 @@
 		return FALSE
 
 	canon_client = client
+	// VOIDCREW EDIT ADDITION START: reconnects and possession also respect reserved planet ruin yards.
+	if(length(GLOB.rd_ruin_holds_by_z))
+		rd_admit_ruin_login()
+	// VOIDCREW EDIT ADDITION END
 	client.persistent_client.set_mob(src)
 
 	add_to_player_list()

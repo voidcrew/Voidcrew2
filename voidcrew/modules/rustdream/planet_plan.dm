@@ -76,6 +76,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/list/ruin_smoothing
 	/// Ordinary DM ruin loading keeps its original 35% slice and MC yield check.
 	var/legacy_ruin_budget = FALSE
+	/// A lone whole-level operation can use the nominal time left after the MC has run.
+	var/use_spare_tick = FALSE
 	var/turn_tick = -1
 	var/turn_end_ms
 	var/waiting_since
@@ -92,6 +94,7 @@ GLOBAL_VAR(rd_parent_mineral)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_budget_stop(src)
 #endif
+	discard_pending_ruins()
 	finish_terrain_smoothing()
 	if(job)
 		RD_CALL("rd_job_free")(job)
@@ -314,6 +317,8 @@ GLOBAL_VAR(rd_parent_mineral)
 #endif
 
 /datum/rd_planet_plan/proc/budget_due(reserve_ms = 0)
+	if(active_ruin && (cancel_ruins || ruin_guard_tick != world.time))
+		return TRUE
 	if(legacy_ruin_budget)
 		var/static/legacy_tick = -1
 		if(legacy_tick != world.time)
@@ -337,10 +342,13 @@ GLOBAL_VAR(rd_parent_mineral)
 #endif
 	// An indivisible unit larger than a normal tick share can start early
 	// enough to fit under the hard ceiling, including on its first request.
-	if(now_ms >= Master.rd_tick_end_ms)
+	var/end_ms = Master.rd_tick_end_ms
+	if(use_spare_tick && reserve_ms <= 2 && !RUNNING_BEFORE_MASTER && !length(Master.rd_budget_waiters))
+		end_ms = max(end_ms, min(RD_PLANET_WALL_CEILING_MS, 100 * world.tick_lag))
+	if(now_ms >= end_ms)
 		return TRUE
 	if(reserve_ms)
-		var/reserve_end_ms = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms
+		var/reserve_end_ms = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag ? RD_PLANET_WALL_CEILING_MS : end_ms
 		if(now_ms + reserve_ms >= reserve_end_ms)
 			return TRUE
 	return length(Master.rd_budget_waiters) && now_ms >= turn_end_ms
@@ -383,6 +391,10 @@ GLOBAL_VAR(rd_parent_mineral)
 		if(!build_owner_valid())
 			Master.rd_budget_waiters -= src
 			throw EXCEPTION("Planet footprint released during build")
+		if(active_ruin)
+			Master.rd_budget_waiters -= src
+			check_ruin_turn()
+			Master.rd_budget_waiters |= src
 		now_ms = TICK_USAGE_REAL * world.tick_lag
 		open_budget_tick(now_ms)
 		var/reserve_end_ms = (large_unit || world.time != start_tick) ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms
@@ -407,11 +419,12 @@ GLOBAL_VAR(rd_parent_mineral)
 #endif
 
 /datum/rd_planet_plan/proc/build_owner_valid()
-	return !QDELETED(src) && (!site || (!QDELETED(site) && site.owner))
+	return !cancel_ruins && !QDELETED(src) && (!site || (!QDELETED(site) && site.owner))
 
 /// Claim the empty terrain rectangle using the strongest available bridge.
 /datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)
 	site = footprint
+	use_spare_tick = site.tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET && site.is_whole_level()
 	surface = ground
 	if(site.get_width() != size || site.get_height() != size)
 		throw EXCEPTION("Planet plan dimensions differ from the claimed slot")

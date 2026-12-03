@@ -50,6 +50,7 @@
 /datum/parsed_map/proc/rd_begin_slice()
 	if(rd_budget && !rd_budget.build_owner_valid())
 		throw EXCEPTION("Planet footprint released before reader slice")
+	rd_budget?.check_ruin_turn()
 	while(Master.rd_map_reader || (rd_budget?.legacy_ruin_budget && Master.map_loading))
 		if(rd_budget && Master.rd_service_owner == rd_budget)
 			Master.rd_end_service()
@@ -67,6 +68,7 @@
 		SSrustdream_bench?.landing_wait(rd_budget, null)
 #endif
 		rd_budget?.check_budget()
+		rd_budget?.check_ruin_turn()
 		// check_budget can yield. Recheck ownership before installing the preloader.
 	Master.rd_map_reader = src
 	rd_swap_preloader()
@@ -179,7 +181,11 @@
 	var/datum/map_footprint/site = map_footprint_containing_turf(origin)
 	var/obj/structure/overmap/planet/owner = site?.owner
 	if(istype(owner))
-		return owner.rd_ruin_budget
+		var/datum/rd_planet_plan/plan = owner.rd_ruin_budget
+		var/datum/rd_ruin_site/placement = plan?.active_ruin
+		if(placement && (origin.z != placement.corner.z || placement.distance(origin)))
+			return // An unrelated live template on an open planet owns its own reader.
+		return plan
 
 /obj/structure/overmap/planet/proc/rd_begin_ruins()
 	rd_ruin_budget = rd_build || new /datum/rd_planet_plan
@@ -200,7 +206,8 @@
 		rd_ruin_budget.legacy_ruin_budget = TRUE
 	GLOB.rd_initializing_planets |= rd_ruin_budget
 #ifdef RUSTDREAM_BENCH
-	SSrustdream_bench?.landing_ruins_begin(src)
+	if(!rd_ruin_budget.late_running)
+		SSrustdream_bench?.landing_ruins_begin(src)
 #endif
 	return rd_ruin_budget
 
@@ -325,20 +332,99 @@
 			if(clear_below_typecache[thing.type])
 				qdel(thing)
 
-/// Worker rows contain the lower-left offset, level and template type. Only check the
-/// envelope here. The worker has already checked occupancy and reserved the rectangle.
+/// Ruin generators can cache per-biome turf lists and noise on the instance. Isolate a
+/// live placement from both completed yards and another coroutine on a shared mining area.
+/datum/map_generator/var/datum/rd_planet_plan/rd_ruin_budget
+
+/datum/rd_planet_plan/proc/generate_guarded_ruin_area(area/region, list/tiles)
+	var/datum/map_generator/prototype = region.map_generator
+	var/generator_type = ispath(prototype) ? prototype : prototype.type
+	var/datum/map_generator/generator = new generator_type
+	generator.rd_ruin_budget = src
+	try
+		generator.generate_terrain(tiles, region)
+	catch(var/exception/error)
+		qdel(generator)
+		throw error
+	qdel(generator)
+
+/// Distance to the closest tile in either possible parked hull, including its full apron.
+#define RD_RUIN_READY_RADIUS 32
+#define RD_RUIN_GUARD_RADIUS 24
+
+/obj/structure/overmap/planet
+	/// Null follows the allocation class. A contact can opt in or out before its next build.
+	var/rd_defer_ruins
+	var/rd_planned_ruins = 0
+	var/rd_stamped_ruins = 0
+	var/rd_deferred_at_ready = 0
+#ifdef RUSTDREAM_BENCH
+	var/rd_last_ruin_ms
+#endif
+
+/datum/rd_ruin_site
+	var/datum/map_template/ruin/ruin
+	var/turf/corner
+	var/list/row
+	/// One-based worker index. The native stamp API uses this even after a reorder.
+	var/worker_index
+	var/berth_distance
+
+/datum/rd_ruin_site/New(datum/map_template/ruin/template, turf/placement, list/worker_row, index)
+	ruin = template
+	corner = placement
+	row = worker_row
+	worker_index = index
+
+/datum/rd_ruin_site/proc/distance_from_berths(datum/map_footprint/site)
+	var/first_x = site.low_x + RESERVE_DOCK_DEFAULT_PADDING + 1
+	var/first_y = site.low_y + RESERVE_DOCK_DEFAULT_PADDING + 1
+	var/second_x = first_x + RESERVE_DOCK_MAX_SIZE_LONG + RESERVE_DOCK_DEFAULT_PADDING
+	var/right = corner.x + ruin.width - 1
+	var/top = corner.y + ruin.height - 1
+	var/dy = max(0, first_y - top, corner.y - (first_y + RESERVE_DOCK_MAX_SIZE_SHORT - 1))
+	var/first_dx = max(0, first_x - right, corner.x - (first_x + RESERVE_DOCK_MAX_SIZE_LONG - 1))
+	var/second_dx = max(0, second_x - right, corner.x - (second_x + RESERVE_DOCK_MAX_SIZE_LONG - 1))
+	return max(dy, min(first_dx, second_dx))
+
+/proc/cmp_rd_ruin_distance(datum/rd_ruin_site/a, datum/rd_ruin_site/b)
+	if(a.berth_distance == b.berth_distance)
+		return a.worker_index - b.worker_index
+	return a.berth_distance - b.berth_distance
+
+/datum/rd_planet_plan
+	/// Sorted by minimum Chebyshev distance from either berth. Includes the current stamp until complete.
+	var/list/pending_ruins
+	var/datum/rd_ruin_site/active_ruin
+	var/datum/rd_ruin_site/urgent_ruin
+	var/ruin_guard_tick
+	var/late_running = FALSE
+	var/cancel_ruins = FALSE
+
+/datum/rd_planet_plan/proc/discard_pending_ruins()
+	cancel_ruins = TRUE
+	for(var/datum/rd_ruin_site/placement as anything in pending_ruins)
+		placement.release()
+	pending_ruins = null
+	active_ruin = null
+	urgent_ruin = null
+
+/// Consume each worker row once. Packed planets using the original policy stream in worker order.
 /datum/rd_planet_plan/proc/stamp_ruins(obj/structure/overmap/planet/owner)
 	var/count = info["ruins"]
+	owner.rd_planned_ruins = count
 	var/consumed = 0
-	var/placed = 0
 	var/list/templates = list()
 	for(var/name in SSmapping.ruins_templates)
 		var/datum/map_template/ruin/ruin = SSmapping.ruins_templates[name]
 		templates[ruin.type] = ruin
 	var/turf/origin = locate(site.low_x, site.low_y, site.z_value)
 	var/strip_top = owner.get_dock_strip_top_y(site.level)
-	// Planet settings use the lavaland ore preset in seedRuins as well.
+	// Keep one mineral allocation pool across both sides of dock readiness.
 	ruin_minerals = expand_weights(GLOB.ore_vent_minerals_lavaland)
+	var/defer = isnull(owner.rd_defer_ruins) ? site.is_whole_level() : owner.rd_defer_ruins
+	if(defer && !isnull(ruin_turfs))
+		pending_ruins = list()
 	while(consumed < count)
 		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - consumed, 8))
 		if(!length(rows) || length(rows) > count - consumed)
@@ -352,42 +438,147 @@
 				log_mapping("Invalid worker ruin [consumed] on [owner]: [json_encode(row)]")
 				return FALSE
 			var/turf/corner = locate(origin.x + row[1], origin.y + row[2], origin.z)
-			var/list/bounds
-			try
-				ruin.clear_ruin_footprint(ruin.get_affected_turfs(corner), src)
-				if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
-					bounds = ruin.rd_load_planned(job, consumed, origin, row)
-				else
-					bounds = ruin.load(corner)
-			catch(var/exception/error)
-				if(QDELETED(src) || QDELETED(site) || site.owner != owner)
-					throw error
-				log_mapping("Skipping [ruin.mappath] at ([corner.x],[corner.y],[corner.z]) on [owner]: [error] ([error.file]:[error.line]).")
-				// A reader can fail after changing tiles. Include its rectangle in the ordinary
-				// post-stamp terrain and lighting pass. Never stamp a partially loaded map twice.
-				if(!isnull(ruin_turfs))
-					record_ruin_bounds(list(corner.x, corner.y, corner.z, corner.x + ruin.width - 1, corner.y + ruin.height - 1, corner.z))
-				for(var/datum/rd_template_load/hold as anything in ruin_smoothing?.Copy())
-					release_stamp_smoothing(hold)
-				continue
-			if(!bounds)
-				log_mapping("Failed planned ruin [ruin.mappath] at ([corner.x],[corner.y],[corner.z]).")
-				continue
-			ruin.loaded++
-			// The template can replace the turfs cleared before the read. Reserve its live result.
-			var/turf/placed_corner = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
-			var/turf/far_corner = locate(bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ])
-			for(var/turf/tile as anything in block(placed_corner, far_corner))
-				tile.turf_flags |= NO_RUINS
-				check_budget()
-			var/turf/center = locate(placed_corner.x + round(ruin.width / 2), placed_corner.y + round(ruin.height / 2), placed_corner.z)
-			new /obj/effect/landmark/ruin(center, ruin)
-#ifdef RUSTDREAM_BENCH
-			SSrustdream_bench?.landing_stamp(owner, ruin, corner, bounds)
-#endif
-			placed++
-	log_mapping("Placed [placed]/[count] worker-planned ruins on [owner].")
+			var/datum/rd_ruin_site/placement = new(ruin, corner, row, consumed)
+			if(isnull(pending_ruins))
+				stamp_worker_ruin(owner, placement)
+			else
+				placement.berth_distance = placement.distance_from_berths(site)
+				pending_ruins += placement
+				placement.hold()
+	if(isnull(pending_ruins))
+		log_mapping("Placed [owner.rd_stamped_ruins]/[count] worker-planned ruins on [owner].")
+		return TRUE
+	sortTim(pending_ruins, GLOBAL_PROC_REF(cmp_rd_ruin_distance))
+	while(length(pending_ruins))
+		var/datum/rd_ruin_site/nearest = pending_ruins[1]
+		if(nearest.berth_distance > RD_RUIN_READY_RADIUS)
+			break
+		stamp_guarded_ruin(nearest)
 	return TRUE
+
+/// Keep the original reader, native index, object initialization and stamp receipt for both policies.
+/datum/rd_planet_plan/proc/stamp_worker_ruin(obj/structure/overmap/planet/owner, datum/rd_ruin_site/placement)
+	var/datum/map_template/ruin/ruin = placement.ruin
+	var/turf/corner = placement.corner
+	var/list/bounds
+	try
+		ruin.clear_ruin_footprint(ruin.get_affected_turfs(corner), src)
+		if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
+			bounds = ruin.rd_load_planned(job, placement.worker_index, locate(site.low_x, site.low_y, site.z_value), placement.row)
+		else
+			bounds = ruin.load(corner)
+	catch(var/exception/error)
+		if(!build_owner_valid() || site.owner != owner)
+			throw error
+		log_mapping("Skipping [ruin.mappath] at ([corner.x],[corner.y],[corner.z]) on [owner]: [error] ([error.file]:[error.line]).")
+		if(!isnull(ruin_turfs))
+			record_ruin_bounds(list(corner.x, corner.y, corner.z, corner.x + ruin.width - 1, corner.y + ruin.height - 1, corner.z))
+		if(!isnull(pending_ruins))
+			throw error
+		for(var/datum/rd_template_load/hold as anything in ruin_smoothing?.Copy())
+			release_stamp_smoothing(hold)
+		return FALSE
+	if(!bounds)
+		log_mapping("Failed planned ruin [ruin.mappath] at ([corner.x],[corner.y],[corner.z]).")
+		return FALSE
+	ruin.loaded++
+	var/turf/placed_corner = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
+	var/turf/far_corner = locate(bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ])
+	for(var/turf/tile as anything in block(placed_corner, far_corner))
+		tile.turf_flags |= NO_RUINS
+		check_budget()
+	var/turf/center = locate(placed_corner.x + round(ruin.width / 2), placed_corner.y + round(ruin.height / 2), placed_corner.z)
+	new /obj/effect/landmark/ruin(center, ruin)
+	owner.rd_stamped_ruins++
+#ifdef RUSTDREAM_BENCH
+	if(owner.rd_stamped_ruins == owner.rd_planned_ruins)
+		owner.rd_last_ruin_ms = rustg_time_milliseconds("bench_build")
+	SSrustdream_bench?.landing_stamp(owner, ruin, corner, bounds)
+#endif
+	return TRUE
+
+/// The yard stays closed through the generator, orphaned genturf backstop, daylight and lighting.
+/datum/rd_planet_plan/proc/stamp_guarded_ruin(datum/rd_ruin_site/placement)
+	var/datum/rd_ruin_site/interrupted = active_ruin
+	var/list/previous_turfs = ruin_turfs
+	active_ruin = placement
+	ruin_turfs = list()
+	try
+		check_ruin_turn()
+		var/obj/structure/overmap/planet/owner = site.owner
+		if(!stamp_worker_ruin(owner, placement))
+			throw EXCEPTION("No stamp receipt for [placement.ruin.name] at [AREACOORD(placement.corner)]")
+		owner.generate_ruin_terrain(site.level)
+		owner.light_ruin_terrain(site.level, surface)
+		if(!SSlighting.rd_native)
+			for(var/turf/tile as anything in ruin_turfs)
+				check_budget()
+				if(tile.lighting_object?.needs_update)
+					tile.lighting_object.update()
+		placement.release()
+		pending_ruins -= placement
+	catch(var/exception/error)
+		active_ruin = interrupted
+		ruin_turfs = previous_turfs
+		throw error
+	active_ruin = interrupted
+	ruin_turfs = previous_turfs
+
+/// No reader/preloader or SSatoms source is owned across this wait. An approached yard
+/// can interrupt a distant stamp between slices, each keeping its own bounds and receipts.
+/datum/rd_planet_plan/proc/check_ruin_turn()
+	while(active_ruin)
+		if(!build_owner_valid())
+			throw EXCEPTION("Ruin load cancelled")
+		if(late_running && !urgent_ruin && length(GLOB.clients))
+			var/best_distance = RD_RUIN_GUARD_RADIUS + 1
+			for(var/datum/rd_ruin_site/candidate as anything in pending_ruins)
+				var/distance = candidate.guard_distance()
+				if(distance < best_distance)
+					best_distance = distance
+					urgent_ruin = candidate
+		if(urgent_ruin && urgent_ruin != active_ruin)
+			var/datum/rd_ruin_site/priority = urgent_ruin
+			stamp_guarded_ruin(priority)
+			urgent_ruin = null
+			continue
+		if(!active_ruin.view_blocked())
+			ruin_guard_tick = world.time
+			return
+		if(Master.rd_service_owner == src)
+			Master.rd_end_service()
+		sleep(world.tick_lag)
+
+/obj/structure/overmap/planet/proc/rd_finish_pending_ruins(datum/rd_planet_plan/plan)
+	if(QDELETED(src) || plan != rd_build || !plan?.build_owner_valid())
+		return
+	plan.late_running = TRUE
+	rd_begin_ruins()
+	try
+		while(length(plan.pending_ruins))
+			var/datum/rd_ruin_site/placement = plan.pending_ruins[1]
+			plan.stamp_guarded_ruin(placement)
+			plan.urgent_ruin = null
+		footprint.add_planetary_faction_to_existing_mobs()
+	catch(var/exception/error)
+		if(!plan.cancel_ruins)
+			log_mapping("Planet [name] retained [length(plan.pending_ruins)] closed ruin yards after a stamp failed: [error] ([error.file]:[error.line]).")
+	if(rd_ruin_budget == plan)
+		rd_end_ruins()
+	plan.late_running = FALSE
+	if(rd_build == plan && !length(plan.pending_ruins) && !plan.cancel_ruins)
+		QDEL_NULL(rd_build)
+
+/obj/structure/overmap/planet/proc/rd_stop_pending_ruins()
+	var/datum/rd_planet_plan/plan = rd_build
+	if(isnull(plan?.pending_ruins))
+		return
+	plan.cancel_ruins = TRUE
+	while(plan.late_running)
+		sleep(world.tick_lag)
+
+#undef RD_RUIN_GUARD_RADIUS
+#undef RD_RUIN_READY_RADIUS
 
 /datum/map_template/ruin/proc/rd_corner_fits(list/row, datum/map_footprint/site, strip_top)
 	if(row[3] != 1 || !isnum(row[1]) || !isnum(row[2]) || row[1] != round(row[1]) || row[2] != round(row[2]))

@@ -214,6 +214,12 @@
 	if(is_terrain_planet())
 		// Detach a ready worker plan before the slot is claimed. A declined job
 		// still follows the original queued build.
+		rd_planned_ruins = 0
+		rd_stamped_ruins = 0
+		rd_deferred_at_ready = 0
+#ifdef RUSTDREAM_BENCH
+		rd_last_ruin_ms = null
+#endif
 		rd_build = rd_acquire_plan()
 		if(!rd_build && get_planet_levels() > 1)
 			loading = FALSE
@@ -251,7 +257,10 @@
 					remove_mapzone()
 			rd_built = build_result == TRUE
 			rd_native_ground = rd_built && !!rd_build.committed_areas
-			QDEL_NULL(rd_build)
+			if(rd_built && length(rd_build.pending_ruins))
+				rd_deferred_at_ready = length(rd_build.pending_ruins)
+			else
+				QDEL_NULL(rd_build)
 		if(build_result == PLANET_BUILD_CANCELLED)
 			// The watchdog already notified waiters if it took this claim away.
 			// A new job, even for this same planet, owns its own flags and signals.
@@ -345,6 +354,8 @@
 	check_start_despawn()
 	SEND_SIGNAL(src, COMSIG_VOIDCREW_PLANET_LOADED, TRUE)
 	SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, TRUE)
+	if(rd_deferred_at_ready && rd_build)
+		addtimer(CALLBACK(src, PROC_REF(rd_finish_pending_ruins), rd_build), 0)
 
 /obj/structure/overmap/planet/start_level_load(mob/user, obj/structure/overmap/ship/waiting_ship)
 	INVOKE_ASYNC(src, PROC_REF(load_level), user, null, waiting_ship)
@@ -590,8 +601,9 @@
 		worldgen_end(build_probe, "ruin-load-failed")
 		return FALSE
 	worldgen_end(stage_probe)
-	generate_ruin_terrain(surface_level)
-	light_ruin_terrain(surface_level, surface_area)
+	if(isnull(rd_build?.pending_ruins))
+		generate_ruin_terrain(surface_level)
+		light_ruin_terrain(surface_level, surface_area)
 
 	stage_probe = worldgen_begin("stage", "rivers", build_probe.id)
 	if(!rd_build && !river_build.cancelled())
@@ -1149,18 +1161,22 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		generated_turfs = ruin_area.get_turfs_from_all_zlevels()
 	if(!length(generated_turfs))
 		return
+	var/datum/rd_planet_plan/guard = rd_build?.active_ruin ? rd_build : null
 	for(var/turf/tile as anything in generated_turfs)
 		tile.lighting_clear_overlay()
-		CHECK_TICK
+		SSovermap.worldgen_yield(guard || FALSE)
 
 	// The instantiation /area/RunTerrainGeneration() would have done, except that a
 	// generator somebody else already instantiated is reused instead of being skipped.
-	var/datum/map_generator/ruin_generator = ruin_area.map_generator
-	if(ispath(ruin_generator))
-		ruin_generator = new ruin_generator()
-		ruin_area.map_generator = ruin_generator
-	if(ruin_generator)
-		ruin_generator.generate_terrain(generated_turfs, ruin_area)
+	if(guard)
+		guard.generate_guarded_ruin_area(ruin_area, generated_turfs)
+	else
+		var/datum/map_generator/ruin_generator = ruin_area.map_generator
+		if(ispath(ruin_generator))
+			ruin_generator = new ruin_generator()
+			ruin_area.map_generator = ruin_generator
+		if(ruin_generator)
+			ruin_generator.generate_terrain(generated_turfs, ruin_area)
 
 	if(!ruin_area.static_lighting)
 		return
@@ -1168,7 +1184,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		if(tile.space_lit || tile.lighting_object || tile.skips_lighting_object())
 			continue
 		tile.lighting_build_overlay()
-		CHECK_TICK
+		SSovermap.worldgen_yield(guard || FALSE)
 
 /**
  * Puts the daylight back on the ground a ruin brought with it.
@@ -1545,6 +1561,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		unloading = TRUE
 		concerned = TRUE //Prevent someone to act with this while it reloads
 
+	rd_stop_pending_ruins()
 	if(planet_key)
 		SSplanet_mobs.unregister_planet(planet_key)
 		planet_key = null
@@ -1554,6 +1571,9 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		rd_teardown()
 	else
 		remove_mapzone(throttled = queue_teardown)
+
+	if(rd_build)
+		QDEL_NULL(rd_build)
 
 	// Released here rather than at the end: the relocation below only moves a token
 	// around the overmap grid and has no business holding up the next build.

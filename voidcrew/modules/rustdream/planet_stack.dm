@@ -308,6 +308,8 @@
 		return FALSE
 	if(candidate.planet_river || istype(candidate, /turf/open/lava))
 		return FALSE
+	if(istype(candidate, /turf/open/misc/ice) || candidate.GetComponent(/datum/component/slippery))
+		return FALSE
 	if(candidate.is_blocked_turf(TRUE))
 		return FALSE
 	if((locate(/obj/structure/stairs) in candidate) || (locate(/obj/structure/ladder) in candidate))
@@ -329,7 +331,8 @@
 		return 0
 	if((locate(/obj/structure/stairs) in upper) || (locate(/obj/structure/ladder) in upper))
 		return 0
-	if((locate(/obj/structure/stairs) in lower) || (locate(/obj/structure/ladder) in lower))
+	// A descending walker lands directly on the turf under the ledge.
+	if(!is_clear_stair_neighbor(lower, lower_fp))
 		return 0
 
 	var/best_dir = 0

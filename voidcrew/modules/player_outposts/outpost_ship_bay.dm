@@ -588,4 +588,6 @@
 	var/datum/outpost_berth/ship_bay/ship_bay
 
 /obj/docking_port/stationary/proc/allows_ship_bay_docking(obj/docking_port/mobile/visitor)
+	if(length(GLOB.rd_ruin_holds_by_z) && rd_ruin_blocks_dock(visitor, src))
+		return FALSE
 	return !ship_bay || (!QDELETED(ship_bay.ship) && ship_bay.ship.shuttle == visitor)

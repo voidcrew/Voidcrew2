@@ -34,7 +34,7 @@
 		else if(T.y > maxy)
 			maxy = T.y
 		// Runs mid-round over a whole encounter level - yield (see worldgen_yield())
-		SSovermap.worldgen_yield()
+		SSovermap.worldgen_yield(rd_ruin_budget || TRUE)
 
 	var/midx = minx + (maxx - minx) / 2
 	var/midy = miny + (maxy - miny) / 2
@@ -53,7 +53,7 @@
 		turfs_to_gen += T
 		var/area/old_area = get_area(T)
 		T.change_area(old_area, asteroid_area)
-		SSovermap.worldgen_yield()
+		SSovermap.worldgen_yield(rd_ruin_budget || TRUE)
 
 	return ..(turfs_to_gen)
 
@@ -153,7 +153,7 @@
 			miny = candidate_turf.y
 		if(candidate_turf.y > maxy)
 			maxy = candidate_turf.y
-		SSovermap.worldgen_yield()
+		SSovermap.worldgen_yield(rd_ruin_budget || TRUE)
 
 	var/blob_count = rand(blob_count_min, blob_count_max)
 	// The caller's own area instance, one per field. `generate_in` used to be accepted and
@@ -184,7 +184,7 @@
 			candidate.change_area(old_area, asteroid_area)
 			turfs_to_gen += candidate
 		// A majour field carves ~60 blobs over thousands of turfs mid-round - yield
-		SSovermap.worldgen_yield()
+		SSovermap.worldgen_yield(rd_ruin_budget || TRUE)
 
 	if(!length(turfs_to_gen))
 		return turfs_to_gen
