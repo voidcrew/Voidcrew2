@@ -426,6 +426,13 @@
 		qdel(definition)
 		qdel(registration)
 
+	// Opt-in, hand-mapped site for a local traversal playtest.
+	if(world.params["ice_traverse"] == "1")
+		if(z_headroom(3))
+			LoadGroup(FailedZs, "Ice Traverse", "voidcrew/planets/prototypes", "ice_traverse.dmm", default_traits = list(ZTRAIT_LINKAGE = UNAFFECTED, ZTRAIT_GRAVITY = STANDARD_GRAVITY))
+		else
+			log_mapping("Ice Traverse needs three free z-levels.")
+
 	if(LAZYLEN(FailedZs)) //but seriously, unless the server's filesystem is messed up this will never happen
 		var/msg = "RED ALERT! The following map files failed to load: [FailedZs[1]]"
 		if(FailedZs.len > 1)
