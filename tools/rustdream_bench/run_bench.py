@@ -260,11 +260,10 @@ def exec_single_run(spec_path: Path) -> int:
     stop = run_out_dir / "observer.stop"
     load_command = []
     if tour:
-        # Independent from the server revision under test. Both are installed
-        # in the owner's engine directory by the host tools.
-        observer = rustdream_bin.with_name("byond-dmb-wp168-observer.exe")
-        if not observer.is_file():
-            raise FileNotFoundError(f"Build the viewport observer first: {observer}")
+        # Historical servers need a separately built observer. Current builds
+        # provide load-client --picture themselves.
+        dedicated = rustdream_bin.with_name("byond-dmb-wp168-observer.exe")
+        observer = dedicated if dedicated.is_file() else rustdream_bin
         load_command = [str(observer), "load-client", "--connect", f"127.0.0.1:{port}",
                         "--clients", "1", "--duration", str(timeout_sec), "--picture", str(picture),
                         "--script", str(GAME_ROOT / "tools/load_client/idle.txt"), "--stop-file", str(stop)]
