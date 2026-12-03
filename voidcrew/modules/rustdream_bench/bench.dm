@@ -585,6 +585,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 		for(var/atom/movable/thing as anything in tile.contents)
 			if(thing == tile.lighting_object)
 				continue
+			// Weather and lightning visuals come and go on their own.
+			if(istype(thing, /obj/effect/temp_visual) || istype(thing, /obj/effect/dummy/lighting_obj))
+				continue
 			movables++
 			if(ismob(thing))
 				mobs++
@@ -1058,6 +1061,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 		var/turf/open/floor = tile
 		for(var/atom/movable/thing as anything in tile.contents)
 			if(thing == tile.lighting_object)
+				continue
+			// Weather and lightning visuals come and go on their own.
+			if(istype(thing, /obj/effect/temp_visual) || istype(thing, /obj/effect/dummy/lighting_obj))
 				continue
 			var/mkey = "[thing.type]"
 			movable_types[mkey] = (movable_types[mkey] || 0) + 1
