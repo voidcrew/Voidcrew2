@@ -202,8 +202,11 @@
 
 /// Replace the per-z view and discard queued removals which describe the old view.
 /area/proc/rd_refresh_turfs(z_level)
+	rd_set_z_turfs(z_level, RD_CALL("rd_area_turfs")(src, z_level))
+
+/area/proc/rd_set_z_turfs(z_level, list/members)
 	LISTASSERTLEN(turfs_by_zlevel, z_level, list())
-	turfs_by_zlevel[z_level] = RD_CALL("rd_area_turfs")(src, z_level)
+	turfs_by_zlevel[z_level] = members
 	if(length(turfs_to_uncontain_by_zlevel) >= z_level)
 		turfs_to_uncontain_by_zlevel[z_level] = list()
 		trim_trailing_empty_uncontain_lists()
@@ -239,7 +242,11 @@
 	return !Master.rd_unclosed_band && rd_has("level_commit_bands")
 
 /datum/rd_planet_plan/proc/commit_terrain_bands(depth, datum/map_footprint/layer, list/areas)
-	var/handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, GLOB.areas_by_type[world.area])
+	var/handle
+	if(layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && rd_has("level_commit_bands", 2))
+		handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, GLOB.areas_by_type[world.area], /turf/open)
+	else
+		handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, GLOB.areas_by_type[world.area])
 	if(!handle)
 		throw EXCEPTION("Could not begin banded terrain on z[layer.z_value]")
 	Master.rd_band_handle = handle
@@ -295,6 +302,8 @@
 				return null // Re-admit after a successful cancel.
 			throw error
 	Master.rd_band_handle = 0
+	if(islist(receipt["area_lists"]))
+		publish_banded_areas(receipt, layer.z_value)
 #ifdef RUSTDREAM_BENCH
 	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_BANDS op=commit z=[layer.z_value] calls=[bands] max_ms=[max_band_ms] ticks=[1 + (world.time - start_tick) / world.tick_lag] conflicts=[!!conflict]")
 #endif
@@ -409,6 +418,8 @@
 	finish_terrain_smoothing()
 
 /datum/rd_planet_plan/proc/publish_committed_areas(list/receipt, z_level)
+	if(receipt["areas_published"])
+		return
 	for(var/area/previous as anything in receipt["previous_areas"])
 		if(stack_levels > 1 || size == PLANET_LARGE_SIZE)
 			check_budget()
@@ -418,6 +429,32 @@
 			check_budget()
 		region.rd_refresh_turfs(z_level)
 		region.reg_in_areas_in_z()
+
+/// The watch spans the full physical plane. Finish omits these lists if a
+/// coordinate changed between bands. Publish all pointers before callbacks or
+/// yields, preserving live change_area() bookkeeping from here onward.
+/datum/rd_planet_plan/proc/publish_banded_areas(list/receipt, z_level)
+	var/list/views = receipt["area_lists"]
+	for(var/area/previous as anything in receipt["previous_areas"])
+		if(!views[previous])
+			previous.rd_set_z_turfs(z_level, list())
+	for(var/area/region as anything in views)
+		region.rd_set_z_turfs(z_level, views[region])
+	var/list/counts = receipt["area_type_counts"]
+	for(var/area/overmap_encounter/planetoid/region as anything in views)
+		if(!region.outdoors && length(region.get_zlevel_turf_lists()) == 1)
+			region.rd_install_open_count = counts[region]
+		region.reg_in_areas_in_z()
+		region.rd_install_open_count = null
+	receipt["areas_published"] = TRUE
+
+/area/overmap_encounter/planetoid/var/rd_install_open_count
+
+/area/overmap_encounter/planetoid/update_areasize()
+	if(isnull(rd_install_open_count))
+		return ..()
+	areasize = rd_install_open_count
+	rd_install_open_count = null
 
 /datum/rd_planet_plan/var/needs_terrain_bleed = FALSE
 /// All depths share one forward-only cursor. Choose its mode once per placement.
