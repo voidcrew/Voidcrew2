@@ -50,10 +50,9 @@
 	var/list/rects = list(list(site.low_x, site.low_y, site.high_x, site.high_y))
 	budget.release_bands = FALSE
 	if(site.tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET && site.is_whole_level())
-		// Drop the contents snapshot and release the cleaned rows before walking the next strip.
+		// A whole-plane cursor expires native topology and avoids waking neighboring legacy strips.
 		budget.release_bands = budget.can_use_level_bands(site)
-		// A full native-lighting cursor also retires level-wide light links in the engine.
-		if(!budget.release_bands || !SSlighting.rd_native)
+		if(!budget.release_bands)
 			rects = list()
 			for(var/y = site.low_y; y <= site.high_y; y += 32)
 				rects += list(list(site.low_x, y, site.high_x, min(site.high_y, y + 31)))
@@ -336,19 +335,46 @@
 			return null
 	return receipt
 
-/// Behind-cursor writes survive replacement. Check class and take the live area, sparse-field and
-/// contents censuses together after the final yield.
+/// Ordinary activity on a completed row can leave a handful of new cells in an otherwise empty
+/// plane. Repair their row spans under the same lease, then take a fresh atomic census. Keep
+/// the ordinary sweep for a veto or a plane that continues to change during the repair.
 /datum/space_level/proc/rd_check_released_plane(area/reset_area, datum/rd_planet_plan/budget)
-	budget.check_budget(RD_PLANET_NATIVE_RESERVE_MS)
-	for(var/turf/tile as anything in block(1, 1, z_value, world.maxx, world.maxy, z_value))
-		if(tile.type != /turf/open/space/basic)
+	for(var/pass in 1 to 3)
+		budget.check_budget(RD_PLANET_NATIVE_RESERVE_MS)
+		var/list/changed = RD_CALL("rd_region_touched")(z_value, 1, 1, world.maxx, world.maxy)
+		var/check_areas = RD_CALL("rd_area_turf_count")(reset_area, z_value) != world.maxx * world.maxy
+		for(var/turf/tile as anything in block(1, 1, z_value, world.maxx, world.maxy, z_value))
+			if(tile.type != /turf/open/space/basic || (check_areas && tile.loc != reset_area))
+				changed += tile
+		for(var/atom/movable/member as anything in RD_CALL("rd_region_contents")(z_value, 1, 1, world.maxx, world.maxy))
+			if(!istype(member, /mob/dead))
+				changed += member.loc
+		if(!length(changed))
+			return !check_areas
+		if(pass == 3)
 			return FALSE
-	if(RD_CALL("rd_area_turf_count")(reset_area, z_value) != world.maxx * world.maxy || length(RD_CALL("rd_region_touched")(z_value, 1, 1, world.maxx, world.maxy)))
-		return FALSE
-	for(var/atom/movable/member as anything in RD_CALL("rd_region_contents")(z_value, 1, 1, world.maxx, world.maxy))
-		if(!istype(member, /mob/dead))
+		var/list/rows = new /list(world.maxy)
+		for(var/turf/tile as anything in changed)
+			var/list/row = rows[tile.y]
+			if(row)
+				row[1] = min(row[1], tile.x)
+				row[3] = max(row[3], tile.x)
+			else
+				rows[tile.y] = list(tile.x, tile.y, tile.x, tile.y)
+		var/list/vacated = list()
+		var/ok = TRUE
+		for(var/list/rect as anything in rows)
+			if(!rect)
+				continue
+			budget.check_budget()
+			if(!rd_release_rect(rect, reset_area, vacated, budget))
+				ok = FALSE
+				break
+		for(var/area/region as anything in vacated)
+			region.rd_refresh_turfs(z_value)
+		reap_emptied_areas(vacated - reset_area)
+		if(!ok)
 			return FALSE
-	return TRUE
 
 /// Pick a real coordinate outside the atomic replacement. Full-plane resets
 /// can use the overmap. If the world is just one plane, use the ordinary sweep.
