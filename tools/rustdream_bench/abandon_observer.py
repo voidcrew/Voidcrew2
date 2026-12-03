@@ -66,18 +66,28 @@ class AbandonObserver:
             "unseen_edited": (0, 1, 1, 1), "seen": (2, 0, 1, 1),
             "edited": (2, 1, 1, 1), "owner": (3, 1, 2, 4),
         }
-        names = ["unseen", "unseen_edited"] if variant == "unseen_pair" else [variant]
-        courses = summary.get("courses", []) if variant == "unseen_pair" else [summary]
+        pairs = {"unseen_pair": ["unseen", "unseen_edited"], "connected_pair": ["owner", "seen"]}
+        names = pairs.get(variant, [variant])
+        courses = summary.get("courses", []) if variant in pairs else [summary]
         if summary.get("variant") != variant or [c.get("variant") for c in courses] != names:
             return "Executed abandonment course differs from the requested variant"
+        offset = 0
         for name, course in zip(names, courses):
             counts = (course.get("observer_sessions"), course.get("edits"),
                       course.get("full_stacks"), len(course.get("unloaded", [])))
             if counts != expected.get(name):
                 return f"Unexpected session/edit/stack/unload counts for {name}: {counts}"
-            if len(self.sessions) != counts[0] or not all(s["drained"] and s["returncode"] == 0 for s in self.sessions):
+            if course.get("session_offset", 0) != offset:
+                return f"Unexpected session offset for {name}"
+            sessions = self.sessions[offset:offset + counts[0]]
+            if (len(sessions) != counts[0] or
+                    any(s["session"] != i or not s["drained"] or s["returncode"] != 0
+                        for i, s in enumerate(sessions, offset + 1))):
                 return f"Headless session count or exit disagrees with {name}"
+            offset += counts[0]
             minimum = hold_seconds if hold_seconds is not None else {"plain": 2700, "owner": 3600}.get(name, 90)
             if course.get("post_leave_observed_ms", 0) < minimum * 1000:
                 return f"{name} ended before the requested empty-round duration"
+        if len(self.sessions) != offset:
+            return "Unexpected observer session after the last course"
         return None

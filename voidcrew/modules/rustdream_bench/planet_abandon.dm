@@ -55,43 +55,135 @@
 	while(rustg_time_milliseconds("planet_abandon") < target_ms)
 		sleep(2 SECONDS)
 
-/datum/controller/subsystem/rustdream_bench/proc/abandon_picture(client/player, label, list/expected)
-	sleep(3 * world.tick_lag)
-	var/turf/eye = get_turf(player.eye)
-	if(!eye)
-		throw EXCEPTION("Observer camera missing at [label]")
+/proc/rd_abandon_at(atom/what, x, y, z)
+	return what && what.x == x && what.y == y && what.z == z
+
+/proc/rd_abandon_location(atom/thing)
+	if(!thing)
+		return null
+	return list("coord" = list(thing.x, thing.y, thing.z), "type" = "[thing.type]")
+
+/datum/controller/subsystem/rustdream_bench/proc/abandon_picture(client/player, label, list/expected, turf/destination)
+	var/turf/eye = get_turf(player?.eye)
+	if(!eye || !destination || !rd_abandon_at(eye, destination.x, destination.y, destination.z) || !rd_abandon_at(player.mob, eye.x, eye.y, eye.z))
+		abandon_mark("camera_mismatch", list("label" = label, "target" = rd_abandon_location(destination), "body" = rd_abandon_location(player?.mob), "eye" = rd_abandon_location(player?.eye)))
+		throw EXCEPTION("Observer body/camera diverged before publishing [label]")
 	var/list/row = list("marker" = label, "eye" = list(eye.x, eye.y, eye.z))
 	expected += list(row)
 	abandon_mark("camera", row)
 	player << output("RD_PICTURE [label]", "rdpicture")
 	sleep(2 * world.tick_lag)
 
+/// The admin Jump to Coordinate verb does abstract_move(locate(x,y,z)).
+/// Its return is not an arrival receipt. Ghost forceMove even returns TRUE on
+/// a refused abstract move. Check the physical mob and its camera after ticks.
+/datum/controller/subsystem/rustdream_bench/proc/abandon_jump(client/player, turf/target, label)
+	if(!target || !isobserver(player?.mob))
+		return FALSE
+	var/wanted_x = target.x
+	var/wanted_y = target.y
+	var/wanted_z = target.z
+	var/list/held = GLOB.rd_ruin_holds_by_z["[wanted_z]"]
+	if(rd_held_ruin_at(target, held) || istype(target, /turf/cordon/secret) || is_secret_level(wanted_z))
+		abandon_mark("rejected_jump", list("label" = label, "target" = rd_abandon_location(target), "secret" = !!is_secret_level(wanted_z), "body" = rd_abandon_location(player.mob)))
+		return FALSE
+	var/list/origin = rd_abandon_location(player.mob)
+	player.mob.abstract_move(locate(wanted_x, wanted_y, wanted_z))
+	player.mob.reset_perspective(null)
+	sleep(3 * world.tick_lag)
+	// Retain physical placement even when a HUD kept a different camera.
+	// The explicit turf camera is allowed only after the body reached it.
+	var/explicit_eye = FALSE
+	if(rd_abandon_at(player?.mob, wanted_x, wanted_y, wanted_z) && !rd_abandon_at(get_turf(player.eye), wanted_x, wanted_y, wanted_z))
+		player.perspective = EYE_PERSPECTIVE
+		player.set_eye(locate(wanted_x, wanted_y, wanted_z))
+		explicit_eye = TRUE
+		sleep(3 * world.tick_lag)
+	var/turf/eye = get_turf(player?.eye)
+	var/ok = rd_abandon_at(player?.mob, wanted_x, wanted_y, wanted_z) && rd_abandon_at(eye, wanted_x, wanted_y, wanted_z)
+	abandon_mark("jump", list("label" = label, "ok" = ok, "from" = origin, "target" = rd_abandon_location(target),
+		"body" = rd_abandon_location(player?.mob), "eye" = rd_abandon_location(eye), "explicit_eye" = explicit_eye))
+	return ok
+
+/// Prefer the real docking berth on the surface and its column at lower
+/// depths. Whole-level planets can still have deferred ruins near their centre.
+/// Try independent patches of open, unreserved ground. Keep all game guards.
+/datum/controller/subsystem/rustdream_bench/proc/abandon_landing(datum/map_footprint/deck, obj/structure/overmap/planet/site, client/player, label)
+	var/turf/berth = get_turf(site.reserve_dock)
+	var/turf/middle = deck.get_center_turf()
+	var/list/anchors = list(list(berth.x, berth.y), list(middle.x, middle.y), list(32,32), list(220,32), list(32,220), list(220,220))
+	for(var/list/xy as anything in anchors)
+		var/turf/anchor = locate(xy[1], xy[2], deck.z_value)
+		var/list/held = GLOB.rd_ruin_holds_by_z["[deck.z_value]"]
+		var/turf/chosen
+		if(isopenturf(anchor) && !isopenspaceturf(anchor) && !rd_held_ruin_at(anchor, held))
+			chosen = anchor
+		else
+			for(var/turf/open/candidate in block(max(deck.low_x, xy[1]-8), max(deck.low_y, xy[2]-8), deck.z_value, min(deck.high_x, xy[1]+8), min(deck.high_y, xy[2]+8), deck.z_value))
+				if(!isopenspaceturf(candidate) && !rd_held_ruin_at(candidate, held))
+					chosen = candidate
+					break
+		if(chosen && (!player || abandon_jump(player, chosen, label)))
+			return chosen
+	abandon_mark("no_landing", list("label" = label, "z" = deck.z_value, "secret" = !!is_secret_level(deck.z_value),
+		"held_yards" = length(GLOB.rd_ruin_holds_by_z["[deck.z_value]"]), "body" = rd_abandon_location(player?.mob),
+		"eye" = rd_abandon_location(get_turf(player?.eye))))
+	throw EXCEPTION("No usable landing on z[deck.z_value] for [label]")
+
 /datum/controller/subsystem/rustdream_bench/proc/abandon_visit(client/player, obj/structure/overmap/planet/site, session, index, list/expected)
+	var/turf/last
 	for(var/datum/map_footprint/deck as anything in site.footprint.get_stack_footprints())
-		var/turf/target = deck.get_center_turf()
-		player.mob.forceMove(target)
-		player.mob.reset_perspective(null)
-		if(get_turf(player.eye) != target)
-			throw EXCEPTION("Observer did not arrive on z[deck.z_value]")
-		abandon_picture(player, "[session]-[index]-z[deck.z_value]", expected)
+		var/label = "[session]-[index]-z[deck.z_value]"
+		last = abandon_landing(deck, site, player, label)
+		abandon_picture(player, label, expected, last)
+	return last
+
+/// Leave the planet before the unedited control logs out. A reconnect can
+/// inherit the last ghost's turf. Prove the body and camera are off every deck.
+/datum/controller/subsystem/rustdream_bench/proc/abandon_leave_site(client/player, obj/structure/overmap/planet/site, label)
+	var/list/depths = list()
+	for(var/datum/map_footprint/deck as anything in site.footprint.get_stack_footprints())
+		depths += deck.z_value
+	var/obj/effect/landmark/observer_start/start = locate(/obj/effect/landmark/observer_start) in GLOB.landmarks_list
+	var/list/choices = list(SSovermap.overmap_centre, get_turf(start),
+		locate(OVERMAP_LEFT_SIDE_COORD + 5, OVERMAP_NORTH_SIDE_COORD - 5, OVERMAP_Z_LEVEL),
+		locate(OVERMAP_RIGHT_SIDE_COORD - 5, OVERMAP_SOUTH_SIDE_COORD + 5, OVERMAP_Z_LEVEL))
+	for(var/turf/candidate as anything in choices)
+		if(!candidate || (candidate.z in depths))
+			continue
+		if(abandon_jump(player, candidate, label))
+			abandon_mark("off_planet", list("label" = label, "planet_z" = depths, "departure" = rd_abandon_location(candidate)))
+			return candidate
+	throw EXCEPTION("Observer could not leave the planet for [label]")
 
 /datum/controller/subsystem/rustdream_bench/proc/abandon_edit(obj/structure/overmap/planet/site, client/player)
 	var/datum/map_footprint/deck = site.footprint.footprint_for_depth(2)
-	var/turf/center = deck.get_center_turf()
-	var/turf/tile = locate(center.x + 1, center.y, center.z)
-	var/turf/neighbor = locate(center.x + 2, center.y, center.z)
+	var/turf/center = abandon_landing(deck, site, player, "edit")
+	var/list/cells = list()
+	for(var/turf/open/candidate in spiral_range_turfs(24, center))
+		if(!deck.contains_turf(candidate) || isopenspaceturf(candidate) || isplatingturf(candidate) || rd_abandon_at(candidate, center.x, center.y, center.z))
+			continue
+		cells += list(list(candidate.x, candidate.y, candidate.z))
+		if(length(cells) == 2)
+			break
+	if(length(cells) < 2)
+		throw EXCEPTION("Could not find two editable open turfs beside the observer")
+	var/list/first = cells[1]
+	var/list/second = cells[2]
+	var/turf/tile = locate(first[1], first[2], first[3])
+	var/turf/neighbor = locate(second[1], second[2], second[3])
 	var/before = tile.type
 	var/neighbor_before = neighbor.type
 	var/placed_type
 	if(player)
-		player.mob.forceMove(center)
-		player.mob.reset_perspective(null)
 		togglebuildmode(player.mob)
 		var/datum/buildmode/builder = player.click_intercept
 		if(!istype(builder))
 			throw EXCEPTION("Build mode did not start")
 		builder.InterceptClickOn(player.mob, "left=1", tile)
 		builder.InterceptClickOn(player.mob, "left=1", neighbor)
+		tile = locate(first[1], first[2], first[3])
+		neighbor = locate(second[1], second[2], second[3])
 		if(tile.type == before || neighbor.type == neighbor_before)
 			throw EXCEPTION("Build mode did not replace both turfs")
 		placed_type = tile.type
@@ -101,14 +193,18 @@
 		// Exercise the identical mutations without ever sending the area to a link.
 		tile.place_on_top(/turf/open/floor/plating, flags = CHANGETURF_INHERIT_AIR)
 		neighbor.place_on_top(/turf/open/floor/plating, flags = CHANGETURF_INHERIT_AIR)
+		tile = locate(first[1], first[2], first[3])
 		placed_type = tile.type
 		tile.ScrapeAway(flags = CHANGETURF_INHERIT_AIR)
+	tile = locate(first[1], first[2], first[3])
+	neighbor = locate(second[1], second[2], second[3])
 	// place_on_top saves an open turf itself and a closed turf's existing
 	// baseturfs. Both can be scraped, but only an open turf must be restored.
-	if(placed_type == before || tile.type == placed_type || (ispath(before, /turf/open) && tile.type != before) || neighbor.type == neighbor_before)
-		throw EXCEPTION("Unexpected edited turf types after placing and scraping")
+	if(placed_type == before || tile.type == placed_type || neighbor.type == neighbor_before)
+		throw EXCEPTION("Edit receipt at [first[1]],[first[2]],[first[3]]: [before] to [placed_type] to [tile.type]; neighbor [neighbor_before] to [neighbor.type]")
 	abandon_mark("edited", list("z" = center.z, "x" = tile.x, "y" = tile.y,
 		"before" = "[before]", "placed" = "[placed_type]", "after_scrape" = "[tile.type]", "remaining_change" = "[neighbor.type]"))
+	return center
 
 /datum/controller/subsystem/rustdream_bench/proc/abandon_disconnect(session, list/expected)
 	rustg_file_write(json_encode(expected), "[out_dir]/disconnect-[session].json")
@@ -119,7 +215,7 @@
 		throw EXCEPTION("Guest session [session] did not disconnect")
 	abandon_mark("disconnected", list("session" = session))
 
-/datum/controller/subsystem/rustdream_bench/proc/abandon_course(list/job, list/report, variant)
+/datum/controller/subsystem/rustdream_bench/proc/abandon_course(list/job, list/report, variant, session_offset = 0)
 	var/list/plan = rd_abandon_plan(variant)
 	if(!plan)
 		throw EXCEPTION("Unknown replay_variant [variant]")
@@ -138,6 +234,7 @@
 	report["post_leave_min_seconds"] = seconds
 	report["timer_override_seconds"] = short_delay
 	report["observer_sessions"] = 0
+	report["session_offset"] = session_offset
 	report["edits"] = 0
 	report["full_stacks"] = 0
 	report["recipe_enabled"] = CONFIG_GET(flag/rustdream_recipe_planets)
@@ -152,9 +249,8 @@
 		// Login was 27s before the first Mycelial allocation.
 		abandon_wait_until(873000)
 	if(connect)
-		player = abandon_connect(1)
+		player = abandon_connect(session_offset + 1)
 		report["observer_sessions"]++
-	var/turf/home = player ? get_turf(player.mob) : null
 	if(canonical)
 		// The last planet to unload in the saved round was a shared Mycelial
 		// resident, distinct from the two whole-level admin creations.
@@ -179,14 +275,16 @@
 	var/sessions = max(1, plan["sessions"])
 	var/guest_key = player?.ckey
 	for(var/s = 1 to sessions)
+		var/session = session_offset + s
 		if(connect && s > 1)
 			if(natural_owner && s == 2)
 				abandon_wait_until(mycelial_begin_ms + 273000)
-			player = abandon_connect(s)
+			player = abandon_connect(session)
 			report["observer_sessions"]++
 			if(player.ckey != guest_key)
 				throw EXCEPTION("Reconnect changed guest identity")
 		var/list/expected = list()
+		var/turf/leave_at
 		if(!plain && (s == 1 || (canonical && s == 3)))
 			// Same contact placement and Build Now path as spawn_stacked_planet.
 			if(natural_owner)
@@ -197,9 +295,9 @@
 			stacks += site
 			waiting += site
 		if(connect)
-			abandon_visit(player, stacks[length(stacks)], s, length(stacks), expected)
+			leave_at = abandon_visit(player, stacks[length(stacks)], session, length(stacks), expected)
 		if(plan["edit"] && s == 1)
-			abandon_edit(stacks[1], player)
+			leave_at = abandon_edit(stacks[1], player)
 			report["edits"]++
 		if(connect)
 			if(natural_owner)
@@ -208,11 +306,12 @@
 			// The unedited control leaves the planet before disconnect. The
 			// edited replay drops the socket with the ghost still on a depth.
 			if(variant == "seen")
-				player.mob.forceMove(home)
-				player.mob.reset_perspective(null)
-			abandon_picture(player, "[s]-leave", expected)
+				leave_at = abandon_leave_site(player, stacks[length(stacks)], "[session]-leave")
+			else if(!abandon_jump(player, leave_at, "[session]-leave"))
+				throw EXCEPTION("Guest failed to reach the final departure turf in session [session]")
+			abandon_picture(player, "[session]-leave", expected, leave_at)
 			player = null
-			abandon_disconnect(s, expected)
+			abandon_disconnect(session, expected)
 	if(short_delay)
 		for(var/obj/structure/overmap/planet/site as anything in waiting)
 			if(!site.loaded)
@@ -259,14 +358,17 @@
 	try
 		var/list/job = json_decode(rustg_file_read("data/rustdream_bench_job.json"))
 		var/variant = job["replay_variant"] || "owner"
-		if(variant == "unseen_pair")
+		if(variant == "unseen_pair" || variant == "connected_pair")
 			report["variant"] = variant
 			var/list/courses = list()
 			report["courses"] = courses
-			for(var/control in list("unseen", "unseen_edited"))
+			var/list/controls = variant == "unseen_pair" ? list("unseen", "unseen_edited") : list("owner", "seen")
+			var/session_offset = 0
+			for(var/control in controls)
 				var/list/course = list("variant" = control)
 				courses += list(course)
-				abandon_course(job, course, control)
+				abandon_course(job, course, control, session_offset)
+				session_offset += course["observer_sessions"]
 				course["passed"] = TRUE
 				abandon_mark("course_finished", course)
 		else
