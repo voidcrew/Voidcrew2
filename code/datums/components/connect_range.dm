@@ -44,6 +44,7 @@
 		return
 	//Unregister the signals with the old settings.
 	unregister_signals(isturf(tracked) ? tracked : tracked.loc, turfs)
+	turfs = list() // VOIDCREW EDIT: re-register the overlap when the tracked range changes.
 	src.range = range
 	src.works_in_containers = works_in_containers
 	//Re-register the signals with the new settings.

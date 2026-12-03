@@ -241,6 +241,27 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/list/flag_ms = list()
 	var/wait_start = budget.release_wait_ms
 #endif
+	// A legacy cave has a DM lighting holder on almost every tile. Retire those
+	// directly from the sparse field index, before constructing obligation rows.
+	// A newly created holder still appears in the subsequent checked strip.
+	if(!SSlighting.rd_native)
+#ifdef RUSTDREAM_BENCH
+		var/start = rustg_time_milliseconds("bench_build")
+		var/before_wait = budget.release_wait_ms
+#endif
+		var/list/touched = RD_CALL("rd_region_touched")(z_value, rect[1], rect[2], width, rect[4]-rect[2]+1, TRUE)
+		var/count = 0
+		for(var/turf/tile as anything in touched)
+			if(!(count++ % 64))
+				budget.check_budget()
+			var/datum/lighting_object/holder = tile.lighting_object
+			if(holder)
+				qdel(holder, force = TRUE)
+				if(!QDELETED(holder))
+					throw EXCEPTION("Lighting holder refused deletion at [tile.x],[tile.y],[z_value]")
+#ifdef RUSTDREAM_BENCH
+		flag_ms["[RD_CLEAN_HOLDER]"] = rustg_time_milliseconds("bench_build") - start - (budget.release_wait_ms - before_wait)
+#endif
 	// Flush the journal once after the destructor phase. Subsequent strip reads
 	// ask for another slice only when independent world activity dirties the index.
 	while(TRUE)
@@ -311,7 +332,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 				budget.check_budget()
 			rd_clean_candidate(row, budget)
 #ifdef RUSTDREAM_BENCH
-		flag_ms[key] = rustg_time_milliseconds("bench_build") - start - (budget.release_wait_ms - before_wait)
+		flag_ms[key] += rustg_time_milliseconds("bench_build") - start - (budget.release_wait_ms - before_wait)
 #endif
 #ifdef RUSTDREAM_BENCH
 	WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_PHASE z=[z_value] rect=[json_encode(rect)] index_ms=[sync_ms] rows_ms=[rows_ms] flags_ms=[json_encode(flag_ms)] wait_ms=[budget.release_wait_ms-wait_start]")
