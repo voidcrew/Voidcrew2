@@ -1186,8 +1186,64 @@
 		"vein_2x2" = vein_2x2,
 	)
 
+/// Shared by DM realization and the recipe's sliced class-index export.
+/datum/worldgen_v2/mycelial_abyss/proc/planned_turf_type(depth, idx, lx, ly)
+	switch(depth)
+		if(3)
+			switch(z1_grid[idx])
+				if(WG2_Z1_WALL)
+					var/hash = (lx * 17 + ly * 31 + plan_seed) % 29
+					if(hash == 0)
+						return /turf/closed/mineral/mycelial/abyss/amethyst
+					else if(hash == 1)
+						return /turf/closed/mineral/mycelial/abyss/amber
+					else if(hash == 2)
+						return /turf/closed/mineral/mycelial/abyss/fungi
+					else
+						return /turf/closed/mineral/mycelial/abyss
+				if(WG2_Z1_CARPET)
+					return /turf/open/misc/mycelial/spore_carpet
+				if(WG2_Z1_SANCTUM)
+					return /turf/open/misc/mycelial/sanctum_floor
+				if(WG2_Z1_WATER)
+					return /turf/open/water/mycelial
+			return /turf/open/misc/mycelial/abyss_basalt
+		if(2)
+			switch(z2_grid[idx])
+				if(WG2_OPEN)
+					return /turf/open/openspace/mycelial
+				if(WG2_Z2_LICHEN)
+					return /turf/open/misc/mycelial/gloom_lichen
+				if(WG2_Z2_CRYSTAL)
+					return /turf/open/misc/mycelial/crystal_terrace
+				if(WG2_Z2_WATER)
+					return /turf/open/water/mycelial
+				if(WG2_Z2_WALL)
+					return /turf/closed/mineral/mycelial/terrace
+				if(WG2_Z2_BRIDGE_WATER)
+					return /turf/open/misc/mycelial/root_bridge/water
+				if(WG2_Z2_BRIDGE_OPEN)
+					return /turf/open/misc/mycelial/root_bridge/chasm
+			return /turf/open/misc/mycelial/humus_loam
+		if(1)
+			switch(z3_grid[idx])
+				if(WG2_OPEN)
+					return /turf/open/openspace/mycelial
+				if(WG2_Z3_MOSS)
+					return /turf/open/misc/mycelial/canopy_moss
+				if(WG2_Z3_AMBER)
+					return /turf/open/misc/mycelial/amber_meadow
+				if(WG2_Z3_STONE)
+					return /turf/open/misc/mycelial/canopy_stone
+				if(WG2_Z3_WATER)
+					return /turf/open/water/mycelial
+			return /turf/open/misc/mycelial/canopy_loam
+
 /// Helper to place a turf cleanly while rebuilding baseturfs (never leaves space beneath planet ground!).
 /datum/worldgen_v2/mycelial_abyss/proc/place_planned_turf(turf/target, turf_path)
+	// VOIDCREW EDIT: the recipe already committed and initialized this turf.
+	if(rd_installed_areas)
+		return target
 	var/turf/placed = target.ChangeTurf(turf_path, flags = CHANGETURF_IGNORE_AIR)
 	placed.assemble_baseturfs(initial(placed.baseturfs) || placed.type)
 	return placed
@@ -1227,7 +1283,7 @@
 	var/z3_val = levels[1].z_value
 
 	// --- LAYER 1 (Z1 MYCELIAL ABYSS + SOVEREIGN SANCTUM + BRANCHING VEINS) ---
-	var/area/overmap_encounter/planetoid/mycelial_sanctum/sanctum_area = new(null, GET_Z_PLANE_OFFSET(z1_val))
+	var/area/overmap_encounter/planetoid/mycelial_sanctum/sanctum_area = rd_installed_areas?[/area/overmap_encounter/planetoid/mycelial_sanctum] || new /area/overmap_encounter/planetoid/mycelial_sanctum(null, GET_Z_PLANE_OFFSET(z1_val))
 	sanctum_area.zone_band = zone_band
 
 	for(var/ly in 1 to size)
@@ -1238,25 +1294,7 @@
 			var/idx = row + lx
 			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z1_val)
 			var/cell = z1_grid[idx]
-			var/turf_path = /turf/open/misc/mycelial/abyss_basalt
-			switch(cell)
-				if(WG2_Z1_WALL)
-					var/hash = (lx * 17 + ly * 31 + plan_seed) % 29
-					if(hash == 0)
-						turf_path = /turf/closed/mineral/mycelial/abyss/amethyst
-					else if(hash == 1)
-						turf_path = /turf/closed/mineral/mycelial/abyss/amber
-					else if(hash == 2)
-						turf_path = /turf/closed/mineral/mycelial/abyss/fungi
-					else
-						turf_path = /turf/closed/mineral/mycelial/abyss
-				if(WG2_Z1_CARPET)
-					turf_path = /turf/open/misc/mycelial/spore_carpet
-				if(WG2_Z1_SANCTUM)
-					turf_path = /turf/open/misc/mycelial/sanctum_floor
-				if(WG2_Z1_WATER)
-					turf_path = /turf/open/water/mycelial
-			var/turf/placed = place_planned_turf(tile, turf_path)
+			var/turf/placed = place_planned_turf(tile, planned_turf_type(3, idx, lx, ly))
 			if(cell == WG2_Z1_SANCTUM)
 				placed.change_area(get_area(placed), sanctum_area)
 			if(z1_vein[idx])
@@ -1285,23 +1323,7 @@
 			var/idx = row + lx
 			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z2_val)
 			var/cell = z2_grid[idx]
-			var/turf_path = /turf/open/misc/mycelial/humus_loam
-			switch(cell)
-				if(WG2_OPEN)
-					turf_path = /turf/open/openspace/mycelial
-				if(WG2_Z2_LICHEN)
-					turf_path = /turf/open/misc/mycelial/gloom_lichen
-				if(WG2_Z2_CRYSTAL)
-					turf_path = /turf/open/misc/mycelial/crystal_terrace
-				if(WG2_Z2_WATER)
-					turf_path = /turf/open/water/mycelial
-				if(WG2_Z2_WALL)
-					turf_path = /turf/closed/mineral/mycelial/terrace
-				if(WG2_Z2_BRIDGE_WATER)
-					turf_path = /turf/open/misc/mycelial/root_bridge/water
-				if(WG2_Z2_BRIDGE_OPEN)
-					turf_path = /turf/open/misc/mycelial/root_bridge/chasm
-			var/turf/placed = place_planned_turf(tile, turf_path)
+			var/turf/placed = place_planned_turf(tile, planned_turf_type(2, idx, lx, ly))
 			if(cell == WG2_OPEN && !wf_z2_kind[idx])
 				place_chasm_cliff_edges(placed, z2_grid, lx, ly, size, "z2", WG2_Z2_WATER)
 			if(wf_z2_kind[idx])
@@ -1316,19 +1338,7 @@
 			var/idx = row + lx
 			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z3_val)
 			var/cell = z3_grid[idx]
-			var/turf_path = /turf/open/misc/mycelial/canopy_loam
-			switch(cell)
-				if(WG2_OPEN)
-					turf_path = /turf/open/openspace/mycelial
-				if(WG2_Z3_MOSS)
-					turf_path = /turf/open/misc/mycelial/canopy_moss
-				if(WG2_Z3_AMBER)
-					turf_path = /turf/open/misc/mycelial/amber_meadow
-				if(WG2_Z3_STONE)
-					turf_path = /turf/open/misc/mycelial/canopy_stone
-				if(WG2_Z3_WATER)
-					turf_path = /turf/open/water/mycelial
-			var/turf/placed = place_planned_turf(tile, turf_path)
+			var/turf/placed = place_planned_turf(tile, planned_turf_type(1, idx, lx, ly))
 			if(cell == WG2_OPEN && !wf_z3_kind[idx])
 				place_chasm_cliff_edges(placed, z3_grid, lx, ly, size, "z3", WG2_Z3_WATER)
 			if(wf_z3_kind[idx])

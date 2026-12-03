@@ -61,6 +61,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/const/mob_reserve_ms = RD_PLANET_MOB_RESERVE_MS
 	var/job
 	var/recipe_handle
+	/// The authored planner may still be yielding before it submits a job.
+	var/preparing_recipe = FALSE
 	var/worker_attempts = 0
 	var/worker_wait_ms = 0
 	var/seed
@@ -131,7 +133,12 @@ GLOBAL_VAR(rd_parent_mineral)
 		return
 	var/datum/planet/recipe = initial(planet.planet_template)
 	if(ispath(recipe, /datum/planet/multiz))
-		return // Authored stacks realize their correlated layers in DM.
+		if(initial(recipe.recipe_type) && CONFIG_GET(flag/rustdream_recipe_planets) && rd_has("recipe") && rd_can_commit_planet() && rd_has("level_commit_bands") && rd_has("level_cleanup"))
+			var/handle = rd_recipe_handle(initial(recipe.recipe_type))
+			if(handle)
+				return rd_prepare_recipe(recipe, handle, isnull(worker_seed) ? worldgen_seed : worker_seed)
+		rd_drop_prewarm()
+		return
 	var/levels = initial(recipe.planet_levels)
 	if(levels > 1 && !rd_can_commit_planet())
 		return
@@ -264,6 +271,12 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(!length(rd_courses) || !rd_prewarm || loaded || loading || unloading || mapzone)
 		return
 	if(!rd_has("planet", 2) || !rd_has("job"))
+		rd_drop_prewarm()
+		return
+	if(rd_prewarm.preparing_recipe)
+		rd_schedule_approach_poll()
+		return
+	if(!rd_prewarm.job)
 		rd_drop_prewarm()
 		return
 	var/status = RD_CALL("rd_job_poll")(rd_prewarm.job)

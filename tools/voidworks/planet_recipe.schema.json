@@ -672,6 +672,18 @@
       "required": ["stage", "out", "level", "rules"],
       "additionalProperties": false
     },
+    "inputStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "input"},
+        "level": {"$ref": "#/$defs/id"},
+        "grid": {"$ref": "#/$defs/id"},
+        "sites": {"$ref": "#/$defs/names"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "level", "grid"],
+      "additionalProperties": false
+    },
     "paintStage": {
       "type": "object",
       "properties": {
@@ -1327,6 +1339,7 @@
         {"$ref": "#/$defs/faunaStage"},
         {"$ref": "#/$defs/featureStage"},
         {"$ref": "#/$defs/fieldsStage"},
+        {"$ref": "#/$defs/inputStage"},
         {"$ref": "#/$defs/landmarksStage"},
         {"$ref": "#/$defs/networkStage"},
         {"$ref": "#/$defs/noiseStage"},

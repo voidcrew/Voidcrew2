@@ -1,0 +1,214 @@
+/// Opt in to terrain installation from the authored generator's own plan.
+/datum/config_entry/flag/rustdream_recipe_planets
+
+/datum/worldgen_v2/var/list/rd_installed_areas
+
+/// The generator retains the rest of its plan for ordinary DM realization.
+/datum/planet_recipe/proc/export_inputs(datum/worldgen_v2/generator, list/document, datum/rd_planet_plan/plan)
+	return null
+
+/datum/rd_planet_plan/authored
+	var/datum/planet_recipe/definition
+	var/datum/worldgen_v2/generator
+	var/list/document
+#ifdef RUSTDREAM_BENCH
+	var/plan_ms
+	var/export_ms
+	var/list/eager_types
+#endif
+
+/datum/rd_planet_plan/authored/Destroy()
+	QDEL_NULL(generator)
+	QDEL_NULL(definition)
+	document = null
+	return ..()
+
+/obj/structure/overmap/planet/proc/rd_prepare_recipe(datum/planet/multiz/template, handle, seed_override)
+	var/size = initial(template.whole_level) ? initial(template.planet_size) : min(initial(template.planet_size), MAP_SLOT_SIDE)
+	var/band = clamp(get_effective_zone_band() - ZONE_GREEN, 0, 2)
+	if(rd_prewarm?.recipe_handle == handle && rd_prewarm.size == size && rd_prewarm.band == band && (isnull(seed_override) || rd_prewarm.seed == seed_override))
+		return rd_prewarm
+	rd_drop_prewarm()
+	var/datum/rd_planet_plan/authored/plan = new
+	plan.recipe_handle = handle
+	plan.recipe = template
+	plan.stack_levels = initial(template.planet_levels)
+	plan.size = size
+	plan.band = band
+	plan.seed = isnull(seed_override) ? rand(1, 999999) : seed_override
+	plan.use_level_commit = TRUE
+	plan.preparing_recipe = TRUE
+	rd_prewarm = plan
+	rd_set_prewarm_expiry(TRUE)
+	INVOKE_ASYNC(src, PROC_REF(rd_submit_recipe), plan, initial(template.worldgen_type), initial(template.recipe_type))
+	return plan
+
+/// Publish the pending plan before planning can sleep. An arriving ship can
+/// take ownership while the course callback is still exporting the same plan.
+/obj/structure/overmap/planet/proc/rd_submit_recipe(datum/rd_planet_plan/authored/plan, generator_type, definition_type)
+	if(QDELETED(plan))
+		return
+	var/claimed = SSovermap.worldgen_claim(src, "planet terrain plan ([name])")
+	var/ticket = SSovermap.worldgen_active_ticket
+	var/datum/worldgen_v2/generator
+	var/datum/planet_recipe/definition
+	try
+		if(claimed && !QDELETED(plan))
+			generator = new generator_type
+			definition = new definition_type
+#ifdef RUSTDREAM_BENCH
+			var/start = rustg_time_milliseconds("bench_build")
+#endif
+			// The same planner, seed and throttled worldgen claim used by generate_stack().
+			if(!generator.plan(plan.seed, plan.size, TRUE))
+				throw EXCEPTION("Authored generator declined the seed")
+			if(!QDELETED(plan) && SSovermap.worldgen_active_ticket == ticket)
+#ifdef RUSTDREAM_BENCH
+				plan.plan_ms = rustg_time_milliseconds("bench_build") - start
+				start = rustg_time_milliseconds("bench_build")
+#endif
+				var/list/document = json_decode(file2text(definition.file))
+				var/list/inputs = definition.export_inputs(generator, document, plan)
+				if(!inputs)
+					throw EXCEPTION("Recipe has no input exporter")
+				if(!QDELETED(plan) && SSovermap.worldgen_active_ticket == ticket)
+					// The recipe worker only emits deterministic palette rows. The DM planner owns its seed domain.
+					var/job = RD_CALL("rd_recipe_submit")(plan.recipe_handle, list("width" = plan.size, "height" = plan.size,
+						"band" = plan.band, "seed" = clamp(round(abs(plan.seed)), 1, 16777215), "deadline" = null, "inputs" = inputs))
+					if(!isnum(job) || job <= 0)
+						throw EXCEPTION("Recipe submission declined: [job]")
+					plan.worker_attempts++
+					plan.job = job
+					plan.generator = generator
+					plan.definition = definition
+					plan.document = document
+					generator = null
+					definition = null
+#ifdef RUSTDREAM_BENCH
+					plan.export_ms = rustg_time_milliseconds("bench_build") - start
+#endif
+	catch(var/exception/error)
+		log_mapping("Authored terrain plan for [name] declined: [error.desc]")
+	qdel(generator)
+	qdel(definition)
+	if(claimed && SSovermap.worldgen_active_ticket == ticket)
+		SSovermap.worldgen_release(src)
+	if(!QDELETED(plan))
+		plan.preparing_recipe = FALSE
+
+/datum/rd_planet_plan/authored/await_worker()
+	while(preparing_recipe && !QDELETED(src))
+		sleep(world.tick_lag)
+	return !QDELETED(src) && job && ..()
+
+/datum/rd_planet_plan/authored/proc/realize(obj/structure/overmap/planet/contact, area/overmap_encounter/planetoid/surface_area, zone_band)
+	site = contact.footprint
+	surface = surface_area
+	if(site.get_width() != size || site.get_height() != size)
+		throw EXCEPTION("Recipe dimensions differ from the claimed slot")
+	var/list/layers = site.get_stack_footprints()
+	uninstalled_stack_layers = layers.Copy()
+	var/list/layer_areas = new /list(stack_levels)
+	var/list/receipts = new /list(stack_levels)
+	var/list/named_areas = list()
+	var/list/created = list()
+	// A job's lighting cursor visits depths surface-first. Use each commit's
+	// own receipt so the abyss and terraces can finish before the shafts above.
+	use_terrain_light_cursor = FALSE
+	GLOB.rd_initializing_planets += src
+#ifdef RUSTDREAM_BENCH
+	stack_commit_ms = new /list(stack_levels)
+	stack_eager_counts = new /list(stack_levels)
+	stack_eager_wall_ms = new /list(stack_levels)
+	eager_types = new /list(stack_levels)
+	var/list/image_counts = new /list(stack_levels)
+#endif
+	try
+		for(var/depth in stack_levels to 1 step -1)
+			var/datum/map_footprint/layer = layers[depth]
+			var/datum/planet_layer/layer_type = definition.levels[definition.levels[depth]]
+			var/area_type = initial(layer_type.area_type)
+			var/plane_offset = GET_Z_PLANE_OFFSET(layer.z_value)
+			var/area/overmap_encounter/planetoid/ground = depth == 1 ? surface : new area_type(null, plane_offset)
+			layer_areas[depth] = ground
+			created[ground] = layer.z_value
+			ground.zone_band = zone_band
+			var/list/areas = list(ground)
+			var/list/keys = info["areas"][depth]
+			if(!length(keys) || keys[1] != 0)
+				throw EXCEPTION("Missing default recipe area at depth [depth]")
+			for(var/i in 2 to length(keys))
+				var/path = definition.palette[document["areas"][keys[i]]]
+				if(!ispath(path, /area/overmap_encounter/planetoid))
+					throw EXCEPTION("Unknown authored area [keys[i]] at depth [depth]")
+				var/area/overmap_encounter/planetoid/extra = new path(null, plane_offset)
+				extra.zone_band = zone_band
+				created[extra] = layer.z_value
+				areas += extra
+				named_areas[path] = extra
+#ifdef RUSTDREAM_BENCH
+			var/start = rustg_time_milliseconds("bench_build")
+#endif
+			if(!prepare_dense_substrate(layer))
+				site.rd_failed_at = refused_at
+				throw EXCEPTION("Occupied substrate at recipe depth [depth]")
+			claim_stack_commit_tick(RD_PLANET_NATIVE_RESERVE_MS)
+			if(!can_replace_stack_layer(layer) || length(substrate_watches?[layer]) || length(substrate_corners?[layer]) || !can_use_level_bands(layer))
+				site.rd_failed_at = refused_at || locate(layer.low_x, layer.low_y, layer.z_value)
+				throw EXCEPTION("Recipe band requires empty substrate at depth [depth]")
+			var/list/receipt = commit_terrain_bands(depth, layer, areas)
+			if(!receipt)
+				// Cancellation restored our bands. Keep any foreign state that caused it under the old lease.
+				if(!can_replace_stack_layer(layer))
+					site.rd_failed_at = refused_at
+				throw EXCEPTION("Recipe band cancelled at depth [depth]")
+			if(receipt["preserved_partial"])
+				throw EXCEPTION("Recipe band interrupted at depth [depth]")
+			uninstalled_stack_layers -= layer
+			committed_areas = receipt["area_tiles"]
+			publish_committed_areas(receipt, layer.z_value)
+			receipts[depth] = receipt
+#ifdef RUSTDREAM_BENCH
+			stack_commit_ms[depth] = rustg_time_milliseconds("bench_build") - start
+#endif
+		uninstalled_stack_layers = null
+		// Place every depth before any initializer can attach light or air state
+		// to its neighbour's substrate. Initialize the lower end of every shaft first.
+		for(var/depth in stack_levels to 1 step -1)
+			var/list/receipt = receipts[depth]
+			var/datum/map_footprint/layer = layers[depth]
+			var/area/overmap_encounter/planetoid/ground = layer_areas[depth]
+#ifdef RUSTDREAM_BENCH
+			var/list/eager = receipt["eager_tiles"]
+			stack_eager_counts[depth] = length(eager)
+			image_counts[depth] = receipt["tiles"] - length(eager)
+			// Pure-eager and pure-image depths can use the observer's complete class census.
+			if(length(eager) && image_counts[depth])
+				var/list/counts = list()
+				for(var/turf/tile as anything in eager)
+					counts["[tile.type]"]++
+					check_budget()
+				eager_types[depth] = counts
+			var/start = rustg_time_milliseconds("bench_build")
+#endif
+			initialize_committed_turfs(receipt, layer, ground, ground.static_lighting ? ground : null, depth)
+#ifdef RUSTDREAM_BENCH
+			stack_eager_wall_ms[depth] = rustg_time_milliseconds("bench_build") - start
+#endif
+		finish_terrain_smoothing()
+		generator.rd_installed_areas = named_areas
+#ifdef RUSTDREAM_BENCH
+		contact.rd_stack_last_metrics = list("plan_ms" = plan_ms, "export_ms" = export_ms, "gen_ms" = info["gen_ms"], "worker_wait_ms" = worker_wait_ms,
+			"commit_ms" = stack_commit_ms, "eager_counts" = stack_eager_counts, "image_counts" = image_counts, "eager_types" = eager_types, "eager_wall_ms" = stack_eager_wall_ms)
+#endif
+		return generator.realize_stack(site, site.zone.z_levels, layer_areas, zone_band, TRUE)
+	catch(var/exception/error)
+		GLOB.rd_installing_mineral = null
+		for(var/area/region as anything in created)
+			var/z = created[region]
+			if(!RD_CALL("rd_area_turf_count")(region, z))
+				qdel(region)
+			else
+				region.rd_refresh_turfs(z)
+				region.reg_in_areas_in_z()
+		throw error
