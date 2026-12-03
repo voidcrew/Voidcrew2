@@ -15,6 +15,8 @@
 	var/static/list/rd_dirty_overlay_cells
 	var/static/list/rd_overlay_queue
 	var/static/rd_overlay_poll_at = 0
+	/// Legacy fixture views can be taken before the rest of their docked hull publishes luminosity.
+	var/static/list/rd_docked_fixtures
 #ifdef RUSTDREAM_BENCH
 	var/static/rd_render_idle_tick = -1
 #endif
@@ -134,6 +136,22 @@
 	. = ..()
 	if(attached_to.rd_light_registered || attached_to.rd_carried_lights)
 		attached_to.rd_light_offset_changed()
+
+/obj/machinery/light/lateShuttleMove(turf/oldT, list/movement_force, move_dir)
+	. = ..()
+	if(light)
+		LAZYSET(SSlighting.rd_docked_fixtures, WEAKREF(src), TRUE)
+
+/// Once all moved lights and masks have published, a stationary floor tube can see the
+/// final outer edge of its range. Only fixtures involved in the move need this second view.
+/datum/controller/subsystem/lighting/proc/rd_finish_docked_fixtures()
+	if(length(current_sources) || length(sources_queue) || length(corners_queue) || length(objects_queue))
+		return
+	var/list/fixtures = rd_docked_fixtures
+	rd_docked_fixtures = null
+	for(var/datum/weakref/fixture_ref as anything in fixtures)
+		var/obj/machinery/light/fixture = fixture_ref.resolve()
+		fixture?.light?.vis_update()
 
 /// Individual setters also have callers outside set_light().
 /atom/proc/rd_changed_light()

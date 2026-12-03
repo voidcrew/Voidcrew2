@@ -361,8 +361,10 @@ GLOBAL_LIST_EMPTY(starlight)
 		return
 	// If we're here, the starlight is not to be
 	var/turf/below = GET_TURF_BELOW(src)
-	if(below) // VOIDCREW EDIT: a shaft can lose its lower level when a reservation is released.
+	// VOIDCREW EDIT START: a shaft can lose its lower level when a reservation is released.
+	if(below)
 		UnregisterSignal(below, COMSIG_TURF_CHANGE)
+	// VOIDCREW EDIT END
 
 /turf/open/space/openspace/proc/on_below_change(turf/source, path, list/new_baseturfs, flags, list/post_change_callbacks)
 	SIGNAL_HANDLER

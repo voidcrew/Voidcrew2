@@ -179,13 +179,12 @@
 /datum/component/overlay_lighting/proc/get_new_turfs()
 	if(!current_holder)
 		return
-	var/turf/origin = get_turf(current_holder)
 	// VOIDCREW EDIT START: index the live overlay for native opacity and visibility updates.
+	var/turf/origin = get_turf(current_holder)
 	if(SSlighting?.rd_native)
 		rd_watch_overlay(origin)
-	// VOIDCREW EDIT END
 	. = list()
-	for(var/turf/lit_turf in view(lumcount_range, origin))
+	for(var/turf/lit_turf in view(lumcount_range, origin)) // VOIDCREW EDIT END
 		lit_turf.dynamic_lumcount += lum_power
 		. += lit_turf
 	if(length(.))
