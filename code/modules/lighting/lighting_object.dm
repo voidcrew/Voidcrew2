@@ -88,6 +88,7 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 		affected_turf.underlays -= current_underlay
 		// VOIDCREW EDIT START: retiring the receiver can retire edge lights.
 		if(SSlighting.rd_native)
+			affected_turf.rd_dirty_overlay_cell()
 			affected_turf.rd_light_neighbors()
 		// VOIDCREW EDIT END
 	affected_turf = null

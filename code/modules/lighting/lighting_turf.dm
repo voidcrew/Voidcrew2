@@ -84,6 +84,10 @@
 
 ///Calculate on which directions this turfs block view.
 /turf/proc/recalculate_directional_opacity()
+	// VOIDCREW EDIT START: DM view() also sees individual opaque border objects.
+	if(SSlighting?.rd_native)
+		rd_dirty_overlay_cell()
+	// VOIDCREW EDIT END
 	. = directional_opacity
 	if(opacity)
 		directional_opacity = ALL_CARDINALS

@@ -179,8 +179,12 @@
 /datum/component/overlay_lighting/proc/get_new_turfs()
 	if(!current_holder)
 		return
+	// VOIDCREW EDIT START: index the live overlay for native opacity and visibility updates.
+	var/turf/origin = get_turf(current_holder)
+	if(SSlighting?.rd_native)
+		rd_watch_overlay(origin)
 	. = list()
-	for(var/turf/lit_turf in view(lumcount_range, get_turf(current_holder)))
+	for(var/turf/lit_turf in view(lumcount_range, origin)) // VOIDCREW EDIT END
 		lit_turf.dynamic_lumcount += lum_power
 		. += lit_turf
 	if(length(.))
@@ -207,6 +211,10 @@
 
 ///Removes the luminosity and source for the affected movable atoms to keep track of their visibility.
 /datum/component/overlay_lighting/proc/remove_dynamic_lumi()
+	// VOIDCREW EDIT START: retire coverage on switch-off, holder loss or deletion.
+	if(SSlighting?.rd_native)
+		rd_watch_overlay(null)
+	// VOIDCREW EDIT END
 	LAZYREMOVE(current_holder.affected_dynamic_lights, src)
 	current_holder.underlays -= visible_mask
 	current_holder.update_dynamic_luminosity()
@@ -371,6 +379,11 @@
 	if(pixel_bounds == 32)
 		if(!directional) // it's important that we make it to the end of this function if we are a directional light
 			visible_mask.transform = null
+			// VOIDCREW EDIT START: a live range-one light still needs its resized mask and footprint.
+			if(SSlighting?.rd_native && current_holder && (overlay_lighting_flags & LIGHTING_ON))
+				current_holder.underlays += visible_mask
+				make_luminosity_update()
+			// VOIDCREW EDIT END
 			return
 	else
 		var/offset = (pixel_bounds - 32) * 0.5

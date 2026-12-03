@@ -163,6 +163,13 @@
 				if(isspaceturf(affected_turf) || affected_turf.ambient_bleed_area())
 					affected_turf.rd_wake_ruin_edge_light(reused_lights)
 		// VOIDCREW EDIT ADDITION END
+		// VOIDCREW EDIT ADDITION START: a template can replace rock or change a fullbright sky boundary.
+		if(rd_init_atoms && (affected_turf.x < bounds[MAP_MINX] || affected_turf.x > bounds[MAP_MAXX] || affected_turf.y < bounds[MAP_MINY] || affected_turf.y > bounds[MAP_MAXY]))
+			QUEUE_SMOOTH(affected_turf)
+		if(SSlighting.rd_native && isspaceturf(affected_turf))
+			var/turf/open/space/sky = affected_turf
+			sky.update_starlight()
+		// VOIDCREW EDIT ADDITION END
 		affected_turf.air_update_turf(TRUE, TRUE)
 		affected_turf.levelupdate()
 

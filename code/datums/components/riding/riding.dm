@@ -169,6 +169,7 @@
 	else
 		seat.pixel_x = px + seat.base_pixel_x
 		seat.pixel_y = py + seat.base_pixel_y
+		seat.rd_light_offset_changed() // VOIDCREW EDIT: resample light after both seat offsets.
 	seat.layer = layer
 
 /datum/component/riding/proc/update_rider_layer_and_offsets(dir, passindex, mob/living/rider, animate = FALSE)
@@ -250,6 +251,7 @@
 	else
 		seat.pixel_x = seat.base_pixel_x
 		seat.pixel_y = seat.base_pixel_y
+		seat.rd_light_offset_changed() // VOIDCREW EDIT: resample light after both seat offsets.
 	seat.layer = initial(seat.layer)
 
 //MOVEMENT

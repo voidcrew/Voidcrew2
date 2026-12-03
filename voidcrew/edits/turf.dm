@@ -159,7 +159,9 @@
 			SSair.remove_from_active(src)
 	if(isspaceturf(src) && light_on)
 		GLOB.starlight -= src
-	new /turf/open/space/basic(src)
+	var/turf/open/space/basic/empty_space = new(src)
+	if(SSlighting.rd_native)
+		empty_space.update_starlight()
 
 /**
  * The other half of release_light_for_raw_swap(): puts back the lighting state a raw swap
@@ -198,6 +200,7 @@
 	if(SSlighting.rd_native)
 		dynamic_lumcount = old_dynamic_lumcount
 		rd_adopt_turf_light()
+		rd_changed_sky_boundary()
 		return
 	lighting_corner_NE = corner_ne
 	lighting_corner_SE = corner_se
@@ -401,9 +404,7 @@
 
 	// If we're space, then we're either lit, or not, and impacting our neighbors, or not
 	if(SSlighting.rd_native)
-		if(isspaceturf(src))
-			var/turf/open/space/sky = src
-			sky.update_starlight()
+		new_turf.rd_changed_sky_boundary(old_type)
 	else if(isspaceturf(src))
 		var/turf/open/space/lit_turf = src
 		// This also counts as a removal, so we need to do a full rebuild

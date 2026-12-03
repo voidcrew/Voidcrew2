@@ -211,6 +211,9 @@
  */
 /atom/proc/template_load_rotate(rotation)
 	shuttleRotate(rotation, ROTATE_DIR | ROTATE_OFFSET)
+	// A subtype's setDir can publish a light even before template initialization.
+	if(rd_light_registered)
+		rd_light_offset_changed()
 
 // Pipe nodes only exist after Initialize(), which derives them from dir, so turning dir is the
 // whole job. shuttleRotate() here would runtime on the null nodes list. Layer offsets are also

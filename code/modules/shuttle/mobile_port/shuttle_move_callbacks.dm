@@ -96,6 +96,10 @@ All ShuttleMove procs go here
 
 	if(rotation)
 		shuttleRotate(rotation) //see shuttle_rotate.dm
+		// VOIDCREW EDIT ADDITION START: publish the rotated turf emitter.
+		if(rd_light_registered)
+			rd_light_offset_changed()
+		// VOIDCREW EDIT ADDITION END
 	SEND_SIGNAL(src, COMSIG_TURF_AFTER_SHUTTLE_MOVE, oldT)
 
 	return TRUE
@@ -137,10 +141,14 @@ All ShuttleMove procs go here
 /atom/movable/proc/afterShuttleMove(turf/oldT, list/movement_force, shuttle_dir, shuttle_preferred_direction, move_dir, rotation)
 	SHOULD_CALL_PARENT(TRUE)
 	SEND_SIGNAL(src, COMSIG_ATOM_AFTER_SHUTTLE_MOVE, oldT)
-	if(light || rd_light_registered) // VOIDCREW EDIT: a native emitter has no source datum.
+	if(light) // VOIDCREW EDIT: the legacy datum samples the final offset when its queue drains.
 		update_light()
 	if(rotation)
 		shuttleRotate(rotation)
+	// VOIDCREW EDIT ADDITION START: sample native emitters and held lights after the final pixel rotation.
+	if(rd_light_registered || rd_carried_lights)
+		rd_light_offset_changed()
+	// VOIDCREW EDIT ADDITION END
 
 	update_parallax_contents()
 

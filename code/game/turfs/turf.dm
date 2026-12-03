@@ -173,6 +173,10 @@ GLOBAL_LIST_EMPTY(station_turfs)
 
 	if (light_power && light_range)
 		update_light()
+	// VOIDCREW EDIT ADDITION START: fullbright map turf can bound starlight without a receiver.
+	if(SSlighting?.rd_native && !SSlighting.initialized && !istype(src, /turf/cordon) && !rd_wants_light_receiver())
+		rd_changed_sky_boundary(/turf/open/space)
+	// VOIDCREW EDIT ADDITION END
 
 	if (opacity)
 		directional_opacity = ALL_CARDINALS

@@ -276,68 +276,33 @@ GLOBAL_VAR(rd_lighting_boot_start)
 	report["ship_port"] = rd_light_coords(get_turf(port))
 	rustg_file_write(json_encode(report), "[out_dir]/scene.json")
 	var/start = world.time
+	var/start_overlay_poll = SSlighting.rd_overlay_poll_at
 	var/quiet = 0
 	while(quiet < 2 && world.time < start + 2 MINUTES)
 		sleep(world.tick_lag)
 		if(SSlighting.rd_native)
-			quiet = SSlighting.rd_render_idle_tick >= start && !RD_CALL("rd_light_pending")() ? quiet + 1 : 0
+			var/polled = !SSlighting.rd_overlay_watchers || SSlighting.rd_overlay_poll_at != start_overlay_poll
+			quiet = polled && SSlighting.rd_render_idle_tick >= start && !length(SSlighting.rd_overlay_queue) && !length(SSlighting.rd_dirty_overlay_cells) && !RD_CALL("rd_light_pending")() ? quiet + 1 : 0
 		else
 			quiet = !length(SSlighting.current_sources) && !length(SSlighting.sources_queue) && !length(SSlighting.corners_queue) && !length(SSlighting.objects_queue) ? quiet + 1 : 0
+		if(rd_census_smoothing_pending())
+			quiet = 0
+	report["smoothing_queues"] = list("ordinary" = length(SSicon_smooth.smooth_queue), "deferred" = length(SSicon_smooth.deferred), "deferred_owners" = length(SSicon_smooth.deferred_by_source))
 	report["settled"] = quiet >= 2
 	report["census_wait_ds"] = world.time - start
-	// One immutable game tick. Yielding while scanning would combine snapshots of
-	// different owners and fixtures. Keep memory bounded to one encoded scanline.
-	var/snapshot_tick = world.time
-	var/list/overlay_owners = rd_census_overlay_owners()
-	rd_lighting_site_diagnostics(site, out_dir)
-	var/list/hulls = list()
-	for(var/obj/structure/overmap/ship/hull as anything in SSovermap.simulated_ships)
-		if(hull.shuttle)
-			hulls += list(list("[hull.source_template?.type]", hull.theme, rd_light_coords(get_turf(hull.shuttle))))
-	report["hulls"] = hulls
-	for(var/region in levels)
-		var/z = levels[region]
-		var/path = "[out_dir]/[region].ndjson"
-		rustg_file_write("", path)
-		rustg_file_write("", "[out_dir]/sources-[region].ndjson")
-		rustg_file_write("", "[out_dir]/fixtures-[region].ndjson")
-		for(var/y in 1 to world.maxy)
-			var/list/scanline = list()
-			var/list/emitters = list()
-			var/list/fixtures = list()
-			for(var/x in 1 to world.maxx)
-				var/turf/tile = locate(x, y, z)
-				if(tile.rd_light_registered || tile.light || length(tile.contents))
-					emitters += rd_census_emitters_on(tile)
-				for(var/obj/machinery/light/fixture in tile.contents)
-					fixtures += list(rd_census_fixture(tile, fixture))
-				var/masks = 0
-				var/mutable_appearance/mask
-				for(var/mutable_appearance/under as anything in tile.underlays)
-					if(under.icon == LIGHTING_ICON)
-						mask = under
-						masks++
-				var/list/colors
-				var/receiver = tile.rd_light_receiver()
-				if(receiver)
-					if(SSlighting.rd_native)
-						var/list/published = tile.rd_light_colors()
-						colors = published?.Copy(2)
-					else
-						colors = list()
-						for(var/datum/lighting_corner/corner as anything in list(tile.lighting_corner_SW, tile.lighting_corner_SE, tile.lighting_corner_NW, tile.lighting_corner_NE))
-							colors += list(corner?.cache_r || 0, corner?.cache_g || 0, corner?.cache_b || 0)
-				var/area/ground = tile.loc
-				scanline += list(list("[tile.type]", "[ground.type]", tile.get_lumcount(), colors, !!tile.lighting_object, receiver, masks,
-					mask ? (mask.icon_state || "matrix") : "absent", tile.luminosity, mask?.color, tile.light_range, tile.icon_state, ground.base_lighting_color, tile.dynamic_lumcount, overlay_owners[tile]))
-			rustg_file_append("[json_encode(scanline)]\n", path)
-			if(length(fixtures))
-				rustg_file_append("[json_encode(fixtures)]\n", "[out_dir]/fixtures-[region].ndjson")
-			if(length(emitters))
-				rustg_file_append("[json_encode(emitters)]\n", "[out_dir]/sources-[region].ndjson")
-	report["snapshot_ticks"] = world.time - snapshot_tick
-	if(report["snapshot_ticks"])
-		rd_lighting_errors += "Census unexpectedly yielded"
+	if(!report["settled"])
+		rd_lighting_errors += "Lighting or map smoothing did not settle"
+	report["smoothing_at_capture"] = rd_census_smoothing_masks(site)
+	var/scene_tick = world.time
+	rd_census_capture(report, port, site, levels, "")
+	if(!SSlighting.rd_native)
+		rd_census_fresh_legacy(report)
+		rd_census_capture(report, port, site, levels, "fresh-")
+	report["paired_snapshot_ticks"] = world.time - scene_tick
+	if(report["paired_snapshot_ticks"])
+		rd_lighting_errors += "The geometry tick advanced across the captures"
+	// Collect a separate recomputed icon reading only after both unmodified icon samples.
+	report["smoothing_recomputed_after_capture"] = rd_census_smoothing_masks(site, TRUE)
 	report["fixture_repeat"] = rd_census_test_repeat_fixture(port)
 	if(!report["fixture_repeat"]["passed"])
 		rd_lighting_errors += "No lit Goon fixture survived 1000 repeat updates with its original switchcount and bulb status"
@@ -451,7 +416,7 @@ GLOBAL_VAR(rd_census_seed)
 	return sources
 
 /// Compare the settled legacy footprint with a fresh, nondestructive DM view from each arena lamp.
-/proc/rd_lighting_site_diagnostics(datum/map_footprint/site, out_dir)
+/proc/rd_lighting_site_diagnostics(datum/map_footprint/site, out_dir, prefix = "")
 	var/list/spots = list(list(8, 57), list(7, 58))
 	var/list/cave = list()
 	for(var/list/offset as anything in spots)
@@ -493,7 +458,7 @@ GLOBAL_VAR(rd_census_seed)
 				provenance += list(list(fresh, strength, corner?.lum_r, corner?.lum_g, corner?.lum_b))
 			edges += list(list(edge.x, edge.y, edge.dynamic_lumcount, rd_lighting_static_average(edge), provenance))
 		arena += list(list("xy" = list(origin.x, origin.y), "range" = lamp.light_range, "power" = lamp.light_power, "height" = lamp.light_height, "edges" = edges))
-	rustg_file_write(json_encode(list("cave" = cave, "arena" = arena)), "[out_dir]/lighting-sites.json")
+	rustg_file_write(json_encode(list("cave" = cave, "arena" = arena)), "[out_dir]/[prefix]lighting-sites.json")
 
 /// Unclipped brightness so a bright white corner cannot conceal a missing source.
 /proc/rd_lighting_static_average(turf/tile)
@@ -504,4 +469,239 @@ GLOBAL_VAR(rd_census_seed)
 		total += corner.lum_r + corner.lum_b + corner.lum_g
 	return total / 12
 
+/datum/controller/subsystem/rustdream_bench/proc/rd_census_capture(list/report, obj/docking_port/mobile/port, datum/map_footprint/site, list/levels, prefix)
+	// One immutable game tick. Yielding while scanning would combine snapshots of
+	// different owners and fixtures. Keep memory bounded to one encoded scanline.
+	var/snapshot_tick = world.time
+	var/list/overlay_owners = rd_census_overlay_owners()
+	rd_lighting_site_diagnostics(site, out_dir, prefix)
+	rd_census_detail(get_turf(port), site, "[out_dir]/[prefix]lighting-detail.json")
+	var/list/hulls = list()
+	for(var/obj/structure/overmap/ship/hull as anything in SSovermap.simulated_ships)
+		if(hull.shuttle)
+			hulls += list(list("[hull.source_template?.type]", hull.theme, rd_light_coords(get_turf(hull.shuttle))))
+	report["hulls"] = hulls
+	for(var/region in levels)
+		var/z = levels[region]
+		var/path = "[out_dir]/[prefix][region].ndjson"
+		rustg_file_write("", path)
+		rustg_file_write("", "[out_dir]/[prefix]sources-[region].ndjson")
+		rustg_file_write("", "[out_dir]/[prefix]fixtures-[region].ndjson")
+		for(var/y in 1 to world.maxy)
+			var/list/scanline = list()
+			var/list/emitters = list()
+			var/list/fixtures = list()
+			for(var/x in 1 to world.maxx)
+				var/turf/tile = locate(x, y, z)
+				if(tile.rd_light_registered || tile.light || length(tile.contents))
+					emitters += rd_census_emitters_on(tile)
+				for(var/obj/machinery/light/fixture in tile.contents)
+					fixtures += list(rd_census_fixture(tile, fixture))
+				var/masks = 0
+				var/mutable_appearance/mask
+				for(var/mutable_appearance/under as anything in tile.underlays)
+					if(under.icon == LIGHTING_ICON)
+						mask = under
+						masks++
+				var/list/colors
+				var/receiver = tile.rd_light_receiver()
+				if(receiver)
+					if(SSlighting.rd_native)
+						var/list/published = tile.rd_light_colors()
+						colors = published?.Copy(2)
+					else
+						colors = list()
+						for(var/datum/lighting_corner/corner as anything in list(tile.lighting_corner_SW, tile.lighting_corner_SE, tile.lighting_corner_NW, tile.lighting_corner_NE))
+							colors += list(corner?.cache_r || 0, corner?.cache_g || 0, corner?.cache_b || 0)
+				var/area/ground = tile.loc
+				scanline += list(list("[tile.type]", "[ground.type]", tile.get_lumcount(), colors, !!tile.lighting_object, receiver, masks,
+					mask ? (mask.icon_state || "matrix") : "absent", tile.luminosity, mask?.color, tile.light_range, tile.icon_state, ground.base_lighting_color, tile.dynamic_lumcount, overlay_owners[tile]))
+			rustg_file_append("[json_encode(scanline)]\n", path)
+			if(length(fixtures))
+				rustg_file_append("[json_encode(fixtures)]\n", "[out_dir]/[prefix]fixtures-[region].ndjson")
+			if(length(emitters))
+				rustg_file_append("[json_encode(emitters)]\n", "[out_dir]/[prefix]sources-[region].ndjson")
+	report["[prefix]snapshot_ticks"] = world.time - snapshot_tick
+	if(report["[prefix]snapshot_ticks"])
+		rd_lighting_errors += "[prefix]Census unexpectedly yielded"
+
+/// Anomalies run through SSobj independently of the mob/AI movement subsystems.
+/obj/effect/anomaly/process(seconds_per_tick)
+	if(GLOB.rd_census_seed)
+		return
+	return ..()
+
+/// Retain the actual neighborhood seen when a dummy overlay acquired its footprint.
+/datum/component/overlay_lighting/var/list/rd_census_last_geometry
+
+/datum/component/overlay_lighting/get_new_turfs()
+	. = ..()
+	if(GLOB.rd_census_seed && istype(current_holder, /obj/effect/dummy/lighting_obj) && lumcount_range == 4)
+		rd_census_last_geometry = rd_census_neighborhood(get_turf(current_holder))
+
+/proc/rd_census_neighborhood(turf/origin)
+	var/list/result = list()
+	for(var/turf/tile as anything in RANGE_TURFS(1, origin))
+		result += list(list(tile.x, tile.y, "[tile.type]", tile.directional_opacity, tile.luminosity))
+	return result
+
+/// Capture mineral clearing during the real tendril Initialize, including before its light exists.
+GLOBAL_LIST_EMPTY(rd_census_tendrils)
+
+/obj/structure/spawner/planetary/Initialize(mapload)
+	if(!GLOB.rd_census_seed || !isturf(loc))
+		return ..()
+	var/turf/origin = get_turf(src)
+	var/list/before = rd_census_neighborhood(origin)
+	. = ..()
+	GLOB.rd_census_tendrils += list(list("origin" = rd_light_coords(origin), "before_initialize" = before, "after_initialize" = rd_census_neighborhood(origin)))
+
+/proc/rd_census_detail(turf/ship, datum/map_footprint/site, path)
+	var/list/tubes = list()
+	for(var/obj/machinery/light/lamp in world)
+		if(lamp.z != ship.z || lamp.x != 204 || lamp.y < 53 || lamp.y > 61 || !lamp.light)
+			continue
+		var/list/corners = list()
+		for(var/datum/lighting_corner/edge as anything in lamp.light.effect_str)
+			corners += list(list(edge.x, edge.y, edge.z, lamp.light.effect_str[edge]))
+		tubes += list(list("at" = rd_light_coords(get_turf(lamp)), "type" = "[lamp.type]", "corners" = corners))
+	var/list/glows = list()
+	for(var/datum/component/overlay_lighting/glow)
+		var/turf/origin = get_turf(glow.current_holder)
+		if(!origin || !glow.rd_census_last_geometry || origin.z != site.z_value)
+			continue
+		var/list/cached = list()
+		for(var/turf/tile as anything in glow.affected_turfs)
+			cached += list(list(tile.x, tile.y))
+		glows += list(list("origin" = rd_light_coords(origin), "last_query_geometry" = glow.rd_census_last_geometry,
+			"final_geometry" = rd_census_neighborhood(origin), "cached" = cached))
+	var/list/anomalies = list()
+	for(var/obj/effect/anomaly/anomaly in world)
+		anomalies += list(list("[anomaly.type]", rd_light_coords(get_turf(anomaly))))
+	rustg_file_write(json_encode(list("hiryu" = tubes, "overlays" = glows, "tendrils" = GLOB.rd_census_tendrils, "pinned_anomalies" = anomalies)), path)
+
+/// Test all candidate stars with the game's virtual update_starlight(), including openspace's below check.
+/// A space tile outside this set has no non-space, non-cordon neighbor on its level.
+/proc/rd_census_reset_starlight()
+	var/list/candidates = list()
+	var/before = length(GLOB.starlight)
+	GLOB.starlight.Cut()
+	var/old_emitters = 0
+	for(var/z in 1 to world.maxz)
+		old_emitters += rd_census_starlight_level(z, candidates)
+	for(var/turf/open/space/sky as anything in candidates)
+		sky.update_starlight()
+	return list("previous_list" = before, "previous_emitters" = old_emitters, "tested" = length(candidates), "final_list" = length(GLOB.starlight))
+
+/// Each level gets its own DM loop budget, including the nine neighbor visits per non-space turf.
+/proc/rd_census_starlight_level(z, list/candidates)
+	var/old_emitters = 0
+	for(var/y in 1 to world.maxy)
+		for(var/x in 1 to world.maxx)
+			var/turf/tile = locate(x, y, z)
+			if(tile.dynamic_lumcount)
+				tile.dynamic_lumcount = 0
+			if(isspaceturf(tile))
+				var/turf/open/space/sky = tile
+				if(sky.light_on || sky.light)
+					old_emitters++
+					sky.set_light(l_on = FALSE)
+				if(istype(sky, /turf/open/space/openspace))
+					candidates[sky] = TRUE
+			else if(!istype(tile, /turf/cordon))
+				for(var/turf/open/space/neighbor in RANGE_TURFS(1, tile))
+					candidates[neighbor] = TRUE
+	return old_emitters
+
+/// Start every source with an empty corner map and every vertex with a zero RGB accumulator.
+/// Keep the published turf luminosities available to DM view() until all source queries have run.
+/proc/rd_census_rebuild_static()
+	var/list/result = list("sources" = 0, "corners" = 0, "holders" = 0, "visibility_changes" = 0)
+	SSlighting.current_sources.Cut()
+	SSlighting.sources_queue.Cut()
+	SSlighting.corners_queue.Cut()
+	SSlighting.objects_queue.Cut()
+	for(var/datum/lighting_corner/corner)
+		if(QDELETED(corner) || istype(corner, /datum/lighting_corner/dummy))
+			continue
+		corner.affecting = null
+		corner.lum_r = 0
+		corner.lum_g = 0
+		corner.lum_b = 0
+		corner.needs_update = FALSE
+	for(var/datum/light_source/emitter)
+		if(QDELETED(emitter))
+			continue
+		emitter.effect_str = null
+		emitter.applied = FALSE
+		emitter.needs_update = LIGHTING_FORCE_UPDATE
+		emitter.update_corners()
+		if(!QDELETED(emitter))
+			emitter.needs_update = LIGHTING_NO_UPDATE
+			result["sources"]++
+	for(var/datum/lighting_corner/corner)
+		if(QDELETED(corner) || istype(corner, /datum/lighting_corner/dummy))
+			continue
+		corner.needs_update = FALSE
+		corner.update_objects()
+		result["corners"]++
+	for(var/datum/lighting_object/holder)
+		if(QDELETED(holder) || !holder.affected_turf)
+			continue
+		var/old_visible = holder.affected_turf.luminosity
+		holder.update()
+		holder.needs_update = FALSE
+		result["holders"]++
+		if(old_visible != holder.affected_turf.luminosity)
+			result["visibility_changes"]++
+	SSlighting.corners_queue.Cut()
+	SSlighting.objects_queue.Cut()
+	return result
+
+/datum/controller/subsystem/rustdream_bench/proc/rd_census_fresh_legacy(list/report)
+	// One tick protects the geometry and fixtures shared by the settled and fresh captures.
+	var/list/active_overlays = list()
+	for(var/datum/component/overlay_lighting/glow)
+		if(QDELETED(glow))
+			continue
+		if(glow.current_holder && (glow in glow.current_holder.affected_dynamic_lights))
+			active_overlays += glow
+		glow.clean_old_turfs()
+	report["fresh_starlight"] = rd_census_reset_starlight()
+	var/list/passes = list()
+	for(var/i in 1 to 8)
+		var/list/pass = rd_census_rebuild_static()
+		passes += list(pass)
+		if(!pass["visibility_changes"])
+			break
+		if(i == 8)
+			rd_lighting_errors += "Fresh DM static visibility did not converge in eight passes"
+	report["fresh_static_passes"] = passes
+	// The real component's view() now sees final static luminosities, including opaque cave faces.
+	for(var/datum/component/overlay_lighting/glow as anything in active_overlays)
+		glow.make_luminosity_update()
+	report["fresh_overlays"] = length(active_overlays)
+	if(length(SSlighting.current_sources) || length(SSlighting.sources_queue) || length(SSlighting.corners_queue) || length(SSlighting.objects_queue))
+		rd_lighting_errors += "Light work remained after the synchronous fresh rebuild"
+
+/// Ignore uninitialized atoms that cannot smooth until admitted, including unused reservations.
+/proc/rd_census_smoothing_pending()
+	for(var/list/entries as anything in list(SSicon_smooth.smooth_queue, SSicon_smooth.deferred))
+		for(var/atom/entry as anything in entries)
+			if(!QDELETED(entry) && entry.z && (entry.flags_1 & INITIALIZED_1) && (entry.smoothing_flags & SMOOTH_QUEUED))
+				return TRUE
+	for(var/source as anything in SSicon_smooth.deferred_by_source)
+		for(var/atom/entry as anything in SSicon_smooth.deferred_by_source[source])
+			if(!QDELETED(entry) && entry.z && (entry.flags_1 & INITIALIZED_1) && (entry.smoothing_flags & SMOOTH_QUEUED))
+				return TRUE
+	return FALSE
+
+/proc/rd_census_smoothing_masks(datum/map_footprint/site, recompute = FALSE)
+	var/list/rows = list()
+	for(var/x in 68 to 70)
+		var/turf/tile = locate(site.low_x + x, site.low_y + 94, site.z_value)
+		if(recompute && (tile.smoothing_flags & (SMOOTH_BITMASK|SMOOTH_BITMASK_CARDINALS)))
+			tile.smooth_icon()
+		rows += list(list(tile.x, tile.y, tile.z, "[tile.type]", tile.icon_state, tile.smoothing_junction, !!(tile.smoothing_flags & SMOOTH_QUEUED)))
+	return rows
 #endif

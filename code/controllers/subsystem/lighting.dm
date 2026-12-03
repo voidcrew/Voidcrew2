@@ -158,6 +158,10 @@ SUBSYSTEM_DEF(lighting)
 	if(i)
 		queue.Cut(1, i + 1)
 
+	// VOIDCREW EDIT ADDITION START: docked fixtures read the final hull visibility in rustdream/lighting.dm.
+	if(rd_docked_fixtures)
+		rd_finish_docked_fixtures()
+	// VOIDCREW EDIT ADDITION END
 
 /datum/controller/subsystem/lighting/Recover()
 	initialized = SSlighting.initialized
