@@ -77,7 +77,7 @@
 			selected_biome = /datum/biome/mountain
 		selected_biome = SSmapping.biomes[selected_biome] //Get the instance of this biome from SSmapping
 		selected_biome.generate_turf(gen_turf)
-		CHECK_TICK
+		SSovermap.worldgen_yield(rd_ruin_budget || FALSE) // VOIDCREW EDIT: retain the live ruin view guard.
 
 /area/mine/planetgeneration
 	name = "planet generation area"

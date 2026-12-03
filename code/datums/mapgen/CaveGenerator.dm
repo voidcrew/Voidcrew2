@@ -178,7 +178,7 @@
 		// VOIDCREW EDIT: same mid-round reality as above - thousands of turfs with no
 		// yield is a hard freeze. Shares the worldgen queue's budget when a job holds
 		// it, degrades to CHECK_TICK everywhere else (see worldgen_yield()).
-		SSovermap.worldgen_yield()
+		SSovermap.worldgen_yield(rd_ruin_budget || TRUE) // VOIDCREW EDIT: retain the live ruin view guard.
 
 	announce_generation_time("[name] terrain generation finished in [(REALTIMEOFDAY - start_time)/10]s!")
 			// VOIDCREW EDIT END
@@ -284,12 +284,12 @@
 				// VOIDCREW EDIT: Support safe mid-round terrain swaps and budgeted generation (voidcrew/edits/turf.dm; voidcrew/modules/overmap).
 				CALCULATE_ADJACENT_TURFS(new_turf, NORMAL_TURF)
 
-		CHECK_TICK
+		SSovermap.worldgen_yield(rd_ruin_budget || FALSE) // VOIDCREW EDIT: retain the live ruin view guard.
 
 	for(var/biome in generated_turfs_per_biome)
 		var/datum/biome/generating_biome = SSmapping.biomes[biome]
 
-		var/list/turf/generated_turfs = generating_biome.generate_turfs_for_terrain(generated_turfs_per_biome[biome])
+		var/list/turf/generated_turfs = generating_biome.generate_turfs_for_terrain(generated_turfs_per_biome[biome], rd_ruin_budget) // VOIDCREW EDIT: keep biome writes on this stamp's budget.
 
 		generated_turfs_per_biome[biome] = generated_turfs
 

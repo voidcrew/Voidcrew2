@@ -1161,18 +1161,22 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		generated_turfs = ruin_area.get_turfs_from_all_zlevels()
 	if(!length(generated_turfs))
 		return
+	var/datum/rd_planet_plan/guard = rd_build?.active_ruin ? rd_build : null
 	for(var/turf/tile as anything in generated_turfs)
 		tile.lighting_clear_overlay()
-		CHECK_TICK
+		SSovermap.worldgen_yield(guard || FALSE)
 
 	// The instantiation /area/RunTerrainGeneration() would have done, except that a
 	// generator somebody else already instantiated is reused instead of being skipped.
-	var/datum/map_generator/ruin_generator = ruin_area.map_generator
-	if(ispath(ruin_generator))
-		ruin_generator = new ruin_generator()
-		ruin_area.map_generator = ruin_generator
-	if(ruin_generator)
-		ruin_generator.generate_terrain(generated_turfs, ruin_area)
+	if(guard)
+		guard.generate_guarded_ruin_area(ruin_area, generated_turfs)
+	else
+		var/datum/map_generator/ruin_generator = ruin_area.map_generator
+		if(ispath(ruin_generator))
+			ruin_generator = new ruin_generator()
+			ruin_area.map_generator = ruin_generator
+		if(ruin_generator)
+			ruin_generator.generate_terrain(generated_turfs, ruin_area)
 
 	if(!ruin_area.static_lighting)
 		return
@@ -1180,7 +1184,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		if(tile.space_lit || tile.lighting_object || tile.skips_lighting_object())
 			continue
 		tile.lighting_build_overlay()
-		CHECK_TICK
+		SSovermap.worldgen_yield(guard || FALSE)
 
 /**
  * Puts the daylight back on the ground a ruin brought with it.

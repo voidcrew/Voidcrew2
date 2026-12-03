@@ -181,7 +181,11 @@
 	var/datum/map_footprint/site = map_footprint_containing_turf(origin)
 	var/obj/structure/overmap/planet/owner = site?.owner
 	if(istype(owner))
-		return owner.rd_ruin_budget
+		var/datum/rd_planet_plan/plan = owner.rd_ruin_budget
+		var/datum/rd_ruin_site/placement = plan?.active_ruin
+		if(placement && (origin.z != placement.corner.z || placement.distance(origin)))
+			return // An unrelated live template on an open planet owns its own reader.
+		return plan
 
 /obj/structure/overmap/planet/proc/rd_begin_ruins()
 	rd_ruin_budget = rd_build || new /datum/rd_planet_plan
@@ -327,6 +331,22 @@
 		for(var/atom/thing as anything in T)
 			if(clear_below_typecache[thing.type])
 				qdel(thing)
+
+/// Ruin generators can cache per-biome turf lists and noise on the instance. Isolate a
+/// live placement from both completed yards and another coroutine on a shared mining area.
+/datum/map_generator/var/datum/rd_planet_plan/rd_ruin_budget
+
+/datum/rd_planet_plan/proc/generate_guarded_ruin_area(area/region, list/tiles)
+	var/datum/map_generator/prototype = region.map_generator
+	var/generator_type = ispath(prototype) ? prototype : prototype.type
+	var/datum/map_generator/generator = new generator_type
+	generator.rd_ruin_budget = src
+	try
+		generator.generate_terrain(tiles, region)
+	catch(var/exception/error)
+		qdel(generator)
+		throw error
+	qdel(generator)
 
 /// Distance to the closest tile in either possible parked hull, including its full apron.
 #define RD_RUIN_READY_RADIUS 32
