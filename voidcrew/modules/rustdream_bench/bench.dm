@@ -150,6 +150,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["loaded_profile_pulse"]))
 		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
 	air_scenario = !!cfg["air_scenario"]
+	viewport_ghost_levels = !!cfg["ghost_levels"]
 	if(!isnull(cfg["load_planet"]))
 		load_planet = cfg["load_planet"]
 	if(!isnull(cfg["load_players"]))

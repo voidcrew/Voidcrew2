@@ -1,6 +1,7 @@
 #ifdef RUSTDREAM_BENCH
 /datum/controller/subsystem/rustdream_bench
 	var/viewport_eye_only = FALSE
+	var/viewport_ghost_levels = FALSE
 
 /datum/controller/subsystem/rustdream_bench/proc/viewport_move(client/player, turf/destination)
 	if(viewport_eye_only)
@@ -240,6 +241,40 @@
 		return "[label] site release failed ([contact.get_interior_release_blocker()])"
 	return null
 
+/// The observer driver clicks both halves of the real HUD button after its
+/// named picture arrives. Only the initial placement is performed by the bench.
+/datum/controller/subsystem/rustdream_bench/proc/viewport_ghost_course(client/player, list/report)
+	var/obj/structure/overmap/planet/contact = busy_contact("ice_deep", base_seed)
+	if(!contact || contact.load_level() || !contact.footprint)
+		return "Deep ice did not load"
+	contact.cancel_despawn_timer()
+	var/list/site = viewport_shaft(contact, report, "ice")
+	if(!site)
+		return "No connected ice decks"
+	var/turf/edge = site[1]
+	var/turf/lower = GET_TURF_BELOW(edge)
+	if(!lower)
+		return "No lower deck at the rim"
+	var/mob/dead/new_player/lobby = player.mob
+	lobby.make_me_an_observer(confirmed = TRUE)
+	var/mob/dead/observer/ghost = player.mob
+	if(!istype(ghost))
+		return "Lobby did not transfer to observer"
+	ghost.forceMove(edge)
+	sleep(4 * world.tick_lag)
+	viewport_snapshot(player, "ghost_before")
+	for(var/leg in list("down", "up"))
+		var/turf/expected = leg == "down" ? lower : edge
+		rustg_time_reset("ghost_click")
+		while(get_turf(ghost) != expected && rustg_time_milliseconds("ghost_click") < 10000)
+			sleep(world.tick_lag)
+		viewport_snapshot(player, "ghost_[leg]_first")
+		sleep(3 * world.tick_lag)
+		viewport_snapshot(player, "ghost_[leg]_later")
+		if(get_turf(ghost) != expected)
+			return "Ghost did not move [leg] through the HUD"
+	return null
+
 /datum/controller/subsystem/rustdream_bench/proc/viewport_course(list/report)
 	load_players = 1
 	busy_marks = list()
@@ -261,6 +296,8 @@
 			sleep(world.tick_lag)
 	if(!player)
 		return "Loopback guest did not reach the lobby"
+	if(viewport_ghost_levels)
+		return viewport_ghost_course(player, report)
 	sleep(4 * world.tick_lag)
 	viewport_snapshot(player, "lobby")
 	var/obj/structure/overmap/ship/ship = SSovermap.initial_ship
