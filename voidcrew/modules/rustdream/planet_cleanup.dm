@@ -53,6 +53,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/list/observers = list()
 	var/turf/holding
 	var/list/levels = root.get_stack_z_values()
+	// A legacy light on another retiring depth can still own this depth's corners.
+	// Release those sources before requiring the first plane to be pristine.
+	var/prepare_whole_stack = !SSlighting.rd_native && length(levels) > 1
 	for(var/depth in 1 to length(zone.z_levels))
 		var/datum/space_level/level = zone.z_levels[depth]
 		var/datum/map_footprint/layer = root.footprint_for_depth(depth)
@@ -88,8 +91,15 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 			WRITE_LOG(GLOB.worldgen_log, "RD_CLEANUP_PREPARED z=[level.z_value] ms=[rustg_time_milliseconds("bench_build") - start]")
 #endif
-			level.rd_scrub_release_air(rect)
-			level.rd_certify_region(rect, src, reset, holding, observers)
+			if(!prepare_whole_stack)
+				level.rd_scrub_release_air(rect)
+				level.rd_certify_region(rect, src, reset, holding, observers)
+		if(prepare_whole_stack)
+			for(var/list/region as anything in regions)
+				var/datum/space_level/level = region[1]
+				var/list/rect = region[2]
+				level.rd_scrub_release_air(rect)
+				level.rd_certify_region(rect, src, reset, holding, observers)
 		for(var/datum/space_level/level as anything in zone.z_levels)
 			var/datum/map_footprint/layer = root.footprint_for_z(level.z_value)
 			if(layer in uninstalled_stack_layers)
