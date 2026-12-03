@@ -1,4 +1,13 @@
 #ifdef RUSTDREAM_BENCH
+/datum/controller/subsystem/rustdream_bench
+	var/viewport_eye_only = FALSE
+
+/datum/controller/subsystem/rustdream_bench/proc/viewport_move(client/player, turf/destination)
+	if(viewport_eye_only)
+		player.mob.reset_perspective(destination)
+	else
+		player.mob.forceMove(destination)
+
 /// A DM identity is local to the VM. Preserve it for relations between rows;
 /// the comparison with the wire uses map coordinates and appearance fields.
 /proc/rd_viewport_atom(atom/thing)
@@ -27,6 +36,8 @@
 	return children
 
 /datum/controller/subsystem/rustdream_bench/proc/viewport_snapshot(client/player, marker)
+	if(viewport_eye_only)
+		marker = "eye_only_[marker]"
 	var/turf/eye = get_turf(player.eye)
 	var/list/size = getviewsize(player.view)
 	var/list/cells = list()
@@ -109,7 +120,7 @@
 					return list(edge, tile, below)
 	return null
 
-/datum/controller/subsystem/rustdream_bench/proc/viewport_planet(client/player, obj/structure/overmap/ship/ship, obj/machinery/computer/helm/helm, label, list/report)
+/datum/controller/subsystem/rustdream_bench/proc/viewport_planet(client/player, obj/structure/overmap/ship/ship, atom/home_anchor, label, list/report)
 	var/obj/structure/overmap/planet/contact
 	if(label == "mycelial")
 		contact = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/mycelial_abyss, 1, ZONE_RED, strict_band = TRUE)
@@ -126,15 +137,24 @@
 	report["[label]_recipe_ground"] = !!contact.rd_authored_recipe_ground
 	if(label == "mycelial" && !contact.rd_authored_recipe_ground)
 		report["errors"] += "Mycelial did not use the recipe path"
-	ship.full_stop()
-	ship.forceMove(get_turf(contact))
-	adjust_reserve_dock_to_shuttle(contact.reserve_dock, ship.shuttle)
-	ship.dock(contact, contact.reserve_dock, instant = TRUE)
-	var/deadline = world.time + 1 MINUTES
-	while(contact.reserve_dock.get_docked() != ship.shuttle && world.time < deadline)
-		sleep(world.tick_lag)
-	if(contact.reserve_dock.get_docked() != ship.shuttle)
-		return "[label] hull did not dock"
+	var/docked = FALSE
+	if(ship?.shuttle && !viewport_eye_only)
+		try
+			ship.full_stop()
+			ship.forceMove(get_turf(contact))
+			adjust_reserve_dock_to_shuttle(contact.reserve_dock, ship.shuttle)
+			ship.dock(contact, contact.reserve_dock, instant = TRUE)
+			var/deadline = world.time + 30 SECONDS
+			while(contact.reserve_dock.get_docked() != ship.shuttle && world.time < deadline)
+				sleep(world.tick_lag)
+			docked = contact.reserve_dock.get_docked() == ship.shuttle
+		catch(var/exception/error)
+			report["errors"] += "[label] docking: [error.desc]"
+	report["[label]_docked"] = docked
+	if(!docked)
+		report["errors"] += "[label] measuring independently of hull docking"
+		viewport_move(player, get_turf(contact.reserve_dock))
+	sleep(2 * world.tick_lag)
 	viewport_snapshot(player, "[label]_landing")
 	var/list/site = viewport_shaft(contact)
 	var/mob/living/body = player.mob
@@ -142,34 +162,37 @@
 		var/turf/edge = site[1]
 		var/turf/shaft = site[2]
 		var/turf/below = site[3]
-		body.forceMove(edge)
+		viewport_move(player, edge)
 		sleep(4 * world.tick_lag)
 		viewport_snapshot(player, "[label]_edge")
-		body.forceMove(shaft) // Ordinary openspace.Entered invokes zFall.
-		if(get_turf(body) == shaft)
-			shaft.zFall(body)
+		if(viewport_eye_only)
+			viewport_move(player, below)
+		else
+			body.forceMove(shaft) // Ordinary openspace.Entered invokes zFall.
+			if(get_turf(body) == shaft)
+				shaft.zFall(body)
 		var/fall_tick = GLOB.rustdream_bench_ticks
 		sleep(world.tick_lag)
 		viewport_snapshot(player, "[label]_down_1")
 		sleep(world.tick_lag)
 		viewport_snapshot(player, "[label]_down_3")
+		var/turf/arrived = get_turf(player.eye)
 		report["[label]_descent"] = list("from" = list(shaft.x, shaft.y, shaft.z),
-			"expected" = list(below.x, below.y, below.z), "arrived" = list(body.x, body.y, body.z),
+			"expected" = list(below.x, below.y, below.z), "arrived" = list(arrived?.x, arrived?.y, arrived?.z),
 			"tick" = fall_tick)
-		if(body.z != below.z)
+		if(arrived?.z != below.z)
 			report["errors"] += "[label] ordinary fall did not reach the expected z"
 	else
 		report["errors"] += "No accessible [label] shaft with a solid floor below"
-	body.forceMove(get_turf(helm))
-	COOLDOWN_RESET(ship, undock_cooldown)
-	problem = ship.undock()
-	if(problem)
-		return "[label] departure refused ([problem])"
-	deadline = world.time + 2 MINUTES
-	while(!ship.shuttle_is_in_transit() && world.time < deadline)
-		sleep(world.tick_lag)
-	if(!ship.shuttle_is_in_transit())
-		return "[label] hull did not return to transit"
+	viewport_move(player, get_turf(home_anchor))
+	if(docked)
+		COOLDOWN_RESET(ship, undock_cooldown)
+		problem = ship.undock()
+		var/deadline = world.time + 1 MINUTES
+		while(!problem && !ship.shuttle_is_in_transit() && world.time < deadline)
+			sleep(world.tick_lag)
+		if(!ship.shuttle_is_in_transit())
+			report["errors"] += "[label] hull did not return to transit ([problem])"
 	sleep(3 * world.tick_lag)
 	viewport_snapshot(player, "[label]_return")
 	contact.cancel_despawn_timer()
@@ -185,18 +208,15 @@
 	busy_seeds = list()
 	load_camps = list()
 	rustg_time_reset("busy_round")
-	var/obj/structure/overmap/ship/ship = SSovermap.initial_ship
-	if(!ship?.shuttle || !length(ship.helm_consoles))
-		ship = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/phalanx)
-	var/obj/machinery/computer/helm/helm = locate() in ship.helm_consoles
-	if(!helm)
-		return "No helm on the crew ship"
 	rustg_file_write("ready", "[out_dir]/load_ready.txt")
 	rustg_time_reset("viewport_join")
 	var/client/player
 	while(!player && rustg_time_milliseconds("viewport_join") < 120000)
 		for(var/client/candidate in GLOB.clients)
-			if(candidate.rd_load_slot == 1 && candidate.fully_created && isnewplayer(candidate.mob))
+			if(candidate.is_localhost() && is_guest_key(candidate.key) && candidate.fully_created && isnewplayer(candidate.mob))
+				// Older guest logins may omit the numbered URL option. This
+				// bench admits a single loopback guest and numbers it here.
+				candidate.rd_load_slot = 1
 				player = candidate
 				break
 		if(!player)
@@ -205,29 +225,72 @@
 		return "Loopback guest did not reach the lobby"
 	sleep(4 * world.tick_lag)
 	viewport_snapshot(player, "lobby")
+	var/obj/structure/overmap/ship/ship = SSovermap.initial_ship
+	if(!findtext(ship?.name, "Phalanx"))
+		try
+			var/obj/structure/overmap/ship/phalanx = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/phalanx)
+			if(phalanx?.shuttle)
+				ship = phalanx
+		catch(var/exception/error)
+			report["errors"] += "Could not commission Phalanx: [error.desc]"
+	report["crew_ship"] = ship?.name
+	var/obj/machinery/computer/helm/helm
+	if(ship?.shuttle)
+		// Helms register lazily on connection. Look through the actual deck
+		// just as the game's pirate crew does when this registry is empty.
+		for(var/obj/machinery/computer/helm/console in ship.helm_consoles)
+			if(!console.viewer)
+				helm = console
+				break
+		if(!helm)
+			var/obj/docking_port/mobile/port = ship.shuttle
+			for(var/turf/deck_tile as anything in port.return_ordered_turfs(port.x, port.y, port.z, port.dir))
+				if(!deck_tile || !port.shuttle_areas[deck_tile.loc])
+					continue
+				for(var/obj/machinery/computer/helm/console in deck_tile)
+					if(!console.viewer)
+						helm = console
+						break
+				if(helm)
+					break
+	var/atom/home_anchor = helm || ship?.shuttle || get_turf(player.mob) || SSovermap.overmap_centre
 	var/list/receipt = list()
-	queue_connected_seat(player, list(ship), receipt)
+	if(ship?.shuttle)
+		queue_connected_seat(player, list(ship), receipt)
 	rustg_time_reset("viewport_join")
-	while(!receipt["done"] && rustg_time_milliseconds("viewport_join") < 120000)
+	while(ship?.shuttle && !receipt["done"] && rustg_time_milliseconds("viewport_join") < 45000)
 		sleep(world.tick_lag)
 	if(!player.rd_load_seated || receipt["result"] != TRUE)
-		return "Crew latejoin failed ([receipt["result"]])"
+		report["errors"] += "Crew latejoin failed ([receipt["result"]]); continuing on the guest eye"
+		viewport_eye_only = TRUE
+		viewport_move(player, get_turf(home_anchor))
+	report["eye_only"] = viewport_eye_only
 	sleep(4 * world.tick_lag)
 	viewport_snapshot(player, "ship")
-	viewport_walk(player, report)
-	player.mob.forceMove(get_turf(helm))
-	helm.ui_interact(player.mob)
-	sleep(4 * world.tick_lag)
-	viewport_snapshot(player, "helm")
-	var/datum/tgui/ui = SStgui.get_open_ui(player.mob, helm)
-	report["helm_ui"] = !!ui
-	ui?.close()
+	if(!viewport_eye_only)
+		try
+			viewport_walk(player, report)
+		catch(var/exception/error)
+			report["errors"] += "Walking: [error.desc]"
+	if(helm && !viewport_eye_only)
+		try
+			viewport_move(player, get_turf(helm))
+			helm.ui_interact(player.mob)
+			sleep(4 * world.tick_lag)
+			viewport_snapshot(player, "helm")
+			var/datum/tgui/ui = SStgui.get_open_ui(player.mob, helm)
+			report["helm_ui"] = !!ui
+			ui?.close()
+		catch(var/exception/error)
+			report["errors"] += "Helm UI: [error.desc]"
+	else
+		report["errors"] += "Helm UI unavailable"
 	// Today's helm draws its chart from TGUI contact data. The owner instead
 	// teleported their body to the overmap. Do that before any remote eye can
 	// warm this link's chart cells.
 	var/turf/chart = SSovermap.overmap_centre
-	var/turf/deck = get_turf(helm)
-	player.mob.forceMove(chart)
+	var/turf/deck = get_turf(home_anchor)
+	viewport_move(player, chart)
 	sleep(world.tick_lag)
 	viewport_snapshot(player, "overmap_down_1")
 	sleep(world.tick_lag)
@@ -240,16 +303,19 @@
 	spawn(0)
 		player.change_view(normal_view)
 	sleep(4 * world.tick_lag)
-	player.mob.forceMove(deck)
+	viewport_move(player, deck)
 	sleep(3 * world.tick_lag)
 	player.mob.reset_perspective(chart)
 	sleep(4 * world.tick_lag)
 	viewport_snapshot(player, "overmap_eye")
 	player.mob.reset_perspective(null)
 	for(var/label in list("ice", "mycelial"))
-		var/problem = viewport_planet(player, ship, helm, label, report)
-		if(problem)
-			report["errors"] += problem
+		try
+			var/problem = viewport_planet(player, ship, home_anchor, label, report)
+			if(problem)
+				report["errors"] += problem
+		catch(var/exception/error)
+			report["errors"] += "[label]: [error.desc] ([error.file]:[error.line])"
 	return null
 
 /datum/controller/subsystem/rustdream_bench/proc/run_viewport_tour()
