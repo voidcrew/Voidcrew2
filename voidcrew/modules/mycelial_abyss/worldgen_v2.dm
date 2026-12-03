@@ -1193,6 +1193,10 @@
 		return target
 	var/turf/placed = target.ChangeTurf(turf_path, flags = CHANGETURF_IGNORE_AIR)
 	placed.assemble_baseturfs(initial(placed.baseturfs) || placed.type)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.mode == "mycelial_appearance_dm")
+		SSrustdream_bench.mycelial_after_init(placed)
+#endif
 	return placed
 
 /datum/worldgen_v2/mycelial_abyss/proc/spawn_waterfall_overlay(turf/tile, kind, mode)

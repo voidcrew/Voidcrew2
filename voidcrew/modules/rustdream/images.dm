@@ -40,28 +40,40 @@
 		recipe["image"] = handles[recipe["base_icon_state"]] || 0
 #endif
 
-/proc/rd_define_image_states(turf/path, list/recipe, is_wall)
-	var/list/row = list("flags_1" = initial(path.flags_1) | INITIALIZED_1, "baseturfs" = rd_image_baseturfs(path), "name" = initial(path.name))
-	if(rd_has("level_image", 3))
-		row["version"] = 3
+/proc/rd_image_smoothing_groups(turf/path, list/row)
 	var/signature = initial(path.smoothing_groups)
 	if(signature)
 		SET_SMOOTHING_GROUPS(signature, row["smoothing_groups"])
 	signature = initial(path.canSmoothWith)
 	if(signature)
 		SET_SMOOTHING_GROUPS(signature, row["canSmoothWith"])
+
+/proc/rd_define_image_states(turf/path, list/recipe, is_wall)
+	var/list/row = list("flags_1" = initial(path.flags_1) | INITIALIZED_1, "baseturfs" = rd_image_baseturfs(path), "name" = initial(path.name))
+	if(rd_has("level_image", 3))
+		row["version"] = 3
+	rd_image_smoothing_groups(path, row)
+	var/datum/rd_certified_class/group = rd_class_declarations()[path]
+	var/list/smoothed = group?.smoothed_appearance(path)
+	if(smoothed)
+		row["flags_1"] |= HTML_USE_INITAL_ICON_1
+		row["icon"] = smoothed["icon"]
+		row["transform"] = smoothed["transform"]
 	var/list/handles = list()
 	if(is_wall)
 		// The engine specializes the static rock mask and worker junction per plane.
-		var/static/mutable_appearance/rock_mask
-		if(!rock_mask)
-			rock_mask = new
-			rock_mask.icon = 'icons/turf/mining.dmi'
-			rock_mask.icon_state = "rock"
-			rock_mask.layer = FLOAT_LAYER
-			rock_mask.plane = WALL_PLANE
-			rock_mask.appearance_flags = RESET_TRANSFORM
-		row["wall_overlay"] = rock_mask
+		if(smoothed?["no_rock_mask"])
+			row["no_rock_mask"] = TRUE
+		else
+			var/static/mutable_appearance/rock_mask
+			if(!rock_mask)
+				rock_mask = new
+				rock_mask.icon = 'icons/turf/mining.dmi'
+				rock_mask.icon_state = "rock"
+				rock_mask.layer = FLOAT_LAYER
+				rock_mask.plane = WALL_PLANE
+				rock_mask.appearance_flags = RESET_TRANSFORM
+			row["wall_overlay"] = rock_mask
 		row["directional_opacity"] = ALL_CARDINALS
 		row["flags_1"] |= HTML_USE_INITAL_ICON_1
 		handles[recipe["base_icon_state"]] = RD_CALL("rd_image_define")(path, row)
@@ -214,6 +226,11 @@ GLOBAL_VAR(rd_baked_lava)
 		if(ispath(path, /turf/closed/mineral))
 			if(!recipe["image"])
 				TEST_FAIL("No v3 mineral row for [path].")
+			continue
+		var/datum/rd_certified_class/group = rd_class_declarations()[path]
+		if(group?.smoothed_appearance(path))
+			if(!recipe["image"])
+				TEST_FAIL("No worker-smoothed image row for [path].")
 			continue
 		var/list/variants = recipe["icon_variants"]
 		if(!length(variants))

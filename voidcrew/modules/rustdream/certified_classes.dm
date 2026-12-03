@@ -18,9 +18,32 @@
 
 /datum/rd_certified_class/proc/certify(turf/path)
 	var/list/claim = list("icon_states" = icon_states, "emitting" = emitting, "evidence" = evidence)
+	var/list/smoothed = smoothed_appearance(path)
+	if(smoothed)
+		claim["smoothed"] = smoothed
 	if(evidence == "probe")
 		claim["probe"] = rd_probe_class(path, 2, src)
 	return RD_CALL("rd_class_certify")(path, claim)
+
+/datum/rd_certified_class/proc/smoothed_appearance(turf/path)
+	return null
+
+/// All fields are class constants. The worker supplies only the junction.
+/datum/rd_certified_class/bitmask
+	var/matrix/shared_transform
+	var/smoothing_icon
+	var/no_rock_mask
+
+/datum/rd_certified_class/bitmask/New(list/types, matrix/transform, no_mask = FALSE, icon_override)
+	..(types)
+	shared_transform = transform
+	no_rock_mask = no_mask
+	smoothing_icon = icon_override
+
+/datum/rd_certified_class/bitmask/smoothed_appearance(turf/path)
+	return list("icon" = smoothing_icon || initial(path.icon), "transform" = shared_transform,
+		"no_rock_mask" = no_rock_mask, "smoothing_groups" = initial(path.smoothing_groups),
+		"canSmoothWith" = initial(path.canSmoothWith))
 
 /proc/rd_numbered_icon_states(prefix, first, last, include_base = FALSE)
 	var/list/states = list()
@@ -55,6 +78,16 @@
 			new /datum/rd_certified_class(list(/turf/open/misc/dust), rd_numbered_icon_states("dust", 1, 2), null, "reviewed", 2),
 			new /datum/rd_certified_class(list(/turf/open/misc/wasteland), rd_numbered_icon_states("wasteland", 1, 33), null, "reviewed", 2),
 		)
+		if(rd_has("level_smoothed"))
+			groups += new /datum/rd_certified_class/bitmask(list(
+				/turf/open/misc/mycelial/canopy_loam, /turf/open/misc/mycelial/canopy_moss,
+				/turf/open/misc/mycelial/canopy_stone, /turf/open/misc/mycelial/amber_meadow,
+				/turf/open/misc/mycelial/humus_loam, /turf/open/misc/mycelial/gloom_lichen,
+				/turf/open/misc/mycelial/crystal_terrace, /turf/open/misc/mycelial/abyss_basalt,
+				/turf/open/misc/mycelial/sanctum_floor, /turf/open/misc/mycelial/spore_carpet),
+				TRANSLATE_MATRIX(LARGE_TURF_SMOOTHING_X_OFFSET, LARGE_TURF_SMOOTHING_Y_OFFSET))
+			groups += new /datum/rd_certified_class/bitmask(list(
+				/turf/closed/mineral/mycelial/terrace, /turf/closed/mineral/mycelial/abyss), matrix(), TRUE)
 		by_path = list()
 		for(var/datum/rd_certified_class/group as anything in groups)
 			for(var/path in group.paths)
