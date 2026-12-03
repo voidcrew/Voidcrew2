@@ -212,8 +212,23 @@ SUBSYSTEM_DEF(rd_cleanup)
 			if(istype(member, /obj/machinery/duct))
 				var/obj/machinery/duct/duct = member
 				duct.drop_on_wrench = null
+			// The shell's gameplay Destroy creates, outfits and gibs an adult
+			// ashwalker. Retire the contained ghost spawner first on lease expiry.
+			if(istype(member, /obj/structure/ash_walker_eggshell))
+				var/obj/structure/ash_walker_eggshell/shell = member
+				if(shell.egg && shell.egg.loc == shell)
+					QDEL_NULL(shell.egg)
 			try
+#ifdef RUSTDREAM_BENCH
+				var/started = rustg_time_milliseconds("bench_build")
+				var/member_type = member.type
+#endif
 				qdel(member)
+#ifdef RUSTDREAM_BENCH
+				var/destroy_ms = rustg_time_milliseconds("bench_build") - started
+				if(destroy_ms >= 10)
+					WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_SLOW_MEMBER z=[z_value] type=[member_type] ms=[destroy_ms]")
+#endif
 			catch(var/exception/error)
 				// Match the ordinary release's interrupted-Destroy recovery for a
 				// partially initialized stamp. A refusal never takes this branch.
