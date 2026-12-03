@@ -353,8 +353,8 @@
 #define RD_RUIN_GUARD_RADIUS 24
 
 /obj/structure/overmap/planet
-	/// Null follows the allocation class. A contact can opt in or out before its next build.
-	var/rd_defer_ruins
+	/// Opt in before the build. Live defaults stay synchronous until the transfer meets its tick budget.
+	var/rd_defer_ruins = FALSE
 	var/rd_planned_ruins = 0
 	var/rd_stamped_ruins = 0
 	var/rd_deferred_at_ready = 0
@@ -422,8 +422,7 @@
 	var/strip_top = owner.get_dock_strip_top_y(site.level)
 	// Keep one mineral allocation pool across both sides of dock readiness.
 	ruin_minerals = expand_weights(GLOB.ore_vent_minerals_lavaland)
-	var/defer = isnull(owner.rd_defer_ruins) ? site.is_whole_level() : owner.rd_defer_ruins
-	if(defer && !isnull(ruin_turfs))
+	if(owner.rd_defer_ruins && !isnull(ruin_turfs))
 		pending_ruins = list()
 	while(consumed < count)
 		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - consumed, 8))

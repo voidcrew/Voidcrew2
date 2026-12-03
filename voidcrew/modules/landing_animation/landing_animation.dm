@@ -116,35 +116,6 @@
 	return beat
 
 /**
- * Brings the lighting up to date now, not over the next few ticks. A hull that has just moved has every light
- * and every tile aboard queued for an update, and SSlighting works through that queue a slice at a time, in
- * ticks the move has already overrun: for a third of a second or more the whole hull draws black.
- */
-/proc/landing_settle_lighting()
-	if(SSlighting.rd_native)
-		return // Publication and bounded rendering continue in normal ticks.
-	// the same three passes as SSlighting.fire(), without its tick limit
-	var/list/queue = SSlighting.current_sources + SSlighting.sources_queue
-	SSlighting.current_sources = list()
-	SSlighting.sources_queue = list()
-	for(var/datum/light_source/source as anything in queue)
-		source.update_corners()
-		if(!QDELETED(source))
-			source.needs_update = LIGHTING_NO_UPDATE
-	queue = SSlighting.corners_queue
-	SSlighting.corners_queue = list()
-	for(var/datum/lighting_corner/corner as anything in queue)
-		corner.needs_update = FALSE
-		corner.update_objects()
-	queue = SSlighting.objects_queue
-	SSlighting.objects_queue = list()
-	for(var/datum/lighting_object/lit as anything in queue)
-		if(QDELETED(lit))
-			continue
-		lit.update()
-		lit.needs_update = FALSE
-
-/**
  * A takeoff from a planet is about to run its warmup: the engines wind up for the last of it, heard and felt
  * aboard and around the berth. Called by undock() as it starts its warmup timer.
  */
@@ -201,8 +172,6 @@
 	landing_now = descent
 	launching_now = launch
 	. = ..()
-	if((descent || launch) && . == DOCKING_SUCCESS)
-		landing_settle_lighting()
 	if(launching_now) // the move never happened
 		launching_now = null
 		qdel(launch)
@@ -251,9 +220,7 @@
 		// (see /datum/landing_view/proc/fade_light)
 		light_twins = landing_view_light_twins(transit_turfs, planet_turfs, SIMPLIFY_DEGREES(-rotation))
 		landing_view_blend_light(light_twins, 1)
-	if(launch || descent)
-		// the hull's lights have moved with it: lit again before anyone sees it dark
-		landing_settle_lighting()
+	// The landing picture covers the deck while SSlighting processes the moved emitters.
 	if(launch)
 		// the same climb for the people aboard, over the ground they just stood on
 		var/obj/structure/overmap/ship/ship = current_ship
