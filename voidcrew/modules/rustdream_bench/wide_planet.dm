@@ -13,6 +13,7 @@
 
 /datum/controller/subsystem/rustdream_bench
 	var/wide_residents = FALSE
+	var/wide_after_idle
 	var/list/wide_cert
 	var/list/wide_checked_region
 	var/wide_release_z
@@ -89,7 +90,7 @@
 
 /datum/controller/subsystem/rustdream_bench/proc/run_wide_planet()
 	var/list/init_times = collect_subsystem_init_times()
-	var/list/report = list("mode" = mode, "requested" = CONFIG_GET(string/rustdream_big_planet),
+	var/list/report = list("mode" = mode, "requested" = CONFIG_GET(string/rustdream_big_planet), "wide_after_idle" = wide_after_idle,
 		"native_lighting" = !!SSlighting.rd_native, "checked_unload" = !!SSrd_cleanup.can_fire,
 		"seed" = base_seed, "world" = list(world.maxx, world.maxy, world.maxz),
 		"clients" = length(GLOB.clients), "log_directory" = GLOB.log_directory,
@@ -115,7 +116,24 @@
 			throw EXCEPTION("Unsurveyed world grew during idle")
 		wide_save(report, "idle measured")
 		if(mode == "wide_planet")
-			wide_course(report)
+			if(wide_after_idle)
+				if(wide_after_idle != "ice_pair" || report["requested"] || !SSlighting.rd_native || !wide_residents || SSmapping.rd_original_maxx || SSmapping.rd_original_maxy)
+					throw EXCEPTION("Late paired course requires flag-off idle, native lighting and three resident planets")
+				for(var/obj/structure/overmap/planet/contact as anything in GLOB.overmap_planets)
+					if(!QDELETED(contact) && (istype(contact, /obj/structure/overmap/planet/ice/big) || istype(contact, /obj/structure/overmap/planet/lava/big)))
+						throw EXCEPTION("Flag-off idle already has a wide contact")
+				CONFIG_SET(string/rustdream_big_planet, wide_after_idle)
+				var/marker = rd_large_planet_marker()
+				if(marker != /obj/structure/overmap/planet/ice/big || !SSmapping.rd_enable_large_planet())
+					throw EXCEPTION("Could not enable the paired chart after idle")
+				for(var/pass in 1 to 2)
+					if(!SSovermap.spawn_dynamic_planet(marker, pass, ZONE_GREEN))
+						throw EXCEPTION("Could not place late chart contact [pass]")
+				if(world.maxx != expected_side || world.maxy != expected_side)
+					throw EXCEPTION("Adding late contacts allocated terrain before the survey")
+			var/course_setting = CONFIG_GET(string/rustdream_big_planet)
+			report["course_setting"] = course_setting
+			wide_course(report, course_setting)
 	catch(var/exception/error)
 		report["error"] = "[error] ([error.file]:[error.line])"
 		landing_subsystem_ms = null
@@ -134,8 +152,7 @@
 	wide_load_success = success
 	UnregisterSignal(site, COMSIG_VOIDCREW_SITE_LOAD_FINISHED)
 
-/datum/controller/subsystem/rustdream_bench/proc/wide_course(list/report)
-	var/setting = report["requested"]
+/datum/controller/subsystem/rustdream_bench/proc/wide_course(list/report, setting)
 	var/biome = replacetext(setting, "_pair", "")
 	var/pair = setting != biome
 	if(!(biome in list("lava", "ice")) || !rd_can_commit_planet() || !SSrd_cleanup.can_fire)
@@ -342,7 +359,10 @@
 /// Measure the additional resident in a separate course after the first has been visited.
 /datum/controller/subsystem/rustdream_bench/proc/wide_pair(list/report, obj/structure/overmap/planet/first, obj/structure/overmap/planet/second, obj/structure/overmap/ship/ship, biome)
 	var/datum/map_footprint/first_site = first.footprint
-	var/turf/witness = get_turf(first.reserve_dock)
+	var/obj/docking_port/stationary/first_port = first.reserve_dock
+	var/obj/docking_port/stationary/first_secondary = first.reserve_dock_secondary
+	var/turf/witness = get_turf(first_port)
+	var/turf/secondary_anchor = get_turf(first_secondary)
 	var/saved_type = witness.type
 	var/area/saved_area = witness.loc
 	var/list/pair = list("first_z" = first_site.z_value, "before_maxz" = world.maxz)
@@ -362,13 +382,22 @@
 	var/second_z = second_site.z_value
 	pair["second_z"] = second_z
 	pair["after_maxz"] = world.maxz
+	var/list/fit_checks = list()
+	pair["berths"] = fit_checks
 	for(var/obj/structure/overmap/planet/owner as anything in list(first, second))
 		for(var/obj/docking_port/stationary/port as anything in list(owner.reserve_dock, owner.reserve_dock_secondary))
 			if(!port || !owner.footprint.contains_turf(get_turf(port)))
 				throw EXCEPTION("Misplaced berth on z[owner.footprint.z_value]")
+			var/turf/before = get_turf(port)
+			var/turf/home = locate(port.reserve_home_x, port.reserve_home_y, port.reserve_home_z)
 			adjust_reserve_dock_to_shuttle(port, ship.shuttle)
 			var/dock_result = ship.shuttle.canDock(port)
 			reset_reserve_dock_to_home(port)
+			var/turf/after = get_turf(port)
+			fit_checks += list(list("before" = list(before.x, before.y, before.z), "home" = list(port.reserve_home_x, port.reserve_home_y, port.reserve_home_z),
+				"after" = list(after?.x, after?.y, after?.z), "can_dock" = dock_result))
+			if(!home || before != home || after != home)
+				throw EXCEPTION("Berth did not return to its recorded home on z[owner.footprint.z_value]")
 			if(dock_result != SHUTTLE_CAN_DOCK)
 				throw EXCEPTION("Occupied wide pair refused hull on z[owner.footprint.z_value]")
 	request_memory_sample("two_wide_ready", biome)
@@ -393,7 +422,15 @@
 	wide_release_z = null
 	if(!released || second.loaded || second.footprint || !wide_cert?["clean"] || wide_cert["checked"] != 510 * 510)
 		throw EXCEPTION("Second footprint failed checked release")
-	pair["first_survived"] = first.loaded && first.footprint == first_site && get_turf(first.reserve_dock) == witness && witness.type == saved_type && witness.loc == saved_area
+	var/list/first_checks = list("loaded" = !!first.loaded, "same_footprint" = first.footprint == first_site,
+		"same_owner" = first_site.owner == first, "same_primary_port" = first.reserve_dock == first_port,
+		"same_secondary_port" = first.reserve_dock_secondary == first_secondary, "primary_at_anchor" = get_turf(first.reserve_dock) == witness,
+		"secondary_at_anchor" = get_turf(first.reserve_dock_secondary) == secondary_anchor, "same_ground" = witness.type == saved_type, "same_area" = witness.loc == saved_area)
+	pair["first_checks"] = first_checks
+	pair["first_survived"] = TRUE
+	for(var/check in first_checks)
+		if(!first_checks[check])
+			pair["first_survived"] = FALSE
 	if(!pair["first_survived"])
 		throw EXCEPTION("Returning the second plane changed the first wide lease")
 	request_memory_sample("one_wide_after_release", biome)
