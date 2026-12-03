@@ -559,12 +559,13 @@
 	shapes ||= landing_veil_shapes(extent || ground_extent())
 	var/list/parts = list()
 	for(var/list/shape as anything in shapes)
-		var/mutable_appearance/sprite = shape[1]
+		// The enclosing mutable appearance can retain this sprite by reference.
+		// Give each published layer its own tint while reusing the prepared pose.
+		var/mutable_appearance/sprite = new(shape[1])
 		sprite.color = tone
 		var/mutable_appearance/look = landing_view_world_look(new /mutable_appearance, part_layer + shape[5])
 		if(for_light)
 			look.plane = LANDING_VIEW_LIGHT_PLANE
-		// Assigning a mutable appearance to overlays snapshots it. The next layer can tint the same shape.
 		look.overlays = list(sprite)
 		parts += list(list(look, shape[2], shape[3], shape[4], 0))
 	return parts
