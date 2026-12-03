@@ -367,6 +367,8 @@ multiple modular subtrees with behaviors
 
 ///Runs any actions that are currently running
 /datum/ai_controller/process(seconds_per_tick)
+	if(SSai_behaviors?.rd_level_ai && rd_ai_waiting(src, seconds_per_tick)) // VOIDCREW EDIT: revalidate a frozen level's cooldown prediction.
+		return
 
 	for(var/datum/ai_behavior/current_behavior as anything in current_behaviors)
 

@@ -121,7 +121,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	load_job_config()
 
-	if(mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "lighting", "lighting_levels", "shared_unload"))
+	if(mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "loaded_round", "lighting", "lighting_levels", "shared_unload"))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -143,7 +143,12 @@ SUBSYSTEM_DEF(rustdream_bench)
 	prewarm_plan = cfg["prewarm"]
 	if(!islist(cfg))
 		return
+<<<<<<< HEAD
 	air_scenario = !!cfg["air_scenario"]
+=======
+	if(!isnull(cfg["loaded_profile_pulse"]))
+		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
+>>>>>>> rd/wp85
 	background_load_ms = max(0, text2num("[cfg["background_load_ms"]]"))
 	measure_landing_unloads = !!cfg["measure_landing_unloads"]
 	if(cfg["run_id"])
@@ -905,6 +910,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(mode == "busy_round")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_busy_round()
+		return
+	if(mode == "loaded_round")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_loaded_round()
 		return
 	if(mode == "shared_unload")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
