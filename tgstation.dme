@@ -7823,6 +7823,7 @@
 #include "voidcrew\modules\rustdream_bench\distributions.dm"
 #include "voidcrew\modules\rustdream_bench\lighting.dm"
 #include "voidcrew\modules\rustdream_bench\live_round.dm"
+#include "voidcrew\modules\rustdream_bench\loaded_round.dm"
 #include "voidcrew\modules\rustdream_bench\ruins.dm"
 #include "voidcrew\modules\ship_combat\_console_ambience.dm"
 #include "voidcrew\modules\ship_combat\_realtime_sound.dm"
