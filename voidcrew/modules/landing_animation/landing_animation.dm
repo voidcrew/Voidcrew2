@@ -171,7 +171,12 @@
 	// for takeoff(), which is where the hull really moves; the rest of this proc can take several ticks more
 	landing_now = descent
 	launching_now = launch
+	if(descent || launch)
+		landing_lights = new
 	. = ..()
+	if(landing_lights && . == DOCKING_SUCCESS)
+		landing_lights.landing_settle_lighting()
+	landing_lights = null
 	if(launching_now) // the move never happened
 		launching_now = null
 		qdel(launch)
@@ -183,6 +188,78 @@
 	/// The descent the move now under way ends, and the launch it starts
 	var/datum/landing_animation/landing_now
 	var/datum/launch_animation/launching_now
+	/// Retain these two footprints through the yielding runway cleanup, including a rotated destination.
+	var/datum/landing_lighting/landing_lights
+
+/// The two ordered footprints and the carriers actually moved by this transfer.
+/datum/landing_lighting
+	var/list/old_turfs
+	var/list/new_turfs
+	var/list/moved_atoms
+	var/list/tiles
+
+/// Ordered docking turfs run from one corner of the rectangle to the opposite corner in every heading.
+/datum/landing_lighting/proc/bordered_tiles(list/ordered)
+	var/turf/first = ordered[1]
+	var/turf/last = ordered[length(ordered)]
+	return block(max(1, min(first.x, last.x) - 1), max(1, min(first.y, last.y) - 1), first.z, min(world.maxx, max(first.x, last.x) + 1), min(world.maxy, max(first.y, last.y) + 1), first.z)
+
+/// Finish the three SSlighting passes for this move before the hull is visible.
+/datum/landing_lighting/proc/landing_settle_lighting()
+	if(SSlighting.rd_native || !length(new_turfs))
+		// Native source generations publish at the engine tick boundary.
+		return
+	if(!tiles)
+		tiles = bordered_tiles(old_turfs) | bordered_tiles(new_turfs)
+
+	var/list/sources = list()
+	for(var/atom/movable/carrier as anything in moved_atoms)
+		if(QDELETED(carrier))
+			continue
+		// Includes a held emitter registered on its top atom.
+		for(var/datum/light_source/lamp as anything in carrier.light_sources)
+			if(lamp.needs_update)
+				sources[lamp] = TRUE
+	for(var/turf/tile as anything in tiles)
+		// Transferring deck areas also changes turf emitters, starlight and ambient bleed at the edge.
+		if(tile.light?.needs_update)
+			sources[tile.light] = TRUE
+	if(length(sources))
+		SSlighting.current_sources -= sources
+		SSlighting.sources_queue -= sources
+		for(var/datum/light_source/lamp as anything in sources)
+			lamp.update_corners()
+			if(!QDELETED(lamp))
+				lamp.needs_update = LIGHTING_NO_UPDATE
+
+	var/list/corners = list()
+	for(var/turf/tile as anything in tiles)
+		if(tile.lighting_corner_SW?.needs_update)
+			corners[tile.lighting_corner_SW] = TRUE
+		if(tile.lighting_corner_SE?.needs_update)
+			corners[tile.lighting_corner_SE] = TRUE
+		if(tile.lighting_corner_NW?.needs_update)
+			corners[tile.lighting_corner_NW] = TRUE
+		if(tile.lighting_corner_NE?.needs_update)
+			corners[tile.lighting_corner_NE] = TRUE
+	if(length(corners))
+		SSlighting.corners_queue -= corners
+		for(var/datum/lighting_corner/corner as anything in corners)
+			corner.needs_update = FALSE
+			corner.update_objects()
+
+	var/list/holders = list()
+	for(var/turf/tile as anything in tiles)
+		var/datum/lighting_object/holder = tile.lighting_object
+		if(holder?.needs_update)
+			holders += holder
+	if(length(holders))
+		SSlighting.objects_queue -= holders
+		for(var/datum/lighting_object/holder as anything in holders)
+			if(QDELETED(holder))
+				continue
+			holder.update()
+			holder.needs_update = FALSE
 
 /**
  * The hull moves, all at once, in here. Whatever the people aboard are shown has to change over in this same
@@ -220,7 +297,11 @@
 		// (see /datum/landing_view/proc/fade_light)
 		light_twins = landing_view_light_twins(transit_turfs, planet_turfs, SIMPLIFY_DEGREES(-rotation))
 		landing_view_blend_light(light_twins, 1)
-	// The landing picture covers the deck while SSlighting processes the moved emitters.
+	if(landing_lights)
+		landing_lights.old_turfs = old_turfs
+		landing_lights.new_turfs = new_turfs
+		landing_lights.moved_atoms = moved_atoms
+		landing_lights.landing_settle_lighting()
 	if(launch)
 		// the same climb for the people aboard, over the ground they just stood on
 		var/obj/structure/overmap/ship/ship = current_ship
