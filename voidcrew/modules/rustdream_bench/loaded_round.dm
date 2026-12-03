@@ -330,6 +330,7 @@
 		report["error"] = problem
 	report["runtimes_total"] = GLOB.total_runtimes
 	report["occupied_levels"] = length(loaded_levels)
+	report["native_lighting"] = !!SSlighting.rd_native
 	add_round_helper_counters(report)
 	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
 	rustg_file_write("done", "[out_dir]/done.txt")

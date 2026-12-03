@@ -9,7 +9,6 @@ GLOBAL_VAR(rd_bench_loaded_query_mode)
 	. = ..()
 	if(GLOB.rd_bench_round_helpers)
 		CONFIG_SET(flag/enable_stacked_planets, TRUE)
-		CONFIG_SET(number/rustdream_native_lighting, 1)
 
 /world/New()
 	GLOB.rd_lighting_boot_start = world.realtime
