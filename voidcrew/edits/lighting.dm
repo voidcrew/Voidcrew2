@@ -141,6 +141,14 @@
 	if(!our_area)
 		disable_ambient_bleed()
 		return FALSE
+	// Query the same live receiver and area policy in one call. Start or stop the
+	// source here so later shuttle callbacks observe the change immediately.
+	if(SSlighting.rd_ambient_neighbors)
+		if(RD_CALL("rd_light_bleed_target_near")(src, /turf/cordon))
+			enable_ambient_bleed(our_area, rd_source_rows)
+			return TRUE
+		disable_ambient_bleed()
+		return FALSE
 	for(var/turf/neighbor as anything in RANGE_TURFS(1, src))
 		// No lighting object means nothing on that tile reads light sources at all, so
 		// there is nothing for us to add to.

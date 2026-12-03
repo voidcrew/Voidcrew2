@@ -10,6 +10,7 @@
 	var/static/rd_publication_timing = FALSE
 	var/static/rd_renderer_owned = FALSE
 	var/static/rd_publish_rects = FALSE
+	var/static/rd_ambient_neighbors = FALSE
 	var/static/rd_terrain_lighting_v2 = FALSE
 	var/static/rd_configured = FALSE
 	/// Last tick on which the renderer consumed rows. Initialize and the MC can overlap.
@@ -41,6 +42,7 @@
 	rd_publication_timing = rd_has("lighting", 2)
 	rd_renderer_owned = rd_has("renderer_owned_holders")
 	rd_publish_rects = rd_has("light_publish_rects")
+	rd_ambient_neighbors = rd_has("light_ambient_neighbors")
 	rd_terrain_lighting_v2 = rd_has("level_lighting", 2)
 	wait = 1
 	for(var/datum/component/overlay_lighting/glow)
