@@ -81,7 +81,9 @@
 	if(air_scenario)
 		busy_air_course(other.shuttle, report)
 		return
-	busy_flight(phalanx, other)
+	var/flight = busy_flight(phalanx, other)
+	if(flight != TRUE)
+		throw EXCEPTION("Flight failed: [flight]")
 	sleep(world.tick_lag)
 	report["remaining_residents"] = list()
 	for(var/obj/structure/overmap/planet/site as anything in residents)
@@ -90,6 +92,8 @@
 /datum/controller/subsystem/rustdream_bench/proc/busy_flight(obj/structure/overmap/ship/phalanx, obj/structure/overmap/ship/other)
 	var/obj/structure/overmap/planet/full = busy_contact("ice_deep_full", base_seed)
 	var/obj/structure/overmap/planet/packed = busy_contact("lava", base_seed + 4)
+	if(!full || !packed)
+		return "Missing cold survey contacts"
 	RegisterSignal(full, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(busy_ready))
 	RegisterSignal(packed, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(busy_ready))
 	phalanx.forceMove(get_turf(full))
@@ -112,33 +116,34 @@
 	while(!full.loading && !full.loaded && world.time < deadline)
 		sleep(world.tick_lag)
 	if(!full.loading || full.loaded)
-		throw EXCEPTION("Missed concurrent survey window")
+		return "Missed concurrent survey window"
 	busy_mark("packed_request")
 	other.request_site_load(packed, null)
 	deadline = world.time + 4 MINUTES
 	while((phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || !packed.loaded || packed.rd_build || full.rd_build) && world.time < deadline)
 		sleep(world.tick_lag)
 	if(phalanx.loc != full || phalanx.shuttle_is_in_transit() || !packed.loaded || !full.rd_native_ground || !packed.rd_native_ground || !full.footprint?.is_whole_level() || length(full.footprint.get_stack_z_values()) != 3 || !packed.footprint?.slot_index)
-		throw EXCEPTION("Incomplete landing or packed survey")
+		return "Incomplete landing or packed survey"
 	busy_mark("launch_request")
 	COOLDOWN_RESET(phalanx, undock_cooldown)
 	var/refusal = phalanx.undock()
 	if(refusal)
-		throw EXCEPTION("[refusal]")
+		return "[refusal]"
 	deadline = world.time + 2 MINUTES
 	while((phalanx.loc == full || phalanx.state != OVERMAP_SHIP_FLYING || !phalanx.shuttle_is_in_transit()) && world.time < deadline)
 		sleep(world.tick_lag)
 	if(phalanx.loc == full || !phalanx.shuttle_is_in_transit())
-		throw EXCEPTION("Phalanx failed to return to transit")
+		return "Phalanx failed to return to transit"
 	for(var/obj/structure/overmap/planet/site as anything in list(full, packed))
 		site.cancel_despawn_timer()
 		site.preserve_level = FALSE
 		site.rd_approach_release_at = world.time
 		busy_mark(site == full ? "full_unload" : "packed_unload")
 		if(!site.unload_level() || site.loaded || site.footprint)
-			throw EXCEPTION("Unload failed: [site.get_interior_release_blocker()]")
+			return "Unload failed: [site.get_interior_release_blocker()]"
 		UnregisterSignal(site, COMSIG_VOIDCREW_SITE_LOAD_FINISHED)
 	busy_mark("complete")
+	return TRUE
 
 /datum/controller/subsystem/rustdream_bench/proc/run_busy_round()
 	var/list/report = list("mode" = mode, "seed" = base_seed, "subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()),
@@ -237,10 +242,10 @@
 	// mind transfer, crew manifest, Login, HUD and vision go through Voidcrew.
 	ship.job_slots[job]++
 	if(!lobby.AttemptSpawnOnShip(job, ship))
-		throw EXCEPTION("Crew slot [slot] failed latejoin on [ship]")
+		return "Crew slot [slot] failed latejoin on [ship]"
 	var/mob/living/carbon/human/body = player.mob
-	if(!istype(body) || body.client != player)
-		throw EXCEPTION("Crew slot [slot] did not take possession of its human")
+	if(!istype(body) || body.client != player || !body.hud_used || body.mind?.assigned_role != job)
+		return "Crew slot [slot] lacks an attached human, HUD or assigned role after latejoin"
 	var/obj/machinery/cryopod/pod = body.loc
 	if(istype(pod))
 		pod.open_machine()
@@ -248,19 +253,28 @@
 	if(site > length(ships))
 		var/obj/effect/abstract/rd_loaded_site/camp = load_camps[site - length(ships)]
 		var/row = round((slot - 1) / (length(ships) + length(load_camps)))
-		body.forceMove(camp.at(2 + (row % 10), 2 + (round(row / 10) % 4)))
+		body.forceMove(camp.at(2 + (row % 7), 2 + (round(row / 7) % 4)))
 		location = camp.site_name
 	player.rd_load_seated = TRUE
 	RegisterSignal(body, COMSIG_MOB_CLIENT_MOVED, PROC_REF(connected_moved))
 	busy_mark("crew", list("slot" = slot, "site" = location, "z" = body.z, "type" = "[body.type]", "hud" = !!body.hud_used))
+	return TRUE
+
+/// Run the actual game latejoin on a fresh call stack, as it would run from
+/// a player's UI. The monitor's catch must not intercept stack_trace() from
+/// HUD initialization. This also keeps its wall deadline live if latejoin sleeps.
+/datum/controller/subsystem/rustdream_bench/proc/queue_connected_seat(client/player, list/ships, list/receipt)
+	spawn(0)
+		receipt["result"] = connected_seat(player, ships)
+		receipt["done"] = TRUE
 
 /datum/controller/subsystem/rustdream_bench/proc/connected_flights(obj/structure/overmap/ship/phalanx, obj/structure/overmap/ship/other)
-	try
-		while(connected_active)
-			busy_flight(phalanx, other)
-			load_cycles++
-	catch(var/exception/error)
-		load_cycle_error = "[error.desc] ([error.file]:[error.line])"
+	while(connected_active)
+		var/result = busy_flight(phalanx, other)
+		if(result != TRUE)
+			load_cycle_error = "Flight [load_cycles + 1] failed: [result]"
+			return
+		load_cycles++
 
 /datum/controller/subsystem/rustdream_bench/proc/connected_site_work()
 	while(connected_active)
@@ -326,6 +340,11 @@
 		var/obj/effect/abstract/rd_loaded_site/camp = new(origin)
 		camp.site_name = "[site.type]"
 		camp.equip_site(FALSE)
+		// Separate the sparring deck from the connected walking crew. The
+		// training opponents use ordinary melee AI and cannot choose a player.
+		for(var/y_offset in 1 to 9)
+			var/turf/divider = camp.at(9, y_offset)
+			divider.ChangeTurf(/turf/closed/indestructible)
 		load_camps += camp
 	rustg_file_write("ready", "[out_dir]/load_ready.txt")
 	busy_mark("load_ready")
@@ -340,8 +359,14 @@
 			if(seated["[player.rd_load_slot]"])
 				throw EXCEPTION("Duplicate load slot [player.rd_load_slot]")
 			busy_mark("latejoin", list("slot" = player.rd_load_slot))
-			connected_seat(player, ships)
-			seated["[player.rd_load_slot]"] = TRUE
+			var/slot = player.rd_load_slot
+			var/list/receipt = list()
+			queue_connected_seat(player, ships, receipt)
+			while(!receipt["done"] && rustg_time_milliseconds("load_join") < load_join_timeout * 1000)
+				sleep(world.tick_lag)
+			if(receipt["result"] != TRUE || !player?.rd_load_seated)
+				throw EXCEPTION("Slot [slot] latejoin [receipt["done"] ? "failed" : "timed out"]: [receipt["result"]]")
+			seated["[slot]"] = TRUE
 		var/join_ms = rustg_time_milliseconds("load_join")
 		if(join_ms >= next_join_status)
 			var/list/client_state = list()
@@ -368,8 +393,10 @@
 	rustg_time_reset("load_window")
 	rustg_file_write("started", "[out_dir]/load_started.txt")
 	busy_mark("load_started", start)
-	INVOKE_ASYNC(src, PROC_REF(connected_flights), phalanx, other)
-	INVOKE_ASYNC(src, PROC_REF(connected_site_work))
+	spawn(0)
+		connected_flights(phalanx, other)
+	spawn(0)
+		connected_site_work()
 	var/next_sample_ms = 30000
 	var/limit_ms = load_seconds * 1000
 	while(TRUE)
