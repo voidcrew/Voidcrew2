@@ -36,14 +36,27 @@
 	sample.levels = list("top" = /datum/planet_layer/recipe_fixture)
 	sample.palette = list("sand" = sand)
 	check_broken(sample, "syntax", "{", list("file is not valid JSON"))
-	check_broken(sample, "version", @#"{ "recipe": 2, "levels": ["top"], "kinds": {"top": ["ground"]}, "palette": {"top": {"ground": {"turf": "sand"}}}, "stages": [] }"#, list("recipe must be 1"))
-	check_broken(sample, "levels", @#"{ "recipe": 1, "levels": ["bottom"], "kinds": {"top": ["ground"]}, "palette": {"top": {"ground": {"turf": "sand"}}}, "stages": [] }"#, list("levels position 1"))
-	check_broken(sample, "kinds", @#"{ "recipe": 1, "levels": ["top"], "kinds": {"top": ["ground"]}, "palette": {"top": {}}, "stages": [] }"#, list("kinds.top.ground", "datum palette.sand is unused"))
-	check_broken(sample, "bindings", @#"{
-		"recipe": 1, "levels": ["top"], "kinds": {"top": ["ground"]}, "palette": {"top": {"ground": {"turf": "unknown"}}},
-		"areas": {"mine": "sand"}, "connectors": {"ramp": {"object": "sand"}},
-		"stages": [{"stage": "landmarks", "pads": [{"prefab": "sand"}]}, {"stage": "fauna", "tables": [{"default": "sand", "rows": [{"mob": "sand"}]}]}]
-	}"#, list("palette.top.ground.turf", "areas.mine", "connectors.ramp.object", "stages.1.pads.1.prefab", "stages.2.tables.1.default", "stages.2.tables.1.rows.1.mob"))
+	check_broken(sample, "version", @{"{
+		"recipe": 2, "levels": ["top"], "kinds": {"top": ["ground"]},
+		"palette": {"top": {"ground": {"turf": "sand" }}}, "stages": []
+	}"}, list("recipe must be 1"))
+	check_broken(sample, "levels", @{"{
+		"recipe": 1, "levels": ["bottom"], "kinds": {"top": ["ground"]},
+		"palette": {"top": {"ground": {"turf": "sand" }}}, "stages": []
+	}"}, list("levels position 1"))
+	check_broken(sample, "kinds", @{"{
+		"recipe": 1, "levels": ["top"], "kinds": {"top": ["ground"]},
+		"palette": {"top": {}}, "stages": []
+	}"}, list("kinds.top.ground", "datum palette.sand is unused"))
+	check_broken(sample, "bindings", @{"{
+		"recipe": 1, "levels": ["top"], "kinds": {"top": ["ground"]},
+		"palette": {"top": {"ground": {"turf": "unknown" }}},
+		"areas": {"mine": "sand" }, "connectors": {"ramp": {"object": "sand" }},
+		"stages": [
+			{"stage": "landmarks", "pads": [{"prefab": "sand" }]},
+			{"stage": "fauna", "tables": [{"default": "sand", "rows": [{"mob": "sand" }]}]}
+		]
+	}"}, list("palette.top.ground.turf", "areas.mine", "connectors.ramp.object", "stages.1.pads.1.prefab", "stages.2.tables.1.default", "stages.2.tables.1.rows.1.mob"))
 
 /datum/unit_test/voidcrew_planet_recipes/proc/check_broken(datum/planet_recipe/sample, label, source_text, list/expected)
 	sample.file = "inline/[label].recipe.json"
