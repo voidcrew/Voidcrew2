@@ -235,8 +235,16 @@ def compare_seeds(dm_folder, recipe_folder, seeds):
         neighbors = {(d,x+dx,y+dy) for d,x,y in centers for dx in (-1,0,1) for dy in (-1,0,1)} - centers
         phases = {}
         changed_centers = changed_neighbors = 0
+        air_changes = [0, 0]
+        order_differences = []
+        if synchronized:
+            orders = [case["old_air_order"] for case in (left, right)]
+            if any({tuple(row[:3]) for row in seq} != centers for seq in orders):
+                issues.append(f"Incomplete original air neighbor order at {seed}")
+            order_differences = [[old, new] for old, new in zip(*orders, strict=True) if old != new]
         for depth in (1,2,3):
             settled = None
+            before_cycle = None
             for phase in (("settled","after_change","edited") if synchronized else ("settled","edited")):
                 a,b = [grid(folder, depth, f"{seed}-{phase}-") for folder in (dm_folder, recipe_folder)]
                 if a["fields"] != b["fields"] or (synchronized and "air_links" not in a["fields"]):
@@ -251,7 +259,13 @@ def compare_seeds(dm_folder, recipe_folder, seeds):
                     settled = a
                     continue
                 if phase == "after_change":
+                    before_cycle = (a, b)
                     continue
+                if before_cycle is not None:
+                    for mode, (before, after) in enumerate(zip(before_cycle, (a, b), strict=True)):
+                        column = after["fields"].index("air")
+                        for old, new in zip(before["cells"], after["cells"], strict=True):
+                            air_changes[mode] += before["palette"][old-1][column] != after["palette"][new-1][column]
                 for index, (old, new) in enumerate(zip(settled["cells"], a["cells"], strict=True)):
                     before, after = settled["palette"][old-1], a["palette"][new-1]
                     at = depth, index % 123, index // 123
@@ -259,7 +273,11 @@ def compare_seeds(dm_folder, recipe_folder, seeds):
                     changed_neighbors += at in neighbors and before[5] != after[5]
         if changed_centers != 30 or not changed_neighbors:
             issues.append(f"Edit effects missing at {seed}")
+        if synchronized and not all(air_changes):
+            issues.append(f"No atmosphere response observed at {seed}")
         results.append({"seed": seed, "phases": phases, "changed_centers": changed_centers,
+                        "air_state_changes_during_cycle_dm_recipe": air_changes if synchronized else None,
+                        "edit_centers_with_different_original_air_order": order_differences,
                         "neighbor_junction_changes": changed_neighbors, "released_cells_each": 45387,
                         "image_counts": right["recipe_metrics"]["image_counts"],
                         "eager_counts": right["recipe_metrics"]["eager_counts"]})
