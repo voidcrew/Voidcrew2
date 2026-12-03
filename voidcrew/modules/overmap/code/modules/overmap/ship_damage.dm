@@ -333,8 +333,11 @@
 	crash_dock.dheight = shuttle.dheight
 	crash_dock.dwidth = shuttle.dwidth
 
-	// Force dock - don't care what's there, we're crashing
-	shuttle.initiate_docking(crash_dock, shuttle.dir, force = TRUE)
+	// A forced landing can still be refused by a reserved yard or the shuttle move lock.
+	if(shuttle.initiate_docking(crash_dock, shuttle.dir, force = TRUE) != DOCKING_SUCCESS)
+		qdel(crash_dock, force = TRUE)
+		make_crash_site()
+		return
 
 	// Update ship state
 	forceMove(planet)
