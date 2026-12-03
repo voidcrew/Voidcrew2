@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import collections
 import ctypes
+from contextlib import ExitStack
 import json
 import math
 import os
@@ -253,8 +254,23 @@ def exec_single_run(spec_path: Path) -> int:
     done_seen_at: float | None = None
     abort_reason: str | None = None
     mem_events: list[dict[str, Any]] = []
+    tour = job_config["mode"] == "viewport_tour"
+    picture = dest_raw_dir / "picture.ndjson"
+    load = None
+    stop = run_out_dir / "observer.stop"
+    load_command = []
+    if tour:
+        # Historical servers need a separately built observer. Current builds
+        # provide load-client --picture themselves.
+        dedicated = rustdream_bin.with_name("byond-dmb-wp168-observer.exe")
+        observer = dedicated if dedicated.is_file() else rustdream_bin
+        load_command = [str(observer), "load-client", "--connect", f"127.0.0.1:{port}",
+                        "--clients", "1", "--duration", str(timeout_sec), "--picture", str(picture),
+                        "--script", str(GAME_ROOT / "tools/load_client/idle.txt"), "--stop-file", str(stop)]
+        cmd.extend(["--boot-wall-limit", str(timeout_sec)])
 
     with (
+        ExitStack() as client_files,
         stdout_path.open("w", encoding="utf-8", errors="replace") as outf,
         stderr_path.open("w", encoding="utf-8", errors="replace") as errf,
         mem_events_path.open("w", encoding="utf-8") as mef,
@@ -274,6 +290,34 @@ def exec_single_run(spec_path: Path) -> int:
                 now = time.monotonic()
                 elapsed = now - t_start
                 rc = proc.poll()
+                if tour and rc is None:
+                    if load is None and (run_out_dir / "load_ready.txt").is_file():
+                        load = subprocess.Popen(
+                            load_command, cwd=str(GAME_ROOT), stdin=subprocess.DEVNULL,
+                            stdout=client_files.enter_context((dest_raw_dir / "client.ndjson").open("wb")),
+                            stderr=client_files.enter_context((dest_raw_dir / "client_stderr.log").open("wb")),
+                            creationflags=CREATE_NO_WINDOW,
+                        )
+                    if load is not None and not stop.exists():
+                        if load.poll() is not None:
+                            abort_reason = f"viewport observer exited before final marker (rc={load.returncode})"
+                            break
+                        if (run_out_dir / "load_finished.txt").is_file():
+                            # Wait for the last expected marker to reach the receiving
+                            # socket before ending its script. DM has a bounded drain.
+                            truth_file = run_out_dir / "truth.ndjson"
+                            if truth_file.is_file() and picture.is_file():
+                                try:
+                                    with truth_file.open("rb") as src:
+                                        expected = [json.loads(line)["marker"] for line in src]
+                                    with picture.open("rb") as src:
+                                        received = [json.loads(line)["marker"] for line in src]
+                                except (ValueError, KeyError):
+                                    received, expected = [], ["incomplete"]
+                                if expected and received == expected:
+                                    stop.touch()
+                    if load is not None and stop.exists() and load.poll() is not None:
+                        (run_out_dir / "load_drained.txt").touch(exist_ok=True)
 
                 # Check memory handshake request from DM harness.
                 if mem_req_file.is_file():
@@ -355,6 +399,8 @@ def exec_single_run(spec_path: Path) -> int:
                 time.sleep(0.05)
         finally:
             terminate_pid(proc)
+            if load is not None:
+                terminate_pid(load)
 
     wall_total = time.monotonic() - t_start
     exit_code = proc.returncode
@@ -406,6 +452,12 @@ def exec_single_run(spec_path: Path) -> int:
     if job_config["mode"] in ("wide_idle", "wide_planet") and not summary_data.get("passed"):
         abort_reason = abort_reason or summary_data.get("error") or "Wide planet scenario did not finish"
 
+    if tour:
+        if not summary_data.get("complete"):
+            abort_reason = abort_reason or f"Viewport tour incomplete: {summary_data.get('errors', [])}"
+        if not (run_out_dir / "load_drained.txt").is_file() or load is None or load.returncode != 0:
+            abort_reason = abort_reason or "Viewport observer did not drain all markers successfully"
+
     if job_config["mode"] == "live_round":
         for fixture, baseline in (("fresh", "idle_before_fresh"), ("neighbor", "idle_before_neighbor"), ("reload", "idle_before_reload")):
             landing = summary_data.get(fixture) or {}
@@ -444,6 +496,8 @@ def exec_single_run(spec_path: Path) -> int:
         "abort_reason": abort_reason,
         "game_log_dir": game_log_dir,
     }
+    if tour:
+        runner_meta.update(observer_cmd=load_command, observer_rc=load.returncode if load else None)
     runner_meta_path.write_text(json.dumps(runner_meta, indent=2), encoding="utf-8")
     print(
         f"[bench] finished {run_id}: rc={exit_code} done={runner_meta['done_seen']} "
