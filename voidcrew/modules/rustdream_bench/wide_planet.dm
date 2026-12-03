@@ -31,7 +31,7 @@
 
 /datum/controller/subsystem/rustdream_bench/proc/wide_begin(phase)
 	begin_measurement(phase)
-	if(phase == "load" || phase == "unload")
+	if(phase != "idle")
 		landing_subsystem_ms = list()
 	// Drop the leading partial world-tick interval, then reset the independent
 	// active-work histogram. Its stderr record includes exact maximum and count.
@@ -63,7 +63,7 @@
 			mc_ms += subsystems[name]
 		if(mc_ms >= 40)
 			slow_mc_ticks += list(list("wt" = sample["wt"], "mc_ms" = mc_ms, "subsystems" = subsystems, "dispatches_over_60_ms" = sample["dispatches_over_60_ms"]))
-	if(phase == "load" || phase == "unload")
+	if(phase != "idle")
 		metrics["mc_ticks_at_least_40_ms"] = slow_mc_ticks
 	metrics["wall_over_50_ms"] = slow
 	metrics["elapsed_ms"] = elapsed
@@ -122,18 +122,23 @@
 	UnregisterSignal(site, COMSIG_VOIDCREW_SITE_LOAD_FINISHED)
 
 /datum/controller/subsystem/rustdream_bench/proc/wide_course(list/report)
-	var/biome = report["requested"]
+	var/pair = report["requested"] in list("ice_pair", "lava_pair")
+	var/biome = replacetext(report["requested"], "_pair", "")
 	if(!(biome in list("lava", "ice")) || !rd_can_commit_planet() || !SSrd_cleanup.can_fire)
 		throw EXCEPTION("Missing configured wide planet or tile/checked-unload capability")
 	var/wanted = biome == "lava" ? /obj/structure/overmap/planet/lava/big : /obj/structure/overmap/planet/ice/big
 	var/obj/structure/overmap/planet/target
+	var/obj/structure/overmap/planet/second
 	for(var/obj/structure/overmap/planet/site as anything in GLOB.overmap_planets)
 		if(!QDELETED(site) && site.type == wanted)
-			if(target)
-				throw EXCEPTION("More than one wide contact on the chart")
-			target = site
-	if(!target || target.loaded || target.mapzone)
-		throw EXCEPTION("Expected one cold [wanted] on the chart")
+			if(!target)
+				target = site
+			else if(pair && !second)
+				second = site
+			else
+				throw EXCEPTION("Unexpected extra wide contact on the chart")
+	if(!target || target.loaded || target.mapzone || (pair && (!second || second.loaded || second.mapzone)))
+		throw EXCEPTION("Missing cold [wanted] on the chart")
 	target.rd_drop_prewarm()
 	target.zone_band = zone_band
 	target.preserve_level = TRUE
@@ -173,6 +178,7 @@
 	var/turf/old_tile = locate(97, 83, 2)
 	var/old_ref = REF(old_tile)
 	var/datum/spatial_grid_cell/old_cell = SSspatial_grid.get_cell_of(old_tile)
+	var/list/holders_before = RD_CALL("rd_light_holder_stats")()
 	request_memory_sample("before_load", biome)
 	wide_save(report, "survey requested")
 	rand_seed(base_seed)
@@ -213,6 +219,8 @@
 		if(can_dock != SHUTTLE_CAN_DOCK || !site.contains_coords(bounds[1], bounds[2], z) || !site.contains_coords(bounds[3], bounds[4], z))
 			throw EXCEPTION("Hull rejected by berth [length(berths)]")
 	report["both_dockable_ms"] = wide_ready_ms
+	report["holders_before"] = holders_before
+	report["holders_ready"] = RD_CALL("rd_light_holder_stats")()
 	report["planned_ruins"] = target.rd_planned_ruins
 	report["stamped_at_ready"] = target.rd_stamped_ruins
 	var/inspected = 0
@@ -262,9 +270,13 @@
 	wide_save(report, "hull visits measured")
 	report["stamped_before_release"] = target.rd_stamped_ruins
 
+	if(second)
+		wide_pair(report, target, second, ship, biome)
+
 	target.preserve_level = FALSE
 	target.cancel_despawn_timer()
 	target.rd_approach_release_at = world.time
+	wide_cert = null
 	wide_release_z = z
 	request_memory_sample("before_unload", biome)
 	wide_begin("unload")
@@ -284,6 +296,64 @@
 	if(!walk["arrived"] || !berths[1]["launched"] || !berths[2]["launched"] || still_loaded != length(resident_sites))
 		throw EXCEPTION("Walk, hull round trips or resident survival incomplete")
 	report["completed"] = TRUE
+
+/// Measure the additional resident in a separate course after the first has been visited.
+/datum/controller/subsystem/rustdream_bench/proc/wide_pair(list/report, obj/structure/overmap/planet/first, obj/structure/overmap/planet/second, obj/structure/overmap/ship/ship, biome)
+	var/datum/map_footprint/first_site = first.footprint
+	var/turf/witness = get_turf(first.reserve_dock)
+	var/saved_type = witness.type
+	var/area/saved_area = witness.loc
+	var/list/pair = list("first_z" = first_site.z_value, "before_maxz" = world.maxz)
+	report["pair"] = pair
+	second.rd_drop_prewarm()
+	second.zone_band = zone_band
+	second.preserve_level = TRUE
+	busy_seeds[second] = base_seed + 4
+	rand_seed(base_seed + 4)
+	request_memory_sample("one_wide", biome)
+	wide_begin("second_load")
+	var/refusal = second.load_level()
+	pair["load"] = wide_end("second_load")
+	var/datum/map_footprint/second_site = second.footprint
+	if(refusal || !second.loaded || !second.rd_native_ground || !second_site?.is_whole_level() || second_site.get_width() != 510 || second_site.get_height() != 510 || second_site.z_value == first_site.z_value)
+		throw EXCEPTION("Second independent 510-square lease failed ([refusal])")
+	var/second_z = second_site.z_value
+	pair["second_z"] = second_z
+	pair["after_maxz"] = world.maxz
+	for(var/obj/structure/overmap/planet/owner as anything in list(first, second))
+		for(var/obj/docking_port/stationary/port as anything in list(owner.reserve_dock, owner.reserve_dock_secondary))
+			if(!port || !owner.footprint.contains_turf(get_turf(port)))
+				throw EXCEPTION("Misplaced berth on z[owner.footprint.z_value]")
+			adjust_reserve_dock_to_shuttle(port, ship.shuttle)
+			var/dock_result = ship.shuttle.canDock(port)
+			reset_reserve_dock_to_home(port)
+			if(dock_result != SHUTTLE_CAN_DOCK)
+				throw EXCEPTION("Occupied wide pair refused hull on z[owner.footprint.z_value]")
+	request_memory_sample("two_wide_ready", biome)
+	var/deadline = world.time + 2 MINUTES
+	while(second.rd_build && world.time < deadline)
+		sleep(world.tick_lag)
+	pair["planned"] = second.rd_planned_ruins
+	pair["stamped"] = second.rd_stamped_ruins
+	if(second.rd_build || second.rd_stamped_ruins != second.rd_planned_ruins)
+		throw EXCEPTION("Second wide site failed to finish its distant ruins")
+	request_memory_sample("two_wide_settled", biome)
+	second.preserve_level = FALSE
+	second.cancel_despawn_timer()
+	second.rd_approach_release_at = world.time
+	wide_cert = null
+	wide_release_z = second_z
+	wide_begin("second_unload")
+	var/released = second.unload_level()
+	pair["unload"] = wide_end("second_unload")
+	pair["certificate"] = wide_cert
+	wide_release_z = null
+	if(!released || second.loaded || second.footprint || !wide_cert?["clean"] || wide_cert["checked"] != 510 * 510)
+		throw EXCEPTION("Second footprint failed checked release")
+	pair["first_survived"] = first.loaded && first.footprint == first_site && get_turf(first.reserve_dock) == witness && witness.type == saved_type && witness.loc == saved_area
+	if(!pair["first_survived"])
+		throw EXCEPTION("Returning the second plane changed the first wide lease")
+	request_memory_sample("one_wide_after_release", biome)
 
 // A scripted surveyor walks one cardinal Move at a time. Search runs outside
 // the timed window. A naturally open route gets first choice; a disconnected
