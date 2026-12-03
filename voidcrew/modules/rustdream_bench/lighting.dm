@@ -7,7 +7,7 @@ GLOBAL_VAR(rd_lighting_boot_start)
 	var/job_path = "data/rustdream_bench_job.json"
 	if(fexists(job_path))
 		var/list/job = json_decode(file2text(job_path))
-		if(islist(job) && (job["mode"] in list("lighting", "lighting_levels", "busy_round", "loaded_round", "wide_idle", "wide_planet")) && job["base_seed"])
+		if(islist(job) && (job["mode"] in list("lighting", "lighting_levels", "busy_round", "loaded_round", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe")) && job["base_seed"])
 			if(job["mode"] == "loaded_round")
 				GLOB.rd_loaded_round = TRUE
 			if(job["mode"] in list("lighting_levels", "loaded_round"))

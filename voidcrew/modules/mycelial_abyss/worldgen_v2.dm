@@ -1188,6 +1188,9 @@
 
 /// Helper to place a turf cleanly while rebuilding baseturfs (never leaves space beneath planet ground!).
 /datum/worldgen_v2/mycelial_abyss/proc/place_planned_turf(turf/target, turf_path)
+	// VOIDCREW EDIT: the recipe already committed and initialized this turf.
+	if(rd_terrain_installed && target.type == turf_path)
+		return target
 	var/turf/placed = target.ChangeTurf(turf_path, flags = CHANGETURF_IGNORE_AIR)
 	placed.assemble_baseturfs(initial(placed.baseturfs) || placed.type)
 	return placed

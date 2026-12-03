@@ -1,0 +1,48 @@
+{
+  "recipe": 1,
+  "name": "mycelial_abyss",
+  "sizes": {"min": 123, "max": 123},
+  "levels": ["canopy", "terraces", "abyss"],
+  "kinds": {
+    "canopy": ["loam", "moss", "stone", "amber", "water", "shaft"],
+    "terraces": ["humus", "lichen", "crystal", "wall", "water", "shaft", "river_bridge", "chasm_bridge"],
+    "abyss": ["basalt", "carpet", "sanctum", "water", "wall", "amethyst", "amber", "fungi"]
+  },
+  "layers": {"sites": ["ramps_32", "ramps_21", "cushions_z2", "updrafts_z2", "updrafts_z1", "tap_roots_z1", "wf_z1_shores", "sanctum_center"]},
+  "areas": {"sanctum": "sanctum_area"},
+  "palette": {
+    "canopy": {
+      "loam": {"turf": "canopy_loam"},
+      "moss": {"turf": "canopy_moss"},
+      "stone": {"turf": "canopy_stone"},
+      "amber": {"turf": "amber_meadow"},
+      "water": {"turf": "water"},
+      "shaft": {"turf": "shaft", "vertical": "open"}
+    },
+    "terraces": {
+      "humus": {"turf": "humus_loam"},
+      "lichen": {"turf": "gloom_lichen"},
+      "crystal": {"turf": "crystal_terrace"},
+      "wall": {"turf": "terrace_wall"},
+      "water": {"turf": "water"},
+      "shaft": {"turf": "shaft", "vertical": "open"},
+      "river_bridge": {"turf": "river_bridge"},
+      "chasm_bridge": {"turf": "chasm_bridge", "vertical": "window"}
+    },
+    "abyss": {
+      "basalt": {"turf": "abyss_basalt"},
+      "carpet": {"turf": "spore_carpet"},
+      "sanctum": {"turf": "sanctum_floor", "area": "sanctum"},
+      "water": {"turf": "water"},
+      "wall": {"turf": "abyss_wall"},
+      "amethyst": {"turf": "amethyst_wall"},
+      "amber": {"turf": "amber_wall"},
+      "fungi": {"turf": "fungi_wall"}
+    }
+  },
+  "stages": [
+    {"stage": "input", "level": "canopy", "grid": "kind"},
+    {"stage": "input", "level": "terraces", "grid": "kind", "sites": ["ramps_32", "cushions_z2", "updrafts_z2"]},
+    {"stage": "input", "level": "abyss", "grid": "kind", "sites": ["ramps_21", "updrafts_z1", "tap_roots_z1", "wf_z1_shores", "sanctum_center"]}
+  ]
+}
