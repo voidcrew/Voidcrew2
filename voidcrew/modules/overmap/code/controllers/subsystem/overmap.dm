@@ -887,6 +887,10 @@ SUBSYSTEM_DEF(overmap)
 	if(CONFIG_GET(flag/enable_stacked_planets))
 		spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep, 1, ZONE_GREEN, layout)
 
+	var/large_marker = rd_large_planet_marker()
+	if(large_marker && rd_can_commit_planet() && world.maxx == PLANET_LARGE_SIZE && world.maxy == PLANET_LARGE_SIZE)
+		spawn_dynamic_planet(large_marker, 1, ZONE_GREEN, layout)
+
 	qdel(layout)
 
 /**
@@ -1735,6 +1739,8 @@ SUBSYSTEM_DEF(overmap)
  * this path sleeps.
  */
 /datum/controller/subsystem/overmap/proc/claim_free_slot(tenant_class, atom/new_owner, create_zone = TRUE, zone_name = "Dynamic Overmap Encounter")
+	if(tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && has_large_planet_lease())
+		return null
 	var/list/found = find_free_slot(tenant_class)
 	var/datum/map_zone/mapzone = length(found) ? found[1] : null
 	if(isnull(mapzone))
