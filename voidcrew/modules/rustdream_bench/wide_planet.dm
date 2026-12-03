@@ -31,6 +31,8 @@
 
 /datum/controller/subsystem/rustdream_bench/proc/wide_begin(phase)
 	begin_measurement(phase)
+	if(phase == "load" || phase == "unload")
+		landing_subsystem_ms = list()
 	// Drop the leading partial world-tick interval, then reset the independent
 	// active-work histogram. Its stderr record includes exact maximum and count.
 	var/start_tick = GLOB.rustdream_bench_ticks
@@ -48,11 +50,21 @@
 		sleep(world.tick_lag)
 	RD_CALL("rd_test_level_sample")("wp140_[phase]_end")
 	end_measurement()
+	landing_subsystem_ms = null
 	var/list/metrics = summarize_ticks(tick_samples)
 	var/slow = 0
+	var/list/slow_mc_ticks = list()
 	for(var/list/sample as anything in tick_samples)
 		if(sample["wall_ms"] > 50)
 			slow++
+		var/list/subsystems = sample["subsystem_ms"]
+		var/mc_ms = 0
+		for(var/name in subsystems)
+			mc_ms += subsystems[name]
+		if(mc_ms >= 40)
+			slow_mc_ticks += list(list("wt" = sample["wt"], "mc_ms" = mc_ms, "subsystems" = subsystems, "dispatches_over_60_ms" = sample["dispatches_over_60_ms"]))
+	if(phase == "load" || phase == "unload")
+		metrics["mc_ticks_at_least_40_ms"] = slow_mc_ticks
 	metrics["wall_over_50_ms"] = slow
 	metrics["elapsed_ms"] = elapsed
 	return metrics
@@ -93,6 +105,7 @@
 			wide_course(report)
 	catch(var/exception/error)
 		report["error"] = "[error.desc] ([error.file]:[error.line])"
+		landing_subsystem_ms = null
 		tick_monitor_active = FALSE
 		GLOB.rustdream_bench_counting = FALSE
 		measuring_active = FALSE
