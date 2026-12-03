@@ -15,3 +15,7 @@ Increase `voidworks_api` by one when a change here breaks what Voidworks reads o
 Release a Voidworks version that understands the new number at the same time, so mappers are not left without a working editor.
 
 CI posts a warning (never a failure) on PRs that change the files declaring what Voidworks reads, listed in `tools/ci/check_voidworks_compat.py`, without touching `compatibility.json`. Most such changes are compatible; the warning only asks you to check.
+
+A planet recipe describes a planet's levels, terrain and placement stages in `_maps/voidcrew/planets/recipes/*.recipe.json`. Its `/datum/planet_recipe` definition binds the level IDs to game settings and the palette names to compile-checked DM types.
+
+Voidworks can validate these documents with the Draft 2020-12 JSON Schema in `tools/voidworks/planet_recipe.schema.json`. The game also checks references against the DM definition when it loads a recipe.
