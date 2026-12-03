@@ -12,6 +12,12 @@
 	. = ..()
 	rd_native_air = CONFIG_GET(number/rustdream_native_air) && rd_has("air")
 
+/datum/controller/subsystem/air/proc/rd_begin_air_cycle()
+	rd_air_ready = RD_CALL("rd_air_begin")()
+
+/turf/open/proc/rd_share_air(turf/open/neighbor, our_coeff, neighbor_coeff)
+	return RD_CALL("rd_air_share")(src, neighbor, our_coeff, neighbor_coeff)
+
 /// Leave enough time for the normal end-of-tick frozen window. The next
 /// LINDA cycle can use the results or run immediately on the serial path.
 /datum/controller/subsystem/air/proc/rd_prepare_next_air_cycle()

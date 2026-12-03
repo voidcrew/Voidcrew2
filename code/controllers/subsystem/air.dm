@@ -403,7 +403,7 @@ SUBSYSTEM_DEF(air)
 	if (!resumed)
 		src.currentrun = active_turfs.Copy()
 		if(rd_native_air) // VOIDCREW EDIT: consume the previous frozen air job once per cycle.
-			rd_air_ready = RD_CALL("rd_air_begin")()
+			rd_begin_air_cycle()
 	//cache for sanic speed (lists are references anyways)
 	var/list/currentrun = src.currentrun
 	while(currentrun.len)

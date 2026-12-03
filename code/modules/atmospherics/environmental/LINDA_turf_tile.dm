@@ -356,7 +356,7 @@
 			var/enemy_coeff = 1 / (LAZYLEN(enemy_tile.atmos_adjacent_turfs) + 1)
 			var/difference
 			if(SSair.rd_air_ready)
-				difference = RD_CALL("rd_air_share")(src, enemy_tile, our_share_coeff, enemy_coeff)
+				difference = rd_share_air(enemy_tile, our_share_coeff, enemy_coeff)
 			if(isnull(difference))
 				difference = our_air.share(enemy_air, our_share_coeff, enemy_coeff)
 			// VOIDCREW EDIT END
