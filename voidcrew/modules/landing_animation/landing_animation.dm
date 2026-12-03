@@ -231,6 +231,35 @@
 	if(!tiles)
 		tiles = bordered_tiles(old_turfs) | bordered_tiles(new_turfs)
 
+	var/native_scan = rd_has("hull_transfer") && rd_has("hull_lighting")
+	var/list/sources = native_scan ? RD_CALL("rd_hull_light_sources")(tiles, moved_atoms) : find_sources()
+	if(length(sources))
+		var/list/ordered = (SSlighting.current_sources & sources) + (SSlighting.sources_queue & sources)
+		SSlighting.current_sources -= sources
+		SSlighting.sources_queue -= sources
+		for(var/datum/light_source/lamp as anything in ordered)
+			lamp.update_corners()
+			if(!QDELETED(lamp))
+				lamp.needs_update = LIGHTING_NO_UPDATE
+
+	// A source can create fresh destination corners while updating its view.
+	var/list/corners = native_scan ? RD_CALL("rd_hull_light_corners")(tiles) : find_corners()
+	if(length(corners))
+		SSlighting.corners_queue -= corners
+		for(var/datum/lighting_corner/corner as anything in corners)
+			corner.needs_update = FALSE
+			corner.update_objects()
+
+	var/list/holders = native_scan ? RD_CALL("rd_hull_light_holders")(tiles) : find_holders()
+	if(length(holders))
+		SSlighting.objects_queue -= holders
+		for(var/datum/lighting_object/holder as anything in holders)
+			if(QDELETED(holder))
+				continue
+			holder.update()
+			holder.needs_update = FALSE
+
+/datum/landing_lighting/proc/find_sources()
 	var/list/sources = list()
 	var/list/reached_corners = list()
 	for(var/atom/movable/carrier as anything in moved_atoms)
@@ -262,16 +291,9 @@
 		for(var/datum/light_source/lamp as anything in corner.affecting)
 			if(lamp.needs_update)
 				sources[lamp] = TRUE
-	if(length(sources))
-		var/list/ordered = (SSlighting.current_sources & sources) + (SSlighting.sources_queue & sources)
-		SSlighting.current_sources -= sources
-		SSlighting.sources_queue -= sources
-		for(var/datum/light_source/lamp as anything in ordered)
-			lamp.update_corners()
-			if(!QDELETED(lamp))
-				lamp.needs_update = LIGHTING_NO_UPDATE
+	return sources
 
-	// A source can create fresh destination corners while updating its view.
+/datum/landing_lighting/proc/find_corners()
 	var/list/corners = list()
 	for(var/turf/tile as anything in tiles)
 		if(tile.lighting_corner_SW?.needs_update)
@@ -282,24 +304,15 @@
 			corners[tile.lighting_corner_NW] = TRUE
 		if(tile.lighting_corner_NE?.needs_update)
 			corners[tile.lighting_corner_NE] = TRUE
-	if(length(corners))
-		SSlighting.corners_queue -= corners
-		for(var/datum/lighting_corner/corner as anything in corners)
-			corner.needs_update = FALSE
-			corner.update_objects()
+	return corners
 
+/datum/landing_lighting/proc/find_holders()
 	var/list/holders = list()
 	for(var/turf/tile as anything in tiles)
 		var/datum/lighting_object/holder = tile.lighting_object
 		if(holder?.needs_update)
 			holders += holder
-	if(length(holders))
-		SSlighting.objects_queue -= holders
-		for(var/datum/lighting_object/holder as anything in holders)
-			if(QDELETED(holder))
-				continue
-			holder.update()
-			holder.needs_update = FALSE
+	return holders
 
 /**
  * The hull moves, all at once, in here. Whatever the people aboard are shown has to change over in this same

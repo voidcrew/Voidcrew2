@@ -552,12 +552,27 @@
  * Returns the parts of a world picture.
  * * for_light - the same shapes for the light plane, in the light of the country around the site (see country_light())
  */
-/datum/landing_view/proc/cloud_veil(for_light = FALSE, list/extent)
-	var/list/parts = list()
-	// lit as the country around the site is lit: bright mist over a pitch-dark site would glow
+/datum/landing_view/proc/cloud_veil(for_light = FALSE, list/extent, list/shapes)
+	// Sample the country and palette at publication, after any movement callbacks.
 	var/tone = for_light ? country_light() : (palette?.veil || COLOR_WHITE)
 	var/part_layer = for_light ? 3 : LANDING_VIEW_LAYER_GROUND + 0.6
-	extent ||= ground_extent()
+	shapes ||= landing_veil_shapes(extent || ground_extent())
+	var/list/parts = list()
+	for(var/list/shape as anything in shapes)
+		// The enclosing mutable appearance can retain this sprite by reference.
+		// Give each published layer its own tint while reusing the prepared pose.
+		var/mutable_appearance/sprite = new(shape[1])
+		sprite.color = tone
+		var/mutable_appearance/look = landing_view_world_look(new /mutable_appearance, part_layer + shape[5])
+		if(for_light)
+			look.plane = LANDING_VIEW_LIGHT_PLANE
+		look.overlays = list(sprite)
+		parts += list(list(look, shape[2], shape[3], shape[4], 0))
+	return parts
+
+/// Unpublished sheet and billow geometry. Its only inputs are the four lengths of the opening.
+/proc/landing_veil_shapes(list/extent)
+	var/list/shapes = list()
 	// where the cloud's sheets begin each way: their billows reach half a billow further in, to just short of the site's edge
 	var/east = extent[1] + LANDING_VEIL_PUFF / 2 - 3
 	var/west = extent[2] + LANDING_VEIL_PUFF / 2 - 3
@@ -566,13 +581,8 @@
 	// four sheets around the opening: list(middle x, middle y, tiles wide, tiles high)
 	for(var/list/sheet_at as anything in list(list(east + 100, 0, 200, 600), list(-west - 100, 0, 200, 600), list(0, north + 100, 600, 200), list(0, -south - 100, 600, 200)))
 		var/mutable_appearance/sheet = mutable_appearance('icons/effects/alphacolors.dmi', "white", appearance_flags = RESET_COLOR)
-		sheet.color = tone
 		sheet.transform = matrix().Scale(sheet_at[3], sheet_at[4])
-		var/mutable_appearance/look = landing_view_world_look(new /mutable_appearance, part_layer)
-		if(for_light)
-			look.plane = LANDING_VIEW_LIGHT_PLANE
-		look.overlays = list(sheet)
-		parts += list(list(look, sheet_at[1] * ICON_SIZE_X, sheet_at[2] * ICON_SIZE_Y, 1, 0))
+		shapes += list(list(sheet, sheet_at[1] * ICON_SIZE_X, sheet_at[2] * ICON_SIZE_Y, 1, 0))
 	// billows all along its edge, each list(x, y, how big, how opaque), and a thinner, bigger row of them further in
 	var/list/spots = list()
 	for(var/along = -west, along <= east, along += LANDING_VEIL_STEP)
@@ -584,7 +594,6 @@
 	var/turned = 0
 	for(var/list/spot as anything in spots)
 		var/mutable_appearance/puff = mutable_appearance(LANDING_VIEW_ICON, "puff", appearance_flags = RESET_COLOR)
-		puff.color = tone
 		puff.pixel_w = -(LANDING_VIEW_ICON_SIZE - ICON_SIZE_X) / 2
 		puff.pixel_z = -(LANDING_VIEW_ICON_SIZE - ICON_SIZE_Y) / 2
 		// no two alike: each turned and sized a little differently
@@ -593,12 +602,8 @@
 		billow.Scale(LANDING_VEIL_PUFF * ICON_SIZE_X / 361 * (0.85 + (turned % 40) / 100) * spot[3])
 		billow.Turn(turned)
 		puff.transform = billow
-		var/mutable_appearance/look = landing_view_world_look(new /mutable_appearance, part_layer + 0.01)
-		if(for_light)
-			look.plane = LANDING_VIEW_LIGHT_PLANE
-		look.overlays = list(puff)
-		parts += list(list(look, spot[1] * ICON_SIZE_X, spot[2] * ICON_SIZE_Y, spot[4], 0))
-	return parts
+		shapes += list(list(puff, spot[1] * ICON_SIZE_X, spot[2] * ICON_SIZE_Y, spot[4], 0.01))
+	return shapes
 
 /// The light the country around the berth lies in, as one colour: the light on a few tiles of it, some way out all round
 /datum/landing_view/proc/country_light()
