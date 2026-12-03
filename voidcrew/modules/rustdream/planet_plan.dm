@@ -133,7 +133,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		return
 	var/datum/planet/recipe = initial(planet.planet_template)
 	if(ispath(recipe, /datum/planet/multiz))
-		if(initial(recipe.recipe_type) && CONFIG_GET(flag/rustdream_recipe_planets) && rd_has("recipe") && rd_can_commit_planet() && rd_has("level_commit_bands") && rd_has("level_cleanup"))
+		if(initial(recipe.recipe_type) && CONFIG_GET(flag/rustdream_recipe_planets) && rd_has("recipe_perimeter") && rd_has("recipe") && rd_can_commit_planet() && rd_has("level_commit_bands") && rd_has("level_cleanup"))
 			var/handle = rd_recipe_handle(initial(recipe.recipe_type))
 			if(handle)
 				return rd_prepare_recipe(recipe, handle, isnull(worker_seed) ? worldgen_seed : worker_seed)

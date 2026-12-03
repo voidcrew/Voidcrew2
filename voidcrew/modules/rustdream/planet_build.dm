@@ -238,8 +238,13 @@
 #endif
 	return !Master.rd_unclosed_band && rd_has("level_commit_bands")
 
-/datum/rd_planet_plan/proc/commit_terrain_bands(depth, datum/map_footprint/layer, list/areas)
-	var/handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, GLOB.areas_by_type[world.area])
+/datum/rd_planet_plan/proc/commit_terrain_bands(depth, datum/map_footprint/layer, list/areas, list/perimeter)
+	var/area/basic_area = GLOB.areas_by_type[world.area]
+	var/handle
+	if(perimeter)
+		handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, perimeter)
+	else
+		handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area)
 	if(!handle)
 		throw EXCEPTION("Could not begin banded terrain on z[layer.z_value]")
 	Master.rd_band_handle = handle

@@ -2,6 +2,8 @@
 /datum/config_entry/flag/rustdream_recipe_planets
 
 /datum/worldgen_v2/var/rd_terrain_installed = FALSE
+/// Indexed by depth on a committed recipe. Live eager initializers still request smoothing.
+/datum/worldgen_v2/var/list/rd_baked_depths
 
 /// The generator retains the rest of its plan for ordinary DM realization.
 /datum/planet_recipe/proc/export_inputs(datum/worldgen_v2/generator, list/document, datum/rd_planet_plan/plan)
@@ -101,6 +103,51 @@
 		sleep(world.tick_lag)
 	return !QDELETED(src) && job && ..()
 
+/// Prewarming has no coordinates. Capture only the real one-tile perimeter after
+/// claiming the footprint, in the same tick that starts its commit.
+/datum/rd_planet_plan/authored/proc/recipe_perimeter(datum/map_footprint/layer, list/areas)
+	for(var/area/region as anything in areas)
+		if(region.area_limited_icon_smoothing)
+			return null
+	var/w = layer.get_width()
+	var/h = layer.get_height()
+	var/list/ring = new /list(2 * w + 2 * h + 4)
+	var/list/classes = list()
+	var/index = 0
+	for(var/y in 0 to h + 1)
+		var/step_x = (y == 0 || y == h + 1) ? 1 : w + 1
+		for(var/x = 0; x <= w + 1; x += step_x)
+			index++
+			var/turf/neighbor = locate(layer.low_x + x - 1, layer.low_y + y - 1, layer.z_value)
+			if(!neighbor)
+				continue // Physical map edge.
+			var/turf/path = neighbor.type
+			var/signature = initial(path.smoothing_groups)
+			if(neighbor.smoothing_groups != (signature ? GLOB.bitflag_lists[signature] : null) || ((neighbor.smoothing_flags ^ initial(path.smoothing_flags)) & SMOOTH_PROC_FILTER))
+				return null
+			ring[index] = path
+			if(!classes[path])
+				classes[path] = rd_tile_class_spec(path, null)
+	return list("ring" = ring, "classes" = classes, "image_multiz" = TRUE)
+
+/// Replay ordinary above/DOWN, below/UP initialization in the same bottom-up
+/// order as the eager tiles. A handler can replace a tile with one of its own type.
+/datum/rd_planet_plan/authored/proc/publish_image_multiz(list/receipt, depth)
+	if(!SSmapping.max_plane_offset)
+		return
+	for(var/turf/tile as anything in receipt["image_multiz"])
+		check_budget()
+		if(!RD_CALL("rd_planet_image_current")(job, depth, tile))
+			continue
+		var/turf/neighbor = GET_TURF_ABOVE(tile)
+		if(neighbor)
+			neighbor.multiz_turf_new(tile, DOWN)
+			if(!RD_CALL("rd_planet_image_current")(job, depth, tile))
+				continue
+		neighbor = GET_TURF_BELOW(tile)
+		if(neighbor)
+			neighbor.multiz_turf_new(tile, UP)
+
 /datum/rd_planet_plan/authored/proc/realize(obj/structure/overmap/planet/contact, area/overmap_encounter/planetoid/surface_area, zone_band)
 	site = contact.footprint
 	surface = surface_area
@@ -108,6 +155,7 @@
 		throw EXCEPTION("Recipe dimensions differ from the claimed slot")
 	var/list/layers = site.get_stack_footprints()
 	uninstalled_stack_layers = layers.Copy()
+	generator.rd_baked_depths = new /list(stack_levels)
 	var/list/layer_areas = new /list(stack_levels)
 	var/list/receipts = new /list(stack_levels)
 	var/list/named_areas = list()
@@ -156,7 +204,8 @@
 			if(!can_replace_stack_layer(layer) || length(substrate_watches?[layer]) || length(substrate_corners?[layer]) || !can_use_level_bands(layer))
 				site.rd_failed_at = refused_at || locate(layer.low_x, layer.low_y, layer.z_value)
 				throw EXCEPTION("Recipe band requires empty substrate at depth [depth]")
-			var/list/receipt = commit_terrain_bands(depth, layer, areas)
+			var/list/perimeter = recipe_perimeter(layer, areas)
+			var/list/receipt = commit_terrain_bands(depth, layer, areas, perimeter)
 			if(!receipt)
 				// Cancellation restored our bands. Keep any foreign state that caused it under the old lease.
 				if(!can_replace_stack_layer(layer))
@@ -164,6 +213,11 @@
 				throw EXCEPTION("Recipe band cancelled at depth [depth]")
 			if(receipt["preserved_partial"])
 				throw EXCEPTION("Recipe band interrupted at depth [depth]")
+			// Band commits can yield. If the ring changed while it was being
+			// written, let the ordinary final smoothing pass observe it.
+			if(perimeter && receipt["tiles"] > receipt["eager"])
+				var/list/live_perimeter = recipe_perimeter(layer, areas)
+				generator.rd_baked_depths[depth] = live_perimeter && compare_list(perimeter["ring"], live_perimeter["ring"])
 			uninstalled_stack_layers -= layer
 			committed_areas = receipt["area_tiles"]
 			publish_committed_areas(receipt, layer.z_value)
@@ -191,6 +245,7 @@
 				eager_types[depth] = counts
 			var/start = rustg_time_milliseconds("bench_build")
 #endif
+			publish_image_multiz(receipt, depth)
 			initialize_committed_turfs(receipt, layer, ground, ground.static_lighting ? ground : null, depth)
 #ifdef RUSTDREAM_BENCH
 			stack_eager_wall_ms[depth] = rustg_time_milliseconds("bench_build") - start

@@ -1387,6 +1387,8 @@
 
 	// Queue smoothing cleanly across all 3 realized footprints
 	for(var/stack_idx in 1 to PLANET_STACK_DEPTH)
+		if(rd_baked_depths?[stack_idx])
+			continue
 		var/datum/map_footprint/lfp = primary_fp.footprint_for_depth(stack_idx)
 		for(var/turf/t as anything in lfp.get_block())
 			QUEUE_SMOOTH(t)
