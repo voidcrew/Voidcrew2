@@ -54,6 +54,8 @@
 	var/obj/structure/overmap/ship/phalanx = SSovermap.initial_ship
 	if(!findtext(phalanx?.name, "Phalanx"))
 		phalanx = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/phalanx)
+	if(air_scenario)
+		rand_seed(base_seed) // Choose the same Goon layout regardless of round-start scheduling.
 	var/obj/structure/overmap/ship/other = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/goon)
 	report["ships"] = list(busy_ship(phalanx), busy_ship(other))
 	var/list/residents = list()
@@ -73,6 +75,9 @@
 			"managed" = tracker?.spawned_count, "awake" = live_resident_mobs(site, TRUE))
 		report["residents"] += list(resident)
 		busy_mark("resident", resident)
+	if(air_scenario)
+		busy_air_course(other.shuttle, report)
+		return
 	var/obj/structure/overmap/planet/full = busy_contact("ice_deep_full", base_seed)
 	var/obj/structure/overmap/planet/packed = busy_contact("lava", base_seed + 4)
 	RegisterSignal(full, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(busy_ready))

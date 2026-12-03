@@ -352,7 +352,14 @@
 			if(enemy_tile.planetary_atmos)
 				enemy_air = enemy_tile.materialize_planet_air()
 				// VOIDCREW EDIT END
-			var/difference = our_air.share(enemy_air, our_share_coeff, 1 / (LAZYLEN(enemy_tile.atmos_adjacent_turfs) + 1))
+			// VOIDCREW EDIT START: a stale or unsupported frozen proposal returns null.
+			var/enemy_coeff = 1 / (LAZYLEN(enemy_tile.atmos_adjacent_turfs) + 1)
+			var/difference
+			if(SSair.rd_air_ready)
+				difference = rd_share_air(enemy_tile, our_share_coeff, enemy_coeff)
+			if(isnull(difference))
+				difference = our_air.share(enemy_air, our_share_coeff, enemy_coeff)
+			// VOIDCREW EDIT END
 			if(difference)
 				if(difference > 0)
 					consider_pressure_difference(enemy_tile, difference)

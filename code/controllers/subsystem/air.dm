@@ -402,6 +402,8 @@ SUBSYSTEM_DEF(air)
 	var/fire_count = times_fired
 	if (!resumed)
 		src.currentrun = active_turfs.Copy()
+		if(rd_native_air) // VOIDCREW EDIT: consume the previous frozen air job once per cycle.
+			rd_begin_air_cycle()
 	//cache for sanic speed (lists are references anyways)
 	var/list/currentrun = src.currentrun
 	while(currentrun.len)
@@ -411,6 +413,8 @@ SUBSYSTEM_DEF(air)
 			T.process_cell(fire_count)
 		if (MC_TICK_CHECK)
 			return
+	if(rd_native_air) // VOIDCREW EDIT: queue the next snapshot only after draining this run.
+		rd_prepare_next_air_cycle()
 
 /datum/controller/subsystem/air/proc/process_excited_groups(resumed = FALSE)
 	if (!resumed)
