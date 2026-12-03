@@ -37,5 +37,9 @@
 		if(lateral)
 			lateral.update_parent(branch)
 			open.insert(lateral)
+#ifdef RUSTDREAM_LOADED_REPLAY
+	// A successful first JPS expansion reaches the same one TICK_CHECK in search_step.
+	rd_loaded_budget_usage()
+#endif
 	path = result[1]
 	return TRUE

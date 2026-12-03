@@ -1,7 +1,7 @@
 """Build a small DME from this checkout's actual JPS, heap and passability procs.
 
 Pass a scratch directory. Compile the resulting path_probe.dme with DM and run
-it on RustDream with RUSTYOND_BRIDGE=1 and 0, 1 and 8 RUSTYOND_WORKERS.
+it on RustDream with RUSTYOND_BRIDGE=1 and --jobs 0, 1 and 8.
 """
 from pathlib import Path
 import sys

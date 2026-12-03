@@ -12,12 +12,8 @@
 		initial_delay = world.tick_lag
 // Unit tests are not the normal environemnt. The mc can get absolutely thigh crushed, and sleeping procs running for ages is much more common
 // We don't want spurious hard deletes off this, so let's only sleep for the requested period of time here yeah?
-#ifdef RUSTDREAM_LOADED_REPLAY
-	// VOIDCREW EDIT: loaded-round replay budgets use simulation time rather than host CPU load.
-	sleep(initial_delay)
-	return CEILING(DS2TICKS(initial_delay), 1)
-#endif
-#ifdef UNIT_TESTS
+// VOIDCREW EDIT: the loaded-round replay also uses simulation-time delays.
+#if defined(UNIT_TESTS) || defined(RUSTDREAM_LOADED_REPLAY)
 	sleep(initial_delay)
 	return CEILING(DS2TICKS(initial_delay), 1)
 #else
