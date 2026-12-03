@@ -1681,6 +1681,8 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	second_dock_taken = FALSE
 	unloading = FALSE
 	concerned = FALSE //Now it can be raided again
+	if(queue_teardown && !footprint && rd_has("allocator_purge"))
+		RD_CALL("rd_allocator_purge")()
 	worldgen_end(teardown_probe)
 	return TRUE
 

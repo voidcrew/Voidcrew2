@@ -132,8 +132,10 @@
 		sleep(world.tick_lag)
 	if(phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || phalanx.shuttle_is_in_transit() || !full.loaded || !packed.loaded || !packed.footprint?.slot_index || full.rd_build || packed.rd_build)
 		return "Incomplete landing or packed survey"
-	if(!small_landing && (!full.rd_native_ground || !packed.rd_native_ground))
-		return "Full-size flight requires native ground at both sites"
+	if(!small_landing && !full.rd_native_ground)
+		return "Full-size landing requires native ground"
+	if(!small_landing && mode != "connected_round" && !packed.rd_native_ground)
+		return "Native terrain required for this packed survey"
 	var/datum/map_footprint/landing = full.footprint
 	var/expected_side = small_landing ? MAP_SLOT_SIDE : PLANET_FULL_SIZE
 	if(!landing || landing.get_width() != expected_side || landing.get_height() != expected_side || length(landing.get_stack_z_values()) != (small_landing ? 1 : 3))
@@ -144,11 +146,13 @@
 		var/obj/docking_port/stationary/berth = phalanx.shuttle.get_docked()
 		if(!berth || (berth != full.reserve_dock && berth != full.reserve_dock_secondary))
 			return "Hull did not reach the ice berth"
+		if(!full.rd_built || !full.reserve_dock || !full.reserve_dock_secondary)
+			return "Incomplete worker installation or berths on [full.type]"
+	if(small_landing || mode == "connected_round")
 		if(packed.footprint.get_width() != MAP_SLOT_SIDE || packed.footprint.get_height() != MAP_SLOT_SIDE || length(packed.footprint.get_stack_z_values()) != 1)
 			return "Unexpected lava survey footprint"
-		for(var/obj/structure/overmap/planet/site as anything in list(full, packed))
-			if(!site.rd_built || !site.reserve_dock || !site.reserve_dock_secondary)
-				return "Incomplete worker installation or berths on [site.type]"
+		if(!packed.rd_built || !packed.reserve_dock || !packed.reserve_dock_secondary)
+			return "Incomplete worker installation or berths on packed survey"
 	if(mode == "connected_round")
 		for(var/obj/structure/overmap/planet/site as anything in list(full, packed))
 			var/key = site == full ? "ice" : "lava"
@@ -199,7 +203,7 @@
 	try
 		busy_course(report)
 	catch(var/exception/error)
-		report["error"] = "[error.desc] ([error.file]:[error.line])"
+		report["error"] = "[load_cycle_error ? load_cycle_error : error.desc] ([error.file]:[error.line])"
 	connected_active = FALSE
 	rdprof_end_sample()
 	add_round_helper_counters(report)
