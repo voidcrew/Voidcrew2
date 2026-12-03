@@ -153,6 +153,8 @@
 	var/worldgen_slice_limit = 0
 	/// Whether the running job is being throttled at all. Set per claim.
 	var/worldgen_throttled = FALSE
+	/// Set only by an authored recipe holding this claim. Cleared on watchdog release too.
+	var/datum/rd_planet_plan/authored/worldgen_recipe_budget
 	/// Iterations the running job has managed since it last yielded the tick. Reset on
 	/// every sleep and on every claim - see WORLDGEN_MIN_ITERATIONS_PER_TICK.
 	var/worldgen_since_yield = 0
@@ -332,6 +334,9 @@
 		var/datum/rd_planet_plan/plan = throttled
 		plan.check_budget()
 		return
+	if(throttled && worldgen_recipe_budget)
+		worldgen_recipe_budget.check_budget()
+		return
 	if(!throttled || !worldgen_throttled || !worldgen_owner)
 #ifdef RUSTDREAM_BENCH
 		if(TICK_CHECK)
@@ -392,6 +397,7 @@
 		planet.rd_end_ruins()
 	worldgen_owner = null
 	worldgen_active_ticket = null
+	worldgen_recipe_budget = null
 	worldgen_depth = 0
 	worldgen_claimed_at = 0
 	worldgen_label = null

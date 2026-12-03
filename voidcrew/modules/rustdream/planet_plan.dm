@@ -84,6 +84,11 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/legacy_ruin_budget = FALSE
 	/// A lone whole-level operation can use the nominal time left after the MC has run.
 	var/use_spare_tick = FALSE
+	/// This job runs behind due DM work and leaves time for the renderer and map output.
+	var/recipe_headroom = FALSE
+	var/recipe_ticket
+	var/recipe_tick = -1
+	var/recipe_end_ms = 0
 	var/turn_tick = -1
 	var/turn_end_ms
 	var/waiting_since
@@ -127,6 +132,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/rd_approach_release_at
 	var/rd_built = FALSE
 	var/rd_native_ground = FALSE
+	/// Retain the installed carrier through play and config reloads until unload.
+	var/rd_authored_recipe_ground = FALSE
 
 /obj/structure/overmap/planet/proc/rd_prepare_plan(worker_seed)
 	if(!is_terrain_planet() || !rd_has("planet", 2) || !rd_has("job"))
@@ -339,7 +346,52 @@ GLOBAL_VAR(rd_parent_mineral)
 	SSrustdream_bench?.on_worldgen_slice_start()
 #endif
 
+/// Recompute the deadline after giving the due queue its turn. Wall time is
+/// relative to tick entry. Map output and lighting run after DM dispatch.
+/datum/rd_planet_plan/proc/open_recipe_tick()
+	recipe_tick = world.time
+	var/tick_ms = world.tick_lag * 100
+	var/publication_ms = SSlighting.rd_publication_timing ? RD_CALL("rd_light_publication_ms")() : 0
+	var/output_ms = max(0, world.map_cpu * world.tick_lag) + publication_ms
+	recipe_end_ms = tick_ms - max(2, tick_ms * 0.08) - output_ms
+	if(length(Master.rd_budget_waiters))
+		recipe_end_ms = min(recipe_end_ms, TICK_USAGE_REAL * world.tick_lag + RD_PLANET_QUANTUM_MS)
+
+/datum/rd_planet_plan/proc/recipe_due(reserve_ms)
+	if(recipe_tick != world.time)
+		if(RUNNING_BEFORE_MASTER)
+			return TRUE
+		open_recipe_tick()
+	return TICK_USAGE_REAL * world.tick_lag + reserve_ms >= recipe_end_ms
+
+/datum/rd_planet_plan/proc/yield_recipe_tick(reserve_ms, next_tick)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.on_worldgen_slice_yield()
+#endif
+	if(reserve_ms >= 100 * world.tick_lag - max(2, 8 * world.tick_lag))
+		throw EXCEPTION("Planet work unit exceeds the tick duration")
+	// Leave the MC its normal subsystem allowance. In particular, this job
+	// never asks rd_queue_reserve() to skip another subsystem to make room.
+	if(next_tick || (recipe_tick == world.time && recipe_due(reserve_ms)))
+		sleep(world.tick_lag)
+	else
+		sleep(0)
+	while(TRUE)
+		if(RUNNING_BEFORE_MASTER)
+			sleep(0)
+		if(!build_owner_valid() || (recipe_ticket && SSovermap.worldgen_active_ticket != recipe_ticket))
+			throw EXCEPTION("Lost the authored planet build claim")
+		open_recipe_tick()
+		if(!recipe_due(reserve_ms))
+			break
+		sleep(world.tick_lag)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.on_worldgen_slice_start()
+#endif
+
 /datum/rd_planet_plan/proc/budget_due(reserve_ms = 0)
+	if(recipe_headroom)
+		return recipe_due(reserve_ms)
 	if(active_ruin && (cancel_ruins || ruin_guard_tick != world.time))
 		return TRUE
 	if(legacy_ruin_budget)
@@ -383,6 +435,8 @@ GLOBAL_VAR(rd_parent_mineral)
 /// Parsed readers and atom initializers have returned their globals before entering.
 /// sleep(0) puts this continuation behind the VM's other due tasks in the same tick.
 /datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, next_tick = FALSE)
+	if(recipe_headroom)
+		return yield_recipe_tick(reserve_ms, next_tick)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.on_worldgen_slice_yield()
 #endif

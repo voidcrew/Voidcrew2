@@ -107,14 +107,29 @@ SUBSYSTEM_DEF(rd_cleanup)
 						border.air_update_turf(TRUE, TRUE)
 		// A later depth's Destroy, air repair or a yield can dirty an earlier receipt.
 		// Re-certify the reset substrate in one DM turn with no intervening callbacks.
-		// The v1 API has no read-only multi-rectangle seal.
-		for(var/attempt in 1 to 3)
+		// The original bridge repeats release receipts. Newer bridges can inspect the reset substrate directly.
+		var/read_only_seal = recipe_headroom && rd_has("level_cleanup_seal")
+		for(var/attempt = 1; attempt <= 3; attempt++)
+			if(read_only_seal)
+				check_budget(6)
 			while(Master.rd_band_handle || !RD_CALL("rd_cleanup_sync")())
 				wait_cleanup_index()
 			var/complete = TRUE
 			for(var/list/region as anything in regions)
 				var/datum/space_level/level = region[1]
 				var/list/rect = region[2]
+				if(read_only_seal && attempt < 3)
+					var/clean = RD_CALL("rd_region_released")(level.z_value, rect[1], rect[2], rect[3]-rect[1]+1, rect[4]-rect[2]+1, /turf/open/space/basic, reset)
+					if(clean == 1)
+						continue
+					if(clean < 0)
+						wait_cleanup_index()
+						attempt--
+					else
+						level.rd_prepare_checked(rect, src, holding, observers)
+						level.rd_certify_region(rect, src, reset, holding, observers)
+					complete = FALSE
+					break
 				var/list/vacated = list()
 				var/list/cert
 				try
@@ -131,7 +146,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 					break
 			if(complete)
 #ifdef RUSTDREAM_BENCH
-				WRITE_LOG(GLOB.worldgen_log, "RD_STACK_CERTIFICATE regions=[length(regions)] clean=1 wait_ms=[release_wait_ms]")
+				WRITE_LOG(GLOB.worldgen_log, "RD_STACK_CERTIFICATE regions=[length(regions)] clean=1 readonly=[read_only_seal && attempt < 3] wait_ms=[release_wait_ms]")
 #endif
 				break
 			if(attempt == 3)
@@ -525,6 +540,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 			var/list/step
 			if(done)
 				step = RD_CALL("rd_level_finish")(handle)
+			else if(budget.recipe_headroom && width < 16)
+				// The native timed form rechecks every row. On two-cell-wide cordons
+				// one small block covers many rows with a single obligation query.
+				step = RD_CALL("rd_level_band")(handle, min(height, round(128 / width)))
 			else
 				step = RD_CALL("rd_level_band")(handle, height, 2000)
 			if(!step["ready"])

@@ -696,7 +696,7 @@
 	cordon_strips = strips
 
 	var/datum/rd_planet_plan/plan = throttled
-	if(istype(plan) && plan.stack_levels > 1 && plan.use_level_commit && rd_place_stack_cordon(strips))
+	if(istype(plan) && plan.stack_levels > 1 && plan.use_level_commit && rd_place_stack_cordon(strips, plan))
 		return
 
 	var/skipped_ship_turfs = 0

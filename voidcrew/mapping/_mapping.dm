@@ -553,10 +553,11 @@
 	return SSovermap.overmap_centre || locate(OVERMAP_LEFT_SIDE_COORD, OVERMAP_NORTH_SIDE_COORD, OVERMAP_Z_LEVEL)
 
 /// The gas table is indexed by plane offset + 1. Preparing extra rows doesn't publish a new z or HUD plane.
-/datum/controller/subsystem/mapping/proc/ensure_gas_plane_overlays(last_offset)
+/datum/controller/subsystem/mapping/proc/ensure_gas_plane_overlays(last_offset, datum/rd_planet_plan/budget)
 	for(var/datum/gas/gas_type as anything in GLOB.meta_gas_info)
 		if(isnull(initial(gas_type.moles_visible)))
 			continue
+		budget?.check_budget(2)
 		var/list/gas_info = GLOB.meta_gas_info[gas_type]
 		var/list/overlays = gas_info[META_GAS_OVERLAY]
 		var/first_missing = length(overlays)

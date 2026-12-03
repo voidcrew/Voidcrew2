@@ -255,6 +255,9 @@
 		else if(user)
 			to_chat(user, span_notice(survey_message))
 		var/build_ticket = SSovermap.worldgen_active_ticket
+		if(istype(recipe_build))
+			SSovermap.worldgen_recipe_budget = recipe_build
+			recipe_build.recipe_ticket = build_ticket
 		var/build_result = build_planet(load_probe)
 		if(rd_build)
 			if(!build_result && footprint)
@@ -268,6 +271,7 @@
 					remove_mapzone()
 			rd_built = build_result == TRUE
 			rd_native_ground = rd_built && !!rd_build.committed_areas
+			rd_authored_recipe_ground = rd_native_ground && istype(recipe_build)
 			if(rd_built && length(rd_build.pending_ruins))
 				rd_deferred_at_ready = length(rd_build.pending_ruins)
 			else
@@ -1657,6 +1661,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 
 	rd_built = FALSE
 	rd_native_ground = FALSE
+	rd_authored_recipe_ground = FALSE
 	rd_approach_release_at = null
 	loaded = FALSE
 	visited = FALSE

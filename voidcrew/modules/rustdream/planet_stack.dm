@@ -32,7 +32,7 @@
 
 /// The default area retains its membership. A reused level with a hull, live air,
 /// lights or other DM state takes the ordinary guarded paint and edge-repair path.
-/datum/space_level/proc/rd_place_stack_cordon(list/strips)
+/datum/space_level/proc/rd_place_stack_cordon(list/strips, datum/rd_planet_plan/plan)
 	var/area/space_area = GLOB.areas_by_type[world.area]
 	var/static/list/planes = list(/turf/cordon/planet_stack, /turf/cordon/planet_stack/middle, /turf/cordon/planet_stack/deep)
 	var/index = 1 + GET_Z_PLANE_OFFSET(z_value)
@@ -45,6 +45,18 @@
 			return FALSE
 		if(length(RD_CALL("rd_region_touched")(z_value, 1, 1, world.maxx, world.maxy)) || length(RD_CALL("rd_region_contents")(z_value, 1, 1, world.maxx, world.maxy)))
 			return FALSE
+		if(plan?.recipe_headroom && rd_has("level_pristine"))
+			for(var/list/strip as anything in strips)
+				plan.check_budget(2)
+				var/w = strip[3] - strip[1] + 1
+				var/h = strip[4] - strip[2] + 1
+				if(!space_area.area_has_base_lighting || space_area._listen_lookup?[COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON] || SSdcs._listen_lookup?[COMSIG_GLOB_ATOM_AFTER_POST_INIT])
+					return FALSE
+				if(!RD_CALL("rd_region_pristine")(z_value, strip[1], strip[2], w, h, /turf/open/space/basic, space_area))
+					return FALSE
+				if(!RD_CALL("rd_level_release")(z_value, strip[1], strip[2], w, h, planes[index], space_area))
+					return FALSE
+			return TRUE
 		// Sparse state excludes class and reservation flags stored in native columns.
 		for(var/list/strip as anything in strips)
 			for(var/turf/tile as anything in block(strip[1], strip[2], z_value, strip[3], strip[4], z_value))
@@ -55,6 +67,8 @@
 			if(!RD_CALL("rd_level_release")(z_value, strip[1], strip[2], strip[3] - strip[1] + 1, strip[4] - strip[2] + 1, planes[index], space_area))
 				return FALSE
 	catch(var/exception/error)
+		if(plan?.recipe_ticket && (!plan.build_owner_valid() || SSovermap.worldgen_active_ticket != plan.recipe_ticket))
+			throw error
 		log_mapping("Native stack cordon on z[z_value] fell back to guarded paint: [error]")
 		return FALSE
 	return TRUE
@@ -169,7 +183,7 @@
 		var/area/space_area = GLOB.areas_by_type[world.area]
 		var/w = layer.get_width()
 		var/h = layer.get_height()
-		if(layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && rd_has("level_pristine"))
+		if((recipe_headroom || layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && rd_has("level_pristine"))
 			if(RD_CALL("rd_region_pristine")(z, layer.low_x, layer.low_y, w, h, /turf/open/space/basic, space_area))
 				return TRUE
 			return can_replace_substrate(layer)

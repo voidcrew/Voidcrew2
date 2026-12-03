@@ -12,10 +12,45 @@
 
 /datum/controller/subsystem/rustdream_bench
 	var/list/mycelial_phases
+	var/mycelial_realize_stage
+	var/mycelial_realize_start_ms
 	var/mycelial_course
 
 	/// Retain the submitted lists until after the dock timer stops so preview can replay the job.
 	var/list/mycelial_inputs
+
+/datum/controller/subsystem/rustdream_bench/proc/mycelial_realization_stage(stage)
+	if(!mycelial_phases)
+		return
+	var/now = rustg_time_milliseconds("bench_build")
+	if(mycelial_realize_stage)
+		mycelial_phases["[mycelial_realize_stage]_ms"] = now - mycelial_realize_start_ms
+	mycelial_realize_stage = stage
+	mycelial_realize_start_ms = now
+	current_stage = stage || "docks_and_lighting"
+
+/// Disaggregate the previous pre_terrain label while the authored replay is timed.
+/world/incrementMaxZ()
+	var/list/phases = SSrustdream_bench?.mycelial_phases
+	if(!phases)
+		return ..()
+	var/previous = SSrustdream_bench.current_stage
+	SSrustdream_bench.current_stage = "z_growth"
+	var/start = rustg_time_milliseconds("bench_build")
+	. = ..()
+	phases["grow_z_ms"] += rustg_time_milliseconds("bench_build") - start
+	SSrustdream_bench.current_stage = previous
+
+/datum/controller/subsystem/mapping/update_plane_tracking(datum/space_level/update_with)
+	var/list/phases = SSrustdream_bench?.mycelial_phases
+	if(!phases)
+		return ..()
+	var/previous = SSrustdream_bench.current_stage
+	SSrustdream_bench.current_stage = "plane_tracking"
+	var/start = rustg_time_milliseconds("bench_build")
+	. = ..()
+	phases["plane_tracking_ms"] += rustg_time_milliseconds("bench_build") - start
+	SSrustdream_bench.current_stage = previous
 
 /datum/planet_recipe/mycelial_abyss/export_inputs(datum/worldgen_v2/mycelial_abyss/generator, list/document, datum/rd_planet_plan/plan)
 	. = ..()

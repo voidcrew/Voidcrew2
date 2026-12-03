@@ -10,6 +10,7 @@
 	return null
 
 /datum/rd_planet_plan/authored
+	recipe_headroom = TRUE
 	var/datum/planet_recipe/definition
 	var/datum/worldgen_v2/generator
 	var/list/document
@@ -56,8 +57,21 @@
 	var/datum/planet_recipe/definition
 	try
 		if(claimed && !QDELETED(plan))
+			SSovermap.worldgen_recipe_budget = plan
+			plan.recipe_ticket = ticket
 			generator = new generator_type
 			definition = new definition_type
+			// Prepare cold gas appearances in bounded batches before minting publishes
+			// the new maximum offset and synchronously notifies connected HUDs.
+			if(SSmapping.max_plane_offset < plan.stack_levels - 1)
+#ifdef RUSTDREAM_BENCH
+				var/prepare_ms = rustg_time_milliseconds("bench_build")
+#endif
+				SSmapping.ensure_gas_plane_overlays(plan.stack_levels - 1, plan)
+#ifdef RUSTDREAM_BENCH
+				if(SSrustdream_bench?.mycelial_phases)
+					SSrustdream_bench.mycelial_phases["gas_visuals_ms"] = rustg_time_milliseconds("bench_build") - prepare_ms
+#endif
 #ifdef RUSTDREAM_BENCH
 			var/start = rustg_time_milliseconds("bench_build")
 #endif

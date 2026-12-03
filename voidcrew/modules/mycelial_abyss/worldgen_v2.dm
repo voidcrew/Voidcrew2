@@ -1233,6 +1233,9 @@
 	var/z2_val = levels[2].z_value
 	var/z3_val = levels[1].z_value
 
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.mycelial_realization_stage("abyss_scenery")
+#endif
 	// --- LAYER 1 (Z1 MYCELIAL ABYSS + SOVEREIGN SANCTUM + BRANCHING VEINS) ---
 	var/area/overmap_encounter/planetoid/mycelial_sanctum/sanctum_area = new(null, GET_Z_PLANE_OFFSET(z1_val))
 	sanctum_area.zone_band = zone_band
@@ -1283,6 +1286,9 @@
 		if(lt && isopenturf(lt) && !istype(lt, /turf/open/water))
 			new /obj/structure/mycelial_sanctum_lantern(lt)
 
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.mycelial_realization_stage("terrace_scenery")
+#endif
 	// --- LAYER 2 (Z2 ROOT TERRACES + RIVER & CHASM BRIDGES + CUSHION-CAPS) ---
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
@@ -1314,6 +1320,9 @@
 			if(wf_z2_kind[idx])
 				spawn_waterfall_overlay(placed, wf_z2_kind[idx], wf_z2_mode[idx])
 
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.mycelial_realization_stage("canopy_scenery")
+#endif
 	// --- LAYER 3 (Z3 CANOPY SHELF + LAGOONS + WATERFALLS) ---
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
@@ -1341,6 +1350,9 @@
 			if(wf_z3_kind[idx])
 				spawn_waterfall_overlay(placed, wf_z3_kind[idx], wf_z3_mode[idx])
 
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.mycelial_realization_stage("traversal")
+#endif
 	// --- VERTICAL TRAVERSAL STRUCTURES ---
 	for(var/idx in ramps_21)
 		var/rx = ((idx - 1) % size) + 1
@@ -1379,12 +1391,21 @@
 		if(t && isopenturf(t) && !isopenspaceturf(t))
 			new /obj/structure/mycelial_updraft_chimney(t)
 
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.mycelial_realization_stage("flora_and_landmarks")
+#endif
 	// --- INTERACTIVE ANIMATED FLORA, MICRO-POI LANDMARKS & 64x64 GIANT CANOPY TREES ---
 	populate_flora_stack(ox, oy, z1_val, z2_val, z3_val, size, zone_band, throttled)
 
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.mycelial_realization_stage("fauna_registration")
+#endif
 	// --- PER-LAYER ECOLOGICAL FAUNA REGISTRATION (SSplanet_mobs) ---
 	register_fauna_spawns(ox, oy, z1_val, z2_val, z3_val, size, zone_band)
 
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.mycelial_realization_stage("smoothing_queue")
+#endif
 	// Queue smoothing cleanly across all 3 realized footprints
 	for(var/stack_idx in 1 to PLANET_STACK_DEPTH)
 		if(rd_baked_depths?[stack_idx])
@@ -1395,6 +1416,9 @@
 			if(throttled)
 				SSovermap.worldgen_yield(TRUE)
 
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.mycelial_realization_stage(null)
+#endif
 	return TRUE
 
 /// Computes canonical 47-state bitmask junction for Z1 single-tile-wide branching veins.
