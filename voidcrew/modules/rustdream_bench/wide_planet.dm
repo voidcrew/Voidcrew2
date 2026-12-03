@@ -283,9 +283,6 @@
 	wide_save(report, "hull visits measured")
 	report["stamped_before_release"] = target.rd_stamped_ruins
 
-	if(second)
-		wide_pair(report, target, second, ship, biome)
-
 	target.preserve_level = FALSE
 	target.cancel_despawn_timer()
 	target.rd_approach_release_at = world.time
@@ -309,6 +306,34 @@
 		throw EXCEPTION("Unload did not certify and return the entire plane")
 	if(!walk["arrived"] || !berths[1]["launched"] || !berths[2]["launched"] || still_loaded != length(resident_sites))
 		throw EXCEPTION("Walk, hull round trips or resident survival incomplete")
+	if(second)
+		// First time the same one-wide unload as the single-contact world. Reuse that
+		// certified plane for the paired load, keeping the three ordinary sites resident.
+		target.preserve_level = TRUE
+		target.rd_drop_prewarm()
+		rand_seed(base_seed)
+		if(target.load_level() || !target.loaded || !target.rd_native_ground)
+			throw EXCEPTION("Could not reload the first wide planet for the paired survey")
+		var/deadline = world.time + 2 MINUTES
+		while(target.rd_build && world.time < deadline)
+			sleep(world.tick_lag)
+		if(target.rd_build || target.rd_planned_ruins != target.rd_stamped_ruins)
+			throw EXCEPTION("First paired planet did not finish its deferred ruins")
+		wide_pair(report, target, second, ship, biome)
+		target.preserve_level = FALSE
+		target.cancel_despawn_timer()
+		target.rd_approach_release_at = world.time
+		wide_checked_region = null
+		wide_cert = null
+		wide_release_z = target.footprint.z_value
+		var/final_release = target.unload_level()
+		wide_release_z = null
+		report["pair"]["first_certificate"] = wide_cert
+		if(!final_release || target.loaded || target.footprint || !wide_cert?["clean"] || wide_cert["checked"] != 510 * 510)
+			throw EXCEPTION("First paired lease failed its final release")
+		for(var/obj/structure/overmap/planet/resident as anything in resident_sites)
+			if(!resident.loaded || !resident.footprint)
+				throw EXCEPTION("An ordinary planet lost its lease during the paired survey")
 	report["completed"] = TRUE
 
 /// Measure the additional resident in a separate course after the first has been visited.
