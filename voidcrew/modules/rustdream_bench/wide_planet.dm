@@ -285,7 +285,7 @@
 				if(isopenturf(tile) && !isspaceturf(tile) && !isopenspaceturf(tile) && !tile.is_blocked_turf())
 					return tile
 
-/datum/controller/subsystem/rustdream_bench/proc/wide_route(datum/map_footprint/site, turf/start, turf/goal, allow_mining)
+/datum/controller/subsystem/rustdream_bench/proc/wide_route(datum/map_footprint/site, turf/start, turf/goal, allow_mining, list/blocked)
 	// Best-first bins are indexed by remaining cardinal distance. Retain a
 	// predecessor per visited coordinate, so unreachable pockets terminate.
 	var/list/bins = new /list(site.get_width() + site.get_height() + 10)
@@ -313,7 +313,7 @@
 			return null
 		for(var/direction as anything in GLOB.cardinals)
 			var/turf/next = get_step(here, direction)
-			if(!site.contains_turf(next) || parent[next])
+			if(!site.contains_turf(next) || parent[next] || blocked?[next])
 				continue
 			var/drillable = allow_mining && istype(next, /turf/closed/mineral) && !istype(next, /turf/closed/mineral/strong) && !istype(next, /turf/closed/mineral/gibtonite)
 			if(!drillable && (!isopenturf(next) || isspaceturf(next) || isopenspaceturf(next) || next.is_blocked_turf()))
@@ -342,23 +342,43 @@
 		result["error"] = "No connected route through open or mineable terrain"
 		return result
 	result["planned_steps"] = length(route)
+	result["initial_route_steps"] = length(route)
+	var/list/blocked = list()
+	var/route_index = 1
+	var/reroutes = 0
 	var/mob/living/basic/surveyor = new(start)
 	ADD_TRAIT(surveyor, TRAIT_GODMODE, "wide_planet_bench")
 	wide_begin("walk")
-	for(var/turf/next as anything in route)
-		if(!site.contains_turf(next) || surveyor.z != next.z || abs(surveyor.x - next.x) + abs(surveyor.y - next.y) != 1)
-			result["error"] = "Route lost adjacency"
-			break
-		if(istype(next, /turf/closed/mineral))
+	while(surveyor.loc != goal && route_index <= length(route))
+		var/turf/next = route[route_index]
+		var/adjacent = site.contains_turf(next) && surveyor.z == next.z && abs(surveyor.x - next.x) + abs(surveyor.y - next.y) == 1
+		if(adjacent && istype(next, /turf/closed/mineral) && !istype(next, /turf/closed/mineral/strong) && !istype(next, /turf/closed/mineral/gibtonite))
 			var/turf/closed/mineral/rock = next
 			rock.gets_drilled(null)
 			result["rocks_drilled"]++
-		surveyor.Move(next, get_dir(surveyor, next))
+		if(adjacent)
+			surveyor.Move(next, get_dir(surveyor, next))
 		if(surveyor.loc != next)
-			result["error"] = "Movement blocked at ([next.x],[next.y]) [next.type]"
-			break
+			// A deferred ruin or a wandering mob can change a route after it was planned.
+			// Continue from the real position, recording detours and retaining normal Move().
+			if(adjacent)
+				blocked[next] = TRUE
+			var/turf/here = get_turf(surveyor)
+			if(!site.contains_turf(here) || ++reroutes > 32)
+				result["error"] = "Surveyor left the site or exhausted its detours"
+				break
+			route = wide_route(site, here, goal, TRUE, blocked)
+			if(!length(route))
+				result["error"] = "No route from ([here.x],[here.y]) after obstruction"
+				break
+			result["planned_steps"] = result["steps"] + length(route)
+			route_index = 1
+			sleep(world.tick_lag)
+			continue
 		result["steps"]++
+		route_index++
 		sleep(world.tick_lag)
+	result["reroutes"] = reroutes
 	result["timing"] = wide_end("walk")
 	result["arrived"] = surveyor.loc == goal
 	result["last"] = list(surveyor.x, surveyor.y, surveyor.z)
