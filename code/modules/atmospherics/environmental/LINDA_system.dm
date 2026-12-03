@@ -123,7 +123,7 @@
 	SEND_SIGNAL(src, COMSIG_TURF_CALCULATED_ADJACENT_ATMOS)
 
 // VOIDCREW EDIT START - PR #123: ship systems and overmap integration.
-/turf/proc/immediate_calculate_adjacent_turfs()
+/turf/proc/immediate_calculate_adjacent_turfs(rd_hull_transfer = FALSE)
 	LAZYINITLIST(src.atmos_adjacent_turfs)
 	var/list/atmos_adjacent_turfs = src.atmos_adjacent_turfs
 	var/canpass = CANATMOSPASS(src, src, FALSE)
@@ -137,7 +137,14 @@
 	var/turf/open/open_src = src
 	// VOIDCREW EDIT: Avoid null-air adjacency and materialize shared planetary air before writes (voidcrew/edits/planetary_shared_air.dm).
 	var/we_hold_air = !isopenturf(src) || open_src.air
-	for(var/direction in GLOB.cardinals_multiz)
+	// VOIDCREW EDIT START: a closed shuttle endpoint cannot form any new air edges.
+	// The bridge prunes unobserved horizontal edges in order. Vertical reservations
+	// and the source's final notification always use the normal path below.
+	var/list/directions = GLOB.cardinals_multiz
+	if(rd_hull_transfer && !canpass && rd_hull_prune_air(src, atmos_adjacent_turfs, directions))
+		directions = list(UP, DOWN)
+	for(var/direction in directions)
+	// VOIDCREW EDIT END
 		var/turf/current_turf = get_step_multiz(src, direction)
 		if(!isopenturf(current_turf)) // not interested in you brother
 			continue
@@ -217,11 +224,16 @@
  * * update - Has the state of the structures in the world changed? If so, update our adjacent atmos turf list, if not, don't.
  * * remove - Are you removing an active turf (Read wall), or adding one
 */
-/turf/air_update_turf(update = FALSE, remove = FALSE)
+/turf/air_update_turf(update = FALSE, remove = FALSE, rd_hull_transfer = FALSE)
 	if(!SSair.initialized) // I'm sorry for polutting user code, I'll do 10 hail giacom's
 		return
 	if(update)
-		immediate_calculate_adjacent_turfs()
+		// VOIDCREW EDIT START: opt in only from a native shuttle move with the standard turf methods.
+		if(rd_hull_transfer)
+			immediate_calculate_adjacent_turfs(TRUE)
+		else
+			immediate_calculate_adjacent_turfs()
+		// VOIDCREW EDIT END
 	if(remove)
 		SSair.remove_from_active(src)
 	else

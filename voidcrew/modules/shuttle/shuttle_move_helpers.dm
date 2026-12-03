@@ -33,24 +33,11 @@
  * lying on their own floor are all in moved_atoms and are never touched by this.
  */
 /obj/docking_port/mobile/proc/evict_landing_stowaways(list/old_turfs, list/new_turfs, list/moved_atoms)
-	var/min_x = INFINITY
-	var/min_y = INFINITY
-	var/max_x = 0
-	var/max_y = 0
-	var/footprint_z = 0
 	var/list/stowaways = list()
 	for(var/i in 1 to length(old_turfs))
 		var/turf/landed = new_turfs[i]
 		if(!landed)
 			continue
-		// The rectangle is taken from the WHOLE footprint, not just the tiles that moved,
-		// so a stowaway is pushed clear of the ship rather than into the ground squares a
-		// non-rectangular hull leaves inside its own bounding box.
-		min_x = min(min_x, landed.x)
-		max_x = max(max_x, landed.x)
-		min_y = min(min_y, landed.y)
-		max_y = max(max_y, landed.y)
-		footprint_z = landed.z
 		var/turf/old_turf = old_turfs[i]
 		if(!old_turf)
 			continue
@@ -79,6 +66,15 @@
 	if(!length(stowaways))
 		return
 
+	// Preflight validated these ordered rectangle endpoints, including the corners a
+	// non-rectangular hull leaves empty. Their axes reverse on rotated moves.
+	var/turf/first = new_turfs[1]
+	var/turf/last = new_turfs[length(new_turfs)]
+	var/min_x = min(first.x, last.x)
+	var/max_x = max(first.x, last.x)
+	var/min_y = min(first.y, last.y)
+	var/max_y = max(first.y, last.y)
+	var/footprint_z = first.z
 	var/evicted = 0
 	var/destroyed = 0
 	for(var/atom/movable/stowaway as anything in stowaways)

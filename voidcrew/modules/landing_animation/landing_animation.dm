@@ -167,7 +167,8 @@
 		// the crew aboard feel it too, though they are still in transit for the moment
 		landing_jolt(pairs[1], 'voidcrew/sound/effects/landing/touchdown.ogg', 70, shake_strength = LANDING_SHAKE)
 	else if(ship.state == OVERMAP_SHIP_UNDOCKING && old_dock && !istype(old_dock, /obj/docking_port/stationary/transit) && istype(new_dock, /obj/docking_port/stationary/transit) && landing_animation_wanted(ship.undock_origin?.resolve()))
-		launch = new(landing_hull_pairs(src, new_dock)[1], src)
+		var/list/pairs = landing_hull_pairs(src, new_dock)
+		launch = new(pairs[1], src, pairs[2], SIMPLIFY_DEGREES(-landing_rotation(src, new_dock)))
 	// for takeoff(), which is where the hull really moves; the rest of this proc can take several ticks more
 	landing_now = descent
 	launching_now = launch
@@ -332,11 +333,13 @@
 		// several ticks away, they show on top of its decks until then
 		remove_ripples()
 	var/list/light_twins
+	var/list/light_candidates
 	if(launch)
 		// in transit the stars light the hull's edge, where the ground beside it did a moment ago: for now the
 		// space around it casts the ground's light, and the view of the climb lets it go slowly
 		// (see /datum/landing_view/proc/fade_light)
-		light_twins = landing_view_light_twins(transit_turfs, planet_turfs, SIMPLIFY_DEGREES(-rotation))
+		light_candidates = launch.light_candidates_for(transit_turfs, planet_turfs, SIMPLIFY_DEGREES(-rotation))
+		light_twins = landing_view_space_twins(light_candidates)
 		landing_view_blend_light(light_twins, 1)
 	if(landing_lights)
 		landing_lights.old_turfs = old_turfs
@@ -352,7 +355,7 @@
 			view = new(src, null, planet_turfs, 0, ship.undock_origin?.resolve(), launch.bow_dir, ship)
 			ship.launch_view = view
 		// this move turns the hull [rotation] degrees from its berth; the view wants the way back
-		view?.lift_off(transit_turfs, planet_turfs, SIMPLIFY_DEGREES(-rotation))
+		view?.lift_off(transit_turfs, planet_turfs, SIMPLIFY_DEGREES(-rotation), light_candidates)
 		if(QDELETED(view) || view.ended)
 			// nobody to bring the stars back slowly: they come back at once
 			landing_view_restore_light(light_twins)
@@ -377,7 +380,7 @@
  * that many tiles of the hull on the same level.
  */
 /proc/landing_jolt(list/hull_turfs, sound_file, volume, reach = 0, shake_time = 3, shake_strength = 0, whole_site = FALSE)
-	if(!length(hull_turfs))
+	if(!length(hull_turfs) || !length(GLOB.player_list))
 		return
 	var/list/hull_set = list()
 	var/min_x = INFINITY
@@ -603,7 +606,7 @@
 	vis_flags = NONE
 
 /// Builds the outline from [hull_turfs] (the turfs the hull covers, all on one z). Returns FALSE with nothing to draw.
-/obj/effect/abstract/landing_shadow/proc/outline(list/hull_turfs)
+/obj/effect/abstract/landing_shadow/proc/outline(list/hull_turfs, list/prepared_squares)
 	if(!length(hull_turfs))
 		return FALSE
 	var/min_x = INFINITY
@@ -628,14 +631,7 @@
 	// Pivot on the box's middle: transforms scale about our own tile's centre, so shift that onto it
 	pixel_w = (mid_x - anchor_x) * ICON_SIZE_X
 	pixel_z = (mid_y - anchor_y) * ICON_SIZE_Y
-	var/list/squares = list()
-	for(var/turf/hull_turf as anything in hull_turfs)
-		var/mutable_appearance/square = mutable_appearance('icons/effects/alphacolors.dmi', "white", appearance_flags = RESET_COLOR)
-		square.color = COLOR_BLACK
-		square.pixel_w = (hull_turf.x - mid_x) * ICON_SIZE_X
-		square.pixel_z = (hull_turf.y - mid_y) * ICON_SIZE_Y
-		squares += square
-	overlays = squares
+	overlays = prepared_squares || landing_shadow_squares(hull_turfs, mid_x, mid_y)
 	add_filter("landing_shadow_blur", 1, gauss_blur_filter(size = 8))
 	return TRUE
 
@@ -880,26 +876,43 @@
 	var/obj/effect/abstract/landing_proxy/proxy
 	/// The berth turfs the hull is leaving
 	var/list/berth_turfs
+	/// The two footprints and their geometric neighbours before the yielding preflight.
+	var/list/expected_transit
+	var/expected_rotation
+	var/expected_maxx
+	var/expected_maxy
+	var/list/light_candidates
 	/// The way the ship's bow points (a cardinal): away from its engines
 	var/bow_dir = NORTH
 
 /// Built just before [shuttle] leaves [hull_turfs]: a picture of it, standing on it
-/datum/launch_animation/New(list/hull_turfs, obj/docking_port/mobile/shuttle)
+/datum/launch_animation/New(list/hull_turfs, obj/docking_port/mobile/shuttle, list/transit_turfs, rotation)
 	. = ..()
 	berth_turfs = hull_turfs
 	if(!length(hull_turfs))
 		return
 	bow_dir = landing_bow_dir(shuttle, hull_turfs)
+	expected_transit = transit_turfs
+	expected_rotation = rotation
+	expected_maxx = world.maxx
+	expected_maxy = world.maxy
+	light_candidates = landing_view_light_twins(transit_turfs, hull_turfs, rotation, include_nonspace = TRUE)
 	proxy = new(hull_turfs[1])
 	if(!proxy.picture(hull_turfs, hull_turfs))
 		QDEL_NULL(proxy)
+
+/// Preflight callbacks can repair or change the hull. Only reuse an exact ordered footprint pair.
+/datum/launch_animation/proc/light_candidates_for(list/transit_turfs, list/planet_turfs, rotation)
+	if(light_candidates && expected_rotation == rotation && expected_maxx == world.maxx && expected_maxy == world.maxy && compare_list(expected_transit, transit_turfs) && compare_list(berth_turfs, planet_turfs))
+		return light_candidates
+	return landing_view_light_twins(transit_turfs, planet_turfs, rotation, include_nonspace = TRUE)
 
 /// The hull is gone (it now stands on [hull_turfs], in transit): the picture flies off and its shadow follows
 /**
  * * hull_turfs, planet_turfs - where the hull stands now, in transit, and the berth turfs it left, in the same order
  * * view - what the people aboard see, for the dust they should see too
  */
-/datum/launch_animation/proc/lift_off(list/hull_turfs, list/planet_turfs, datum/landing_view/view)
+/datum/launch_animation/proc/lift_off(list/hull_turfs, list/planet_turfs, datum/landing_view/ascent/view)
 	// felt aboard whatever happens on the ground; the view plays the engines for them
 	landing_jolt(hull_turfs, null, 0, shake_strength = LANDING_SHAKE)
 	if(!proxy)
@@ -928,7 +941,10 @@
 	landing_jolt(berth_turfs, 'voidcrew/sound/effects/landing/liftoff_outside.ogg', 80, whole_site = LANDING_SITE_OUTSIDE)
 	landing_jolt(berth_turfs, null, 0, reach = LANDING_HEAR_RANGE, shake_strength = LANDING_SHAKE)
 	shadow = new(berth_turfs[1])
-	if(shadow.outline(berth_turfs))
+	var/list/squares
+	if(view?.shadow_squares && compare_list(berth_turfs, planet_turfs))
+		squares = view.shadow_squares
+	if(shadow.outline(berth_turfs, squares))
 		var/slide = LAUNCH_SHADOW_SLIDE_TILES * ICON_SIZE_X
 		shadow.alpha = LANDING_SHADOW_DARK
 		// slides after the ship as it moves off, and pales
@@ -1029,6 +1045,8 @@
 	QDEL_NULL(shadow)
 	QDEL_NULL(proxy)
 	berth_turfs = null
+	expected_transit = null
+	light_candidates = null
 	return ..()
 
 #undef LANDING_PROXY_LEAD

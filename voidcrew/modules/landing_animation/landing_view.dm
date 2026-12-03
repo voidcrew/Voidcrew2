@@ -451,7 +451,7 @@
  * transit turf -> list(planet turf, TRUE if the stars light the hull from there).
  * * rotation - clockwise degrees from the hull's heading in transit to its heading on the berth
  */
-/proc/landing_view_light_twins(list/hull_turfs, list/berth_turfs, rotation)
+/proc/landing_view_light_twins(list/hull_turfs, list/berth_turfs, rotation, include_nonspace = FALSE)
 	. = list()
 	var/list/hull_set = list()
 	var/list/berth_set = list()
@@ -471,7 +471,7 @@
 					continue
 				// the same step from the same hull tile, turned as the hull lies in transit
 				var/turf/transit_side = locate(hull_turf.x + off_x * turned_cos - off_y * turned_sin, hull_turf.y + off_x * turned_sin + off_y * turned_cos, hull_turf.z)
-				if(!transit_side || hull_set[transit_side] || !isspaceturf(transit_side))
+				if(!transit_side || hull_set[transit_side] || (!include_nonspace && !isspaceturf(transit_side)))
 					continue
 				var/beside = abs(off_x) <= 1 && abs(off_y) <= 1
 				var/list/twin = .[transit_side]
@@ -479,6 +479,12 @@
 					.[transit_side] = list(planet_side, beside)
 				else if(beside)
 					twin[2] = TRUE
+
+/// A preflight callback may have replaced an edge turf. Select the current space turfs at publication.
+/proc/landing_view_space_twins(list/candidates)
+	. = list()
+	for(var/turf/open/space/transit_side in candidates)
+		.[transit_side] = candidates[transit_side]
 
 /// Sets the light each transit turf of [twins] casts: [share] of the way from the stars' to its planet twin's
 /proc/landing_view_blend_light(list/twins, share)
