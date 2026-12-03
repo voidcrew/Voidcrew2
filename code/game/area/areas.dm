@@ -301,15 +301,20 @@ GLOBAL_LIST_EMPTY(teleportlocs)
 		// list was the O(N*M) that could never finish, which is what let that list - and the
 		// matching cut list - grow by a whole footprint every build/teardown cycle.
 		if (cut_count > 4 && cut_count * contained_count > 4 * (cut_count + contained_count))
-			var/list/cut_counts = list()
-			for (var/turf/gone as anything in turfs_to_cut)
-				cut_counts[gone] += 1
-			var/list/kept_turfs = list()
-			for (var/turf/candidate as anything in contained_turfs)
-				if (cut_counts[candidate])
-					cut_counts[candidate] -= 1
-					continue
-				kept_turfs += candidate
+			var/list/kept_turfs
+			// VOIDCREW EDIT: a tiny ruin can remove five cells from a 260,100-turf area.
+			if(contained_count >= 8192 && rd_has("level_area_lists"))
+				kept_turfs = RD_CALL("rd_area_keep_members")(contained_turfs, turfs_to_cut)
+			if(isnull(kept_turfs))
+				var/list/cut_counts = list()
+				for (var/turf/gone as anything in turfs_to_cut)
+					cut_counts[gone] += 1
+				kept_turfs = list()
+				for (var/turf/candidate as anything in contained_turfs)
+					if (cut_counts[candidate])
+						cut_counts[candidate] -= 1
+						continue
+					kept_turfs += candidate
 			// Mutate in place so any caller holding a ref to this list stays coherent
 			contained_turfs.Cut()
 			contained_turfs += kept_turfs

@@ -452,6 +452,9 @@
 
 /area/overmap_encounter/planetoid/update_areasize()
 	if(isnull(rd_install_open_count))
+		if(!outdoors && world.maxx >= PLANET_LARGE_SIZE && rd_has("level_area_lists"))
+			areasize = RD_CALL("rd_area_count_type")(get_zlevel_turf_lists(), /turf/open)
+			return
 		return ..()
 	areasize = rd_install_open_count
 	rd_install_open_count = null
@@ -639,7 +642,7 @@
 	if(isnull(use_terrain_light_cursor))
 		use_terrain_light_cursor = rd_has("level_lighting")
 	var/unregistered = use_terrain_light_cursor && SSlighting.rd_terrain_lighting_v2 && SSlighting.rd_renderer_owned && planned_light
-	var/bulk_receivers = unregistered && SSlighting.initialized && rd_has("terrain_holder_batches")
+	var/bulk_receivers = unregistered && SSlighting.initialized && rd_has("lighting") && rd_has("terrain_holder_batches")
 	var/batch_size = bulk_receivers ? 96 : (unregistered ? RD_NATIVE_RECEIVER_BATCH : RD_TERRAIN_BATCH)
 	for(var/offset = 1; offset <= length(lighting); offset += batch_size)
 		check_receiver_budget()
