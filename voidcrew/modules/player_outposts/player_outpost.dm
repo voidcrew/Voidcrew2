@@ -84,6 +84,7 @@ GLOBAL_LIST_EMPTY(player_outposts)
 /obj/structure/overmap/dynamic/player_outpost/Initialize(mapload)
 	. = ..()
 	GLOB.player_outposts += src
+	SSovermap_zones?.interior_positions = null
 
 /obj/structure/overmap/dynamic/player_outpost/Destroy()
 	// remove_mapzone() below wipes the whole level, so the zones let go without wiping their own
@@ -92,6 +93,7 @@ GLOBAL_LIST_EMPTY(player_outposts)
 		zone.retired = TRUE
 	QDEL_LIST_ASSOC_VAL(outpost_upgrades)
 	GLOB.player_outposts -= src
+	SSovermap_zones?.interior_positions = null
 	for(var/datum/outpost_berth/ship_bay/bay as anything in bay_berths.Copy())
 		if(bay)
 			qdel(bay)
@@ -149,6 +151,7 @@ GLOBAL_LIST_EMPTY(player_outposts)
 		departing_zone.release_slot(departing_footprint)
 		mapzone = null
 		footprint = null
+		SSovermap_zones?.interior_positions = null
 
 /obj/structure/overmap/dynamic/player_outpost/examine(mob/user)
 	. = ..()
@@ -328,6 +331,7 @@ GLOBAL_LIST_EMPTY(player_outposts)
 		return FALSE
 	mapzone = dynamic_encounter_values[1]
 	footprint = LAZYACCESS(dynamic_encounter_values, 4)
+	SSovermap_zones?.interior_positions = null
 	// Ships reach an outpost by hangar elevator only; the encounter's two reserve pads would
 	// sit on the berth and bay zones.
 	reserve_dock = dynamic_encounter_values[2]

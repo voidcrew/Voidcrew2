@@ -38,6 +38,7 @@ GLOBAL_LIST_EMPTY(overmap_planets)
 /obj/structure/overmap/planet/Initialize(mapload)
 	. = ..()
 	GLOB.overmap_planets += src
+	SSovermap_zones?.interior_positions = null
 	apply_planet_identity()
 
 /**
@@ -63,6 +64,7 @@ GLOBAL_LIST_EMPTY(overmap_planets)
 	rd_courses = null
 	QDEL_NULL(rd_build)
 	GLOB.overmap_planets -= src
+	SSovermap_zones?.interior_positions = null
 	// Same reasoning as the slot below: the orderly paths already did these, so anything
 	// still set here is a planet deleted out of band. A leaked weather site keeps arming
 	// storm timers on a level nobody owns; a leaked SSplanet_mobs tracker keeps a footprint
@@ -79,6 +81,7 @@ GLOBAL_LIST_EMPTY(overmap_planets)
 		log_mapping("SSovermap: '[display_name || name]' was deleted while still holding [departing_footprint ? departing_footprint.describe() : "a map zone with no footprint"] - releasing the slot without a teardown sweep; its ground is left for the next tenant to repaint")
 		footprint = null
 		mapzone = null
+		SSovermap_zones?.interior_positions = null
 		departing_zone?.release_slot(departing_footprint)
 	return ..()
 
@@ -246,6 +249,7 @@ GLOBAL_LIST_EMPTY(overmap_planets)
 		departing_zone.release_slot(departing_footprint)
 		mapzone = null
 		footprint = null
+		SSovermap_zones?.interior_positions = null
 
 /**
  * Restores any unoccupied reserve docks to the default encounter layout.

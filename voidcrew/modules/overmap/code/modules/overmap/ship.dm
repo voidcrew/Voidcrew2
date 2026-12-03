@@ -1547,6 +1547,7 @@
 			var/obj/structure/overmap/ship/host = site
 			if(host.shuttle && shuttle && host.shuttle != shuttle)
 				host.shuttle.shuttle_areas -= shuttle.shuttle_areas
+				SSshuttle.invalidate_port_areas()
 			SEND_SIGNAL(host, COMSIG_VOIDCREW_SHIP_UNDOCKED_BY, src)
 		release_berth_flags(site)
 		site.on_ship_undock_complete(src) // frees hangar berths at outposts; no-op elsewhere
@@ -2684,6 +2685,7 @@
 				if(istype(docking_target, /obj/structure/overmap/ship)) //hardcoded and bad
 					var/obj/structure/overmap/ship/S = docking_target
 					S.shuttle.shuttle_areas |= shuttle.shuttle_areas
+					SSshuttle.invalidate_port_areas()
 					// Notify the target ship that we docked to them
 					SEND_SIGNAL(S, COMSIG_VOIDCREW_SHIP_DOCKED_BY, src)
 				// If docking to empty space, notify any other ships already docked there
@@ -2762,6 +2764,7 @@
 				var/obj/structure/overmap/ship/old_host = old_docked_location
 				if(old_host.shuttle && old_host.shuttle != shuttle)
 					old_host.shuttle.shuttle_areas -= shuttle.shuttle_areas
+					SSshuttle.invalidate_port_areas()
 
 			// Now that the ship has moved, clear dock flags on the old location
 			// This must happen AFTER move but BEFORE unload_level check

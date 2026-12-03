@@ -162,6 +162,7 @@
 		else
 			port.dwidth -= shift_x
 			port.dheight -= shift_y
+	SSshuttle.shared_area_positions = null
 
 /obj/docking_port/stationary
 	/// The ground this berth keeps its rectangle inside, list(low_x, low_y, high_x, high_y) on its

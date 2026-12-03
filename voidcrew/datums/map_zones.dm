@@ -311,6 +311,7 @@
 
 /datum/map_zone/proc/add_space_level(datum/space_level/level)
 	z_levels += level
+	SSovermap_zones?.interior_positions = null
 	level.map_zone = src
 	// Otherwise only set as a side effect of get_block() (via fill_in()), which
 	// skips its loops - and this assignment - when called with no area/turf
@@ -334,6 +335,7 @@
 		return FALSE
 	for(var/datum/space_level/level as anything in levels)
 		z_levels += level
+		SSovermap_zones?.interior_positions = null
 		level.map_zone = src
 		level.low_x = 1
 		level.low_y = 1

@@ -334,12 +334,14 @@
 			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
 			return "Dock site failed to initialize, try again."
 		mapzone = dynamic_encounter_values[1]
+		SSovermap_zones?.interior_positions = null
 		reserve_dock = dynamic_encounter_values[2]
 		reserve_dock_secondary = dynamic_encounter_values[3]
 		// The slot this encounter was dealt. Everything that used to ask "is this on my
 		// z-level" asks this instead - on a packed level the z is shared with up to three
 		// other encounters.
 		footprint = LAZYACCESS(dynamic_encounter_values, 4)
+		SSovermap_zones?.interior_positions = null
 	worldgen_end(load_probe)
 	loaded = TRUE
 	loading = FALSE
@@ -375,6 +377,7 @@
 	site.add_planetary_faction_to_existing_mobs()
 	mapzone = site.zone
 	footprint = site
+	SSovermap_zones?.interior_positions = null
 	loaded = TRUE
 
 /**
@@ -446,9 +449,11 @@
 	if(stacked)
 		var/stack_class = initial(planet_type.whole_level) ? MAP_TENANT_CLASS_WHOLE_PLANET : MAP_TENANT_CLASS_PLANET_STACK
 		footprint = SSovermap.claim_free_stack(stack_levels, stack_class, src)
+		SSovermap_zones?.interior_positions = null
 	else
 		var/slot_class = initial(planet_type.whole_level) ? MAP_TENANT_CLASS_WHOLE_PLANET : MAP_TENANT_CLASS_PLANET
 		footprint = SSovermap.claim_free_slot(slot_class, src, zone_name = "Planet")
+		SSovermap_zones?.interior_positions = null
 	if(isnull(footprint))
 		log_mapping("SSovermap: planet '[display_name || name]' could not claim a map slot - build aborted")
 		worldgen_end(build_probe, "no-slot")
@@ -466,6 +471,7 @@
 		footprint.baseturf = ground_baseturf
 	var/datum/map_zone/zone = footprint.zone
 	mapzone = zone
+	SSovermap_zones?.interior_positions = null
 	// Whether WE are the tenant that publishes this level's traits, decided here rather than
 	// inside apply_planet_level_traits(). claim_free_slot() is atomic and does not sleep, so
 	// right now "the zone holds one tenant" is exactly "that tenant is me". Derived after the
@@ -494,6 +500,7 @@
 		var/datum/map_footprint/unlevelled_footprint = footprint
 		footprint = null
 		mapzone = null
+		SSovermap_zones?.interior_positions = null
 		zone.release_slot(unlevelled_footprint)
 		worldgen_end(build_probe, "z-ceiling")
 		return FALSE
@@ -513,6 +520,7 @@
 		var/datum/map_footprint/rejected_footprint = footprint
 		footprint = null
 		mapzone = null
+		SSovermap_zones?.interior_positions = null
 		zone.release_slot(rejected_footprint)
 		worldgen_end(build_probe, "no-level")
 		return FALSE
@@ -1678,6 +1686,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 			departing_zone.release_slot(departing_footprint)
 		mapzone = null
 		footprint = null
+		SSovermap_zones?.interior_positions = null
 
 // ---- Planet lifecycle: release the interior once everybody has left ----
 

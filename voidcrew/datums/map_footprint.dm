@@ -86,10 +86,12 @@
 		set_owner(new_owner)
 
 /datum/map_footprint/Destroy(force)
+	SSovermap_zones?.interior_positions = null
 	detach_level()
 	if(length(stack_footprints))
 		var/list/datum/map_footprint/layers = stack_footprints.Copy()
 		stack_footprints = null
+		SSovermap_zones?.interior_positions = null
 		for(var/i in 2 to length(layers))
 			var/datum/map_footprint/child = layers[i]
 			if(child && !QDELETED(child))
@@ -98,6 +100,7 @@
 	else if(stack_root)
 		if(length(stack_root.stack_footprints))
 			stack_root.stack_footprints -= src
+			SSovermap_zones?.interior_positions = null
 		stack_root = null
 	set_owner(null)
 	planetary_faction = null
@@ -230,6 +233,7 @@
 	low_y = rect[2]
 	high_x = rect[3]
 	high_y = rect[4]
+	SSovermap_zones?.interior_positions = null
 	level.add_footprint(src)
 	return TRUE
 
@@ -247,6 +251,7 @@
 	low_y = clamp(origin_y, 1, world.maxy)
 	high_x = clamp(low_x + width - 1, low_x, world.maxx)
 	high_y = clamp(low_y + height - 1, low_y, world.maxy)
+	SSovermap_zones?.interior_positions = null
 	level?.sync_level_bounds()
 
 /// The primitive ~15 call sites need: is this turf inside my rectangle?

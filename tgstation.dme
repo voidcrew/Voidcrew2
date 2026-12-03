@@ -6781,6 +6781,7 @@
 #include "voidcrew\datums\map_footprint.dm"
 #include "voidcrew\datums\map_zones.dm"
 #include "voidcrew\datums\pod_style.dm"
+#include "voidcrew\datums\position_lookup.dm"
 #include "voidcrew\datums\weather.dm"
 #include "voidcrew\datums\weather_site.dm"
 #include "voidcrew\datums\looping_sounds\sonar.dm"

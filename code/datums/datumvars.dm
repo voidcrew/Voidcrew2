@@ -11,6 +11,12 @@
 	if(var_name == NAMEOF(src, vars))
 		return FALSE
 	vars[var_name] = var_value
+	// VOIDCREW EDIT START: VV can replace geometry, registry lists or site references directly.
+	if(istype(src, /obj/docking_port/mobile) || src == SSshuttle || src == GLOB)
+		SSshuttle?.invalidate_port_areas()
+	if(istype(src, /obj/structure/overmap) || istype(src, /datum/map_footprint) || istype(src, /datum/map_zone) || istype(src, /datum/space_level) || istype(src, /datum/turf_reservation) || src == GLOB)
+		SSovermap_zones?.interior_positions = null
+	// VOIDCREW EDIT END
 	datum_flags |= DF_VAR_EDITED
 	return TRUE
 
