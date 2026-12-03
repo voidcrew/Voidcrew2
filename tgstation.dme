@@ -7848,11 +7848,8 @@
 #include "voidcrew\modules\rustdream_bench\distributions.dm"
 #include "voidcrew\modules\rustdream_bench\lighting.dm"
 #include "voidcrew\modules\rustdream_bench\live_round.dm"
-<<<<<<< HEAD
-#include "voidcrew\modules\rustdream_bench\planet_preview.dm"
-=======
 #include "voidcrew\modules\rustdream_bench\loaded_round.dm"
->>>>>>> rd/wp85
+#include "voidcrew\modules\rustdream_bench\planet_preview.dm"
 #include "voidcrew\modules\rustdream_bench\ruins.dm"
 #include "voidcrew\modules\ship_combat\_console_ambience.dm"
 #include "voidcrew\modules\ship_combat\_realtime_sound.dm"
