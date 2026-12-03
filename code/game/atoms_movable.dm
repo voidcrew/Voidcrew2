@@ -624,6 +624,10 @@
  * most of the time you want forceMove()
  */
 /atom/movable/proc/abstract_move(atom/new_loc)
+	// VOIDCREW EDIT ADDITION START: observers and remote eyes can cross a pending ruin yard.
+	if(length(GLOB.rd_ruin_holds_by_z) && rd_ruin_blocks_move(src, new_loc, guard_view = FALSE))
+		return FALSE
+	// VOIDCREW EDIT ADDITION END
 	RESOLVE_ACTIVE_MOVEMENT // This should NEVER happen, but, just in case...
 	var/atom/old_loc = loc
 	var/direction = get_dir(old_loc, new_loc)
@@ -681,6 +685,10 @@
 			return
 
 	// Past this is the point of no return
+	// VOIDCREW EDIT ADDITION START: a reserved planet yard stays closed to players and carriers.
+	if(length(GLOB.rd_ruin_holds_by_z) && rd_ruin_blocks_move(src, newloc))
+		return FALSE
+	// VOIDCREW EDIT ADDITION END
 	var/atom/oldloc = loc
 	var/area/oldarea = get_area(oldloc)
 	var/area/newarea = get_area(newloc)
@@ -1128,6 +1136,10 @@
 	return doMove(null)
 
 /atom/movable/proc/doMove(atom/destination)
+	// VOIDCREW EDIT ADDITION START: forced teleports and nested passengers bypass turf Enter.
+	if(destination && length(GLOB.rd_ruin_holds_by_z) && rd_ruin_blocks_move(src, destination, guard_view = FALSE))
+		return FALSE
+	// VOIDCREW EDIT ADDITION END
 	. = FALSE
 	RESOLVE_ACTIVE_MOVEMENT
 
