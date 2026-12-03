@@ -1,7 +1,7 @@
 /// Opt in to terrain installation from the authored generator's own plan.
 /datum/config_entry/flag/rustdream_recipe_planets
 
-/datum/worldgen_v2/var/list/rd_installed_areas
+/datum/worldgen_v2/var/rd_terrain_installed = FALSE
 
 /// The generator retains the rest of its plan for ordinary DM realization.
 /datum/planet_recipe/proc/export_inputs(datum/worldgen_v2/generator, list/document, datum/rd_planet_plan/plan)
@@ -145,7 +145,7 @@
 				extra.zone_band = zone_band
 				created[extra] = layer.z_value
 				areas += extra
-				named_areas[path] = extra
+				named_areas += extra
 #ifdef RUSTDREAM_BENCH
 			var/start = rustg_time_milliseconds("bench_build")
 #endif
@@ -196,12 +196,18 @@
 			stack_eager_wall_ms[depth] = rustg_time_milliseconds("bench_build") - start
 #endif
 		finish_terrain_smoothing()
-		generator.rd_installed_areas = named_areas
+		generator.rd_terrain_installed = TRUE
 #ifdef RUSTDREAM_BENCH
 		contact.rd_stack_last_metrics = list("plan_ms" = plan_ms, "export_ms" = export_ms, "gen_ms" = info["gen_ms"], "worker_wait_ms" = worker_wait_ms,
 			"commit_ms" = stack_commit_ms, "eager_counts" = stack_eager_counts, "image_counts" = image_counts, "eager_types" = eager_types, "eager_wall_ms" = stack_eager_wall_ms)
 #endif
-		return generator.realize_stack(site, site.zone.z_levels, layer_areas, zone_band, TRUE)
+		var/success = generator.realize_stack(site, site.zone.z_levels, layer_areas, zone_band, TRUE)
+		// The authored pass can reassign a native area's cells to its own instance.
+		// Retire only empty areas created by this build, after all change_area signals.
+		for(var/area/region as anything in named_areas)
+			if(!QDELETED(region) && !length(region.contents) && !region.has_contained_turfs())
+				qdel(region)
+		return success
 	catch(var/exception/error)
 		GLOB.rd_installing_mineral = null
 		for(var/area/region as anything in created)

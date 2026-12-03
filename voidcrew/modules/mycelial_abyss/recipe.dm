@@ -32,6 +32,15 @@
 	)
 
 /datum/planet_recipe/mycelial_abyss/export_inputs(datum/worldgen_v2/mycelial_abyss/generator, list/document, datum/rd_planet_plan/plan)
+	// Use the document's order for the transmitted indices. These are the IDs
+	// in the three authored grids, including zero for an open shaft.
+	var/static/list/source_codes = list(
+		list("loam" = WG2_Z3_LOAM, "moss" = WG2_Z3_MOSS, "stone" = WG2_Z3_STONE, "amber" = WG2_Z3_AMBER, "water" = WG2_Z3_WATER, "shaft" = WG2_OPEN),
+		list("humus" = WG2_Z2_HUMUS, "lichen" = WG2_Z2_LICHEN, "crystal" = WG2_Z2_CRYSTAL, "wall" = WG2_Z2_WALL, "water" = WG2_Z2_WATER,
+			"shaft" = WG2_OPEN, "river_bridge" = WG2_Z2_BRIDGE_WATER, "chasm_bridge" = WG2_Z2_BRIDGE_OPEN),
+		list("basalt" = WG2_Z1_BASALT, "carpet" = WG2_Z1_CARPET, "sanctum" = WG2_Z1_SANCTUM, "water" = WG2_Z1_WATER, "wall" = WG2_Z1_WALL),
+	)
+	var/list/source_grids = list(generator.z3_grid, generator.z2_grid, generator.z1_grid)
 	var/list/sites_by_depth = list(
 		null,
 		list("ramps_32" = generator.ramps_32, "cushions_z2" = generator.cushions_z2, "updrafts_z2" = generator.updrafts_z2),
@@ -42,21 +51,38 @@
 	for(var/depth in 1 to length(levels))
 		var/id = levels[depth]
 		var/list/kinds = document["kinds"][id]
+		var/list/codes = source_codes[depth]
 		var/list/indices = list()
-		for(var/i in 1 to length(kinds))
-			var/path = palette[document["palette"][id][kinds[i]]["turf"]]
-			if(!ispath(path, /turf) || (path in indices))
-				throw EXCEPTION("Ambiguous or missing input class at [id].[kinds[i]]")
-			indices[path] = i - 1
+		for(var/kind in codes)
+			var/code_slot = codes[kind] + 1
+			if(length(indices) < code_slot)
+				indices.len = code_slot
+			var/i = kinds.Find(kind)
+			if(!i)
+				throw EXCEPTION("Missing [id] recipe kind [kind]")
+			indices[code_slot] = i - 1
+		var/list/ore_indices
+		if(depth == 3)
+			ore_indices = list()
+			for(var/ore in list("amethyst", "amber", "fungi"))
+				var/i = kinds.Find(ore)
+				if(!i)
+					throw EXCEPTION("Missing abyss wall kind [ore]")
+				ore_indices += i - 1
+		var/list/source_grid = source_grids[depth]
 		var/list/grid = new /list(plan.size * plan.size)
 		var/index = 0
 		for(var/y in 1 to plan.size)
 			for(var/x in 1 to plan.size)
 				index++
-				var/path = generator.planned_turf_type(depth, index, x, y)
-				var/class_index = indices[path]
+				var/code = source_grid[index]
+				var/class_index = isnum(code) && code >= 0 && code < length(indices) ? indices[code + 1] : null
 				if(isnull(class_index))
-					throw EXCEPTION("Missing [id] recipe class for [path]")
+					throw EXCEPTION("Unknown [id] plan cell [code]")
+				if(code == WG2_Z1_WALL)
+					var/variant = (x * 17 + y * 31 + generator.plan_seed) % 29
+					if(variant >= 0 && variant < 3)
+						class_index = ore_indices[variant + 1]
 				grid[index] = class_index
 			plan.check_budget()
 		var/list/row = list("kind" = grid)
