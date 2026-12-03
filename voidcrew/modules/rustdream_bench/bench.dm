@@ -1052,13 +1052,21 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/list/census = audit_footprint(site)
 	var/list/rows = list()
 	var/open_air = 0
+	// Per-type counts, so a census that changes says what appeared or went.
+	var/list/movable_types = list()
 	for(var/turf/tile as anything in site.get_block())
 		var/turf/open/floor = tile
+		for(var/atom/movable/thing as anything in tile.contents)
+			if(thing == tile.lighting_object)
+				continue
+			var/mkey = "[thing.type]"
+			movable_types[mkey] = (movable_types[mkey] || 0) + 1
 		var/datum/gas_mixture/air = isopenturf(tile) ? floor.air : null
 		if(air)
 			open_air++
 		rows += "[tile.type]|[text_ref(tile.loc)]|[text_ref(air)]|[text_ref(tile.lighting_object)]|[text_ref(tile.light)]"
 	census["air_tiles"] = open_air
+	census["movable_types"] = movable_types
 	census["coordinate_digest"] = md5(jointext(rows, "\n"))
 	rows.Cut()
 	for(var/list/strip as anything in site.level.cordon_strips)
