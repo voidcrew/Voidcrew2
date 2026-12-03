@@ -420,15 +420,23 @@
 #define MAX_SAFE_BYOND_ICON_SCALE_PX (33 * 32) //Not using world.icon_size on purpose. //Ok well I trust you
 
 /atom/movable/screen/click_catcher/proc/UpdateGreed(view_size_x = 15, view_size_y = 15)
-	var/icon/newicon = icon('icons/hud/screen_gen.dmi', "catcher")
 	var/ox = min(MAX_SAFE_BYOND_ICON_SCALE_TILES, view_size_x)
 	var/oy = min(MAX_SAFE_BYOND_ICON_SCALE_TILES, view_size_y)
 	var/px = view_size_x * ICON_SIZE_X
 	var/py = view_size_y * ICON_SIZE_Y
 	var/sx = min(MAX_SAFE_BYOND_ICON_SCALE_PX, px)
 	var/sy = min(MAX_SAFE_BYOND_ICON_SCALE_PX, py)
-	newicon.Scale(sx, sy)
-	icon = newicon
+	// VOIDCREW EDIT CHANGE START - clients with the same viewport use the same scaled bitmap.
+	var/static/icon/scaled_icon
+	var/static/last_width
+	var/static/last_height
+	if(!scaled_icon || sx != last_width || sy != last_height)
+		scaled_icon = icon('icons/hud/screen_gen.dmi', "catcher")
+		scaled_icon.Scale(sx, sy)
+		last_width = sx
+		last_height = sy
+	icon = scaled_icon
+	// VOIDCREW EDIT CHANGE END
 	screen_loc = "CENTER-[(ox-1)*0.5],CENTER-[(oy-1)*0.5]"
 	var/matrix/M = new
 	M.Scale(px/sx, py/sy)
