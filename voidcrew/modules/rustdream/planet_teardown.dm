@@ -50,10 +50,10 @@
 	var/list/rects = list(list(site.low_x, site.low_y, site.high_x, site.high_y))
 	budget.release_bands = FALSE
 	if(site.tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET && site.is_whole_level())
-		// The cursor can replace a plane incrementally after a single scoped cleanup.
-		// Older bridges still need small rectangles to bound their atomic native call.
+		// Drop the contents snapshot and release the cleaned rows before walking the next strip.
 		budget.release_bands = budget.can_use_level_bands(site)
-		if(!budget.release_bands)
+		// A full native-lighting cursor also retires level-wide light links in the engine.
+		if(!budget.release_bands || !SSlighting.rd_native)
 			rects = list()
 			for(var/y = site.low_y; y <= site.high_y; y += 32)
 				rects += list(list(site.low_x, y, site.high_x, min(site.high_y, y + 31)))
@@ -66,8 +66,7 @@
 	var/list/vacated = list()
 	for(var/list/rect as anything in rects)
 		if(!rd_release_rect(rect, reset_area, vacated, budget))
-			// A protected movable can refuse deletion. Reconcile any successful
-			// rectangles before the legacy sweeps take over.
+			// Reconcile successful strips before handing the live plane to the normal sweep.
 			for(var/area/region as anything in vacated)
 				region.rd_refresh_turfs(z_value)
 			reap_emptied_areas(vacated - reset_area)
@@ -89,6 +88,8 @@
 		region.rd_refresh_turfs(z_value)
 	reap_emptied_areas(vacated - reset_area)
 	if(whole_level)
+		if(site.tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET && !rd_check_released_plane(reset_area, budget))
+			return FALSE
 		cordon_placed = FALSE
 		cordon_breached = FALSE
 		cordon_strips = null
@@ -107,7 +108,7 @@
 	var/y1 = rect[2]
 	var/w = rect[3] - x1 + 1
 	var/h = rect[4] - y1 + 1
-	var/banded = budget.release_bands && w == world.maxx && h == world.maxy
+	var/banded = budget.release_bands && w == world.maxx && (w > 1 || h > 1)
 #ifdef RUSTDREAM_BENCH
 	var/start_ms = rustg_time_milliseconds("bench_build")
 	var/start_wait = budget.release_wait_ms
@@ -136,8 +137,10 @@
 		// Destroy can drop salvage onto the floor or refuse a qdel. Recheck
 		// membership on every pass and fall back if live contents persist.
 		for(var/pass in 1 to 4)
-			for(var/atom/movable/member as anything in members)
+			for(var/i in 1 to length(members))
 				budget.check_budget()
+				var/atom/movable/member = members[i]
+				members[i] = null // Destroyed contents should be collectible as soon as their callbacks finish.
 				var/turf/tile = member?.loc
 				if(!isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, x1, rect[3]) || !ISINRANGE(tile.y, y1, rect[4]))
 					continue
@@ -197,10 +200,18 @@
 				if(below)
 					shafts[tile] = below
 				tile.UnregisterSignal(tile, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
+			var/datum/lighting_object/holder = tile.lighting_object
+			// The exclusive plane lease includes every same-z ambient neighbor. Their own
+			// strips retire those receivers and emitters. Outside this lease Destroy wakes them.
+			if(holder && SSlighting.rd_native && istype(budget, /datum/rd_planet_plan/whole_release))
+				holder.rd_releasing_plane = TRUE
 			if(tile.lighting_corner_NE || tile.lighting_corner_SE || tile.lighting_corner_SW || tile.lighting_corner_NW || tile.light || tile.rd_light_registered)
 				tile.scrub_lighting_for_teardown()
-			else if(tile.lighting_object)
-				qdel(tile.lighting_object, force = TRUE)
+			else if(holder)
+				qdel(holder, force = TRUE)
+			if(holder && !QDELETED(holder))
+				holder.rd_releasing_plane = FALSE
+				return FALSE
 			if(tile._datum_components || tile._listen_lookup || HAS_TRAIT(tile, TURF_Z_TRANSPARENT_TRAIT))
 				tile.scrub_datum_state_for_raw_swap()
 			var/turf/open/open = tile
@@ -238,7 +249,7 @@
 		touched_wait_ms = budget.release_wait_ms - start_wait - contents_wait_ms
 #endif
 		if(banded)
-			receipt = rd_release_bands(reset_area, vacated, budget)
+			receipt = rd_release_bands(rect, reset_area, vacated, budget)
 		else
 			receipt = RD_CALL("rd_level_release")(z_value, x1, y1, w, h, /turf/open/space/basic, reset_area)
 	catch(var/exception/error)
@@ -262,11 +273,12 @@
 #endif
 	return TRUE
 
-/// The caller has emptied and checked the entire depth and owns its exclusive lease.
+/// The caller has emptied and checked this strip and owns the exclusive level lease.
 /// A write or arrival on a still-pending row excludes that coordinate from the native
 /// receipt. Feed skipped tiles through the normal live-content and registration guards.
-/datum/space_level/proc/rd_release_bands(area/reset_area, list/vacated, datum/rd_planet_plan/budget)
-	var/handle = RD_CALL("rd_level_release_begin")(z_value, 1, 1, world.maxx, world.maxy, /turf/open/space/basic, reset_area)
+/datum/space_level/proc/rd_release_bands(list/rect, area/reset_area, list/vacated, datum/rd_planet_plan/budget)
+	var/height = rect[4] - rect[2] + 1
+	var/handle = RD_CALL("rd_level_release_begin")(z_value, rect[1], rect[2], world.maxx, height, /turf/open/space/basic, reset_area)
 	if(!handle)
 		return null
 	Master.rd_band_handle = handle
@@ -313,7 +325,7 @@
 	Master.rd_band_handle = 0
 	vacated |= receipt["previous_areas"]
 	vacated |= reset_area
-	if(receipt["tiles"] + length(conflicts) != world.maxx * world.maxy)
+	if(receipt["tiles"] + length(conflicts) != world.maxx * height)
 		return null
 #ifdef RUSTDREAM_BENCH
 	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_BANDS op=release z=[z_value] calls=[bands] max_ms=[max_band_ms] ticks=[1 + (world.time - start_tick) / world.tick_lag] conflicts=[length(conflicts)]")
@@ -322,18 +334,21 @@
 		budget.check_budget()
 		if(!rd_release_rect(list(tile.x, tile.y, tile.x, tile.y), reset_area, vacated, budget))
 			return null
-	// The bridge skips edits ahead of its cursor. An edit BEHIND it is already on
-	// reset space and is absent from conflicts. Keep the lease for the fallback sweep
-	// if a body, a newly changed turf or its registrations outlived this operation.
-	if(RD_CALL("rd_area_turf_count")(reset_area, z_value) != world.maxx * world.maxy || length(RD_CALL("rd_region_touched")(z_value, 1, 1, world.maxx, world.maxy)))
-		return null
-	for(var/atom/movable/member as anything in RD_CALL("rd_region_contents")(z_value, 1, 1, world.maxx, world.maxy))
-		if(!istype(member, /mob/dead))
-			return null
+	return receipt
+
+/// Behind-cursor writes survive replacement. Check class and take the live area, sparse-field and
+/// contents censuses together after the final yield.
+/datum/space_level/proc/rd_check_released_plane(area/reset_area, datum/rd_planet_plan/budget)
+	budget.check_budget(RD_PLANET_NATIVE_RESERVE_MS)
 	for(var/turf/tile as anything in block(1, 1, z_value, world.maxx, world.maxy, z_value))
 		if(tile.type != /turf/open/space/basic)
-			return null
-	return receipt
+			return FALSE
+	if(RD_CALL("rd_area_turf_count")(reset_area, z_value) != world.maxx * world.maxy || length(RD_CALL("rd_region_touched")(z_value, 1, 1, world.maxx, world.maxy)))
+		return FALSE
+	for(var/atom/movable/member as anything in RD_CALL("rd_region_contents")(z_value, 1, 1, world.maxx, world.maxy))
+		if(!istype(member, /mob/dead))
+			return FALSE
+	return TRUE
 
 /// Pick a real coordinate outside the atomic replacement. Full-plane resets
 /// can use the overmap. If the world is just one plane, use the ordinary sweep.

@@ -1,6 +1,10 @@
 #ifndef DISABLE_DREAMLUAU
 #define MAX_LOG_REPEAT_LOOKBACK 5
 
+// VOIDCREW EDIT ADDITION START: no userdata exists until a native Lua state is requested.
+GLOBAL_VAR_INIT(lua_state_started, FALSE)
+GLOBAL_PROTECT(lua_state_started)
+// VOIDCREW EDIT ADDITION END
 GLOBAL_DATUM(lua_usr, /mob)
 GLOBAL_PROTECT(lua_usr)
 
@@ -41,6 +45,7 @@ GLOBAL_PROTECT(lua_state_stack)
 		qdel(src)
 		return
 	display_name = _name
+	GLOB.lua_state_started = TRUE // VOIDCREW EDIT: subsequent datum deletions must release Lua references.
 	internal_id = DREAMLUAU_NEW_STATE()
 	if(isnull(internal_id))
 		stack_trace("dreamluau is not loaded")

@@ -577,3 +577,6 @@
 			glow.make_luminosity_update()
 		if(TICK_CHECK || !length(rd_overlay_queue))
 			break
+
+/// Only a holder explicitly retired by an exclusive planet teardown can skip its same-level neighbor refresh.
+/datum/lighting_object/var/tmp/rd_releasing_plane = FALSE

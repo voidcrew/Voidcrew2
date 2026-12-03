@@ -298,6 +298,8 @@
  *
  * @return null on success
  */
-#define DREAMLUAU_CLEAR_REF_USERDATA(object) DREAMLUAU_CALL(clear_ref_userdata)((object))
+// VOIDCREW EDIT START: avoid materializing list proxies for a Lua VM that has never existed.
+#define DREAMLUAU_CLEAR_REF_USERDATA(object) if(GLOB?.lua_state_started) { DREAMLUAU_CALL(clear_ref_userdata)((object)); }
+// VOIDCREW EDIT END
 
 #endif

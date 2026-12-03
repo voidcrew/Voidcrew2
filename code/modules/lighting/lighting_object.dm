@@ -79,7 +79,7 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 	// VOIDCREW EDIT START: also covers direct qdel callers.
 	if(SSlighting.rd_native && isturf(affected_turf))
 		affected_turf.rd_set_receiver(FALSE)
-	else if(SSlighting.objects_queue)
+	else if(needs_update && SSlighting.objects_queue) // VOIDCREW EDIT: only queued holders require removal.
 		SSlighting.objects_queue -= src
 	// VOIDCREW EDIT END
 	if (isturf(affected_turf))
@@ -89,7 +89,8 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 		// VOIDCREW EDIT START: retiring the receiver can retire edge lights.
 		if(SSlighting.rd_native)
 			affected_turf.rd_dirty_overlay_cell()
-			affected_turf.rd_light_neighbors()
+			if(!rd_releasing_plane)
+				affected_turf.rd_light_neighbors()
 		// VOIDCREW EDIT END
 	affected_turf = null
 	return ..()
@@ -131,7 +132,7 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 	#if LIGHTING_SOFT_THRESHOLD != 0
 	var/set_luminosity = max > LIGHTING_SOFT_THRESHOLD
 	#else
-	// Because of floating points™?, it won't even be a flat 0.
+	// Because of floating pointsâ„¢?, it won't even be a flat 0.
 	// This number is mostly arbitrary.
 	var/set_luminosity = max > 1e-6
 	#endif
