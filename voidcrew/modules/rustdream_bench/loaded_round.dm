@@ -138,8 +138,9 @@
 	var/guards_on_duty = 0
 	var/guards_on_activity = 0
 	for(var/mob/living/actor in actors)
+		var/turf/location = get_turf(actor)
 		alive += actor.stat != DEAD
-		local += get_turf(actor)?.z == z
+		local += location?.z == z
 		awake += actor.ai_controller?.ai_status == AI_STATUS_ON
 		var/mob/living/carbon/human/npc/ambient_npc/ambient = actor
 		if(istype(ambient) && ambient.activity)
