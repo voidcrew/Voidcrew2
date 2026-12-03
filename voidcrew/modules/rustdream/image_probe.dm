@@ -1,7 +1,7 @@
 /// Installation candidates are sampled on allocator-owned, disposable ground. The only
 /// normal-world entry point is this proc. A request file opts a headless world into a batch.
-/proc/rd_probe_class(atom/atom_type, samples)
-	return rd_probe_class_at(atom_type, samples, /area/overmap_encounter/planetoid/beach, FALSE)
+/proc/rd_probe_class(atom/atom_type, samples, datum/rd_certified_class/claim)
+	return rd_probe_class_at(atom_type, samples, /area/overmap_encounter/planetoid/beach, FALSE, claim)
 
 /// Encode only for the evidence file. The live interface keeps the original DM values.
 /proc/rd_probe_value(value)
@@ -30,34 +30,6 @@
 	if(istype(instance))
 		return "ref:[instance.type]"
 	return "non-scalar:[value]"
-
-/// Domains come from the final assignments in these Initialize chains, including their
-/// no-roll default. A varying field on any other type stays eager.
-/proc/rd_probe_icon_domain(atom/atom_type)
-	var/list/domain = list()
-	var/prefix = initial(atom_type.base_icon_state)
-	var/first = 0
-	var/last = -1
-	switch(atom_type)
-		if(/turf/open/misc/asteroid/snow/breathable, /turf/open/misc/asteroid/snow/icemoon/breathable, /turf/open/misc/asteroid/planetary_basalt/lava_land_surface, /turf/open/misc/dirt/jungle/wasteland)
-			domain += initial(atom_type.icon_state)
-			last = 12
-		if(/turf/open/misc/wasteland)
-			first = 1
-			last = 33
-		if(/turf/open/misc/dust)
-			first = 1
-			last = 2
-		if(/turf/open/floor/plating/rubble)
-			for(var/suffix in list("full", "slab", "plate", "pillar"))
-				domain += "[prefix][suffix]"
-		if(/turf/open/floor/plating/tunnel)
-			for(var/suffix in list("intact", "dirty", "rusty", "chess", "chess2", "hole", "wastelandfull", "wastelandfullvar", "wasteland"))
-				domain += "[prefix][suffix]"
-	if(last >= first)
-		for(var/index in first to last)
-			domain |= "[prefix][index]"
-	return domain
 
 /// These exact field and list sites have native equivalents in the level commit.
 /// Scratch lists can escape only through a retained value, which has its own write.
@@ -316,7 +288,7 @@
 	if(ismovable(created) && !QDELETED(created))
 		qdel(created, force = TRUE)
 
-/proc/rd_probe_class_at(atom/atom_type, samples, area_type, mapload)
+/proc/rd_probe_class_at(atom/atom_type, samples, area_type, mapload, datum/rd_certified_class/claim)
 	var/datum/rd_probe_evidence/evidence = new
 	var/list/domain = list()
 	if(!ispath(atom_type, /turf) && !ispath(atom_type, /atom/movable))
@@ -332,13 +304,9 @@
 	if(length(evidence.reasons))
 		return evidence.finish(atom_type, samples, area_type, mapload, domain)
 
-	domain = rd_probe_icon_domain(atom_type)
-	// Uniform samples do not prove that rare constructor branches are absent.
-	// Only the following exact turf chains have been reviewed for image installation.
-	var/static/list/reviewed = list(/turf/open/misc/dirt/jungle, /turf/open/misc/dirt/jungle/dark,
-		/turf/open/misc/dirt/snow, /turf/open/misc/dirt/dry, /turf/open/misc/asteroid/sand/beach,
-		/turf/open/misc/asteroid/sand/beach/dense, /turf/open/floor/plating/mossy_stone)
-	if(!(atom_type in reviewed) && !length(domain))
+	domain = claim ? claim.icon_states : rd_probe_icon_domain(atom_type)
+	claim ||= rd_class_declarations()[atom_type]
+	if(!claim || !(atom_type in claim.paths))
 		evidence.reasons += "no reviewed image row for this exact constructor chain"
 	if(mapload && ispath(atom_type, /turf/open/floor))
 		evidence.reasons += "source: maploaded floors can call MakeDirty"
@@ -376,7 +344,7 @@
 		var/turf/tile = locate(corner.x + 1 + (i - 1) % 3, corner.y + 1 + FLOOR((i - 1) / 3, 1) % 3, corner.z)
 		rd_probe_ground(tile, is_turf)
 		var/list/cold
-		if(i == 1 && ispath(atom_type, /turf/open) && ((atom_type in reviewed) || length(domain)))
+		if(i == 1 && ispath(atom_type, /turf/open) && (claim && (atom_type in claim.paths)))
 			var/turf/open/open_path = atom_type
 			var/gas = initial(open_path.initial_gas_mix)
 			cold = list("gas" = gas, "shared" = isnull(GLOB.planetary_shared_turf_air[gas]), "above" = isnull(SSair.planetary[gas]))
