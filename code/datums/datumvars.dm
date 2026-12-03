@@ -16,6 +16,10 @@
 		SSshuttle?.invalidate_port_areas()
 	if(istype(src, /obj/structure/overmap) || istype(src, /datum/map_footprint) || istype(src, /datum/map_zone) || istype(src, /datum/space_level) || istype(src, /datum/turf_reservation) || src == GLOB)
 		SSovermap_zones?.interior_positions = null
+	if(istype(src, /datum/map_footprint))
+		var/datum/map_footprint/footprint = src
+		footprint.stack_children_by_z = null
+		footprint.stack_root?.stack_children_by_z = null
 	// VOIDCREW EDIT END
 	datum_flags |= DF_VAR_EDITED
 	return TRUE

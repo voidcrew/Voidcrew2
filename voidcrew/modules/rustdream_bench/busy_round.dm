@@ -133,6 +133,8 @@
 		report["remaining_residents"] += list(list("loaded" = site.loaded, "awake" = live_resident_mobs(site)))
 
 /datum/controller/subsystem/rustdream_bench/proc/add_round_helper_counters(list/report)
+	if(GLOB.position_lookup_mode == 2)
+		report["position_lookup_lifecycle"] = check_position_lookup_lifecycle()
 	report["position_lookup_mode"] = GLOB.position_lookup_mode
 	report["position_lookup_checks"] = GLOB.position_lookup_checks
 	report["position_lookup_mismatches"] = GLOB.position_lookup_mismatches

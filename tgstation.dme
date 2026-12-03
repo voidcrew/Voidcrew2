@@ -8075,6 +8075,7 @@
 #include "voidcrew\modules\ui_harness\ui_harness.dm"
 #if defined(UNIT_TESTS) || defined(SPACEMAN_DMM) || defined(RUSTDREAM_BENCH)
 #include "voidcrew\modules\unit_tests\rustdream_checked_unload.dm"
+#include "voidcrew\modules\unit_tests\voidcrew_position_lookup.dm"
 #endif
 #if defined(UNIT_TESTS) || defined(SPACEMAN_DMM)
 #include "voidcrew\modules\unit_tests\rustdream_bridge.dm"

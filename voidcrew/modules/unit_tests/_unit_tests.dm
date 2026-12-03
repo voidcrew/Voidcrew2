@@ -283,7 +283,6 @@
 #include "voidcrew_plasma_wounds.dm"
 #include "voidcrew_player_outpost.dm"
 #include "voidcrew_plumbing_shuttle_move.dm"
-#include "voidcrew_position_lookup.dm"
 #include "voidcrew_puzzle_containment.dm"
 #include "voidcrew_repair_robotics.dm"
 #include "voidcrew_resale.dm"

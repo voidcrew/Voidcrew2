@@ -72,6 +72,8 @@
 	/// On a stack root (depth 1), ordered list of all layer footprints [1..stack_depth]
 	/// (surface-first). Null on single-level footprints and child layers.
 	var/list/datum/map_footprint/stack_footprints
+	/// First eligible child on each physical z. Contains uses the first matching z even for a rectangle miss.
+	var/list/datum/map_footprint/stack_children_by_z
 	/// 1-based depth index inside the stack (1 = surface, 2 = caves, 3 = deep caves).
 	var/stack_index = 1
 	/// Number of consecutive levels owned by this stack (1 for single-level footprints).
@@ -91,6 +93,7 @@
 	if(length(stack_footprints))
 		var/list/datum/map_footprint/layers = stack_footprints.Copy()
 		stack_footprints = null
+		stack_children_by_z = null
 		SSovermap_zones?.interior_positions = null
 		for(var/i in 2 to length(layers))
 			var/datum/map_footprint/child = layers[i]
@@ -100,6 +103,7 @@
 	else if(stack_root)
 		if(length(stack_root.stack_footprints))
 			stack_root.stack_footprints -= src
+			stack_root.stack_children_by_z = null
 			SSovermap_zones?.interior_positions = null
 		stack_root = null
 	set_owner(null)
@@ -233,6 +237,7 @@
 	low_y = rect[2]
 	high_x = rect[3]
 	high_y = rect[4]
+	stack_root?.stack_children_by_z = null
 	SSovermap_zones?.interior_positions = null
 	level.add_footprint(src)
 	return TRUE
@@ -251,6 +256,7 @@
 	low_y = clamp(origin_y, 1, world.maxy)
 	high_x = clamp(low_x + width - 1, low_x, world.maxx)
 	high_y = clamp(low_y + height - 1, low_y, world.maxy)
+	stack_root?.stack_children_by_z = null
 	SSovermap_zones?.interior_positions = null
 	level?.sync_level_bounds()
 
@@ -319,11 +325,34 @@
 		return FALSE
 	if(check_z == z_value)
 		return check_x >= low_x && check_x <= high_x && check_y >= low_y && check_y <= high_y
-	if(length(stack_footprints))
+	if(!length(stack_footprints))
+		return FALSE
+	if(!GLOB.position_lookup_mode || !isnum(check_z) || check_z < 1 || check_z > world.maxz || check_z != round(check_z))
+		return walk_stack_coords(check_x, check_y, check_z)
+	var/inside = indexed_stack_coords(check_x, check_y, check_z)
+	if(GLOB.position_lookup_mode == 2)
+		var/walked = walk_stack_coords(check_x, check_y, check_z)
+		check_position_lookup("footprint [check_x],[check_y],[check_z]", null, inside ? src : null, walked ? src : null)
+		// The overmap reference walk must remain independent of this index in checked worlds.
+		return walked
+	return inside
+
+/datum/map_footprint/proc/indexed_stack_coords(check_x, check_y, check_z)
+	if(length(stack_children_by_z) != world.maxz)
+		stack_children_by_z = new /list(world.maxz)
 		for(var/i in 2 to length(stack_footprints))
 			var/datum/map_footprint/layer = stack_footprints[i]
-			if(layer && layer.z_value == check_z && !isnull(layer.low_x))
-				return check_x >= layer.low_x && check_x <= layer.high_x && check_y >= layer.low_y && check_y <= layer.high_y
+			var/layer_z = layer?.z_value
+			if(isnum(layer_z) && layer_z >= 1 && layer_z <= world.maxz && layer_z == round(layer_z) && !isnull(layer.low_x) && !stack_children_by_z[layer_z])
+				stack_children_by_z[layer_z] = layer
+	var/datum/map_footprint/matched = stack_children_by_z[check_z]
+	return matched && check_x >= matched.low_x && check_x <= matched.high_x && check_y >= matched.low_y && check_y <= matched.high_y
+
+/datum/map_footprint/proc/walk_stack_coords(check_x, check_y, check_z)
+	for(var/i in 2 to length(stack_footprints))
+		var/datum/map_footprint/layer = stack_footprints[i]
+		if(layer && layer.z_value == check_z && !isnull(layer.low_x))
+			return check_x >= layer.low_x && check_x <= layer.high_x && check_y >= layer.low_y && check_y <= layer.high_y
 	return FALSE
 
 /// Every turf in the footprint. Null (not an empty list) when the footprint is unattached,

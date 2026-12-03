@@ -28,7 +28,7 @@
 		rows[y] = painted
 
 /// Ownership can change between any two callbacks. No turf refs are retained by the indexes.
-/proc/check_position_lookup(kind, turf/where, atom/indexed, atom/walked)
+/proc/check_position_lookup(kind, turf/where, datum/indexed, datum/walked)
 	GLOB.position_lookup_checks++
 	if(indexed == walked)
 		return
