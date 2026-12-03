@@ -19,10 +19,11 @@
 /// Keep only a refused slot out of the pool. Its presence also stops the last
 /// healthy sibling's teardown from treating these foreign turfs as its own.
 /datum/map_footprint/var/turf/rd_failed_at
+/datum/map_footprint/var/rd_unclosed_band_z = 0
 /datum/rd_planet_plan/var/turf/refused_at
 
 /datum/map_footprint/proc/can_retry_stack_claim()
-	if(!rd_failed_at || owner || length(rd_failed_at.contents))
+	if(!rd_failed_at || rd_unclosed_band_z || owner || length(rd_failed_at.contents))
 		return FALSE
 	var/turf/open/space/space = rd_failed_at
 	if(!istype(space) || (space.type != /turf/open/space/basic && space.type != /turf/open/space))

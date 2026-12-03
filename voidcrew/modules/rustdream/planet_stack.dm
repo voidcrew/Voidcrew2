@@ -259,8 +259,12 @@
 		for(var/depth in 1 to stack_levels)
 			var/list/receipt = depth <= length(receipts) ? receipts[depth] : null
 			var/list/used = receipt?["area_tiles"]
+			var/datum/map_footprint/layer = layers[depth]
 			for(var/area/region as anything in areas_by_depth[depth])
-				if(!used?[region])
+				if(site.rd_unclosed_band_z == layer.z_value && RD_CALL("rd_area_turf_count")(region, layer.z_value))
+					region.rd_refresh_turfs(layer.z_value)
+					region.reg_in_areas_in_z()
+				else if(!used?[region])
 					qdel(region)
 		throw error
 

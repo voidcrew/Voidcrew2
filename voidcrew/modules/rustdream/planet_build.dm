@@ -219,6 +219,9 @@
 /// The engine has one live band cursor per world; one-shot calls on other
 /// footprints do not use it. Never suspend a DM listener across a budget yield.
 /datum/controller/master/var/rd_band_handle = 0
+/// A broken engine cursor can refuse both closure paths. Other footprints can
+/// still use the synchronous API, which does not acquire the shared cursor.
+/datum/controller/master/var/rd_unclosed_band = 0
 
 /datum/rd_planet_plan/proc/commit_terrain_bands(depth, datum/map_footprint/layer, list/areas)
 	var/handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, GLOB.areas_by_type[world.area])
@@ -226,42 +229,53 @@
 		throw EXCEPTION("Could not begin banded terrain on z[layer.z_value]")
 	Master.rd_band_handle = handle
 	var/turf/conflict
+	var/draining = FALSE
 	var/list/receipt
-	try
-		while(TRUE)
+	while(!receipt)
+		try
 			check_budget(2)
 			check_substrate_bounds(layer)
 			var/list/step = RD_CALL("rd_level_band")(handle, 8, 2000)
 			if(!conflict && length(step["conflicts"]))
 				conflict = step["conflicts"][1]
-				// A newer write on an uninstalled coordinate belongs to its writer.
-				// Cancel to basic space, then take the same live admission path as a reuse.
-				try
-					RD_CALL("rd_level_cancel")(handle)
-					Master.rd_band_handle = 0
-				catch(var/exception/cancel_error)
-					// Someone also moved onto an installed span. Complete the cursor,
-					// preserving its skipped tiles, and retain this occupied lease.
-					log_mapping("Partial stack on z[layer.z_value] could not reset: [cancel_error.desc]")
-				if(!Master.rd_band_handle)
-					return null
+				throw EXCEPTION("Substrate changed during banded terrain commit")
 			if(step["done"])
-				break
-		receipt = RD_CALL("rd_level_finish")(handle)
-		Master.rd_band_handle = 0
-	catch(var/exception/error)
-		if(Master.rd_band_handle == handle)
-			RD_CALL("rd_level_cancel")(handle)
+				receipt = RD_CALL("rd_level_finish")(handle)
+				if(!islist(receipt))
+					throw EXCEPTION("Missing banded terrain receipt")
+		catch(var/exception/error)
+			if(draining)
+				// Neither cancel nor finish was possible. Protect the affected lease
+				// and its live areas. An engine-level failure must not block peer builds.
+				Master.rd_unclosed_band = handle
+				Master.rd_band_handle = 0
+				site.rd_failed_at = conflict
+				site.rd_unclosed_band_z = layer.z_value
+				log_mapping("Unclosed terrain band [handle] on z[layer.z_value]: [error.desc]")
+				throw error
+			try
+				RD_CALL("rd_level_cancel")(handle)
+			catch(var/exception/cancel_error)
+				// A movable on an already published span can refuse cancellation.
+				// Finish the cursor without touching skipped cells; retain this layer.
+				draining = TRUE
+				if(!conflict)
+					conflict = locate(layer.low_x, layer.low_y, layer.z_value)
+				log_mapping("Partial stack on z[layer.z_value] could not reset: [cancel_error.desc]")
+				continue
 			Master.rd_band_handle = 0
-		throw error
-	if(conflict)
+			if(conflict)
+				return null // Re-admit after a successful cancel.
+			throw error
+	Master.rd_band_handle = 0
+	if(draining)
 		site.rd_failed_at = conflict
 		receipt["preserved_partial"] = TRUE
 	return receipt
 
 /datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas)
 	var/list/receipt
-	if(stack_levels > 1 && layer.is_whole_level() && rd_has("level_commit_bands") && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+	if(stack_levels > 1 && layer.is_whole_level() && !Master.rd_unclosed_band && rd_has("level_commit_bands") && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
 		receipt = commit_terrain_bands(depth, layer, areas)
 		if(!receipt)
 			if(!prepare_dense_substrate(layer))
