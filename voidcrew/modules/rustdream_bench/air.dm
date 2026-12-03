@@ -14,6 +14,7 @@
 	var/list/air_slices = list()
 	var/air_inside_cells = FALSE
 	var/air_inside_groups = FALSE
+	var/air_initial_runtimes = 0
 
 /datum/controller/subsystem/rustdream_bench/proc/busy_air_course(obj/docking_port/mobile/port, list/report)
 	var/list/coords = list()
@@ -34,6 +35,7 @@
 	report["breach_index"] = air_deck.Find(air_breach)
 	report["ignition_index"] = air_deck.Find(air_ignition)
 	report["setup_runtimes"] = GLOB.total_runtimes
+	report["native_air"] = SSair.rd_native_air
 	air_rows = list()
 	air_armed = TRUE
 	var/deadline = world.time + 2 MINUTES
@@ -41,6 +43,7 @@
 		sleep(world.tick_lag)
 	report["cycles"] = air_rows
 	report["slices"] = air_slices
+	report["scenario_runtimes"] = GLOB.total_runtimes - air_initial_runtimes
 	report["samples"] = air_samples
 	if(air_armed || air_cycles != 24)
 		throw EXCEPTION("Completed [air_cycles] air cycles")
@@ -54,6 +57,7 @@
 
 /datum/controller/subsystem/rustdream_bench/proc/air_boundary()
 	if(!air_elapsed)
+		air_initial_runtimes = GLOB.total_runtimes
 		// Opening a hole directly through the deck exposes each cardinal neighbour to space.
 		var/index = air_deck.Find(air_breach)
 		air_breach = air_breach.ChangeTurf(/turf/open/space)
@@ -72,6 +76,10 @@
 		rustg_time_reset("bench_tick_wall")
 	else
 		air_cycles++
+		if(SSair.rd_native_air)
+			var/list/counts = RD_CALL("rd_air_counts")()
+			air_count["accepted_edges"] = counts[1]
+			air_count["nonzero_edges"] = counts[2]
 		air_rows += list(list("cycle" = air_cycles, "wt" = world.time, "ms" = air_elapsed, "count" = air_count))
 		if(air_cycles in list(1, 2, 4, 8, 16, 24))
 			air_sample(air_cycles)

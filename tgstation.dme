@@ -7801,6 +7801,7 @@
 #include "voidcrew\modules\research\edits\science_program.dm"
 #include "voidcrew\modules\roundend\roundend_ship_report.dm"
 #include "voidcrew\modules\rustdream\bindings.dm"
+#include "voidcrew\modules\rustdream\air.dm"
 #include "voidcrew\modules\rustdream\bridge.dm"
 #include "voidcrew\modules\rustdream\hull_transfer.dm"
 #include "voidcrew\modules\rustdream\image_probe.dm"

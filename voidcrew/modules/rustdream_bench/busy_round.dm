@@ -54,6 +54,8 @@
 	var/obj/structure/overmap/ship/phalanx = SSovermap.initial_ship
 	if(!findtext(phalanx?.name, "Phalanx"))
 		phalanx = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/phalanx)
+	if(air_scenario)
+		rand_seed(base_seed) // Choose the same Goon layout regardless of round-start scheduling.
 	var/obj/structure/overmap/ship/other = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/goon)
 	report["ships"] = list(busy_ship(phalanx), busy_ship(other))
 	var/list/residents = list()
