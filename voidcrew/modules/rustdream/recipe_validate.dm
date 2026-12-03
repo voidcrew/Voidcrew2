@@ -61,7 +61,7 @@
 				continue
 			var/key = "palette.[id].[kind]"
 			var/list/row = entries(rows[kind], key, issues)
-			if(row["area"] && !(row["area"] in areas))
+			if(("area" in row) && (!(row["area"] in areas) || row["area"] == "note"))
 				issues += "[file]: [key].area has unknown area key '[row["area"]]'"
 			var/choice = row["turf"]
 			if(!islist(choice))
@@ -111,6 +111,23 @@
 	if(!isnull(connector) && !(connector in connectors))
 		issues += "[file]: [key].connector has unknown connector '[connector]'"
 	switch(stage["stage"])
+		if("rivers")
+			resolve_name(stage["turf"], /turf, "[key].turf", used, issues)
+		if("ore")
+			for(var/field in list("profile", "spread"))
+				for(var/ore_name in entries(stage[field], "[key].[field]", issues))
+					if(ore_name != "note")
+						resolve_name(ore_name, /obj/item/stack/ore, "[key].[field].[ore_name]", used, issues)
+			var/list/walls = entries(stage["walls"], "[key].walls", issues)
+			for(var/wall_name in walls)
+				if(wall_name == "note")
+					continue
+				var/wall_key = "[key].walls.[wall_name]"
+				resolve_name(wall_name, /turf, wall_key, used, issues)
+				var/list/wall = entries(walls[wall_name], wall_key, issues)
+				for(var/choice in entries(wall["specials"], "[wall_key].specials", issues))
+					var/turf_name = islist(choice) && length(choice) ? choice[1] : null
+					resolve_name(turf_name, /turf, "[wall_key].specials", used, issues)
 		if("place")
 			if(isnull(connector) || ("object" in stage))
 				resolve_name(stage["object"], /obj, "[key].object", used, issues)
@@ -129,19 +146,42 @@
 				var/list/pad = entries(entry, "[key].pads.[index]", issues)
 				resolve_name(pad["prefab"], /datum/planet_prefab, "[key].pads.[index].prefab", used, issues)
 		if("scatter", "fauna")
-			if("tables" in stage)
-				var/is_fauna = stage["stage"] == "fauna"
-				var/field = is_fauna ? "mob" : "place"
-				var/table_index = 0
-				for(var/entry in entries(stage["tables"], "[key].tables", issues))
-					table_index++
-					var/table_key = "[key].tables.[table_index]"
-					var/list/table = entries(entry, table_key, issues)
-					if(is_fauna)
-						resolve_name(table["default"], /mob, "[table_key].default", used, issues)
-					var/row_index = 0
-					for(var/row_entry in entries(table["rows"], "[table_key].rows", issues))
-						row_index++
-						var/row_key = "[table_key].rows.[row_index]"
-						var/list/row = entries(row_entry, row_key, issues)
-						resolve_name(row[field], is_fauna ? /mob : /obj, "[row_key].[field]", used, issues)
+			validate_population(stage, key, used, issues)
+
+/datum/planet_recipe/proc/validate_population(list/stage, key, list/used, list/issues)
+	if("rolls" in stage)
+		var/index = 0
+		for(var/entry in entries(stage["rolls"], "[key].rolls", issues))
+			index++
+			var/roll_key = "[key].rolls.[index]"
+			var/list/roll = entries(entry, roll_key, issues)
+			if("never" in roll)
+				for(var/object_name in entries(roll["never"], "[roll_key].never", issues))
+					resolve_name(object_name, /obj, "[roll_key].never", used, issues)
+			if("hand_over" in roll)
+				var/list/hand_over = entries(roll["hand_over"], "[roll_key].hand_over", issues)
+				resolve_name(hand_over["parent"], /obj, "[roll_key].hand_over.parent", used, issues)
+	if(stage["mode"] == "classic")
+		var/list/spawners = entries(stage["spawners"], "[key].spawners", issues)
+		resolve_name(spawners["parent"], /obj, "[key].spawners.parent", used, issues)
+		var/list/anomalies = entries(stage["anomalies"], "[key].anomalies", issues)
+		for(var/choice in entries(anomalies["list"], "[key].anomalies.list", issues))
+			var/object_name = islist(choice) && length(choice) ? choice[1] : null
+			resolve_name(object_name, /obj, "[key].anomalies.list", used, issues)
+	if(!("tables" in stage))
+		return
+	var/is_fauna = stage["stage"] == "fauna"
+	var/field = is_fauna ? "mob" : "place"
+	var/table_index = 0
+	for(var/entry in entries(stage["tables"], "[key].tables", issues))
+		table_index++
+		var/table_key = "[key].tables.[table_index]"
+		var/list/table = entries(entry, table_key, issues)
+		if(is_fauna)
+			resolve_name(table["default"], /mob, "[table_key].default", used, issues)
+		var/row_index = 0
+		for(var/row_entry in entries(table["rows"], "[table_key].rows", issues))
+			row_index++
+			var/row_key = "[table_key].rows.[row_index]"
+			var/list/row = entries(row_entry, row_key, issues)
+			resolve_name(row[field], is_fauna ? /mob : /obj, "[row_key].[field]", used, issues)

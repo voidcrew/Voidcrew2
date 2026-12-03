@@ -19,6 +19,7 @@
 
 /datum/planet_recipe/test_three_level
 	file = "_maps/voidcrew/planets/recipes/_test_three_level.recipe.json"
+	game_params = list("stair_x" = 6)
 	levels = list(
 		"surface" = /datum/planet_layer/recipe_fixture,
 		"shelf" = /datum/planet_layer/recipe_fixture/basalt,

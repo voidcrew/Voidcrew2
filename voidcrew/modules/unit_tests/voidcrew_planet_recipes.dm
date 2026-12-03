@@ -54,9 +54,13 @@
 		"areas": {"mine": "sand" }, "connectors": {"ramp": {"object": "sand" }},
 		"stages": [
 			{"stage": "landmarks", "pads": [{"prefab": "sand" }]},
-			{"stage": "fauna", "tables": [{"default": "sand", "rows": [{"mob": "sand" }]}]}
+			{"stage": "fauna", "tables": [{"default": "sand", "rows": [{"mob": "sand" }]}]},
+			{"stage": "scatter", "rolls": [{"never": ["sand"], "hand_over": {"parent": "sand" }}]},
+			{"stage": "fauna", "mode": "classic", "spawners": {"parent": "sand" }, "anomalies": {"list": [["sand", 1]]}}
 		]
-	}"}, list("palette.top.ground.turf", "areas.mine", "connectors.ramp.object", "stages.1.pads.1.prefab", "stages.2.tables.1.default", "stages.2.tables.1.rows.1.mob"))
+	}"}, list("palette.top.ground.turf", "areas.mine", "connectors.ramp.object", "stages.1.pads.1.prefab",
+		"stages.2.tables.1.default", "stages.2.tables.1.rows.1.mob", "stages.3.rolls.1.never",
+		"stages.3.rolls.1.hand_over.parent", "stages.4.spawners.parent", "stages.4.anomalies.list"))
 
 /datum/unit_test/voidcrew_planet_recipes/proc/check_broken(datum/planet_recipe/sample, label, source_text, list/expected)
 	sample.file = "inline/[label].recipe.json"
