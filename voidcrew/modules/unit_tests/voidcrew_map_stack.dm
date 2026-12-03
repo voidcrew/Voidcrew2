@@ -30,13 +30,32 @@
 	TEST_ASSERT_NULL(zone.claim_stack_slot("planet_stack"), "A packed planet claimed an occupied whole level")
 	TEST_ASSERT_NULL(zone.claim_stack_slot("whole_planet"), "Two whole planets claimed the same levels")
 	var/list/rect = map_slot_rect(full.tenant_class, full.slot_index)
-	TEST_ASSERT_EQUAL(jointext(rect, ","), "1,1,[world.maxx],[world.maxy]", "Whole planet claim omitted part of the level")
+	TEST_ASSERT_EQUAL(jointext(rect, ","), "1,1,[SSmapping.rd_original_maxx || world.maxx],[SSmapping.rd_original_maxy || world.maxy]", "Classic whole planet geometry changed")
 	TEST_ASSERT(zone.release_slot(full), "Exclusive stack could not be recycled")
 	var/datum/map_footprint/packed = zone.claim_stack_slot("planet_stack")
 	TEST_ASSERT_NOTNULL(packed, "Released whole levels did not return to the stack pool")
 	TEST_ASSERT_EQUAL(zone.slot_capacity, 4, "Recycled stack lost its shared lattice")
 	TEST_ASSERT_NULL(zone.claim_stack_slot("whole_planet"), "A whole planet displaced a packed tenant")
 	zone.release_slot(packed)
+
+/datum/unit_test/voidcrew_large_planet_claim/Run()
+	var/previously_held = SSovermap.has_large_planet_lease()
+	var/datum/map_zone/zone = allocate(/datum/map_zone)
+	var/datum/map_footprint/large = zone.claim_slot("large_planet")
+	TEST_ASSERT_NOTNULL(large, "Large planet could not claim an empty zone")
+	TEST_ASSERT_EQUAL(jointext(map_slot_rect("large_planet"), ","), "1,1,[world.maxx],[world.maxy]", "Large site must reach the physical world corner")
+	TEST_ASSERT_EQUAL(zone.slot_capacity, 1, "Large planet offered another berth-sized tenant slot")
+	TEST_ASSERT_NULL(SSovermap.claim_free_slot("large_planet", null, create_zone = FALSE), "Another contact acquired a second large planet")
+	TEST_ASSERT_NULL(zone.claim_slot("planet"), "An ordinary planet shared the large planet's lease")
+	large.rd_cleanup_pending = TRUE
+	TEST_ASSERT(SSovermap.has_large_planet_lease(), "An uncertified release allowed another large planet")
+	large.rd_cleanup_pending = FALSE
+	TEST_ASSERT(zone.release_slot(large), "Could not release a cleared large planet lease")
+	TEST_ASSERT_EQUAL(SSovermap.has_large_planet_lease(), previously_held, "Large planet admission did not recover after release")
+	var/datum/map_footprint/ordinary = zone.claim_slot("planet")
+	TEST_ASSERT_NOTNULL(ordinary, "A released large level could not be reused by a packed planet")
+	TEST_ASSERT_EQUAL(zone.slot_capacity, 4, "Recycled zone lost its four original slots")
+	zone.release_slot(ordinary)
 
 /datum/unit_test/voidcrew_map_stack_slots
 
