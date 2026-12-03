@@ -14,9 +14,11 @@ SUBSYSTEM_DEF(ai_controllers)
 	var/our_cost
 	/// The tick cost of all currently processed AI, being summed together
 	var/summing_cost
+	// VOIDCREW EDIT ADDITION START - the planning pass keeps its place across MC pauses (see fire())
 	/// Forward position in the planning pass, including across MC pauses.
 	var/list/planning_run
 	var/next_controller
+	// VOIDCREW EDIT ADDITION END
 
 /datum/controller/subsystem/ai_controllers/Initialize()
 	setup_subtrees()
@@ -28,6 +30,9 @@ SUBSYSTEM_DEF(ai_controllers)
 	return ..()
 
 /datum/controller/subsystem/ai_controllers/fire(resumed)
+	// VOIDCREW EDIT CHANGE START - a resumed pass continues from the controller it stopped at. Upstream restarted
+	// at the first controller after every tick-budget pause, so under load the same AIs replanned over and over
+	// and the ones at the end of the list starved.
 	var/timer = TICK_USAGE_REAL
 	if(!resumed)
 		summing_cost = 0
@@ -51,6 +56,7 @@ SUBSYSTEM_DEF(ai_controllers)
 	planning_run = null
 	summing_cost += TICK_DELTA_TO_MS(TICK_USAGE_REAL - timer)
 	our_cost = MC_AVERAGE(our_cost, summing_cost)
+	// VOIDCREW EDIT CHANGE END
 
 ///Creates all instances of ai_subtrees and assigns them to the ai_subtrees list.
 /datum/controller/subsystem/ai_controllers/proc/setup_subtrees()
