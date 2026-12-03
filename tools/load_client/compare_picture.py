@@ -26,6 +26,7 @@ def compare(truth, wire, emit):
     counts = Counter()
     marker = truth["marker"]
     definitions = wire["appearances"]
+    visual_records = {(item["kind"], item["ref"]): item for item in wire.get("vis_records", [])}
 
     def issue(kind, where=None, **detail):
         counts[kind] += 1
@@ -33,6 +34,23 @@ def compare(truth, wire, emit):
 
     def look(item):
         return definitions.get(str(item.get("appearance")))
+
+    def lower_turf(cell, coord):
+        pending = list(cell["vis_contents"])
+        for atom in cell["movables"]:
+            pending.extend(atom.get("vis_contents", []))
+        visited = set()
+        while pending:
+            child = pending.pop()
+            key = child["kind"], child["ref"]
+            if key in visited:
+                continue
+            visited.add(key)
+            if child.get("coord") == coord:
+                return child
+            if key in visual_records:
+                pending.extend(visual_records[key]["vis_contents"])
+        return None
 
     def differences(expected, received):
         # A filtered tail might not decode; omit that field rather than
@@ -138,9 +156,13 @@ def compare(truth, wire, emit):
         if cell.get("openspace") and cell.get("below"):
             if not cell.get("below_mimic"):
                 issue("mimic_absent_in_dm", pos, dm_below=cell["below"]["coord"])
-            elif not shown["below_mimic"] or shown["below_appearance"] is None:
-                issue("mimic_missing" if not shown["below_mimic"] else "mimic_undefined_body",
-                      pos, dm_below=cell["below"]["coord"])
+            else:
+                # GET_TURF_BELOW can follow a reservation between arbitrary
+                # coordinates. Read its actual target from the DM snapshot.
+                below = lower_turf(shown, cell["below"]["coord"])
+                if below is None or look(below) is None:
+                    issue("mimic_missing" if below is None else "mimic_undefined_body",
+                          pos, dm_below=cell["below"]["coord"])
         children(cell["vis_contents"], shown["vis_contents"], pos)
         members(cell["movables"], shown["movables"], pos, "movable")
     for pos in cells:

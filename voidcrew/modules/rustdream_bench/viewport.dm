@@ -68,6 +68,9 @@
 					cell["below"] = below ? rd_viewport_atom(below) : null
 					cell["below_mimic"] = below && (below in tile.vis_contents)
 	rustg_file_append("[json_encode(row)]\n", "[out_dir]/truth.ndjson")
+	// Output reaches the link after this tick's map publication. Defer later
+	// eye/view/movement mutations until that publication has finished.
+	sleep(world.tick_lag)
 
 /datum/controller/subsystem/rustdream_bench/proc/viewport_walk(client/player, list/report)
 	var/mob/living/body = player.mob
@@ -148,7 +151,7 @@
 		var/fall_tick = GLOB.rustdream_bench_ticks
 		sleep(world.tick_lag)
 		viewport_snapshot(player, "[label]_down_1")
-		sleep(2 * world.tick_lag)
+		sleep(world.tick_lag)
 		viewport_snapshot(player, "[label]_down_3")
 		report["[label]_descent"] = list("from" = list(shaft.x, shaft.y, shaft.z),
 			"expected" = list(below.x, below.y, below.z), "arrived" = list(body.x, body.y, body.z),
@@ -227,7 +230,7 @@
 	player.mob.forceMove(chart)
 	sleep(world.tick_lag)
 	viewport_snapshot(player, "overmap_down_1")
-	sleep(2 * world.tick_lag)
+	sleep(world.tick_lag)
 	viewport_snapshot(player, "overmap")
 	var/normal_view = player.view
 	spawn(0)
