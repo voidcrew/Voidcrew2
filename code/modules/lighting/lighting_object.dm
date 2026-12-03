@@ -106,6 +106,9 @@ GLOBAL_LIST_EMPTY(default_lighting_underlays_by_z)
 
 	// VOIDCREW EDIT START: direct refreshes read the published tile, without consuming the cursor.
 	if(SSlighting.rd_native)
+		if(SSlighting.rd_fast_light_neighbors)
+			if(rd_paint_holder())
+				return
 		var/list/colors = src.affected_turf.rd_light_colors()
 		if(colors)
 			rd_apply(colors, 1)

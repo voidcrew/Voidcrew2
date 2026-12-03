@@ -143,8 +143,14 @@
 		return FALSE
 	// Query the same live receiver and area policy in one call. Start or stop the
 	// source here so later shuttle callbacks observe the change immediately.
-	if(SSlighting.rd_native && SSlighting.rd_ambient_neighbors)
-		if(RD_CALL("rd_light_bleed_target_near")(src, /turf/cordon))
+	var/target_near
+	if(SSlighting.rd_fast_light_neighbors)
+		target_near = RD_CALL("rd_light_bleed_target_near")(src, /turf/cordon, !SSlighting.rd_native)
+	else if(SSlighting.rd_native && SSlighting.rd_ambient_neighbors)
+		target_near = RD_CALL("rd_light_bleed_target_near")(src, /turf/cordon)
+	// A custom receiver requires virtual dispatch in the original loop.
+	if(!isnull(target_near))
+		if(target_near)
 			enable_ambient_bleed(our_area, rd_source_rows)
 			return TRUE
 		disable_ambient_bleed()
@@ -173,8 +179,12 @@
 /// Have the base-lit tiles around us work out again whether they should be bleeding onto
 /// us. Called when we start or stop being something worth bleeding onto.
 /turf/proc/reconsider_ambient_bleed_neighbors()
-	if(SSlighting.rd_native && SSlighting.rd_ambient_neighbors && !RD_CALL("rd_light_boundary_work")(src, FALSE, TRUE))
-		return
+	if(SSlighting.rd_native && SSlighting.rd_ambient_neighbors)
+		if(SSlighting.rd_fast_light_neighbors)
+			if(!RD_CALL("rd_light_boundary_work")(src, FALSE, TRUE, AMBIENT_BLEED_RANGE, AMBIENT_BLEED_OVERLAP_FACTOR, COLOR_STARLIGHT, GLOB.starlight_color))
+				return
+		else if(!RD_CALL("rd_light_boundary_work")(src, FALSE, TRUE))
+			return
 	for(var/turf/neighbor as anything in RANGE_TURFS(1, src))
 		if(neighbor == src)
 			continue

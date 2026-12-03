@@ -70,8 +70,19 @@
  */
 /datum/proc/UnregisterSignal(datum/target, sig_type_or_types)
 	var/list/lookup = target._listen_lookup
-	if(!_signal_procs || !_signal_procs[target]) // VOIDCREW EDIT CHANGE: a raw turf swap can drop only the target's half.
+	// VOIDCREW EDIT ADDITION START: the usual turf has one listener for this signal.
+	var/list/target_procs = _signal_procs?[target]
+	if(!target_procs)
 		return
+	if(istext(sig_type_or_types) && lookup?[sig_type_or_types] == src && target_procs[sig_type_or_types])
+		lookup -= sig_type_or_types
+		if(!length(lookup))
+			target._listen_lookup = null
+		target_procs -= sig_type_or_types
+		if(!length(target_procs))
+			_signal_procs -= target
+		return
+	// VOIDCREW EDIT ADDITION END
 	if(!islist(sig_type_or_types))
 		sig_type_or_types = list(sig_type_or_types)
 	for(var/sig in sig_type_or_types)
@@ -79,7 +90,7 @@
 		if(!lookup)
 			break
 		// VOIDCREW EDIT ADDITION END
-		if(!_signal_procs[target][sig])
+		if(!target_procs[sig]) // VOIDCREW EDIT: use the registration table already resolved for this target.
 			if(!istext(sig))
 				stack_trace("We're unregistering with something that isn't a valid signal \[[sig]\], you fucked up")
 			continue
@@ -104,9 +115,11 @@
 			else
 				lookup[sig] -= src
 
-	_signal_procs[target] -= sig_type_or_types
-	if(!_signal_procs[target].len)
+	// VOIDCREW EDIT ADDITION START: remove the registrations from the same live table.
+	target_procs -= sig_type_or_types
+	if(!length(target_procs))
 		_signal_procs -= target
+	// VOIDCREW EDIT ADDITION END
 
 /**
  * Internal proc to handle most all of the signaling procedure

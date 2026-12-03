@@ -120,13 +120,11 @@ GLOBAL_LIST_EMPTY(starlight)
 /// Updates starlight. Called when we're unsure of a turf's starlight state
 /// Returns TRUE if we succeed, FALSE otherwise
 /turf/open/space/proc/update_starlight()
-	for(var/turf/t as anything in RANGE_TURFS(1, src))
-		// I've got a lot of cordons near spaceturfs, be good kids
-		if(isspaceturf(t) || istype(t, /turf/cordon))
-			//let's NOT update this that much pls
-			continue
-		enable_starlight(TRUE) // VOIDCREW EDIT: the geometric boundary has already been checked.
+	// VOIDCREW EDIT ADDITION START: share the live boundary test with direct native starlight callers.
+	if(rd_starlight_target_near())
+		enable_starlight(TRUE)
 		return TRUE
+	// VOIDCREW EDIT ADDITION END
 	// VOIDCREW EDIT START: clearing an already-dark native neighbor is a no-op.
 	if(light_on || !SSlighting?.rd_native)
 		GLOB.starlight -= src

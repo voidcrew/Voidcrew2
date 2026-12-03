@@ -58,7 +58,8 @@ DEFINE_BITFIELD(smoothing_junction, list(
 
 /*smoothing macros*/
 
-#define QUEUE_SMOOTH(thing_to_queue) if(thing_to_queue.smoothing_flags & USES_SMOOTHING) {SSicon_smooth.add_to_queue(thing_to_queue)}
+// VOIDCREW EDIT: overlapping turf-change neighborhoods often find the neighbor already queued.
+#define QUEUE_SMOOTH(thing_to_queue) if((thing_to_queue.smoothing_flags & (USES_SMOOTHING | SMOOTH_QUEUED)) in 1 to USES_SMOOTHING) {SSicon_smooth.add_to_queue(thing_to_queue)}
 
 #define QUEUE_SMOOTH_NEIGHBORS(thing_to_queue) for(var/atom/atom_neighbor as anything in orange(1, thing_to_queue)) {QUEUE_SMOOTH(atom_neighbor)}
 

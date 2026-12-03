@@ -315,10 +315,19 @@
 	// WARNING WARNING
 	// Turfs DO NOT lose their signals when they get replaced, REMEMBER THIS
 	// It's possible because turfs are fucked, and if you have one in a list and it's replaced with another one, the list ref points to the new turf
+	// A zero- or one-entry snapshot is already the union with an empty table.
+	// Keep tables exposed by Initialize, and preserve union semantics for larger snapshots.
 	if(old_listen_lookup)
-		LAZYOR(new_turf._listen_lookup, old_listen_lookup)
+		if(!new_turf._listen_lookup && length(old_listen_lookup) <= 1)
+			new_turf._listen_lookup = old_listen_lookup
+		else
+			LAZYOR(new_turf._listen_lookup, old_listen_lookup)
 	if(old_signal_procs)
-		LAZYOR(new_turf._signal_procs, old_signal_procs)
+		if(!new_turf._signal_procs && length(old_signal_procs) <= 1)
+			new_turf._signal_procs = old_signal_procs
+		else
+			LAZYOR(new_turf._signal_procs, old_signal_procs)
+	// End signal table restoration.
 
 	for(var/datum/callback/callback as anything in post_change_callbacks)
 		callback.InvokeAsync(new_turf)

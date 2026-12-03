@@ -11,6 +11,8 @@
 	var/static/rd_renderer_owned = FALSE
 	var/static/rd_publish_rects = FALSE
 	var/static/rd_ambient_neighbors = FALSE
+	/// Read-only queries over the live turf grid support either lighting backend.
+	var/static/rd_fast_light_neighbors = FALSE
 	var/static/rd_terrain_lighting_v2 = FALSE
 	var/static/rd_configured = FALSE
 	/// Last tick on which the renderer consumed rows. Initialize and the MC can overlap.
@@ -36,6 +38,7 @@
 	if(rd_configured)
 		return
 	rd_configured = TRUE
+	rd_fast_light_neighbors = rd_has("light_ambient_neighbors", 3)
 	rd_native = CONFIG_GET(number/rustdream_native_lighting) && rd_has("lighting", 1)
 	if(!rd_native)
 		return
@@ -271,6 +274,8 @@
 			CHECK_TICK
 
 /turf/open/space/proc/rd_starlight_target_near()
+	if(SSlighting?.rd_fast_light_neighbors)
+		return RD_CALL("rd_light_sky_target_near")(src, /turf/open/space, /turf/cordon)
 	for(var/turf/tile as anything in RANGE_TURFS(1, src))
 		if(!isspaceturf(tile) && !istype(tile, /turf/cordon))
 			return TRUE
@@ -299,7 +304,10 @@
 		if(isspaceturf(src) || istype(src, /turf/cordon))
 			return
 		var/check_ambient = !ground.ambient_lighting || ground.static_lighting || !ground.base_lighting_alpha
-		if(SSlighting.rd_ambient_neighbors && !RD_CALL("rd_light_boundary_work")(src, TRUE, check_ambient))
+		if(SSlighting.rd_fast_light_neighbors)
+			if(!RD_CALL("rd_light_boundary_work")(src, TRUE, check_ambient, AMBIENT_BLEED_RANGE, AMBIENT_BLEED_OVERLAP_FACTOR, COLOR_STARLIGHT, GLOB.starlight_color))
+				return
+		else if(SSlighting.rd_ambient_neighbors && !RD_CALL("rd_light_boundary_work")(src, TRUE, check_ambient))
 			return
 		// Membership is already known. Wake each neighbor directly instead of
 		// asking every ambient neighbor to scan the same nine tiles again.
@@ -344,6 +352,16 @@
 	for(var/i in 2 to 11 step 3)
 		result += list(list(row[i] + (day ? day[1] : 0), row[i+1] + (day ? day[2] : 0), row[i+2] + (day ? day[3] : 0)))
 	return result
+
+/// Paint a reviewed holder from its published cell, preserving the existing mask and underlay list.
+/datum/lighting_object/proc/rd_paint_holder()
+	var/painted = RD_CALL("rd_light_paint_holder")(src, GLOB.default_lighting_underlays_by_z)
+	if(!painted)
+		return FALSE
+	var/turf/tile = affected_turf
+	var/area/ground = tile.loc
+	tile.rd_set_visible_luminosity(painted == 2 || ground.area_has_base_lighting)
+	return TRUE
 
 /// Accept either drain rows (lit at 2) or nondestructive color reads (lit at 1).
 /datum/lighting_object/proc/rd_apply(list/row, i)

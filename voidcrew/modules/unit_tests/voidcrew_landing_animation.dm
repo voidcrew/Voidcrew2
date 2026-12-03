@@ -67,6 +67,36 @@
 	edge.ChangeTurf(original_type)
 	TEST_ASSERT(matches, "The prepared geometry missed a neighbour opened during preflight")
 
+/// A one-listener turf leaves the same live signal tables empty when it moves away.
+/datum/unit_test/voidcrew_hull_signal_tables/Run()
+	var/datum/target = allocate(/datum)
+	var/signal = "hull_test_signal"
+	RegisterSignal(target, signal, TYPE_PROC_REF(/datum, Destroy))
+	var/list/listeners = target._listen_lookup
+	var/list/procs = _signal_procs[target]
+	UnregisterSignal(target, signal)
+	TEST_ASSERT(!length(listeners) && !length(procs), "A caller holding a signal table still sees the removed entry")
+	TEST_ASSERT_NULL(target._listen_lookup, "The target retained its empty listener table")
+	TEST_ASSERT_NULL(_signal_procs[target], "The listener retained its empty target table")
+
+/// Adjacent chunks can reuse an identical floor. A changed live look needs its own snapshot.
+/datum/unit_test/voidcrew_landing_ground_snapshot/Run()
+	var/turf/tile = run_loc_floor_bottom_left
+	var/list/cordon_box = list(1, 1, world.maxx, world.maxy)
+	var/list/cache = list()
+	var/old_color = tile.color
+	tile.color = COLOR_RED
+	landing_view_chunk(tile.x, tile.y, tile.z, null, list(), cordon_box, null, cache)
+	var/mutable_appearance/red_look = cache[1][tile.appearance]
+	tile.color = COLOR_BLUE
+	landing_view_chunk(tile.x, tile.y, tile.z, null, list(), cordon_box, null, cache)
+	var/mutable_appearance/blue_look = cache[1][tile.appearance]
+	tile.color = old_color
+	TEST_ASSERT_NOTNULL(red_look, "The first live floor look was missing")
+	TEST_ASSERT_NOTNULL(blue_look, "The changed live floor look was missing")
+	TEST_ASSERT_EQUAL(red_look.color, COLOR_RED, "The second capture changed the first floor snapshot")
+	TEST_ASSERT_EQUAL(blue_look.color, COLOR_BLUE, "The second capture reused the old floor color")
+
 /// Everything a view from aboard leaves standing around the hull in transit, and on its areas
 /datum/unit_test/voidcrew_landing_animation/proc/view_leftovers(list/hull_turfs, list/area/areas)
 	var/list/found = list()

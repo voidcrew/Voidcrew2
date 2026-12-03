@@ -463,6 +463,7 @@ GLOBAL_LIST_EMPTY(station_turfs)
 // A proc in case it needs to be recreated or badmins want to change the baseturfs
 /turf/proc/assemble_baseturfs(turf/fake_baseturf_type)
 	var/static/list/created_baseturf_lists = list()
+	var/static/list/baseturf_string_ids = list() // VOIDCREW EDIT: the private prototype chains keep their original keys.
 	var/turf/current_target
 	if(fake_baseturf_type)
 		if(length(fake_baseturf_type)) // We were given a list, just apply it and move on
@@ -481,6 +482,12 @@ GLOBAL_LIST_EMPTY(station_turfs)
 	// If we've made the output before we don't need to regenerate it
 	if(created_baseturf_lists[current_target])
 		var/list/premade_baseturfs = created_baseturf_lists[current_target]
+		// VOIDCREW EDIT ADDITION START: retain the live shared list, including any replacement in the interning table.
+		var/string_id = baseturf_string_ids[current_target]
+		if(string_id && GLOB.string_lists[string_id])
+			baseturfs = GLOB.string_lists[string_id]
+			return baseturfs
+		// VOIDCREW EDIT ADDITION END
 		if(length(premade_baseturfs))
 			baseturfs = baseturfs_string_list(premade_baseturfs.Copy(), src)
 		else
@@ -506,7 +513,12 @@ GLOBAL_LIST_EMPTY(station_turfs)
 		next_target = initial(current_target.baseturfs)
 
 	baseturfs = baseturfs_string_list(new_baseturfs, src)
-	created_baseturf_lists[new_baseturfs[new_baseturfs.len]] = new_baseturfs.Copy()
+	// VOIDCREW EDIT ADDITION START: overlong chains must reach the diagnostic on every call.
+	var/chain_type = new_baseturfs[new_baseturfs.len]
+	created_baseturf_lists[chain_type] = new_baseturfs.Copy()
+	if(length(new_baseturfs) <= 10)
+		baseturf_string_ids[chain_type] = new_baseturfs.Join("-")
+	// VOIDCREW EDIT ADDITION END
 	return new_baseturfs
 
 /turf/proc/levelupdate()
