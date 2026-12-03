@@ -13,6 +13,9 @@ GLOBAL_VAR(rd_loaded_round)
 /// The host and local runners consume the same headless workload configuration.
 /datum/controller/master/OnConfigLoad()
 	if(GLOB.rd_loaded_round)
+		// A headless round has no listeners. An HTTP connection attempt at
+		// SS initialization would put every later subsystem on a wall-clock deadline.
+		CONFIG_SET(string/tts_http_url, "")
 		CONFIG_SET(flag/enable_stacked_planets, TRUE)
 		CONFIG_SET(number/rustdream_native_lighting, 1)
 		CONFIG_SET(number/rustdream_level_path, 0)
