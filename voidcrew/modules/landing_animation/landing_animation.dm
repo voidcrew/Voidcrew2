@@ -298,6 +298,8 @@
 			planet_turfs += from_turf
 			transit_turfs += to_turf
 	. = ..()
+	if(. == DOCKING_BLOCKED)
+		return
 	if(descent)
 		// the ripples that warned the ground a hull was coming are under it now. Left for the end of the docking,
 		// several ticks away, they show on top of its decks until then
