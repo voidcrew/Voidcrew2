@@ -189,6 +189,8 @@
 		if(mycelial_course == "timing")
 			continue
 		var/list/counts = mycelial_capture_depth(layer, depth, tracker, mycelial_course ? "[base_seed]-settled-" : "")
+		if(mycelial_course == "equivalence")
+			counts["vertical"] = RD_CALL("rd_vertical_stats")(layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height())
 		layers += list(counts)
 		if(counts["queued"])
 			errors += "Depth [depth] still has [counts["queued"]] queued cells at capture"
@@ -197,8 +199,11 @@
 	if(mycelial_course == "equivalence")
 		report["edits"] = mycelial_edits(root)
 		mycelial_settle(root)
+		report["edited_layers"] = list()
 		for(var/datum/map_footprint/layer as anything in root.get_stack_footprints())
 			var/list/after = mycelial_capture_depth(layer, layer.stack_index, tracker, "[base_seed]-edited-")
+			after["vertical"] = RD_CALL("rd_vertical_stats")(layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height())
+			report["edited_layers"] += list(after)
 			if(after["queued"])
 				errors += "Queued smoothing after edits at depth [layer.stack_index]"
 	if(depth != 3 || !tracker)
@@ -244,7 +249,10 @@
 					if(!isobserver(member) && member != tile.lighting_object)
 						members++
 			CHECK_TICK
-		remains += list(list("z" = rect[5], "scanned" = scanned, "dirty_turfs" = dirty, "holders" = holders, "members" = members))
+		var/list/remnant = list("z" = rect[5], "scanned" = scanned, "dirty_turfs" = dirty, "holders" = holders, "members" = members)
+		if(mycelial_course == "equivalence")
+			remnant["vertical"] = RD_CALL("rd_vertical_stats")(rect[5], rect[1], rect[2], rect[3]-rect[1]+1, rect[4]-rect[2]+1)
+		remains += list(remnant)
 		if(dirty || holders || members)
 			errors += "Release of z[rect[5]] retained [dirty] turfs, [holders] shaft holders and [members] movables"
 	report["post_release"] = remains

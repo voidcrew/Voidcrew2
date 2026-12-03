@@ -207,6 +207,20 @@ def compare_seeds(dm_folder, recipe_folder, seeds):
         for key in ("edits", "docks", "bounds", "weather_areas"):
             if left[key] != right[key]:
                 issues.append(f"Different {key} at {seed}")
+        for phase in ("layers", "edited_layers"):
+            if len(left[phase]) != 3 or len(right[phase]) != 3:
+                raise ValueError(f"Incomplete vertical census at {seed}/{phase}")
+            for a, b in zip(left[phase], right[phase], strict=True):
+                for row in (a, b):
+                    if min(row["shafts_with_wash"], row["visible_lower_turfs"]) != row["shafts"]:
+                        issues.append(f"Missing shaft projection at {seed}/{phase}/depth {row['depth']}")
+                for key in ("light_down", "air_down", "air_refs", "light_rows", "light_incoming"):
+                    if a["vertical"][key] != b["vertical"][key]:
+                        issues.append(f"Different {key} at {seed}/{phase}/depth {a['depth']}")
+        for case in (left, right):
+            if any(r["vertical"][key] for r in case["post_release"] for key in
+                   ("air_refs", "light_rows", "light_incoming")):
+                issues.append(f"Vertical links survived release at {seed}")
         edits = left["edits"]
         centers = {tuple(row[:3]) for row in edits}
         if len(centers) != 30 or Counter(row[3] for row in edits) != {"mine": 20, "replace": 10}:
