@@ -1,0 +1,5 @@
+wait-picture ghost_before
+click-screen 24 8 change floor
+wait-picture ghost_down_later
+click-screen 24 24 change floor
+idle 60
