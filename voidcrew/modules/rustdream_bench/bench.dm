@@ -121,7 +121,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	load_job_config()
 
-	if(mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "loaded_round", "lighting", "lighting_levels", "shared_unload", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe"))
+	if(mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "loaded_round", "lighting", "lighting_levels", "shared_unload", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical"))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -899,6 +899,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(mode == "mycelial_dm" || mode == "mycelial_recipe")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_mycelial_recipe()
+		return
+	if(mode == "mycelial_vertical")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_mycelial_vertical()
 		return
 	if(mode == "planet_preview")
 		run_planet_preview()
