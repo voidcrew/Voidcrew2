@@ -13,6 +13,7 @@ REQUIRED_FIELDS = (
     "pixel_x", "pixel_y", "pixel_w", "pixel_z", "transform", "opacity", "density", "air",
 )
 MINING_FIELDS = ("mineralType", "mineralAmt", "turf_type")
+APPEARANCE_FIELDS = ("layer", "plane", "overlays", "smoothing_flags")
 CENSUS_FIELDS = (
     "cells", "types", "areas", "connectors", "shafts", "water", "walls", "spawns",
     "eligible_shafts", "visible_lower_turfs", "shafts_with_wash", "shared_air",
@@ -23,14 +24,15 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def grid(folder, depth):
-    data = read(folder / f"depth-{depth}.json")
+def grid(folder, depth, prefix=""):
+    data = read(folder / f"{prefix}depth-{depth}.json")
     w, h = data["width"], data["height"]
     if (data["depth"], w, h) != (depth, 123, 123):
         raise ValueError(f"{folder} depth {depth} has the wrong dimensions")
     if len(data["cells"]) != w * h:
         raise ValueError(f"{folder} depth {depth} has an incomplete cell grid")
-    if tuple(data["fields"]) != REQUIRED_FIELDS + MINING_FIELDS:
+    expected = REQUIRED_FIELDS + MINING_FIELDS + (APPEARANCE_FIELDS if prefix else ())
+    if tuple(data["fields"]) != expected:
         raise ValueError(f"{folder} depth {depth} has unexpected state columns")
     if any(len(row) != len(data["fields"]) for row in data["palette"]):
         raise ValueError(f"{folder} depth {depth} has a malformed state palette")
@@ -154,14 +156,101 @@ def compare(dm_folder, recipe_folder):
     }
 
 
+def checked_cases(folder, mode, seeds):
+    summary = read(folder / "summary.json")
+    if (summary.get("course") != "equivalence" or summary.get("mode") != mode or summary.get("errors")
+            or len(summary["residents"]) != 3 or len(summary["ships"]) != 2):
+        raise ValueError(f"{folder}: incomplete equivalence course: {summary.get('errors')}")
+    cases = summary["runs"]
+    if [case["seed"] for case in cases] != seeds:
+        raise ValueError(f"{folder}: missing or out-of-order test seeds")
+    log = (folder / "game_worldgen.log").read_text(encoding="utf-8-sig", errors="replace")
+    for case in cases:
+        seed = case["seed"]
+        native = mode == "mycelial_recipe"
+        if (not all(case.get(k) for k in ("native_lighting", "checked_unload", "slot_returned",
+                                         "tracker_removed", "unload_return")) or
+                bool(case.get("recipe_enabled")) != native or bool(case.get("recipe_metrics")) != native or
+                (case["authored"]["plan_seed"], case["authored"]["plan_size"]) != (seed, 123) or
+                len(case["bounds"]) != 3 or len(case["docks"]) != 2):
+            raise ValueError(f"{folder}: wrong build or incomplete lifecycle for {seed}")
+        if native:
+            m = case["recipe_metrics"]
+            if not all(i > 0 and i + e == 15129 for i, e in zip(m["image_counts"], m["eager_counts"], strict=True)):
+                raise ValueError(f"{folder}: invalid image/eager counts for {seed}")
+        if len(case["post_release"]) != 3 or any(r["scanned"] != 15129 or
+                any(r[k] for k in ("dirty_turfs", "holders", "members")) for r in case["post_release"]):
+            raise ValueError(f"{folder}: dirty or incomplete post-release scan for {seed}")
+        section = log.split(f"MYCELIAL_CASE_BEGIN seed={seed} mode={mode}", 1)[1].split(
+            f"MYCELIAL_CASE_END seed={seed} mode={mode}", 1)
+        if len(section) != 2 or not re.search(r"RD_STACK_CERTIFICATE regions=\d+ clean=1", section[0]):
+            raise ValueError(f"{folder}: missing final stack certificate for {seed}")
+        certified = defaultdict(set)
+        for z, x1, y1, x2, y2, count in re.findall(
+            r"RD_CERTIFICATE z=(\d+) rect=\[(\d+),\s*(\d+),\s*(\d+),\s*(\d+)\] checked=(\d+) clean=1", section[0]
+        ):
+            z, x1, y1, x2, y2, count = map(int, (z, x1, y1, x2, y2, count))
+            if (x2-x1+1)*(y2-y1+1) == count:
+                certified[z].update((x,y) for x in range(x1,x2+1) for y in range(y1,y2+1))
+        for x1,y1,x2,y2,z in case["bounds"]:
+            if not all((x,y) in certified[z] for x in range(x1,x2+1) for y in range(y1,y2+1)):
+                raise ValueError(f"{folder}: incomplete checked release at seed {seed} z={z}")
+    return cases
+
+
+def compare_seeds(dm_folder, recipe_folder, seeds):
+    expected = checked_cases(dm_folder, "mycelial_dm", seeds)
+    actual = checked_cases(recipe_folder, "mycelial_recipe", seeds)
+    issues, results = [], []
+    for left, right in zip(expected, actual, strict=True):
+        seed = left["seed"]
+        for key in ("edits", "docks", "bounds", "weather_areas"):
+            if left[key] != right[key]:
+                issues.append(f"Different {key} at {seed}")
+        edits = left["edits"]
+        centers = {tuple(row[:3]) for row in edits}
+        if len(centers) != 30 or Counter(row[3] for row in edits) != {"mine": 20, "replace": 10}:
+            issues.append(f"Incomplete edit coverage at {seed}")
+        neighbors = {(d,x+dx,y+dy) for d,x,y in centers for dx in (-1,0,1) for dy in (-1,0,1)} - centers
+        phases = {}
+        changed_centers = changed_neighbors = 0
+        for depth in (1,2,3):
+            settled = None
+            for phase in ("settled", "edited"):
+                a,b = [grid(folder, depth, f"{seed}-{phase}-") for folder in (dm_folder, recipe_folder)]
+                if a["origin"] != b["origin"]:
+                    issues.append(f"Different origin at {seed} depth {depth}")
+                comparison = compare_grid(a,b)
+                phases.setdefault(phase, []).append(comparison)
+                if comparison["mismatched_cells"]["any"]:
+                    issues.append(f"{seed} {phase} depth {depth} differs")
+                if phase == "settled":
+                    settled = a
+                    continue
+                for index, (old, new) in enumerate(zip(settled["cells"], a["cells"], strict=True)):
+                    before, after = settled["palette"][old-1], a["palette"][new-1]
+                    at = depth, index % 123, index // 123
+                    changed_centers += at in centers and before[0] != after[0]
+                    changed_neighbors += at in neighbors and before[5] != after[5]
+        if changed_centers != 30 or not changed_neighbors:
+            issues.append(f"Edit effects missing at {seed}")
+        results.append({"seed": seed, "phases": phases, "changed_centers": changed_centers,
+                        "neighbor_junction_changes": changed_neighbors, "released_cells_each": 45387,
+                        "image_counts": right["recipe_metrics"]["image_counts"],
+                        "eager_counts": right["recipe_metrics"]["eager_counts"]})
+    return {"passed": not issues, "errors": issues, "seeds": results,
+            "fields": REQUIRED_FIELDS + MINING_FIELDS + APPEARANCE_FIELDS}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dm", type=Path)
     parser.add_argument("recipe", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--seeds", nargs="+", type=int, help="Compare settled and edited multi-seed courses")
     args = parser.parse_args()
     try:
-        result = compare(args.dm, args.recipe)
+        result = compare_seeds(args.dm, args.recipe, args.seeds) if args.seeds else compare(args.dm, args.recipe)
     except (OSError, KeyError, IndexError, TypeError, ValueError) as exc:
         result = {"passed": False, "incomplete_evidence": str(exc)}
     payload = json.dumps(result, indent=2) + "\n"

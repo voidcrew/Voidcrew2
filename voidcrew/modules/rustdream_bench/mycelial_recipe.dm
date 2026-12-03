@@ -12,13 +12,14 @@
 
 /datum/controller/subsystem/rustdream_bench
 	var/list/mycelial_phases
+	var/mycelial_course
 
 	/// Retain the submitted lists until after the dock timer stops so preview can replay the job.
 	var/list/mycelial_inputs
 
 /datum/planet_recipe/mycelial_abyss/export_inputs(datum/worldgen_v2/mycelial_abyss/generator, list/document, datum/rd_planet_plan/plan)
 	. = ..()
-	if(SSrustdream_bench?.mycelial_phases)
+	if(SSrustdream_bench?.mycelial_phases && !SSrustdream_bench.mycelial_course)
 		SSrustdream_bench.mycelial_inputs = .
 
 /// These wrappers measure the same authored generator on both paths, including its yields.
@@ -66,6 +67,8 @@
 	phases["fauna_ms"] = rustg_time_milliseconds("bench_build") - start
 
 /datum/controller/subsystem/rustdream_bench/proc/run_mycelial_recipe()
+	var/list/job = json_decode(file2text("data/rustdream_bench_job.json"))
+	mycelial_course = job["mycelial_course"]
 	var/list/report = list("mode" = mode, "seed" = base_seed, "zone_band" = ZONE_RED,
 		"recipe_enabled" = CONFIG_GET(flag/rustdream_recipe_planets),
 		"native_lighting" = !!SSlighting.rd_native, "checked_unload" = CONFIG_GET(flag/rustdream_checked_unload),
@@ -74,7 +77,47 @@
 	var/list/errors = list()
 	report["errors"] = errors
 	try
-		mycelial_lifecycle(report, errors)
+		if(!mycelial_course)
+			mycelial_lifecycle(report, errors)
+		else
+			var/proof = mycelial_course == "equivalence"
+			if(!proof && mycelial_course != "timing")
+				throw EXCEPTION("Unknown Mycelial course [mycelial_course]")
+			var/list/seeds = proof ? job["proof_seeds"] : list(base_seed)
+			if(!length(seeds))
+				throw EXCEPTION("The equivalence course requires seeds")
+			busy_marks = list()
+			busy_seeds = list()
+			var/list/setup = busy_prepare_round(report)
+			var/list/residents = setup[3]
+			if(length(residents) != 3)
+				throw EXCEPTION("Expected three resident planets")
+			report["course"] = mycelial_course
+			report["runs"] = list()
+			meter_all_plans = !proof
+			mc_windows = list()
+			if(!proof)
+				begin_measurement("busy_idle")
+				RD_CALL("rd_test_level_sample")("mycelial_idle_start")
+				sleep(15 SECONDS)
+				end_measurement()
+				RD_CALL("rd_test_level_sample")("mycelial_idle_end")
+				rustg_file_write(json_encode(tick_samples), "[out_dir]/idle-ticks.json")
+			for(var/seed in seeds)
+				base_seed = seed
+				var/list/case = list("mode" = mode, "seed" = seed, "native_lighting" = report["native_lighting"],
+					"checked_unload" = report["checked_unload"], "recipe_enabled" = report["recipe_enabled"])
+				report["runs"] += list(case)
+				WRITE_LOG(GLOB.worldgen_log, "MYCELIAL_CASE_BEGIN seed=[seed] mode=[mode]")
+				mycelial_lifecycle(case, errors)
+				WRITE_LOG(GLOB.worldgen_log, "MYCELIAL_CASE_END seed=[seed] mode=[mode]")
+				rustg_file_write(json_encode(report), "[out_dir]/summary.json")
+				if(length(errors))
+					break
+			report["mc_windows"] = mc_windows
+			for(var/obj/structure/overmap/planet/resident as anything in residents)
+				if(!resident.loaded || !resident.footprint)
+					errors += "Resident unloaded during the course"
 	catch(var/exception/error)
 		errors += "[error.desc] ([error.file]:[error.line])"
 	mycelial_phases = null
@@ -96,10 +139,15 @@
 	mycelial_phases = list()
 	report["authored"] = mycelial_phases
 	begin_measurement("build")
+	if(mycelial_course == "timing")
+		RD_CALL("rd_test_level_sample")("mycelial_build_start")
 	var/problem = contact.load_level()
 	report["dock_ms"] = rustg_time_milliseconds("bench_build")
 	sleep(world.tick_lag)
 	end_measurement()
+	if(mycelial_course == "timing")
+		RD_CALL("rd_test_level_sample")("mycelial_build_end")
+		rustg_file_write(json_encode(tick_samples), "[out_dir]/build-ticks.json")
 	report["build_ticks"] = summarize_ticks(tick_samples)
 	report["build_stages"] = stage_records.Copy()
 	report["lighting_settle_ms"] = lighting_settle_ms
@@ -108,7 +156,7 @@
 		rustg_file_write(json_encode(mycelial_inputs), "[out_dir]/recipe-inputs.json")
 		mycelial_inputs = null
 	mycelial_phases = null
-	if(problem || !contact.loaded || !contact.reserve_dock || !contact.reserve_dock_secondary)
+	if(problem || !contact.loaded || !contact.footprint?.contains_turf(contact.reserve_dock?.loc) || !contact.footprint.contains_turf(contact.reserve_dock_secondary?.loc))
 		throw EXCEPTION("Failed to reach both docks: [problem]")
 	contact.cancel_despawn_timer()
 	report["recipe_metrics"] = contact.rd_stack_last_metrics
@@ -138,11 +186,21 @@
 	for(var/datum/map_footprint/layer as anything in root.get_stack_footprints())
 		depth++
 		bounds += list(list(layer.low_x, layer.low_y, layer.high_x, layer.high_y, layer.z_value))
-		var/list/counts = mycelial_capture_depth(layer, depth, tracker)
+		if(mycelial_course == "timing")
+			continue
+		var/list/counts = mycelial_capture_depth(layer, depth, tracker, mycelial_course ? "[base_seed]-settled-" : "")
 		layers += list(counts)
 		if(counts["queued"])
 			errors += "Depth [depth] still has [counts["queued"]] queued cells at capture"
 	report["layers"] = layers
+	report["bounds"] = bounds
+	if(mycelial_course == "equivalence")
+		report["edits"] = mycelial_edits(root)
+		mycelial_settle(root)
+		for(var/datum/map_footprint/layer as anything in root.get_stack_footprints())
+			var/list/after = mycelial_capture_depth(layer, layer.stack_index, tracker, "[base_seed]-edited-")
+			if(after["queued"])
+				errors += "Queued smoothing after edits at depth [layer.stack_index]"
 	if(depth != 3 || !tracker)
 		errors += "Expected three depths and one live fauna tracker"
 	var/list/climates = list()
@@ -153,24 +211,31 @@
 
 	sleep(world.tick_lag)
 	begin_measurement("release")
+	if(mycelial_course == "timing")
+		RD_CALL("rd_test_level_sample")("mycelial_release_start")
 	report["unload_return"] = contact.unload_level()
 	report["release_ms"] = rustg_time_milliseconds("bench_build")
 	sleep(world.tick_lag)
 	end_measurement()
+	if(mycelial_course == "timing")
+		RD_CALL("rd_test_level_sample")("mycelial_release_end")
+		rustg_file_write(json_encode(tick_samples), "[out_dir]/release-ticks.json")
 	report["release_ticks"] = summarize_ticks(tick_samples)
 	report["slot_returned"] = !zone.taken || !zone.slots[slot]
 	report["tracker_removed"] = !SSplanet_mobs.tracked_planets[key]
 	report["release_runtimes"] = GLOB.total_runtimes
-	if(!report["slot_returned"] || !report["tracker_removed"] || contact.loaded || contact.footprint || contact.mapzone)
+	if(!report["unload_return"] || !report["slot_returned"] || !report["tracker_removed"] || contact.loaded || contact.footprint || contact.mapzone)
 		errors += "Release retained the lease, tracker or footprint"
 	var/list/remains = list()
 	for(var/list/rect as anything in bounds)
 		var/dirty = 0
+		var/scanned = 0
 		var/holders = 0
 		var/members = 0
 		for(var/y in rect[2] to rect[4])
 			for(var/x in rect[1] to rect[3])
 				var/turf/tile = locate(x, y, rect[5])
+				scanned++
 				if(tile.type != /turf/open/space/basic || tile.loc != GLOB.areas_by_type[world.area])
 					dirty++
 				for(var/atom/movable/member as anything in tile.contents)
@@ -179,7 +244,7 @@
 					if(!isobserver(member) && member != tile.lighting_object)
 						members++
 			CHECK_TICK
-		remains += list(list("z" = rect[5], "dirty_turfs" = dirty, "holders" = holders, "members" = members))
+		remains += list(list("z" = rect[5], "scanned" = scanned, "dirty_turfs" = dirty, "holders" = holders, "members" = members))
 		if(dirty || holders || members)
 			errors += "Release of z[rect[5]] retained [dirty] turfs, [holders] shaft holders and [members] movables"
 	report["post_release"] = remains
@@ -200,7 +265,7 @@
 			shared_cache[air] = contents
 	return list(tile.planetary_atmos, is_shared, contents)
 
-/datum/controller/subsystem/rustdream_bench/proc/mycelial_capture_depth(datum/map_footprint/layer, depth, datum/planet_mob_tracker/tracker)
+/datum/controller/subsystem/rustdream_bench/proc/mycelial_capture_depth(datum/map_footprint/layer, depth, datum/planet_mob_tracker/tracker, prefix = "")
 	var/list/types = list()
 	var/list/areas = list()
 	var/list/connectors = list()
@@ -271,6 +336,8 @@
 			var/list/state = list("[tile.type]", "[region.type]", icon_id, tile.icon_state, tile.dir, tile.smoothing_junction,
 				tile.pixel_x, tile.pixel_y, tile.pixel_w, tile.pixel_z, transform, tile.opacity, tile.density,
 				list(tile.blocks_air, tile.initial_gas_mix, air), ore_type, ore_amount, mined_turf)
+			if(prefix)
+				state += list(num2text(tile.layer, 20), tile.plane, rd_bench_exact(rd_bench_overlay_rows(tile.overlays)), tile.smoothing_flags)
 			var/state_key = json_encode(state)
 			var/state_id = state_to_id[state_key]
 			if(!state_id)
@@ -293,7 +360,9 @@
 	var/list/grid = list("depth" = depth, "width" = layer.get_width(), "height" = layer.get_height(), "origin" = list(layer.low_x, layer.low_y, layer.z_value),
 		"fields" = list("turf", "area", "icon", "icon_state", "dir", "junction", "pixel_x", "pixel_y", "pixel_w", "pixel_z", "transform", "opacity", "density", "air", "mineralType", "mineralAmt", "turf_type"),
 		"palette" = palette, "cells" = indices)
-	rustg_file_write(json_encode(grid), "[out_dir]/depth-[depth].json")
+	if(prefix)
+		grid["fields"] += list("layer", "plane", "overlays", "smoothing_flags")
+	rustg_file_write(json_encode(grid), "[out_dir]/[prefix]depth-[depth].json")
 	return list("depth" = depth, "z" = layer.z_value, "cells" = index, "types" = types, "areas" = areas, "objects" = objects,
 		"connectors" = connectors, "bosses" = bosses, "shafts" = shafts, "water" = water, "walls" = walls, "spawns" = spawns,
 		"eligible_shafts" = eligible, "visible_lower_turfs" = visible_lower, "shafts_with_wash" = projected, "shared_air" = shared_air, "queued" = queued)
