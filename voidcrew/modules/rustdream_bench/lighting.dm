@@ -1,13 +1,24 @@
 #ifdef RUSTDREAM_BENCH
 /// The lead's paired worlds use the same DMB and seed, changing only the lighting capability.
 GLOBAL_VAR(rd_lighting_boot_start)
+GLOBAL_VAR_INIT(rd_bench_round_helpers, FALSE)
+
+/datum/controller/configuration/Load(_directory)
+	. = ..()
+	if(GLOB.rd_bench_round_helpers)
+		CONFIG_SET(flag/enable_stacked_planets, TRUE)
+		CONFIG_SET(number/rustdream_native_lighting, 1)
 
 /world/New()
 	GLOB.rd_lighting_boot_start = world.realtime
 	var/job_path = "data/rustdream_bench_job.json"
 	if(fexists(job_path))
 		var/list/job = json_decode(file2text(job_path))
-		if(islist(job) && (job["mode"] in list("lighting", "lighting_levels", "busy_round")) && job["base_seed"])
+		if(islist(job) && (job["mode"] in list("lighting", "lighting_levels", "busy_round", "loaded_round")) && job["base_seed"])
+			if(job["profile_round_helpers"])
+				GLOB.rd_bench_round_helpers = TRUE
+				GLOB.position_lookup_mode = job["position_lookup_mode"]
+				GLOB.optimize_signal_updates = !!job["optimize_signal_updates"]
 			if(job["mode"] == "lighting_levels")
 				GLOB.rd_census_seed = job["base_seed"]
 			rand_seed(job["base_seed"])
