@@ -1,9 +1,9 @@
 /// One chart contact gets a full physical plane. Other sites retain the legacy map geometry.
 /proc/rd_large_planet_marker()
 	switch(CONFIG_GET(string/rustdream_big_planet))
-		if("lava")
+		if("lava", "lava_pair")
 			return /obj/structure/overmap/planet/lava/big
-		if("ice")
+		if("ice", "ice_pair")
 			return /obj/structure/overmap/planet/ice/big
 	return null
 
@@ -32,14 +32,33 @@
 	planet = /datum/overmap/planet/ice/big
 
 /// Checked without yielding in the allocator. An uncertified release still occupies its lease.
-/datum/controller/subsystem/overmap/proc/has_large_planet_lease()
+/datum/controller/subsystem/overmap/proc/large_planet_leases()
+	var/count = 0
 	for(var/datum/map_zone/zone as anything in map_zones)
 		if(zone.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && zone.used_slot_count() && !zone.has_free_slot(MAP_TENANT_CLASS_LARGE_PLANET))
-			return TRUE
-	return FALSE
+			count++
+	return count
 
 /datum/map_footprint/proc/is_exclusive_planet()
 	return tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET || tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
+
+/datum/controller/subsystem/machines
+	var/list/rd_resetting_powernets
+	var/rd_powernet_index
+
+/// Complete the live snapshot in ordinary iteration order before starting machines.
+/datum/controller/subsystem/machines/proc/rd_reset_planet_powernets()
+	if(!rd_resetting_powernets)
+		rd_resetting_powernets = powernets.Copy()
+		rd_powernet_index = 1
+	while(rd_powernet_index <= length(rd_resetting_powernets))
+		var/datum/powernet/network = rd_resetting_powernets[rd_powernet_index++]
+		if(!QDELETED(network))
+			network.reset()
+		if(MC_TICK_CHECK)
+			return FALSE
+	rd_resetting_powernets = null
+	return TRUE
 
 /// Snapshot the old edges without yielding. Avoid changing a 255-wide site's
 /// physical extent beneath a build or an unload that already selected its rectangles.

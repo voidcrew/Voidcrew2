@@ -97,6 +97,7 @@
 #define MAP_TENANT_CLASS_LARGE_PLANET "large_planet"
 #define PLANET_FULL_SIZE 255
 #define PLANET_LARGE_SIZE 510
+#define PLANET_LARGE_LEASE_LIMIT 2
 /// Default number of consecutive z-levels claimed by a stacked terrain planet.
 #define PLANET_STACK_DEPTH 3
 

@@ -2,12 +2,12 @@
 /datum/config_entry/str_list/rustdream_disable
 	lowercase = TRUE
 
-/// At startup "lava" or "ice" adds one large chart contact. Empty keeps normal world dimensions.
+/// A biome charts one large contact. Its "_pair" setting charts two.
 /datum/config_entry/string/rustdream_big_planet
 	lowercase = TRUE
 
 /datum/config_entry/string/rustdream_big_planet/ValidateAndSet(str_val)
-	if(!(lowertext(trim(str_val)) in list("", "lava", "ice")))
+	if(!(lowertext(trim(str_val)) in list("", "lava", "ice", "lava_pair", "ice_pair")))
 		return FALSE
 	return ..()
 
