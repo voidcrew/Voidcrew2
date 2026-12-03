@@ -80,6 +80,8 @@
 			var/list/counts = RD_CALL("rd_air_counts")()
 			air_count["accepted_edges"] = counts[1]
 			air_count["nonzero_edges"] = counts[2]
+			air_count["proposed_edges"] = counts[3]
+			air_elapsed["frozen_window"] = counts[4]
 		air_rows += list(list("cycle" = air_cycles, "wt" = world.time, "ms" = air_elapsed, "count" = air_count))
 		if(air_cycles in list(1, 2, 4, 8, 16, 24))
 			air_sample(air_cycles)
