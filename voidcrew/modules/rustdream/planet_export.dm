@@ -74,7 +74,7 @@
 		total += share
 	return total > 0
 
-/datum/planet/proc/rd_spec(version = 1)
+/datum/planet/proc/rd_spec(version = 1, offline = FALSE)
 	if(!(version in list(1, 2)) || definition_version != 1 || !ispath(terrain_generator, /datum/map_generator/planet_generator) || !length(SSmapping?.biomes))
 		return null
 	var/list/biomes_by_type = list()
@@ -104,7 +104,7 @@
 		)
 	qdel(gen)
 	if(spec && version == 2)
-		if(!rd_add_stage_two(spec))
+		if(!rd_add_stage_two(spec, offline))
 			return null
 		if(planet_levels > 1)
 			spec["level_specs"] = rd_level_specs()
@@ -134,7 +134,7 @@
 	return 0
 
 /// Expand only the classes reachable from this planet, including river banks and ore replacements.
-/datum/planet/proc/rd_add_stage_two(list/spec)
+/datum/planet/proc/rd_add_stage_two(list/spec, offline = FALSE)
 	var/list/class_types = list()
 	for(var/list/entry as anything in spec["biomes"])
 		var/datum/biome/biome = SSmapping.biomes[entry["key"]]
@@ -201,7 +201,7 @@
 		rd_population_band(ZONE_PLANET_MOB_CHANCE_MULT_RED, ZONE_PLANET_MOB_UPGRADE_PROB_RED, ZONE_PLANET_SPAWNER_BUDGET_RED, ZONE_PLANET_ANOMALY_BUDGET_RED, TRUE, anomalies))
 	// get_dock_strip_top_y() is inclusive of both the anchor row and the top row.
 	spec["dock_strip_rows"] = 1 + RESERVE_DOCK_DEFAULT_PADDING + RESERVE_DOCK_MAX_SIZE_SHORT + PLANET_DOCK_HOSTILE_CLEARANCE
-	if(rd_has("ruin") && ispath(ruin_settings, /datum/planet_ruins))
+	if((offline || rd_has("ruin")) && ispath(ruin_settings, /datum/planet_ruins))
 		var/datum/planet_ruins/settings = new ruin_settings
 		if(settings.enabled && !settings.validation_error())
 			var/list/pool = settings.rd_pool()
