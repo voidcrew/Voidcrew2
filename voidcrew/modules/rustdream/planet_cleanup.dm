@@ -194,23 +194,29 @@ SUBSYSTEM_DEF(rd_cleanup)
 
 /datum/space_level/proc/rd_finish_occupied(turf/tile, datum/rd_planet_plan/budget, turf/holding, list/observers)
 	for(var/pass in 1 to 4)
-		var/list/page
-		do
-			page = RD_CALL("rd_region_obligations")(z_value, tile.x, tile.y, 1, 1)
-			if(!page["ready"])
-				budget.wait_cleanup_index()
-		while(!page["ready"])
-		if(!length(page["rows"]))
+		var/list/row = rd_current_cleanup_row(tile, budget)
+		if(!row)
 			return
-		var/list/row = page["rows"][1]
 		rd_clean_candidate(row, budget, holding, observers)
 		if(!(row[2] & RD_CLEAN_CONTENTS) || !length(tile.contents))
 			return
 	throw EXCEPTION("Live occupant refused cleanup at [tile.x],[tile.y],[tile.z]")
 
+/datum/space_level/proc/rd_current_cleanup_row(turf/tile, datum/rd_planet_plan/budget)
+	while(TRUE)
+		var/list/page = RD_CALL("rd_region_obligations")(z_value, tile.x, tile.y, 1, 1)
+		if(page["ready"])
+			return length(page["rows"]) ? page["rows"][1] : null
+		budget.wait_cleanup_index()
+
 /datum/space_level/proc/rd_clean_candidate(list/row, datum/rd_planet_plan/budget, turf/holding, list/observers)
 	var/turf/tile = row[1]
 	var/flags = row[2]
+	if(flags != RD_CLEAN_HOLDER)
+		row = rd_current_cleanup_row(tile, budget)
+		if(!row)
+			return FALSE
+		flags = row[2]
 	if(flags & RD_CLEAN_CONTENTS)
 		for(var/atom/movable/member as anything in row[4])
 			if(member?.loc != tile)
@@ -285,11 +291,21 @@ SUBSYSTEM_DEF(rd_cleanup)
 	if((isopenspaceturf(tile) || (flags & RD_CLEAN_UNKNOWN)) && tile.type != /turf/open/space/basic && !length(tile.contents) && !tile.lighting_object && !tile.light && !length(tile.light_sources))
 		if(tile.lighting_corner_NE || tile.lighting_corner_NW || tile.lighting_corner_SE || tile.lighting_corner_SW)
 			return FALSE
+		// The holder, component and light destructors above can replace a turf,
+		// even with the same prototype in the same tick. Require its exact birth.
+		var/list/live = rd_current_cleanup_row(tile, budget)
+		if(!live || live[3] != row[3] || !(live[2] & (RD_CLEAN_UNKNOWN|RD_CLEAN_SHAFT)) || length(live[4]))
+			return TRUE
 		tile.changing_turf = TRUE
 		qdel(tile)
 		if(!QDELETED(tile))
 			tile.changing_turf = FALSE
 			throw EXCEPTION("Turf refused deletion at [tile.x],[tile.y],[z_value]")
+		live = rd_current_cleanup_row(tile, budget)
+		if(!live || live[3] != row[3])
+			return TRUE
+		if(length(live[4]))
+			throw EXCEPTION("Occupant arrived during turf Destroy at [tile.x],[tile.y],[z_value]")
 		new /turf/open/space/basic(tile)
 		return TRUE
 	return FALSE
