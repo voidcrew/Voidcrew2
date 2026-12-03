@@ -37,10 +37,13 @@
 	var/list/bounds = list()
 	report["layers"] = layers
 	report["air_samples"] = samples
+	var/list/image_classes = rd_local_image_classes()
 	var/turf/probe
 	for(var/datum/map_footprint/layer as anything in root.get_stack_footprints())
 		var/list/block_tiles = layer.get_block()
 		var/list/row = list("z" = layer.z_value, "tiles" = length(block_tiles))
+		row["certified_type_tiles"] = 0
+		row["initialized"] = 0
 		var/list/signals = list()
 		var/list/vis_lengths = list()
 		var/list/pillar_counts = list()
@@ -51,6 +54,10 @@
 		bounds += list(list(layer.low_x, layer.low_y, layer.high_x, layer.high_y, layer.z_value))
 		var/sample_count = 0
 		for(var/turf/tile as anything in block_tiles)
+			if(image_classes[tile.type])
+				row["certified_type_tiles"]++
+			if(tile.flags_1 & INITIALIZED_1)
+				row["initialized"]++
 			for(var/obj/effect/abstract/z_holder/holder in tile)
 				row["holders"]++
 			if(!isopenspaceturf(tile))
@@ -83,15 +90,15 @@
 				if(!probe && !isopenspaceturf(below))
 					probe = tile
 		if(rd_has("level_vertical"))
-			row["vertical"] = RD_CALL("rd_vertical_stats")(layer.z_value, layer.low_x, layer.low_y, layer.high_x, layer.high_y)
+			row["vertical"] = RD_CALL("rd_vertical_stats")(layer.z_value, layer.low_x, layer.low_y, layer.high_x - layer.low_x + 1, layer.high_y - layer.low_y + 1)
 	if(probe && rd_has("level_vertical"))
 		var/list/changes = list()
 		report["replacement"] = changes
 		var/shaft = probe.type
-		for(var/path in list(null, /turf/open/misc/mycelial/canopy_loam, shaft))
-			if(path)
-				probe = probe.ChangeTurf(path)
-			changes += list(RD_CALL("rd_vertical_stats")(probe.z, probe.x, probe.y, probe.x, probe.y))
+		changes += list(RD_CALL("rd_vertical_stats")(probe.z, probe.x, probe.y, 1, 1))
+		for(var/path in list(/turf/open/misc/mycelial/canopy_loam, shaft))
+			probe = probe.ChangeTurf(path)
+			changes += list(RD_CALL("rd_vertical_stats")(probe.z, probe.x, probe.y, 1, 1))
 	contact.cancel_despawn_timer()
 	report["release"] = contact.unload_level()
 	sleep(world.tick_lag)
@@ -107,5 +114,5 @@
 			for(var/obj/effect/abstract/z_holder/holder in tile)
 				row["holders"]++
 		if(rd_has("level_vertical"))
-			row["vertical"] = RD_CALL("rd_vertical_stats")(rect[5], rect[1], rect[2], rect[3], rect[4])
+			row["vertical"] = RD_CALL("rd_vertical_stats")(rect[5], rect[1], rect[2], rect[3] - rect[1] + 1, rect[4] - rect[2] + 1)
 #endif

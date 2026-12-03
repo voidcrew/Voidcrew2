@@ -1,5 +1,6 @@
 /// One declaration covers exact turf paths with the same constructor contract.
 /datum/rd_certified_class
+	var/vertical = "solid"
 	var/list/paths
 	var/list/icon_states
 	var/list/emitting
@@ -7,12 +8,13 @@
 	/// Old engines only know these historical v2/v3 classes. New declarations leave this zero.
 	var/legacy_version = 0
 
-/datum/rd_certified_class/New(list/types, list/states, list/sources, kind = "probe", version = 0)
+/datum/rd_certified_class/New(list/types, list/states, list/sources, kind = "probe", version = 0, vertical = "solid")
 	paths = types
 	icon_states = states
 	emitting = sources
 	evidence = kind
 	legacy_version = version
+	src.vertical = vertical
 
 /datum/rd_certified_class/proc/certify(turf/path)
 	var/list/claim = list("icon_states" = icon_states, "emitting" = emitting, "evidence" = evidence)

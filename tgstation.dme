@@ -7844,6 +7844,7 @@
 #include "voidcrew\modules\rustdream\ruin_access.dm"
 #include "voidcrew\modules\rustdream\ruins.dm"
 #include "voidcrew\modules\rustdream\template_dump.dm"
+#include "voidcrew\modules\rustdream\vertical.dm"
 #include "voidcrew\modules\rustdream_bench\air.dm"
 #include "voidcrew\modules\rustdream_bench\background_load.dm"
 #include "voidcrew\modules\rustdream_bench\bench.dm"
