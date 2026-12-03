@@ -3,7 +3,7 @@
 #define NONE 0
 #define TICK_CHECK 0
 #define MC_TICK_CHECK pause_once()
-#define MAP_REUSE_SLOWEST 60
+#define SECONDS * 10
 #define QDELETED(value) (isnull(value) || value.gc_destroyed)
 #define QDEL_NULL(value) value = null
 #define TURF_PATHING_PASS_PROC 1
