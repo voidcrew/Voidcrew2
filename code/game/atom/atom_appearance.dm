@@ -54,7 +54,7 @@
 		var/list/rd_mask_rows
 		var/rd_mask_key
 		var/list/rd_masks
-		if(GLOB.rd_wide_river_tile == src)
+		if(GLOB.rd_wide_river_tile == src && (type == /turf/open/lava/smooth/lava_land_surface/planetary || type == /turf/open/lava/plasma/planetary))
 			var/turf/open/lava/river = src
 			rd_mask_key = river.rd_initial_mask_key()
 			if(!isnull(rd_mask_key))
