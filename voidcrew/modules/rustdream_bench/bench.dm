@@ -893,6 +893,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 	UNTIL(Master.init_stage_completed >= INITSTAGE_MAX && SSticker.current_state >= GAME_STATE_PREGAME)
 	SSticker.delay_end = TRUE
 	SSticker.roundend_check_paused = TRUE
+	if(mode == "mycelial_vertical")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_mycelial_vertical()
+		return
 	if(mode == "planet_preview")
 		run_planet_preview()
 		return
