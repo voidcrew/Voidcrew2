@@ -624,7 +624,7 @@
 		" convert_ms=[receipt["convert_ms"]] install_ms=[receipt["ms"]] eager_wall_ms=[eager_end-start] eager_active_ms=[active_ms] depth=[depth] images=[receipt["tiles"]-length(eager)]" + \
 		" lighting_candidates=[length(lighting)] lighting_only=[receipt["lighting_built"]] sources=[length(receipt["source_tiles"])] air_boundary=[length(receipt["air_boundary"])]" + \
 		" native_air=[receipt["air_finished"]] air_rejected=[rejected_count] source_ms=[receipt["source_ms"]] lighting_wall_ms=[light_end-eager_end] lighting_active_ms=[light_end-eager_end-receiver_wait_ms] lighting_wait_ms=[receiver_wait_ms] air_wall_ms=[air_end-light_end] bleed_wall_ms=[end-air_end]")
-	WRITE_LOG(GLOB.worldgen_log, "RD_LIGHT_PHASES depth=[depth] terrain_holders=[SSlighting.rd_terrain_holders] holder_ms=[SSlighting.rd_terrain_holder_ms] region_plans=[SSrustdream_bench.terrain_receiver_runs] region_ms=[SSlighting.rd_receiver_run_ms] drain_rows=[SSlighting.rd_render_rows] render_ms=[SSlighting.rd_render_ms]")
+	WRITE_LOG(GLOB.worldgen_log, "RD_LIGHT_PHASES depth=[depth] terrain_holders=[SSlighting.rd_terrain_holders] holder_ms=[SSlighting.rd_terrain_holder_ms] region_plans=[SSrustdream_bench.terrain_receiver_runs] legacy_masks=[legacy_masks_installed] region_ms=[SSlighting.rd_receiver_run_ms] drain_rows=[SSlighting.rd_render_rows] render_ms=[SSlighting.rd_render_ms]")
 #endif
 
 /// Only actual waits need a timestamp.
@@ -648,7 +648,9 @@
 	if(isnull(use_terrain_light_cursor))
 		use_terrain_light_cursor = rd_has("level_lighting")
 	var/unregistered = use_terrain_light_cursor && SSlighting.rd_terrain_lighting_v2 && SSlighting.rd_renderer_owned && planned_light
-	var/bulk_receivers = unregistered && SSlighting.initialized && rd_has("lighting") && rd_has("terrain_holder_batches")
+	// Legacy mode installs real holders with private masks. It has no native receiver registry.
+	var/legacy_batch = layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && !SSlighting.rd_native && planned_light && use_terrain_light_cursor
+	var/bulk_receivers = SSlighting.initialized && rd_has("lighting") && ((unregistered && rd_has("terrain_holder_batches")) || (legacy_batch && rd_has("legacy_terrain_holder_batches")))
 	var/batch_size = bulk_receivers ? 96 : (unregistered ? RD_NATIVE_RECEIVER_BATCH : RD_TERRAIN_BATCH)
 	for(var/offset = 1; offset <= length(lighting); offset += batch_size)
 		check_receiver_budget()
@@ -660,6 +662,7 @@
 				rd_finish_receiver_plan(installed)
 				built += length(batch)
 #ifdef RUSTDREAM_BENCH
+				legacy_masks_installed += installed["legacy_installed"] || 0
 				SSrustdream_bench.terrain_receiver_runs++
 				SSrustdream_bench.terrain_receiver_tiles += length(batch)
 #endif
