@@ -124,12 +124,12 @@
 	var/list/grains = list(list(LANDING_AERIAL_FAR_REACH, LANDING_AERIAL_FAR_GRAIN), list(veil_hole(), LANDING_AERIAL_NEAR_GRAIN))
 	for(var/rank in 1 to length(grains))
 		var/list/grain = grains[rank]
-		var/icon/aerial = landing_view_aerial(middle_x, middle_y, ground_z, berth_set, tone, grain[1], grain[2])
+		var/aerial = landing_view_aerial(middle_x, middle_y, ground_z, berth_set, tone, grain[1], grain[2])
 		if(QDELETED(src) || ended)
 			return
 		if(!aerial)
 			continue
-		var/size = aerial.Width()
+		var/size = 2 * grain[1] * grain[2]
 		var/mutable_appearance/country = mutable_appearance(aerial)
 		// its own middle on the image's, and drawn at a tile's worth of pixels to the tile
 		country.pixel_w = -(size - ICON_SIZE_X) / 2
@@ -241,21 +241,36 @@
 			landing_view_stamp(scanlines, side, tones, shift_x, shift_y)
 		if(TICK_CHECK)
 			stoplag()
-	var/path = "data/landing_view/[z]_[mid_x]_[mid_y]_[grain].png"
-	if(!fexists("data/landing_view/made"))
-		text2file("", "data/landing_view/made") // makes the folder
 	for(var/row in 1 to side)
 		var/list/pixels = scanlines[row]
 		scanlines[row] = pixels.Join("")
 		CHECK_TICK
-	var/failed = rustg_dmi_create_png(path, "[side]", "[side]", scanlines.Join(""))
-	if(failed)
-		stack_trace("No picture of the ground for a landing view: [failed]")
-		return null
-	var/icon/aerial = new(path)
-	// gone over once by the engine, which then keeps it as a picture of its own making: the few colours it has
-	// make that a far smaller file for a client to fetch than the one written above
-	aerial.Blend("#ffffff", ICON_MULTIPLY)
+	var/aerial
+	if(rd_has("aerial_image") && rd_has("job"))
+		var/job
+		try
+			job = RD_CALL("rd_aerial_submit")(side, side, scanlines)
+			if(job && rd_job_wait(job) == RD_JOB_DONE)
+				aerial = RD_CALL("rd_aerial_resource")(job)
+		catch(var/exception/error)
+			log_mapping("RustDream landing image fell back to rust-g: [error]")
+		if(job)
+			RD_CALL("rd_job_free")(job)
+#ifdef RUSTDREAM_BENCH
+		if(aerial)
+			WRITE_LOG(GLOB.worldgen_log, "RD_AERIAL_RESOURCE side=[side]")
+#endif
+	if(!aerial)
+		var/path = "data/landing_view/[z]_[mid_x]_[mid_y]_[grain].png"
+		if(!fexists("data/landing_view/made"))
+			text2file("", "data/landing_view/made")
+		var/failed = rustg_dmi_create_png(path, "[side]", "[side]", scanlines.Join(""))
+		if(failed)
+			stack_trace("No picture of the ground for a landing view: [failed]")
+			return null
+		var/icon/picture = new(path)
+		picture.Blend("#ffffff", ICON_MULTIPLY)
+		aerial = picture
 	kept[key] = list(aerial, world.time + LANDING_AERIAL_KEEP)
 	landing_view_sheet(forget = TRUE)
 	return aerial
