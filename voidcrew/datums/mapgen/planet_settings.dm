@@ -237,3 +237,65 @@
 
 /datum/overmap/planet
 	var/planet_definition_error
+/// One vertical slice of a multi-z Worldgen v2 planet (ordered bottom-up: 1 = bottom, N = top surface).
+/datum/planet_layer
+	var/layer_name = "Layer"
+	var/area/area_type
+	var/turf/baseturf
+	var/atmosphere
+	var/light_color = "#FFFFFF"
+	var/light_alpha = 0
+	var/static_lighting = TRUE
+	var/ambient_lighting = FALSE
+	var/gravity = 1
+
+/datum/planet_layer/proc/validation_error()
+	if(!ispath(area_type, /area/overmap_encounter/planetoid))
+		return "Planet layer needs a planetoid area type."
+	if(!ispath(baseturf, /turf/open))
+		return "Planet layer needs an open baseturf."
+	if(!isnull(atmosphere) && !istext(atmosphere))
+		return "Planet layer atmosphere must be a gas mixture string."
+	if(!istext(light_color) || !regex(@"^#[0-9a-fA-F]{6}$").Find(light_color))
+		return "Planet layer light color must be a six-digit hex string."
+	if(!isnum(light_alpha) || light_alpha < 0 || light_alpha > 255 || !isnum(gravity) || gravity < 0 || gravity > 5)
+		return "Planet layer lighting or gravity is out of range."
+	return null
+
+/// Authoritative multi-z Worldgen v2 planet definition (definition_version = 2).
+/// Leaves all existing v1 /datum/planet definitions completely unchanged.
+/datum/planet/multiz
+	definition_version = 2
+	planet_levels = PLANET_STACK_DEPTH
+	/// Ordered bottom-up list of /datum/planet_layer typepaths (index 1 = bottom, last index = top).
+	var/list/layer_types = list()
+	/// Worldgen v2 planner/realizer datum typepath.
+	var/datum/worldgen_v2/worldgen_type
+
+/datum/planet/multiz/validation_error()
+	if(definition_version != 2 || !isnum(planet_size) || planet_size < PLANET_MIN_SIZE || planet_size > world.maxx)
+		return "Unsupported multi-z planet definition or footprint size."
+	if(planet_levels != PLANET_STACK_DEPTH || planet_levels != length(layer_types))
+		return "Multi-z planet layer_types count must match the stack depth."
+	if(!ispath(worldgen_type, /datum/worldgen_v2))
+		return "Multi-z planet needs a /datum/worldgen_v2 generator."
+	if(!ispath(environment, /datum/planet_environment))
+		return "Multi-z planet needs a top-level environment."
+	var/datum/planet_environment/environment_data = new environment
+	var/error = environment_data.validation_error()
+	qdel(environment_data)
+	if(error)
+		return error
+	for(var/layer_path in layer_types)
+		if(!ispath(layer_path, /datum/planet_layer))
+			return "Invalid planet layer type in layer_types."
+		var/datum/planet_layer/layer_data = new layer_path
+		error = layer_data.validation_error()
+		qdel(layer_data)
+		if(error)
+			return error
+	return null
+
+/// Definitions describe geology bottom-up. The allocator always counts from the surface.
+/datum/planet/multiz/proc/layer_for_depth(depth)
+	return layer_types[planet_levels - depth + 1]

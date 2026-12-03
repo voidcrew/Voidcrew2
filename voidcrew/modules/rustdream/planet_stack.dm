@@ -519,7 +519,7 @@
 /obj/structure/overmap/planet/ice/deep/full
 	planet = /datum/overmap/planet/ice/deep/full
 
-ADMIN_VERB(spawn_stacked_planet, R_ADMIN|R_DEBUG, "Overmap: Spawn Stacked Planet", "Place an opt-in three-level Deep Frozen Planet contact on the overmap.", ADMIN_CATEGORY_DEBUG)
+ADMIN_VERB(spawn_stacked_planet, R_ADMIN|R_DEBUG, "Overmap: Spawn Stacked Planet", "Place a three-level planet contact on the overmap.", ADMIN_CATEGORY_DEBUG)
 	var/list/band_choices = list(
 		"Green" = ZONE_GREEN,
 		"Yellow" = ZONE_YELLOW,
@@ -528,14 +528,18 @@ ADMIN_VERB(spawn_stacked_planet, R_ADMIN|R_DEBUG, "Overmap: Spawn Stacked Planet
 	var/band_label = tgui_input_list(user, "Which zone band should the three-level planet spawn in?", "Spawn Stacked Planet", band_choices)
 	if(!band_label)
 		return
-	var/list/footprints = list("Shared slot" = /obj/structure/overmap/planet/ice/deep, "Whole levels" = /obj/structure/overmap/planet/ice/deep/full)
-	var/footprint_label = tgui_input_list(user, "Which footprint should this planet occupy?", "Spawn Stacked Planet", footprints)
-	if(!footprint_label)
+	var/list/planet_types = list(
+		"Deep Frozen Planet (shared slot)" = /obj/structure/overmap/planet/ice/deep,
+		"Deep Frozen Planet (whole levels)" = /obj/structure/overmap/planet/ice/deep/full,
+		"Mycelial Abyss (shared slot)" = /obj/structure/overmap/planet/mycelial_abyss,
+	)
+	var/planet_label = tgui_input_list(user, "Which planet should spawn?", "Spawn Stacked Planet", planet_types)
+	if(!planet_label)
 		return
 	var/wanted_band = band_choices[band_label]
-	var/obj/structure/overmap/planet/spawned = SSovermap.spawn_dynamic_planet(footprints[footprint_label], 1, wanted_band)
+	var/obj/structure/overmap/planet/spawned = SSovermap.spawn_dynamic_planet(planet_types[planet_label], 1, wanted_band)
 	if(!spawned)
-		to_chat(user, span_warning("Could not place a Deep Frozen Planet on the overmap (no free square)."))
+		to_chat(user, span_warning("Could not place the planet on the overmap (no free square)."))
 		return
 	var/list/coords = spawned.get_relative_overmap_coords()
 	to_chat(user, span_notice("Spawned '[spawned.name]' in [band_label] band at overmap ([coords[1]], [coords[2]])."))

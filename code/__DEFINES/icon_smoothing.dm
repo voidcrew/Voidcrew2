@@ -140,8 +140,22 @@ DEFINE_BITFIELD(smoothing_junction, list(
 #define SMOOTH_GROUP_TURF_OPEN_CLIFF S_TURF(60) ///turf/open/cliff
 #define SMOOTH_GROUP_HIEROPHANT S_TURF(61) ///turf/closed/indestructible/riveted/hierophant
 #define SMOOTH_GROUP_PLASTINUM_WALLS S_TURF(62) ///turf/closed/indestructible/riveted/plastinum
+// VOIDCREW EDIT ADDITION START - Mycelial Abyss multi-z smooth turfs (voidcrew/modules/mycelial_abyss)
+#define SMOOTH_GROUP_MYCELIAL_LOAM S_TURF(63)
+#define SMOOTH_GROUP_MYCELIAL_STONE S_TURF(64)
+#define SMOOTH_GROUP_MYCELIAL_MOSS S_TURF(65)
+#define SMOOTH_GROUP_MYCELIAL_HUMUS S_TURF(66)
+#define SMOOTH_GROUP_MYCELIAL_LICHEN S_TURF(67)
+#define SMOOTH_GROUP_MYCELIAL_BRIDGE S_TURF(68)
+#define SMOOTH_GROUP_MYCELIAL_TERRACE_WALL S_TURF(69)
+#define SMOOTH_GROUP_MYCELIAL_BASALT S_TURF(70)
+#define SMOOTH_GROUP_MYCELIAL_SANCTUM S_TURF(71)
+#define SMOOTH_GROUP_MYCELIAL_CARPET S_TURF(72)
+#define SMOOTH_GROUP_MYCELIAL_ABYSS_WALL S_TURF(73)
+#define SMOOTH_GROUP_MYCELIAL_VEIN S_TURF(74)
 
-#define MAX_S_TURF 62 //Always match this value with the one above it.
+#define MAX_S_TURF 74 //Always match this value with the one above it.
+// VOIDCREW EDIT ADDITION END
 
 #define S_OBJ(num) ("-" + #num + ",")
 /* /obj included */

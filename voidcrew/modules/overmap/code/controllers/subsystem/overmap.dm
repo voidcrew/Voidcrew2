@@ -867,6 +867,7 @@ SUBSYSTEM_DEF(overmap)
 		/obj/structure/overmap/planet/jungle,
 		/obj/structure/overmap/planet/beach,
 		/obj/structure/overmap/planet/wasteland,
+		/obj/structure/overmap/planet/mycelial_abyss,
 	)
 	for(var/obj/structure/overmap/planet/marker_type as anything in dynamic_planet_markers.Copy())
 		if(initial(marker_type.planet) in preloaded_types)
