@@ -321,9 +321,12 @@
 /datum/component/overlay_lighting/proc/on_parent_moved(atom/movable/source, OldLoc, Dir, Forced)
 	SIGNAL_HANDLER
 	var/atom/movable/movable_parent = parent
-	if(overlay_lighting_flags & LIGHTING_ATTACHED)
-		set_parent_attached_to(ismovable(movable_parent.loc) ? movable_parent.loc : null)
-	check_holder()
+	// VOIDCREW EDIT ADDITION START: moving between deck tiles keeps the parent as the holder.
+	if(current_holder != movable_parent || parent_attached_to || QDELETED(movable_parent) || !isturf(movable_parent.loc))
+		if(overlay_lighting_flags & LIGHTING_ATTACHED)
+			set_parent_attached_to(ismovable(movable_parent.loc) ? movable_parent.loc : null)
+		check_holder()
+	// VOIDCREW EDIT ADDITION END
 	if(!(overlay_lighting_flags & LIGHTING_ON) || !current_holder)
 		return
 	make_luminosity_update()

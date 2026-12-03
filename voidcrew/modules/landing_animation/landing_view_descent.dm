@@ -163,9 +163,10 @@
 
 	// past the reach of those pictures there is only cloud: the ground is seen through an opening in it
 	var/datum/landing_track/veil_alpha = veil_fade(ground.scale)
+	var/list/extent = ground_extent()
 	for(var/for_light in list(FALSE, TRUE))
 		var/datum/landing_view_piece/veil = add_picture()
-		veil.parts = cloud_veil(for_light)
+		veil.parts = cloud_veil(for_light, extent)
 		veil.scale = ground.scale
 		veil.alpha = veil_alpha
 		veil.give_at = touchdown - 5.4 SECONDS

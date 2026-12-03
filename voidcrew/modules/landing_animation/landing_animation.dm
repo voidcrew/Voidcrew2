@@ -246,9 +246,18 @@
 			sources[tile.light] = TRUE
 		// An emitter outside the border can already reach a corner on the deck. A change
 		// in the hull's opacity queues it for a new view even though its own turf never moved.
-		for(var/datum/lighting_corner/corner in list(tile.lighting_corner_SW, tile.lighting_corner_SE, tile.lighting_corner_NW, tile.lighting_corner_NE))
-			if(corner.affecting)
-				reached_corners[corner] = TRUE
+		var/datum/lighting_corner/corner = tile.lighting_corner_SW
+		if(corner?.affecting)
+			reached_corners[corner] = TRUE
+		corner = tile.lighting_corner_SE
+		if(corner?.affecting)
+			reached_corners[corner] = TRUE
+		corner = tile.lighting_corner_NW
+		if(corner?.affecting)
+			reached_corners[corner] = TRUE
+		corner = tile.lighting_corner_NE
+		if(corner?.affecting)
+			reached_corners[corner] = TRUE
 	for(var/datum/lighting_corner/corner as anything in reached_corners)
 		for(var/datum/light_source/lamp as anything in corner.affecting)
 			if(lamp.needs_update)

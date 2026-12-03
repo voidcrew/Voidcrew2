@@ -198,9 +198,14 @@
 			AddComponent(/datum/component/overlay_lighting, is_directional = TRUE, is_beam = TRUE)
 
 /atom/movable/Destroy(force)
-	QDEL_NULL(language_holder)
-	QDEL_NULL(em_block)
-	QDEL_NULL(drift_handler)
+	// VOIDCREW EDIT ADDITION START: most effects have none of these three datums.
+	if(!isnull(language_holder))
+		QDEL_NULL(language_holder)
+	if(!isnull(em_block))
+		QDEL_NULL(em_block)
+	if(!isnull(drift_handler))
+		QDEL_NULL(drift_handler)
+	// VOIDCREW EDIT ADDITION END
 
 	unbuckle_all_mobs(force = TRUE)
 

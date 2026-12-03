@@ -365,7 +365,8 @@
 /datum/component/two_handed/proc/on_moved(datum/source, mob/user, dir)
 	SIGNAL_HANDLER
 
-	unwield(user, can_drop=FALSE)
+	if(wielded) // VOIDCREW EDIT: a loose item moved with a deck has nothing to unwield.
+		unwield(user, can_drop=FALSE)
 
 /**
  * on_swap_hands Triggers on swapping hands, blocks swap if the other hand is busy

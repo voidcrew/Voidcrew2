@@ -462,6 +462,9 @@
 	var/datum/own_region = map_region_for_turf(berth_turfs[1])
 	// area -> the weather over it, found once
 	var/list/weather_by_area = list()
+	// The same ground look recurs at the same pixel offset in adjacent chunks.
+	// Key by the complete live appearance, including overlays, direction and tint.
+	var/list/floors_by_offset[(LANDING_VIEW_CHUNK + 1) * (LANDING_VIEW_CHUNK + 1)]
 	// a hull coming down crushes whatever is rooted on its berth (see /turf/proc/toShuttleMove): a tree there
 	// would stand out past the hull in the picture, and be gone the moment it landed
 	var/list/crushed
@@ -477,7 +480,7 @@
 				var/under_hull = chunk_x >= middle_x - under_x && chunk_x < middle_x + under_x && chunk_y >= middle_y - under_y && chunk_y < middle_y + under_y
 				if(under_hull != (which == LANDING_GROUND_UNDER))
 					continue
-			var/list/chunk = landing_view_chunk(chunk_x, chunk_y, ground_z, own_region, weather_by_area, cordon_box, crushed)
+			var/list/chunk = landing_view_chunk(chunk_x, chunk_y, ground_z, own_region, weather_by_area, cordon_box, crushed, floors_by_offset)
 			if(chunk)
 				var/centre_off_x = chunk_x + LANDING_VIEW_CHUNK / 2 - ground_x
 				var/centre_off_y = chunk_y + LANDING_VIEW_CHUNK / 2 - ground_y
@@ -549,12 +552,12 @@
  * Returns the parts of a world picture.
  * * for_light - the same shapes for the light plane, in the light of the country around the site (see country_light())
  */
-/datum/landing_view/proc/cloud_veil(for_light = FALSE)
+/datum/landing_view/proc/cloud_veil(for_light = FALSE, list/extent)
 	var/list/parts = list()
 	// lit as the country around the site is lit: bright mist over a pitch-dark site would glow
 	var/tone = for_light ? country_light() : (palette?.veil || COLOR_WHITE)
 	var/part_layer = for_light ? 3 : LANDING_VIEW_LAYER_GROUND + 0.6
-	var/list/extent = ground_extent()
+	extent ||= ground_extent()
 	// where the cloud's sheets begin each way: their billows reach half a billow further in, to just short of the site's edge
 	var/east = extent[1] + LANDING_VEIL_PUFF / 2 - 3
 	var/west = extent[2] + LANDING_VEIL_PUFF / 2 - 3
@@ -650,8 +653,9 @@
  * * weather_by_area - area -> landing_view_weather() of it, filled in as areas are met
  * * cordon_box - list(low x, low y, high x, high y): cordon turfs outside it are left out
  * * crushed - turfs whose contents are left out: the berth, under a hull that has yet to land on it
+ * * floors_by_offset - optional cache of finished floor appearances for this bake
  */
-/proc/landing_view_chunk(low_x, low_y, z, datum/own_region, list/weather_by_area, list/cordon_box, list/crushed)
+/proc/landing_view_chunk(low_x, low_y, z, datum/own_region, list/weather_by_area, list/cordon_box, list/crushed, list/floors_by_offset)
 	var/centre_x = low_x + LANDING_VIEW_CHUNK / 2
 	var/centre_y = low_y + LANDING_VIEW_CHUNK / 2
 	// one group per world plane, floor first, as the world draws them (see /obj/effect/abstract/landing_proxy)
@@ -662,10 +666,20 @@
 	var/list/storm_parts = list()
 	// how far anything here reaches from the middle of the chunk, in pixels: its own tiles to begin with
 	var/reach = (LANDING_VIEW_CHUNK / 2 + 1) * ICON_SIZE_X
+	// On a level with only this footprint, only a turf reservation can belong to another site.
+	var/datum/space_level/level = (z > 0 && z <= length(SSmapping.z_list)) ? SSmapping.z_list[z] : null
+	var/only_footprint = own_region && length(level?.footprints) == 1 && level.footprints[1] == own_region
+	var/list/reservations = SSmapping.used_turfs
+	if(isnull(floors_by_offset))
+		floors_by_offset = list()
+	if(length(floors_by_offset) < (LANDING_VIEW_CHUNK + 1) * (LANDING_VIEW_CHUNK + 1))
+		floors_by_offset.len = (LANDING_VIEW_CHUNK + 1) * (LANDING_VIEW_CHUNK + 1)
+	var/slot = 0
 	for(var/tile_x in low_x to low_x + LANDING_VIEW_CHUNK)
 		for(var/tile_y in low_y to low_y + LANDING_VIEW_CHUNK)
+			slot++
 			var/turf/ground = locate(tile_x, tile_y, z)
-			if(!ground || (own_region && map_region_excludes_turf(own_region, ground)))
+			if(!ground || (only_footprint ? reservations[ground] : (own_region && map_region_excludes_turf(own_region, ground))))
 				continue
 			if(istype(ground, /turf/cordon) && (tile_x < cordon_box[1] || tile_y < cordon_box[2] || tile_x > cordon_box[3] || tile_y > cordon_box[4]))
 				continue
@@ -673,7 +687,15 @@
 			var/offset_w = (tile_x - centre_x) * ICON_SIZE_X
 			var/offset_z = (tile_y - centre_y) * ICON_SIZE_Y
 			var/turf_plane = clamp(PLANE_TO_TRUE(ground.plane), FLOOR_PLANE, ABOVE_GAME_PLANE)
-			plane_parts[turf_plane - FLOOR_PLANE + 1] += landing_view_part(ground, offset_w, offset_z, TRUE)
+			var/list/at_offset = floors_by_offset[slot]
+			if(!at_offset)
+				at_offset = floors_by_offset[slot] = list()
+			var/live_look = ground.appearance
+			var/floor_look = at_offset[live_look]
+			if(!floor_look)
+				var/mutable_appearance/part = landing_view_part(ground, offset_w, offset_z, TRUE)
+				floor_look = at_offset[live_look] = part.appearance
+			plane_parts[turf_plane - FLOOR_PLANE + 1] += floor_look
 			for(var/atom/movable/thing as anything in (crushed?[ground] ? null : ground))
 				if(thing.invisibility > SEE_INVISIBLE_LIVING || !thing.icon || thing.alpha < 20)
 					continue

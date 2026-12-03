@@ -67,8 +67,12 @@ GLOBAL_LIST_EMPTY(objects_by_id_tag)
 /obj/Destroy(force)
 	if(!ismachinery(src))
 		STOP_PROCESSING(SSobj, src) // TODO: Have a processing bitflag to reduce on unnecessary loops through the processing lists
-	SStgui.close_uis(src)
-	GLOB.objects_by_id_tag -= id_tag
+	// VOIDCREW EDIT ADDITION START: an untagged ripple never joined the ID index or opened a UI.
+	if(length(open_uis))
+		SStgui.close_uis(src)
+	if(id_tag)
+		GLOB.objects_by_id_tag -= id_tag
+	// VOIDCREW EDIT ADDITION END
 	. = ..()
 
 /obj/attacked_by(obj/item/attacking_item, mob/living/user, list/modifiers, list/attack_modifiers)

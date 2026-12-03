@@ -173,9 +173,10 @@
 	show(close)
 	// past the reach of those pictures there is only cloud, closing in as the ground falls away
 	var/datum/landing_track/veil_alpha = veil_fade(ground.scale)
+	var/list/extent = ground_extent()
 	for(var/for_light in list(FALSE, TRUE))
 		var/datum/landing_view_piece/veil = add_picture()
-		veil.parts = cloud_veil(for_light)
+		veil.parts = cloud_veil(for_light, extent)
 		veil.scale = ground.scale
 		veil.alpha = veil_alpha
 		veil.slide_x = ground.slide_x
