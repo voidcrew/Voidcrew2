@@ -8,7 +8,9 @@ GLOBAL_VAR(rd_lighting_boot_start)
 	if(fexists(job_path))
 		var/list/job = json_decode(file2text(job_path))
 		if(islist(job) && (job["mode"] in list("lighting", "lighting_levels", "busy_round", "loaded_round")) && job["base_seed"])
-			if(job["mode"] == "lighting_levels")
+			if(job["mode"] == "loaded_round")
+				GLOB.rd_loaded_round = TRUE
+			if(job["mode"] in list("lighting_levels", "loaded_round"))
 				GLOB.rd_census_seed = job["base_seed"]
 			rand_seed(job["base_seed"])
 			if(Master)
@@ -527,7 +529,7 @@ GLOBAL_VAR(rd_census_seed)
 
 /// Anomalies run through SSobj independently of the mob/AI movement subsystems.
 /obj/effect/anomaly/process(seconds_per_tick)
-	if(GLOB.rd_census_seed)
+	if(GLOB.rd_census_seed && !GLOB.rd_loaded_round)
 		return
 	return ..()
 
@@ -536,7 +538,7 @@ GLOBAL_VAR(rd_census_seed)
 
 /datum/component/overlay_lighting/get_new_turfs()
 	. = ..()
-	if(GLOB.rd_census_seed && istype(current_holder, /obj/effect/dummy/lighting_obj) && lumcount_range == 4)
+	if(GLOB.rd_census_seed && !GLOB.rd_loaded_round && istype(current_holder, /obj/effect/dummy/lighting_obj) && lumcount_range == 4)
 		rd_census_last_geometry = rd_census_neighborhood(get_turf(current_holder))
 
 /proc/rd_census_neighborhood(turf/origin)
@@ -549,7 +551,7 @@ GLOBAL_VAR(rd_census_seed)
 GLOBAL_LIST_EMPTY(rd_census_tendrils)
 
 /obj/structure/spawner/planetary/Initialize(mapload)
-	if(!GLOB.rd_census_seed || !isturf(loc))
+	if(!GLOB.rd_census_seed || GLOB.rd_loaded_round || !isturf(loc))
 		return ..()
 	var/turf/origin = get_turf(src)
 	var/list/before = rd_census_neighborhood(origin)
