@@ -26,8 +26,8 @@
 		return COMPONENT_INCOMPATIBLE
 	src.connections = connections
 	src.range = range
-	set_tracked(tracked)
 	src.works_in_containers = works_in_containers
+	set_tracked(tracked) // VOIDCREW EDIT: apply the container policy to the initial registrations too.
 
 /datum/component/connect_range/Destroy()
 	set_tracked(null)
@@ -44,6 +44,7 @@
 		return
 	//Unregister the signals with the old settings.
 	unregister_signals(isturf(tracked) ? tracked : tracked.loc, turfs)
+	turfs = list() // VOIDCREW EDIT: re-register the overlap when the tracked range changes.
 	src.range = range
 	src.works_in_containers = works_in_containers
 	//Re-register the signals with the new settings.
@@ -56,6 +57,7 @@
 			COMSIG_MOVABLE_MOVED,
 			COMSIG_QDELETING,
 		))
+		turfs = list() // VOIDCREW EDIT: the old turf set no longer has any registrations.
 	tracked = new_tracked
 	if(!tracked)
 		return
@@ -99,11 +101,8 @@
 			parent.RegisterSignal(target_turf, signal, connections[signal])
 
 /datum/component/connect_range/proc/unregister_signals(atom/location, list/remove_from)
-	//The location is null or is a container and the component shouldn't have register signals on it
-	if(isnull(location) || (!works_in_containers && !isturf(location)))
-		return
-
-	if(ismovable(location))
+	// VOIDCREW EDIT: the stored turf subscriptions outlive changes to the tracked atom's loc.
+	if(works_in_containers && ismovable(location))
 		for(var/atom/movable/target as anything in (get_nested_locs(location) + location))
 			UnregisterSignal(target, COMSIG_MOVABLE_MOVED)
 

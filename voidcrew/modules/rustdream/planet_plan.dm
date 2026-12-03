@@ -170,7 +170,7 @@ GLOBAL_VAR(rd_parent_mineral)
 /// Final ruin reservations sometimes enclose a pocket which the worker cannot
 /// connect to a shaft. Retry that layout failure before claiming any live ground.
 /datum/rd_planet_plan/proc/can_retry_worker(reason)
-	return stack_levels > 1 && size > MAP_SLOT_SIDE && worker_attempts < 64 && reason == "reserved ruins isolate open space from level links"
+	return stack_levels > 1 && size > MAP_SLOT_SIDE && worker_attempts < 64 && istext(reason) && findtextEx(reason, "reserved ruins isolate open space from level links") == 1
 
 /datum/rd_planet_plan/proc/await_worker()
 	var/static/clock_started = FALSE
