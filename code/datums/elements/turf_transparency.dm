@@ -100,19 +100,19 @@ GLOBAL_LIST_EMPTY(pillars_by_z)
 	if(sources) // If we aren't the first to request this turf, return
 		sources |= source
 		var/obj/effect/abstract/z_holder/holding = drawing_object[to_display]
-		if(!holding)
-			return
-
 		var/turf/visual_target = GET_TURF_ABOVE(to_display)
-		/// Basically, if we used to be under a non transparent turf, but are no longer in that position
-		/// Then we add to the transparent turf we're now under, and nuke the old object
-		if(!istransparentturf(visual_target))
+		// VOIDCREW EDIT CHANGE START - a new shaft initializes after its neighbours have requested this turf.
+		// Turf initialization cleared its inherited vis_contents. Attach() runs before the
+		// transparency trait is set, but the source directly above is itself opening now.
+		if(source != visual_target && (!holding || !istransparentturf(visual_target)))
 			return
-
-		holding.vis_contents -= to_display
-		qdel(holding)
-		drawing_object -= to_display
-		visual_target.vis_contents += to_display
+		if(holding)
+			holding.vis_contents -= to_display
+			qdel(holding)
+			drawing_object -= to_display
+		visual_target.vis_contents |= to_display
+		update_stack_wash(to_display)
+		// VOIDCREW EDIT CHANGE END
 		return
 
 	// Otherwise, we need to create a new set of sources. let's do that yeah?
