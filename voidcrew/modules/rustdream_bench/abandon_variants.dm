@@ -1,0 +1,16 @@
+/// Also included by the small abandon_variants.dme regression.
+/proc/rd_abandon_plan(variant)
+	switch(variant)
+		if("plain")
+			return list("sessions" = 0, "edit" = 0, "stacks" = 0)
+		if("unseen")
+			return list("sessions" = 0, "edit" = 0, "stacks" = 1)
+		if("unseen_edited")
+			return list("sessions" = 0, "edit" = 1, "stacks" = 1)
+		if("seen")
+			return list("sessions" = 2, "edit" = 0, "stacks" = 1)
+		if("edited")
+			return list("sessions" = 2, "edit" = 1, "stacks" = 1)
+		if("owner")
+			return list("sessions" = 3, "edit" = 1, "stacks" = 2)
+	return null

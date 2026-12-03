@@ -1,3 +1,5 @@
+#include "abandon_variants.dm"
+
 /// A real round with a connected observer or a playerless control. Each event is
 /// flushed separately so the last completed operation survives a process exit.
 /datum/controller/subsystem/rustdream_bench/proc/abandon_mark(event, list/detail)
@@ -117,14 +119,13 @@
 		throw EXCEPTION("Guest session [session] did not disconnect")
 	abandon_mark("disconnected", list("session" = session))
 
-/datum/controller/subsystem/rustdream_bench/proc/abandon_course(list/job, list/report)
-	var/variant = job["replay_variant"] || "owner"
-	if(!(variant in list("plain", "unseen", "unseen_edited", "seen", "edited", "owner")))
+/datum/controller/subsystem/rustdream_bench/proc/abandon_course(list/job, list/report, variant)
+	var/list/plan = rd_abandon_plan(variant)
+	if(!plan)
 		throw EXCEPTION("Unknown replay_variant [variant]")
-	var/plain = variant == "plain"
-	var/canonical = variant == "owner"
-	var/connect = variant in list("seen", "edited", "owner")
-	var/edit = variant in list("unseen_edited", "edited", "owner")
+	var/plain = !plan["stacks"]
+	var/canonical = plan["stacks"] == 2
+	var/connect = plan["sessions"] > 0
 	var/seconds = job["replay_hold_seconds"]
 	if(isnull(seconds))
 		seconds = plain ? 2700 : (canonical ? 3600 : 90)
@@ -136,6 +137,9 @@
 	report["variant"] = variant
 	report["post_leave_min_seconds"] = seconds
 	report["timer_override_seconds"] = short_delay
+	report["observer_sessions"] = 0
+	report["edits"] = 0
+	report["full_stacks"] = 0
 	report["recipe_enabled"] = CONFIG_GET(flag/rustdream_recipe_planets)
 	report["checked_unload_enabled"] = CONFIG_GET(flag/rustdream_checked_unload)
 	abandon_mark("round", report)
@@ -149,6 +153,7 @@
 		abandon_wait_until(873000)
 	if(connect)
 		player = abandon_connect(1)
+		report["observer_sessions"]++
 	var/turf/home = player ? get_turf(player.mob) : null
 	if(canonical)
 		// The last planet to unload in the saved round was a shared Mycelial
@@ -171,13 +176,14 @@
 		var/obj/structure/overmap/planet/lava = find_or_spawn_planet("lava")
 		abandon_build(lava, player.mob, FALSE)
 		waiting += lava
-	var/sessions = canonical ? 3 : (connect ? 2 : 1)
+	var/sessions = max(1, plan["sessions"])
 	var/guest_key = player?.ckey
 	for(var/s = 1 to sessions)
 		if(connect && s > 1)
 			if(natural_owner && s == 2)
 				abandon_wait_until(mycelial_begin_ms + 273000)
 			player = abandon_connect(s)
+			report["observer_sessions"]++
 			if(player.ckey != guest_key)
 				throw EXCEPTION("Reconnect changed guest identity")
 		var/list/expected = list()
@@ -187,12 +193,14 @@
 				abandon_wait_until(mycelial_begin_ms + (s == 1 ? 91000 : 353000))
 			var/obj/structure/overmap/planet/site = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep/full, 1, ZONE_GREEN)
 			abandon_build(site, player?.mob, TRUE)
+			report["full_stacks"]++
 			stacks += site
 			waiting += site
 		if(connect)
 			abandon_visit(player, stacks[length(stacks)], s, length(stacks), expected)
-		if(edit && s == 1)
+		if(plan["edit"] && s == 1)
 			abandon_edit(stacks[1], player)
+			report["edits"]++
 		if(connect)
 			if(natural_owner)
 				var/list/leave_offsets_ms = list(268000, 291000, 398000)
@@ -237,6 +245,8 @@
 				"loaded_planets" = loaded, "overmap_fires" = SSovermap.times_fired))
 			next_heartbeat = now + 30000
 		if(now - start_ms >= seconds * 1000 && !length(waiting))
+			if(report["observer_sessions"] != plan["sessions"] || report["edits"] != plan["edit"] || report["full_stacks"] != plan["stacks"] || length(unloaded) != plan["stacks"] + (canonical ? 2 : 0))
+				throw EXCEPTION("Course counts do not match the selected variant")
 			report["post_leave_observed_ms"] = now - start_ms
 			report["unloaded"] = unloaded
 			return
@@ -247,9 +257,22 @@
 	var/list/report = list("mode" = mode, "subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()),
 		"log_directory" = GLOB.log_directory)
 	try
-		abandon_course(json_decode(rustg_file_read("data/rustdream_bench_job.json")), report)
+		var/list/job = json_decode(rustg_file_read("data/rustdream_bench_job.json"))
+		var/variant = job["replay_variant"] || "owner"
+		if(variant == "unseen_pair")
+			report["variant"] = variant
+			var/list/courses = list()
+			report["courses"] = courses
+			for(var/control in list("unseen", "unseen_edited"))
+				var/list/course = list("variant" = control)
+				courses += list(course)
+				abandon_course(job, course, control)
+				course["passed"] = TRUE
+				abandon_mark("course_finished", course)
+		else
+			abandon_course(job, report, variant)
 	catch(var/exception/error)
-		report["error"] = "[error.desc] ([error.file]:[error.line])"
+		report["error"] = "[error.name] [error.desc] ([error.file]:[error.line])"
 	report["passed"] = !report["error"]
 	abandon_mark("finished", report)
 	rustg_file_write(json_encode(report), "[out_dir]/summary.json")

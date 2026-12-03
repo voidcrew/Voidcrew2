@@ -1,0 +1,15 @@
+#include "../../voidcrew/modules/rustdream_bench/abandon_variants.dm"
+
+/world/New()
+	var/list/expected = list("plain" = "0/0/0", "unseen" = "0/0/1", "unseen_edited" = "0/1/1",
+		"seen" = "2/0/1", "edited" = "2/1/1", "owner" = "3/1/2")
+	for(var/variant in expected)
+		var/list/plan = rd_abandon_plan(variant)
+		var/result = "[plan["sessions"]]/[plan["edit"]]/[plan["stacks"]]"
+		if(result != expected[variant])
+			CRASH("FAIL [variant] = [result] expected [expected[variant]]")
+		world.log << "[variant] sessions/edit/stacks = [result]"
+	if(rd_abandon_plan("invalid"))
+		CRASH("FAIL: unknown variant accepted")
+	world.log << "PASS abandon variants"
+	shutdown()

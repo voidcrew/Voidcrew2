@@ -466,8 +466,11 @@ def exec_single_run(spec_path: Path) -> int:
     if job_config["mode"] in ("wide_idle", "wide_planet") and not summary_data.get("passed"):
         abort_reason = abort_reason or summary_data.get("error") or "Wide planet scenario did not finish"
 
-    if replay and (exit_code != 0 or not summary_data.get("passed")):
-        abort_reason = abort_reason or summary_data.get("error") or f"Abandonment scenario incomplete (rc={exit_code})"
+    if replay:
+        abort_reason = abort_reason or observer_sessions.verify(job_config.get("replay_variant", "owner"),
+                                                               summary_data, job_config.get("replay_hold_seconds"))
+        if exit_code != 0:
+            abort_reason = abort_reason or f"Abandonment scenario exited with {exit_code}"
 
     if tour:
         if not summary_data.get("complete"):
