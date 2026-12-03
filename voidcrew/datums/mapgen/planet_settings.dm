@@ -144,7 +144,9 @@
  * object. Applied any later, every yard tile a ruin brings with it is built as
  * statically lit ground and renders black against the daylit surface around it.
  */
-/area/overmap_encounter/planetoid/New()
+/area/overmap_encounter/planetoid/New(loc, plane_offset)
+	if(isnum(plane_offset))
+		base_lighting_plane_offset = plane_offset
 	prepare_planet_definition()
 	return ..()
 

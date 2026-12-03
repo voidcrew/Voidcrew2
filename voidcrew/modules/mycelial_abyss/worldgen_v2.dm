@@ -78,7 +78,7 @@
 			var/bot_v = v01 + (v11 - v01) * sx
 			out[out_row + lx] = top_v + (bot_v - top_v) * sy
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 	return out
 
 /// Domain-warped 2-octave fBm matching our Python Worldgen v2 prototype.
@@ -97,11 +97,11 @@
 			var/sidx = (sy - 1) * size + sx
 			out[idx] = clamp(0.68 * b1[sidx] + 0.32 * b2[sidx], 0, 1)
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 	return out
 
 /// Majority-rule smoothing pass on a flat boolean mask (eliminates 1-tile pinholes).
-/datum/worldgen_v2/proc/smooth_bool_mask(list/mask, size, passes = 2)
+/datum/worldgen_v2/proc/smooth_bool_mask(list/mask, size, passes = 2, throttled = FALSE)
 	var/list/cur = mask
 	for(var/p in 1 to passes)
 		var/list/nxt = cur.Copy()
@@ -114,6 +114,8 @@
 					nxt[idx] = TRUE
 				else if(nb <= 1)
 					nxt[idx] = FALSE
+			if(throttled)
+				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 		cur = nxt
 	return cur
 
@@ -236,14 +238,14 @@
 			z2_open[idx] = (z2_e < 0.41 && edge_d > 7 && ly > 10)
 			z1_open[idx] = (cavern_f[idx] > 0.38 && edge_d >= 5)
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 
-	z3_solid = smooth_bool_mask(z3_solid, size, 2)
-	z2_open = smooth_bool_mask(z2_open, size, 2)
+	z3_solid = smooth_bool_mask(z3_solid, size, 2, throttled)
+	z2_open = smooth_bool_mask(z2_open, size, 2, throttled)
 	for(var/i in 1 to total)
 		if(z2_open[i])
 			z1_open[i] = TRUE
-	z1_open = smooth_bool_mask(z1_open, size, 2)
+	z1_open = smooth_bool_mask(z1_open, size, 2, throttled)
 
 	// Hard border & Z3 south landing shelf locks (zero openspace holes on the twin berth strip!)
 	var/berth_cx = size * 0.5
@@ -297,7 +299,7 @@
 			else
 				z1_grid[idx] = WG2_Z1_BASALT
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 
 	// Stamp vaulted Sovereign Sanctum in the deep northern Z1 interior
 	sanctum_cx = rng.rand_range(24, size - 24)
@@ -385,7 +387,7 @@
 		used_wf_x += lx
 		used_wf_y += ly
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 
 	// =========================================================================
 	// PASS 3B: CHASM-SPANNING ROOT BRIDGES (Straight 3..7 tile E-W Z2 Openspace Spans)
@@ -996,7 +998,7 @@
 					c = par
 		steps++
 		if(throttled && (steps % 128) == 0)
-			SSovermap.worldgen_yield(TRUE)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 
 	if(!found)
 		return
@@ -1111,7 +1113,7 @@
 						queue += ukey
 
 		if(throttled && (q_head % 256) == 0)
-			SSovermap.worldgen_yield(TRUE)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 
 	return vis
 
@@ -1225,12 +1227,14 @@
 	var/z3_val = levels[1].z_value
 
 	// --- LAYER 1 (Z1 MYCELIAL ABYSS + SOVEREIGN SANCTUM + BRANCHING VEINS) ---
-	var/area/overmap_encounter/planetoid/mycelial_sanctum/sanctum_area = new()
+	var/area/overmap_encounter/planetoid/mycelial_sanctum/sanctum_area = new(null, GET_Z_PLANE_OFFSET(z1_val))
 	sanctum_area.zone_band = zone_band
 
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
 		for(var/lx in 1 to size)
+			if(throttled && !(lx % 8))
+				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 			var/idx = row + lx
 			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z1_val)
 			var/cell = z1_grid[idx]
@@ -1264,8 +1268,6 @@
 					vein.set_light(2, 0.7, "#E87CF8")
 			if(wf_z1_kind[idx])
 				spawn_waterfall_overlay(placed, wf_z1_kind[idx], wf_z1_mode[idx])
-		if(throttled)
-			SSovermap.worldgen_yield(TRUE)
 	sanctum_area.reg_in_areas_in_z()
 
 	// Warm gilded Sanctum lanterns ringing the Sovereign Sanctum perimeter
@@ -1278,6 +1280,8 @@
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
 		for(var/lx in 1 to size)
+			if(throttled && !(lx % 8))
+				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 			var/idx = row + lx
 			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z2_val)
 			var/cell = z2_grid[idx]
@@ -1302,13 +1306,13 @@
 				place_chasm_cliff_edges(placed, z2_grid, lx, ly, size, "z2", WG2_Z2_WATER)
 			if(wf_z2_kind[idx])
 				spawn_waterfall_overlay(placed, wf_z2_kind[idx], wf_z2_mode[idx])
-		if(throttled)
-			SSovermap.worldgen_yield(TRUE)
 
 	// --- LAYER 3 (Z3 CANOPY SHELF + LAGOONS + WATERFALLS) ---
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
 		for(var/lx in 1 to size)
+			if(throttled && !(lx % 8))
+				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 			var/idx = row + lx
 			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z3_val)
 			var/cell = z3_grid[idx]
@@ -1329,8 +1333,6 @@
 				place_chasm_cliff_edges(placed, z3_grid, lx, ly, size, "z3", WG2_Z3_WATER)
 			if(wf_z3_kind[idx])
 				spawn_waterfall_overlay(placed, wf_z3_kind[idx], wf_z3_mode[idx])
-		if(throttled)
-			SSovermap.worldgen_yield(TRUE)
 
 	// --- VERTICAL TRAVERSAL STRUCTURES ---
 	for(var/idx in ramps_21)
@@ -1381,8 +1383,8 @@
 		var/datum/map_footprint/lfp = primary_fp.footprint_for_depth(stack_idx)
 		for(var/turf/t as anything in lfp.get_block())
 			QUEUE_SMOOTH(t)
-		if(throttled)
-			SSovermap.worldgen_yield(TRUE)
+			if(throttled)
+				SSovermap.worldgen_yield(TRUE)
 
 	return TRUE
 
@@ -1543,8 +1545,8 @@
 				else if(roll < 0.145 && z3_lanterns < 64)
 					new /obj/structure/flora/mycelial/lantern_tendril(t)
 					z3_lanterns++
-		if(throttled && (ly % 16) == 0)
-			SSovermap.worldgen_yield(TRUE)
+		if(throttled)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 
 	// 3) Z2 Root Terraces (3 Distinct Lit Biomes: Lantern-Grove, Amber Fen, Crystal Terrace Canyon)
 	// Heavily enriched with spaced glowing bioluminescent flora, crystals, puddles, and drifting spores!
@@ -1650,8 +1652,8 @@
 					new /obj/structure/flora/mycelial_decor/amber_reeds(t)
 				else if(roll < 0.265)
 					new /obj/structure/flora/mycelial_decor/fallen_log(t)
-		if(throttled && (ly % 16) == 0)
-			SSovermap.worldgen_yield(TRUE)
+		if(throttled)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 
 	// 4) Z1 Mycelial Abyss Biomes (Violet Spore-Cathedral, Obsidian Hollows, Gilded Sanctum Approaches)
 	var/z1_lanterns = 0
@@ -1713,8 +1715,8 @@
 					new /obj/structure/flora/mycelial_decor/abyss_rubble(t)
 				else if(roll < 0.155)
 					new /obj/structure/flora/mycelial_decor/root_gnarl(t)
-		if(throttled && (ly % 16) == 0)
-			SSovermap.worldgen_yield(TRUE)
+		if(throttled)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 
 /// Registers curated fauna spawn turfs across Z3, Z2, and Z1 into each layer's SSplanet_mobs tracker.
 /// Keeps south docking shelf and the Z1 Sovereign Sanctum free of ambient spawns.

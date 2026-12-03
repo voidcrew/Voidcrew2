@@ -482,7 +482,7 @@
 		surface_level = zone.z_levels[1]
 	else if(stacked)
 		zone.rd_minting = TRUE
-		var/list/minted = SSmapping.add_new_zlevel_stack(list("Planet surface", "Planet caverns", "Planet deep caverns"), surface_traits, stack_levels, mint_reason = "stacked planet '[name]'", native_planet = rd_build?.use_level_commit)
+		var/list/minted = SSmapping.add_new_zlevel_stack(list("Planet surface", "Planet caverns", "Planet deep caverns"), surface_traits, stack_levels, mint_reason = "stacked planet '[name]'", native_planet = rd_build?.use_level_commit || (authored && rd_can_commit_planet()))
 		zone.rd_minting = FALSE
 		if(zone.add_space_level_stack(minted))
 			surface_level = zone.z_levels[1]
@@ -574,7 +574,9 @@
 			for(var/depth in 2 to stack_levels)
 				var/datum/map_footprint/layer_site = footprint.footprint_for_depth(depth)
 				var/datum/planet_layer/layer = authored.layer_for_depth(depth)
-				var/area/overmap_encounter/planetoid/area = layer_site.level.fill_in(area_override = initial(layer.area_type), footprint = layer_site)
+				var/area_path = initial(layer.area_type)
+				var/area/overmap_encounter/planetoid/area = new area_path(null, GET_Z_PLANE_OFFSET(layer_site.z_value))
+				layer_site.level.fill_in(area_override = area, footprint = layer_site)
 				area.zone_band = zone_band
 				layer_areas += area
 			var/seed = isnull(worldgen_seed) ? rand(1, 999999) : worldgen_seed

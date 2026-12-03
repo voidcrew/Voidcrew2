@@ -60,7 +60,8 @@
 	site.zone_band = 1 // ZONE_GREEN
 	site.worldgen_seed = 1042
 
-	TEST_ASSERT(site.build_planet(), "Mycelial Abyss build_planet() returned FALSE")
+	site.load_level()
+	TEST_ASSERT(site.loaded, "Mycelial Abyss did not reach dock-ready through load_level()")
 	TEST_ASSERT_NOTNULL(site.mapzone, "Multi-z planet did not claim a mapzone")
 	TEST_ASSERT_NOTNULL(site.footprint, "Multi-z planet did not attach a primary footprint")
 	TEST_ASSERT_EQUAL(length(site.mapzone.z_levels), 3, "Multi-z zone must own 3 z-levels")
@@ -108,8 +109,8 @@
 	// Clean top-down teardown (Z3 -> Z2 -> Z1) must leave zero orphaned z_holder effects in the wiped slot.
 	var/list/turf/z2_slot_turfs = site.footprint.footprint_for_depth(2).get_block()
 	var/list/turf/z3_slot_turfs = site.footprint.footprint_for_depth(1).get_block()
-	site.remove_docks()
-	site.remove_mapzone(throttled = FALSE)
+	site.cancel_despawn_timer()
+	TEST_ASSERT(site.unload_level(), "Mycelial Abyss did not release through unload_level()")
 	TEST_ASSERT_NULL(site.mapzone, "remove_mapzone() did not clear mapzone")
 	TEST_ASSERT_NULL(site.footprint, "remove_mapzone() did not clear footprint")
 
