@@ -15,7 +15,9 @@ def definition(source, name):
     lines = (GAME / source).read_text(encoding="utf-8-sig").splitlines()
     first = next(i for i, line in enumerate(lines) if line.startswith(name + "("))
     last = first + 1
-    while last < len(lines) and (not lines[last].strip() or lines[last].startswith(("\t", " "))):
+    while last < len(lines) and (
+        not lines[last].strip() or lines[last].startswith(("\t", " ", "#if", "#else", "#endif"))
+    ):
         last += 1
     return "\n".join(lines[first:last])
 
