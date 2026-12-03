@@ -306,9 +306,18 @@ SUBSYSTEM_DEF(rd_cleanup)
 			return TRUE
 		if(length(live[4]))
 			throw EXCEPTION("Occupant arrived during turf Destroy at [tile.x],[tile.y],[z_value]")
-		new /turf/open/space/basic(tile)
+		tile.rd_replace_retired_turf()
 		return TRUE
 	return FALSE
+
+/// An adjacent live cell may share again as soon as DM yields. Remove the
+/// processing entry before replacement and repair both sides while still here.
+/turf/proc/rd_replace_retired_turf()
+	var/turf/open/open = src
+	if(isopenturf(open) && (open.excited || open.excited_group))
+		SSair.remove_from_active(open)
+	var/turf/replacement = new /turf/open/space/basic(src)
+	replacement.immediate_calculate_adjacent_turfs()
 
 /datum/space_level/proc/rd_repair_release_areas(list/vacated, area/reset)
 	for(var/area/region as anything in vacated)
