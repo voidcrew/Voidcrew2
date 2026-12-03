@@ -70,18 +70,23 @@
  */
 /datum/proc/UnregisterSignal(datum/target, sig_type_or_types)
 	var/list/lookup = target._listen_lookup
-	if(!_signal_procs || !_signal_procs[target] || !lookup)
+	if(!_signal_procs || !_signal_procs[target]) // VOIDCREW EDIT CHANGE: a raw turf swap can drop only the target's half.
 		return
 	if(!islist(sig_type_or_types))
 		sig_type_or_types = list(sig_type_or_types)
 	for(var/sig in sig_type_or_types)
+		// VOIDCREW EDIT ADDITION START: always retire our own entries, even after a raw turf replacement.
+		if(!lookup)
+			break
+		// VOIDCREW EDIT ADDITION END
 		if(!_signal_procs[target][sig])
 			if(!istext(sig))
 				stack_trace("We're unregistering with something that isn't a valid signal \[[sig]\], you fucked up")
 			continue
 		switch(length(lookup[sig]))
 			if(2)
-				lookup[sig] = (lookup[sig]-src)[1]
+				if(src in lookup[sig]) // VOIDCREW EDIT CHANGE: both listeners may belong to the replacement turf.
+					lookup[sig] = (lookup[sig]-src)[1]
 			if(1)
 				stack_trace("[target] ([target.type]) somehow has single length list inside _listen_lookup")
 				if(src in lookup[sig])

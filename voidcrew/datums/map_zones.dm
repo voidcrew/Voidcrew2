@@ -253,8 +253,16 @@
 			SSweather.set_z_level_weather_trait(zlevel, null)
 		if(budget?.uninstalled_stack_layers && (layer_footprint in budget.uninstalled_stack_layers))
 			continue
+		if(budget)
+			budget.release_fallback_reason = null
 		if(budget?.use_level_commit && layer_footprint && zlevel.rd_release_planet(layer_footprint, whole_level, budget))
 			continue
+		var/whole_plane_sweep = whole_level && !zlevel.can_sweep_by_slot(layer_footprint)
+		if(budget || whole_plane_sweep)
+			var/reason = budget?.release_fallback_reason
+			if(!reason)
+				reason = !budget ? "ordinary map-zone teardown" : (layer_footprint ? "no committed native terrain or release bridge" : "missing layer footprint")
+			WRITE_LOG(GLOB.worldgen_log, "RD_RELEASE_SWEEP z=[zlevel.z_value] whole_plane=[whole_plane_sweep] reason=[reason]")
 		zlevel.clear_reservation(throttled, layer_footprint, whole_level)
 		// The wipe above ends every turf as an INITIALIZED /turf/open/space:
 		// empty(RESERVED_TURF_TYPE) is a full ChangeTurf, and on a live encounter level

@@ -36,6 +36,28 @@
 	use_spare_tick = TRUE
 
 #ifdef RUSTDREAM_BENCH
+/datum/map_footprint/var/turf/rd_first_vent_tile
+
+/// Inspect both indices independently: a replaced turf can no longer identify its old listeners.
+/turf/proc/rd_trace_vent_signal(stage)
+	var/datum/element/give_turf_traits/element = SSdcs.GetElement(list(/datum/element/give_turf_traits, string_list(list(TRAIT_NO_TERRAFORM))), FALSE)
+	var/list/procs = element?._signal_procs?[src]
+	var/reverse = _listen_lookup?[COMSIG_TURF_CHANGE]
+	var/list/listeners = list()
+	if(reverse)
+		for(var/datum/listener as anything in (islist(reverse) ? reverse : list(reverse)))
+			listeners += "[listener.type] [REF(listener)]"
+	var/list/occupants = list()
+	for(var/obj/structure/ore_vent/vent in src)
+		occupants += "[vent.type] [REF(vent)]"
+	var/list/sample = list(
+		"stage" = stage, "x" = x, "y" = y, "z" = z, "turf" = "[type]",
+		"element" = "[/datum/element/give_turf_traits]", "element_ref" = element ? REF(element) : null,
+		"forward" = procs, "reverse" = listeners, "target_signals" = _listen_lookup,
+		"sources" = element?.trait_sources?[src], "occupants" = occupants,
+	)
+	WRITE_LOG(GLOB.worldgen_log, "RD_VENT_SIGNAL [json_encode(sample)]")
+
 /datum/rd_planet_plan/var/release_wait_ms = 0
 
 /datum/rd_planet_plan/whole_release/yield_budget(reserve_ms = 0, next_tick = FALSE)
@@ -45,9 +67,18 @@
 #endif
 
 /datum/rd_planet_plan/var/release_bands = FALSE
+/datum/rd_planet_plan/var/release_fallback_reason
+
+/// Save the innermost refusal. The caller logs it once when it starts the sweep.
+/datum/rd_planet_plan/proc/decline_release(reason)
+	release_fallback_reason ||= reason
+	return FALSE
 
 /datum/space_level/proc/rd_release_planet(datum/map_footprint/site, whole_level, datum/rd_planet_plan/budget)
 	var/list/rects = list(list(site.low_x, site.low_y, site.high_x, site.high_y))
+#ifdef RUSTDREAM_BENCH
+	site.rd_first_vent_tile?.rd_trace_vent_signal("release_start")
+#endif
 	budget.release_bands = FALSE
 	if(site.tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET && site.is_whole_level())
 		// A whole-plane cursor expires native topology and avoids waking neighboring legacy strips.
@@ -100,6 +131,9 @@
 				continue
 			border.air_update_turf(TRUE, TRUE)
 			budget.check_budget()
+#ifdef RUSTDREAM_BENCH
+	site.rd_first_vent_tile?.rd_trace_vent_signal("release_end")
+#endif
 	return TRUE
 
 /datum/space_level/proc/rd_release_rect(list/rect, area/reset_area, list/vacated, datum/rd_planet_plan/budget)
@@ -148,8 +182,18 @@
 				if(istype(member, /obj/machinery/duct))
 					var/obj/machinery/duct/duct = member
 					duct.drop_on_wrench = null
+#ifdef RUSTDREAM_BENCH
+				var/trace_vent = FALSE
+				if(istype(member, /obj/structure/ore_vent))
+					var/datum/map_footprint/site = map_footprint_containing_turf(tile)
+					trace_vent = site?.rd_first_vent_tile == tile
+#endif
 				try
 					qdel(member)
+#ifdef RUSTDREAM_BENCH
+					if(trace_vent)
+						tile.rd_trace_vent_signal("after_qdel")
+#endif
 				catch(var/exception/error)
 					// A failed map stamp can leave an uninitialized machine on the
 					// floor. Its Destroy may throw after qdel marks it in progress,
@@ -177,7 +221,7 @@
 			if(!live)
 				break
 			if(pass == 4)
-				return FALSE
+				return budget.decline_release("live contents after four deletion passes at ([x1],[y1],[z_value])")
 		// Sparse fields own DM-side registrations. The engine retires pure
 		// columns and image-to-image air lists when it replaces the rectangle.
 #ifdef RUSTDREAM_BENCH
@@ -210,7 +254,7 @@
 				qdel(holder, force = TRUE)
 			if(holder && !QDELETED(holder))
 				holder.rd_releasing_plane = FALSE
-				return FALSE
+				return budget.decline_release("lighting object refused deletion at ([tile.x],[tile.y],[z_value])")
 			if(tile._datum_components || tile._listen_lookup || HAS_TRAIT(tile, TURF_Z_TRANSPARENT_TRAIT))
 				tile.scrub_datum_state_for_raw_swap()
 			var/turf/open/open = tile
@@ -226,20 +270,20 @@
 			while(Master.rd_band_handle)
 				budget.yield_budget(2, next_tick = TRUE)
 			if(Master.rd_unclosed_band)
-				return FALSE
+				return budget.decline_release("unclosed native band [Master.rd_unclosed_band]")
 		else if(w * h >= MAP_SLOT_SIDE * MAP_SLOT_SIDE)
 			budget.check_budget(RD_PLANET_NATIVE_RESERVE_MS)
 		members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
 		for(var/atom/movable/member as anything in members)
 			if(!istype(member, /mob/dead))
-				return FALSE
+				return budget.decline_release("[member.type] arrived before publication at ([member.x],[member.y],[z_value])")
 		for(var/mob/dead/ghost as anything in members)
 			// Movement callbacks (including client z registration) need a real
 			// destination. Park on the same level when the rectangle permits.
 			if(!holding_turf)
 				holding_turf = rd_release_holding_turf(rect)
 				if(!holding_turf)
-					return FALSE
+					return budget.decline_release("no holding turf for observers")
 			observers[ghost] = ghost.loc
 			ghost.forceMove(holding_turf)
 		rd_scrub_release_air(rect)
@@ -252,6 +296,7 @@
 		else
 			receipt = RD_CALL("rd_level_release")(z_value, x1, y1, w, h, /turf/open/space/basic, reset_area)
 	catch(var/exception/error)
+		budget.decline_release("native release at ([x1],[y1],[z_value]) threw [error.desc] ([error.file]:[error.line])")
 		log_mapping("Native planet release on z[z_value] at ([x1],[y1]) declined: [error] ([error.file]:[error.line]) [error.desc]")
 	if(receipt || banded)
 		// Even a cancelled release can already have reset the rows containing a shaft.
@@ -260,7 +305,7 @@
 		if(!QDELETED(ghost) && ghost.loc == holding_turf)
 			ghost.forceMove(observers[ghost])
 	if(!receipt)
-		return FALSE
+		return budget.decline_release("native release returned no receipt at ([x1],[y1],[z_value])")
 	vacated |= receipt["previous_areas"]
 	vacated |= reset_area
 #ifdef RUSTDREAM_BENCH
@@ -279,6 +324,7 @@
 	var/height = rect[4] - rect[2] + 1
 	var/handle = RD_CALL("rd_level_release_begin")(z_value, rect[1], rect[2], world.maxx, height, /turf/open/space/basic, reset_area)
 	if(!handle)
+		budget.decline_release("native release cursor was refused")
 		return null
 	Master.rd_band_handle = handle
 	var/list/conflicts = list()
@@ -325,6 +371,7 @@
 	vacated |= receipt["previous_areas"]
 	vacated |= reset_area
 	if(receipt["tiles"] + length(conflicts) != world.maxx * height)
+		budget.decline_release("incomplete band receipt: [receipt["tiles"]] released and [length(conflicts)] conflicts")
 		return null
 #ifdef RUSTDREAM_BENCH
 	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_BANDS op=release z=[z_value] calls=[bands] max_ms=[max_band_ms] ticks=[1 + (world.time - start_tick) / world.tick_lag] conflicts=[length(conflicts)]")
@@ -350,9 +397,9 @@
 			if(!istype(member, /mob/dead))
 				changed += member.loc
 		if(!length(changed))
-			return !check_areas
+			return check_areas ? budget.decline_release("reset area count disagrees with empty census") : TRUE
 		if(pass == 3)
-			return FALSE
+			return budget.decline_release("[length(changed)] changed entries after two reconciliation passes")
 		var/list/rows = new /list(world.maxy)
 		for(var/turf/tile as anything in changed)
 			var/list/row = rows[tile.y]

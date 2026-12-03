@@ -47,7 +47,19 @@
 	var/boulders_remaining
 
 /obj/structure/ore_vent/Initialize(mapload)
+#ifdef RUSTDREAM_BENCH
+	var/turf/tile = loc
+	var/datum/map_footprint/site = isturf(tile) ? map_footprint_containing_turf(tile) : null
+	var/trace_attach = site && !site.rd_first_vent_tile
+	if(trace_attach)
+		site.rd_first_vent_tile = tile
+		tile.rd_trace_vent_signal("before_attach")
+#endif
 	. = ..()
+#ifdef RUSTDREAM_BENCH
+	if(trace_attach)
+		tile.rd_trace_vent_signal("after_attach")
+#endif
 	bind_ore_reserve()
 
 /obj/structure/ore_vent/Destroy()
