@@ -89,6 +89,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/recipe_ticket
 	var/recipe_tick = -1
 	var/recipe_end_ms = 0
+	var/recipe_output_ms = 0
 	var/turn_tick = -1
 	var/turn_end_ms
 	var/waiting_since
@@ -99,6 +100,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/area/overmap_encounter/planetoid/cave/cave
 
 /datum/rd_planet_plan/Destroy()
+	finish_cleanup_index()
 	Master.rd_budget_waiters -= src
 	if(Master.rd_service_owner == src)
 		Master.rd_end_service()
@@ -356,11 +358,15 @@ GLOBAL_VAR(rd_parent_mineral)
 /// Recompute the deadline after giving the due queue its turn. Wall time is
 /// relative to tick entry. Map output and lighting run after DM dispatch.
 /datum/rd_planet_plan/proc/open_recipe_tick()
-	recipe_tick = world.time
 	var/tick_ms = world.tick_lag * 100
-	var/publication_ms = SSlighting.rd_publication_timing ? RD_CALL("rd_light_publication_ms")() : 0
-	var/output_ms = max(0, world.map_cpu * world.tick_lag) + publication_ms
-	recipe_end_ms = tick_ms - max(2, tick_ms * 0.08) - output_ms
+	if(recipe_tick != world.time)
+		// Map output already includes the renderer publication. Keep a decaying
+		// peak across adjacent turns instead of charging one publication twice.
+		var/publication_ms = SSlighting.rd_publication_timing ? RD_CALL("rd_light_publication_ms")() : 0
+		var/recent_peak = (world.time == recipe_tick + world.tick_lag) ? recipe_output_ms * 0.75 : 0
+		recipe_output_ms = max(world.map_cpu * world.tick_lag, publication_ms, recent_peak)
+		recipe_tick = world.time
+	recipe_end_ms = tick_ms - max(2, tick_ms * 0.08) - recipe_output_ms
 	if(length(Master.rd_budget_waiters))
 		recipe_end_ms = min(recipe_end_ms, TICK_USAGE_REAL * world.tick_lag + RD_PLANET_QUANTUM_MS)
 
@@ -369,10 +375,14 @@ GLOBAL_VAR(rd_parent_mineral)
 		if(RUNNING_BEFORE_MASTER)
 			return TRUE
 		open_recipe_tick()
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.landing_budget_sample(src, TICK_USAGE_REAL * world.tick_lag)
+#endif
 	return TICK_USAGE_REAL * world.tick_lag + reserve_ms >= recipe_end_ms
 
 /datum/rd_planet_plan/proc/yield_recipe_tick(reserve_ms, next_tick)
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.landing_budget_stop(src, "headroom")
 	SSrustdream_bench?.on_worldgen_slice_yield()
 #endif
 	if(reserve_ms >= 100 * world.tick_lag - max(2, 8 * world.tick_lag))
@@ -393,6 +403,7 @@ GLOBAL_VAR(rd_parent_mineral)
 			break
 		sleep(world.tick_lag)
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.landing_budget_sample(src, TICK_USAGE_REAL * world.tick_lag)
 	SSrustdream_bench?.on_worldgen_slice_start()
 #endif
 

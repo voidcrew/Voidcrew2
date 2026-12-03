@@ -242,9 +242,20 @@ GLOBAL_LIST_EMPTY(pillars_by_z)
 /datum/element/turf_z_transparency/proc/clear_multiz(turf/our_turf)
 	var/turf/below_turf = GET_TURF_BELOW(our_turf)
 	if(below_turf) // If we actually have something below us, we need to clear ourselves from it
+		// VOIDCREW EDIT START: a checked shaft usually shares one pillar with all eight
+		// neighbours. Keep their existing hide order and callbacks. hide_turf may
+		// delete the last source's pillar, so the next partner must re-query it.
+		var/datum/z_pillar/shared_pillar
+		if(our_turf.rd_retiring_birth && SSrd_cleanup?.active_recipe_releases)
+			var/local_x = (below_turf.x - 1) % Z_PILLAR_RADIUS
+			var/local_y = (below_turf.y - 1) % Z_PILLAR_RADIUS
+			if(local_x > 0 && local_x < Z_PILLAR_RADIUS - 1 && local_y > 0 && local_y < Z_PILLAR_RADIUS - 1)
+				shared_pillar = request_z_pillar(below_turf.x, below_turf.y, our_turf.z)
 		for(var/turf/partner in range(1, below_turf))
-			// We use our z here to ensure the pillar is actually on our level
-			var/datum/z_pillar/z_boss = request_z_pillar(partner.x, partner.y, our_turf.z)
+			var/datum/z_pillar/z_boss = shared_pillar
+			if(QDELETED(z_boss))
+				z_boss = request_z_pillar(partner.x, partner.y, our_turf.z)
+			// VOIDCREW EDIT END
 			z_boss.hide_turf(partner, our_turf)
 			if(partner == below_turf)
 				z_boss.parent_cleared(below_turf, our_turf)

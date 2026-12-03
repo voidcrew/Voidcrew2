@@ -9,6 +9,7 @@
 	var/static/rd_native = FALSE
 	var/static/rd_publication_timing = FALSE
 	var/static/rd_renderer_owned = FALSE
+	var/static/rd_retire_plan = FALSE
 	var/static/rd_publish_rects = FALSE
 	var/static/rd_ambient_neighbors = FALSE
 	/// Read-only queries over the live turf grid support either lighting backend.
@@ -44,6 +45,7 @@
 		return
 	rd_publication_timing = rd_has("lighting", 2)
 	rd_renderer_owned = rd_has("renderer_owned_holders")
+	rd_retire_plan = rd_has("light_retire_plan")
 	rd_publish_rects = rd_has("light_publish_rects")
 	rd_ambient_neighbors = rd_has("light_ambient_neighbors", 2)
 	rd_terrain_lighting_v2 = rd_has("level_lighting", 2)

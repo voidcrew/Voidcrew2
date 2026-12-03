@@ -20,13 +20,15 @@ SUBSYSTEM_DEF(rd_cleanup)
 	wait = 1
 	init_stage = INITSTAGE_MAX
 	dependencies = list(/datum/controller/subsystem/rd_planet_tiles)
+	/// Checked recipe releases drive this same journal to readiness at every read.
+	var/active_recipe_releases = 0
 
 /datum/controller/subsystem/rd_cleanup/Initialize()
 	can_fire = CONFIG_GET(flag/rustdream_checked_unload) && rd_can_commit_planet() && rd_has("level_cleanup")
 	return SS_INIT_SUCCESS
 
 /datum/controller/subsystem/rd_cleanup/fire()
-	if(!CONFIG_GET(flag/rustdream_checked_unload) || !rd_can_commit_planet() || !rd_has("level_cleanup"))
+	if(active_recipe_releases || !CONFIG_GET(flag/rustdream_checked_unload) || !rd_can_commit_planet() || !rd_has("level_cleanup"))
 		return
 	// At most three two-millisecond slices; stop as soon as the journal drains.
 	for(var/slice in 1 to 3)
@@ -35,6 +37,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 
 /datum/map_footprint/var/rd_cleanup_pending = FALSE
 /datum/rd_planet_plan/var/cleanup_deadline
+/datum/rd_planet_plan/var/driving_cleanup_index = FALSE
 /// A single rectangle can stay under its native write watch right up to publication.
 /datum/rd_planet_plan/var/single_wide_release = FALSE
 
@@ -51,6 +54,26 @@ SUBSYSTEM_DEF(rd_cleanup)
 /// One checked handle at a time. The list of rectangles is frozen under the slot
 /// lease. On a shared z only the departing footprint is eligible.
 /datum/rd_planet_plan/proc/release_checked_stack(datum/map_zone/zone, datum/map_footprint/root, whole_level)
+	if(!recipe_headroom)
+		return release_checked_regions(zone, root, whole_level)
+	// A shaft detach dirties the shared transparency element's registration map.
+	// Let successive changes accumulate until a real reader needs the new index.
+	// Other checked readers can still sync it themselves during a budget yield.
+	driving_cleanup_index = TRUE
+	SSrd_cleanup.active_recipe_releases++
+	try
+		. = release_checked_regions(zone, root, whole_level)
+	catch(var/exception/error)
+		finish_cleanup_index()
+		throw error
+	finish_cleanup_index()
+
+/datum/rd_planet_plan/proc/finish_cleanup_index()
+	if(driving_cleanup_index)
+		driving_cleanup_index = FALSE
+		SSrd_cleanup.active_recipe_releases--
+
+/datum/rd_planet_plan/proc/release_checked_regions(datum/map_zone/zone, datum/map_footprint/root, whole_level)
 	cleanup_deadline = world.time + 4 MINUTES
 	var/list/regions = list()
 	var/area/reset = GLOB.areas_by_type[world.area]
@@ -209,6 +232,8 @@ SUBSYSTEM_DEF(rd_cleanup)
 			throw EXCEPTION("Observer refused evacuation")
 
 /datum/space_level/proc/rd_clear_checked_contents(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers)
+	// Destructors publish map and lighting changes after DM dispatch. The first
+	// burst on a quiet map is the largest; subsequent bursts have measured output.
 	for(var/pass in 1 to 5)
 		var/list/members = RD_CALL("rd_region_contents")(z_value, rect[1], rect[2], rect[3]-rect[1]+1, rect[4]-rect[2]+1)
 		if(!length(members))
@@ -231,8 +256,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 		var/moved = rustg_time_milliseconds("bench_build")
 #endif
+		var/first_destroy_tick = world.time
 		for(var/atom/movable/member in members)
-			budget.check_budget()
+			budget.check_budget(budget.recipe_headroom ? min(first_destroy_tick == world.time ? 12 : 6, 24 * world.tick_lag) : 0)
 			var/turf/tile = member.loc
 			if(QDELETED(member) || !isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, rect[1], rect[3]) || !ISINRANGE(tile.y, rect[2], rect[4]))
 				continue
@@ -416,6 +442,8 @@ SUBSYSTEM_DEF(rd_cleanup)
 /datum/space_level/proc/rd_clean_candidate(list/row, datum/rd_planet_plan/budget, anonymous_holders)
 	var/turf/tile = row[1]
 	var/flags = row[2]
+	if((flags & (RD_CLEAN_UNKNOWN | RD_CLEAN_SHAFT)) && tile.rd_retiring_birth != row[3])
+		return
 	var/datum/lighting_object/holder
 	if(flags & RD_CLEAN_HOLDER)
 		holder = anonymous_holders ? RD_CALL("rd_light_dm_holder")(tile) : tile.lighting_object
@@ -471,14 +499,24 @@ SUBSYSTEM_DEF(rd_cleanup)
 		throw EXCEPTION("Turf refused deletion at [tile.x],[tile.y],[z_value]")
 	if(length(tile.contents))
 		throw EXCEPTION("Occupant arrived during turf Destroy at [tile.x],[tile.y],[z_value]")
-	tile.rd_replace_retired_turf()
+	tile.rd_replace_retired_turf(renderer_owned ? row[3] : null)
 
 /// An adjacent live cell may share again as soon as DM yields. Remove the
 /// processing entry before replacement and repair both sides while still here.
-/turf/proc/rd_replace_retired_turf()
+/turf/proc/rd_replace_retired_turf(renderer_birth)
 	var/turf/open/open = src
 	if(isopenturf(open) && (open.excited || open.excited_group))
 		SSair.remove_from_active(open)
+	if(renderer_birth)
+		if(rd_retiring_birth != renderer_birth)
+			return
+		// Destroy and air callbacks can publish new owners. Keep the lease if one arrived.
+		if(length(contents) || RD_CALL("rd_light_dm_holder")(src) || rd_light_registered || light || length(light_sources) || lighting_corner_NE || lighting_corner_NW || lighting_corner_SE || lighting_corner_SW)
+			throw EXCEPTION("Live state arrived during turf Destroy at [x],[y],[z]")
+		if(SSlighting.rd_retire_plan)
+			// Raw new observes the old coordinate. Retire only this generation's
+			// unobserved mask before that read can synthesize a DM lighting object.
+			RD_CALL("rd_light_retire_plan")(src, renderer_birth)
 	var/turf/replacement = new /turf/open/space/basic(src)
 	replacement.immediate_calculate_adjacent_turfs()
 
