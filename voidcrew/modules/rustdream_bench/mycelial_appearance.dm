@@ -155,6 +155,11 @@
 					break
 			if(!neighbor_present)
 				continue
+			if(mycelial_edit_orders)
+				var/list/old_order = list()
+				for(var/turf/neighbor as anything in tile.atmos_adjacent_turfs)
+					old_order += rd_mycelial_air_direction(tile, neighbor)
+				mycelial_edit_orders += list(list(layer.stack_index, lx, ly, old_order))
 			if(action == "mine")
 				var/turf/closed/mineral/wall = tile
 				wall.gets_drilled()

@@ -15,6 +15,9 @@
 	var/mycelial_realize_stage
 	var/mycelial_realize_start_ms
 	var/mycelial_course
+	var/mycelial_stop_air = FALSE
+	var/mycelial_holds_air = FALSE
+	var/list/mycelial_edit_orders
 
 	/// Retain the submitted lists until after the dock timer stops so preview can replay the job.
 	var/list/mycelial_inputs
@@ -115,7 +118,8 @@
 		if(!mycelial_course)
 			mycelial_lifecycle(report, errors)
 		else
-			var/proof = mycelial_course == "equivalence"
+			var/timing_first = mycelial_course == "timing_and_equivalence"
+			var/proof = mycelial_course == "equivalence" || timing_first
 			if(!proof && mycelial_course != "timing")
 				throw EXCEPTION("Unknown Mycelial course [mycelial_course]")
 			var/list/seeds = proof ? job["proof_seeds"] : list(base_seed)
@@ -129,15 +133,25 @@
 				throw EXCEPTION("Expected three resident planets")
 			report["course"] = mycelial_course
 			report["runs"] = list()
-			meter_all_plans = !proof
+			meter_all_plans = !proof || timing_first
 			mc_windows = list()
-			if(!proof)
+			if(meter_all_plans)
 				begin_measurement("busy_idle")
 				RD_CALL("rd_test_level_sample")("mycelial_idle_start")
 				sleep(15 SECONDS)
 				end_measurement()
 				RD_CALL("rd_test_level_sample")("mycelial_idle_end")
 				rustg_file_write(json_encode(tick_samples), "[out_dir]/idle-ticks.json")
+			if(timing_first)
+				mycelial_course = "timing"
+				var/list/timing = list("mode" = mode, "seed" = base_seed, "native_lighting" = report["native_lighting"],
+					"checked_unload" = report["checked_unload"], "recipe_enabled" = report["recipe_enabled"])
+				report["timing"] = timing
+				WRITE_LOG(GLOB.worldgen_log, "MYCELIAL_TIMING_BEGIN seed=[base_seed] mode=[mode]")
+				mycelial_lifecycle(timing, errors)
+				WRITE_LOG(GLOB.worldgen_log, "MYCELIAL_TIMING_END seed=[base_seed] mode=[mode]")
+				mycelial_course = "equivalence"
+				meter_all_plans = FALSE
 			for(var/seed in seeds)
 				base_seed = seed
 				var/list/case = list("mode" = mode, "seed" = seed, "native_lighting" = report["native_lighting"],
@@ -155,12 +169,46 @@
 					errors += "Resident unloaded during the course"
 	catch(var/exception/error)
 		errors += "[error.desc] ([error.file]:[error.line])"
+	mycelial_resume_air()
 	mycelial_phases = null
 	report["total_runtimes"] = GLOB.total_runtimes
 	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
 	rustg_file_write("done", "[out_dir]/done.txt")
 	sleep(2)
 	shutdown()
+
+/// The ordinary SSair fire can pause between stages. Stop immediately after
+/// a completed cycle so a yielding coordinate scan cannot straddle cycles.
+/datum/controller/subsystem/air/fire(resumed = FALSE)
+	. = ..()
+	if(SSrustdream_bench?.mycelial_stop_air && can_fire && state == SS_RUNNING && currentpart == SSAIR_PIPENETS)
+		SSrustdream_bench.mycelial_stop_air = FALSE
+		SSrustdream_bench.mycelial_holds_air = TRUE
+		can_fire = FALSE
+
+/datum/controller/subsystem/rustdream_bench/proc/mycelial_air_boundary()
+	if(!SSair.can_fire && !mycelial_holds_air)
+		throw EXCEPTION("Cannot synchronize an independently suspended SSair")
+	mycelial_stop_air = TRUE
+	mycelial_holds_air = FALSE
+	SSair.can_fire = TRUE
+	var/deadline = world.time + 60 SECONDS
+	while(mycelial_stop_air && world.time < deadline)
+		sleep(world.tick_lag)
+	if(!mycelial_holds_air)
+		throw EXCEPTION("Atmosphere cycle did not finish at the proof boundary")
+	return SSair.times_fired
+
+/datum/controller/subsystem/rustdream_bench/proc/mycelial_resume_air()
+	mycelial_stop_air = FALSE
+	if(mycelial_holds_air)
+		SSair.can_fire = TRUE
+		mycelial_holds_air = FALSE
+
+/proc/rd_mycelial_air_direction(turf/here, turf/there)
+	if(here.z == there.z)
+		return get_dir(here, there)
+	return there.z > here.z ? UP : DOWN
 
 /datum/controller/subsystem/rustdream_bench/proc/mycelial_lifecycle(list/report, list/errors)
 	if(!report["native_lighting"] || !report["checked_unload"] || (report["recipe_enabled"] != (mode == "mycelial_recipe")))
@@ -169,6 +217,8 @@
 	if(!contact || contact.loaded || length(GLOB.clients))
 		throw EXCEPTION("Expected a new headless red-band contact")
 	contact.worldgen_seed = base_seed
+	if(mycelial_course == "equivalence")
+		report["before_build_air_cycle"] = mycelial_air_boundary()
 	rand_seed(base_seed)
 	sleep(world.tick_lag)
 	mycelial_phases = list()
@@ -214,6 +264,9 @@
 	var/smooth_start = world.time
 	while(rd_census_smoothing_pending() && world.time < smooth_start + 20 SECONDS)
 		sleep(world.tick_lag)
+	if(mycelial_course == "equivalence")
+		SSair.process_adjacent_rebuild(TRUE)
+		report["settled_air_cycle"] = mycelial_air_boundary()
 	report["smoothing_wait_ds"] = world.time - smooth_start
 	var/list/layers = list()
 	var/list/bounds = list()
@@ -232,8 +285,15 @@
 	report["layers"] = layers
 	report["bounds"] = bounds
 	if(mycelial_course == "equivalence")
+		mycelial_edit_orders = list()
 		report["edits"] = mycelial_edits(root)
+		report["old_air_order"] = mycelial_edit_orders
+		mycelial_edit_orders = null
 		mycelial_settle(root)
+		SSair.process_adjacent_rebuild(TRUE)
+		for(var/datum/map_footprint/layer as anything in root.get_stack_footprints())
+			mycelial_capture_depth(layer, layer.stack_index, tracker, "[base_seed]-after_change-")
+		report["edited_air_cycle"] = mycelial_air_boundary()
 		report["edited_layers"] = list()
 		for(var/datum/map_footprint/layer as anything in root.get_stack_footprints())
 			var/list/after = mycelial_capture_depth(layer, layer.stack_index, tracker, "[base_seed]-edited-")
@@ -241,6 +301,7 @@
 			report["edited_layers"] += list(after)
 			if(after["queued"])
 				errors += "Queued smoothing after edits at depth [layer.stack_index]"
+		mycelial_resume_air()
 	if(depth != 3 || !tracker)
 		errors += "Expected three depths and one live fauna tracker"
 	var/list/climates = list()
@@ -380,7 +441,14 @@
 				tile.pixel_x, tile.pixel_y, tile.pixel_w, tile.pixel_z, transform, tile.opacity, tile.density,
 				list(tile.blocks_air, tile.initial_gas_mix, air), ore_type, ore_amount, mined_turf)
 			if(prefix)
-				state += list(num2text(tile.layer, 20), tile.plane, rd_bench_exact(rd_bench_overlay_rows(tile.overlays)), tile.smoothing_flags)
+				var/edges = 0
+				var/reciprocal = 0
+				for(var/turf/neighbor as anything in tile.atmos_adjacent_turfs)
+					var/direction = rd_mycelial_air_direction(tile, neighbor)
+					edges |= direction
+					if(tile in neighbor.atmos_adjacent_turfs)
+						reciprocal |= direction
+				state += list(num2text(tile.layer, 20), tile.plane, rd_bench_exact(rd_bench_overlay_rows(tile.overlays)), tile.smoothing_flags, list(edges, reciprocal))
 			var/state_key = json_encode(state)
 			var/state_id = state_to_id[state_key]
 			if(!state_id)
@@ -404,7 +472,7 @@
 		"fields" = list("turf", "area", "icon", "icon_state", "dir", "junction", "pixel_x", "pixel_y", "pixel_w", "pixel_z", "transform", "opacity", "density", "air", "mineralType", "mineralAmt", "turf_type"),
 		"palette" = palette, "cells" = indices)
 	if(prefix)
-		grid["fields"] += list("layer", "plane", "overlays", "smoothing_flags")
+		grid["fields"] += list("layer", "plane", "overlays", "smoothing_flags", "air_links")
 	rustg_file_write(json_encode(grid), "[out_dir]/[prefix]depth-[depth].json")
 	return list("depth" = depth, "z" = layer.z_value, "cells" = index, "types" = types, "areas" = areas, "objects" = objects,
 		"connectors" = connectors, "bosses" = bosses, "shafts" = shafts, "water" = water, "walls" = walls, "spawns" = spawns,

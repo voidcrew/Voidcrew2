@@ -32,6 +32,8 @@ def grid(folder, depth, prefix=""):
     if len(data["cells"]) != w * h:
         raise ValueError(f"{folder} depth {depth} has an incomplete cell grid")
     expected = REQUIRED_FIELDS + MINING_FIELDS + (APPEARANCE_FIELDS if prefix else ())
+    if prefix and "air_links" in data["fields"]:
+        expected += ("air_links",)
     if tuple(data["fields"]) != expected:
         raise ValueError(f"{folder} depth {depth} has unexpected state columns")
     if any(len(row) != len(data["fields"]) for row in data["palette"]):
@@ -158,7 +160,7 @@ def compare(dm_folder, recipe_folder):
 
 def checked_cases(folder, mode, seeds):
     summary = read(folder / "summary.json")
-    if (summary.get("course") != "equivalence" or summary.get("mode") != mode or summary.get("errors")
+    if (summary.get("course") not in ("equivalence","timing_and_equivalence") or summary.get("mode") != mode or summary.get("errors")
             or len(summary["residents"]) != 3 or len(summary["ships"]) != 2):
         raise ValueError(f"{folder}: incomplete equivalence course: {summary.get('errors')}")
     cases = summary["runs"]
@@ -204,6 +206,11 @@ def compare_seeds(dm_folder, recipe_folder, seeds):
     issues, results = [], []
     for left, right in zip(expected, actual, strict=True):
         seed = left["seed"]
+        synchronized = "edited_air_cycle" in left
+        if synchronized:
+            for case in (left,right):
+                if case["edited_air_cycle"] != case["settled_air_cycle"] + 1:
+                    issues.append(f"Edited snapshot did not follow exactly one ordinary SSair cycle at {seed}")
         for key in ("edits", "docks", "bounds", "weather_areas"):
             if left[key] != right[key]:
                 issues.append(f"Different {key} at {seed}")
@@ -230,8 +237,10 @@ def compare_seeds(dm_folder, recipe_folder, seeds):
         changed_centers = changed_neighbors = 0
         for depth in (1,2,3):
             settled = None
-            for phase in ("settled", "edited"):
+            for phase in (("settled","after_change","edited") if synchronized else ("settled","edited")):
                 a,b = [grid(folder, depth, f"{seed}-{phase}-") for folder in (dm_folder, recipe_folder)]
+                if a["fields"] != b["fields"] or (synchronized and "air_links" not in a["fields"]):
+                    raise ValueError(f"Different or incomplete air evidence in {seed}/{phase}")
                 if a["origin"] != b["origin"]:
                     issues.append(f"Different origin at {seed} depth {depth}")
                 comparison = compare_grid(a,b)
@@ -240,6 +249,8 @@ def compare_seeds(dm_folder, recipe_folder, seeds):
                     issues.append(f"{seed} {phase} depth {depth} differs")
                 if phase == "settled":
                     settled = a
+                    continue
+                if phase == "after_change":
                     continue
                 for index, (old, new) in enumerate(zip(settled["cells"], a["cells"], strict=True)):
                     before, after = settled["palette"][old-1], a["palette"][new-1]
@@ -253,7 +264,7 @@ def compare_seeds(dm_folder, recipe_folder, seeds):
                         "image_counts": right["recipe_metrics"]["image_counts"],
                         "eager_counts": right["recipe_metrics"]["eager_counts"]})
     return {"passed": not issues, "errors": issues, "seeds": results,
-            "fields": REQUIRED_FIELDS + MINING_FIELDS + APPEARANCE_FIELDS}
+            "fields": a["fields"]}
 
 
 def main():
