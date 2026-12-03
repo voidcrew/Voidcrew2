@@ -181,6 +181,8 @@
 /datum/map_zone/proc/release_slot(datum/map_footprint/footprint)
 	. = FALSE
 	var/datum/map_footprint/root = footprint?.get_stack_root()
+	if(root?.rd_cleanup_pending)
+		return FALSE
 	if(root)
 		var/index = root.slot_index
 		if(index >= 1 && index <= length(slots) && slots[index] == root)
@@ -245,6 +247,19 @@
 	// find out that the biggest job in the system is a teardown.
 	var/datum/worldgen_probe/probe = worldgen_begin("teardown", "[name] ([whole_level ? "whole level" : "slot"])")
 	var/datum/rd_planet_plan/budget = istype(throttled, /datum/rd_planet_plan) ? throttled : null
+	if(budget?.use_level_commit && root && CONFIG_GET(flag/rustdream_checked_unload) && rd_has("level_cleanup"))
+		// Set before the first callback. A partial reset cannot enter the ordinary
+		// sweep or the allocator's single-turf failed-install retry.
+		root.rd_cleanup_pending = TRUE
+		try
+			budget.release_checked_stack(src, root, whole_level)
+			root.rd_cleanup_pending = FALSE
+		catch(var/exception/error)
+			log_mapping("Retained uncertified planet slot [root.describe()]: [error.desc] ([error.file]:[error.line])")
+			WRITE_LOG(GLOB.worldgen_log, "RD_RELEASE_RETAINED [root.describe()] reason=[error.desc]")
+		rd_clearing_last_slot = whole_level && root.rd_cleanup_pending
+		worldgen_end(probe, root.rd_cleanup_pending ? "retained" : "certified")
+		return
 	for(var/depth in 1 to length(z_levels))
 		var/datum/space_level/zlevel = z_levels[depth]
 		var/datum/map_footprint/layer_footprint = root ? root.footprint_for_depth(depth) : null

@@ -23,7 +23,7 @@
 /datum/rd_planet_plan/var/turf/refused_at
 
 /datum/map_footprint/proc/can_retry_stack_claim()
-	if(!rd_failed_at || rd_unclosed_band_z || owner || length(rd_failed_at.contents))
+	if(!rd_failed_at || rd_cleanup_pending || rd_unclosed_band_z || owner || length(rd_failed_at.contents))
 		return FALSE
 	var/turf/open/space/space = rd_failed_at
 	if(!istype(space) || (space.type != /turf/open/space/basic && space.type != /turf/open/space))

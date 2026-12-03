@@ -26,13 +26,16 @@
 	if(footprint?.tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET && footprint.is_whole_level())
 		budget = new /datum/rd_planet_plan/whole_release
 	else
-		budget = new
+		budget = new /datum/rd_planet_plan/release_budget
 	budget.use_level_commit = rd_can_commit_planet() && (rd_native_ground || rd_build?.committed_areas)
 	budget.uninstalled_stack_layers = rd_build?.uninstalled_stack_layers
 	remove_mapzone(throttled = budget)
 	qdel(budget)
 
+/datum/rd_planet_plan/release_budget
+
 /datum/rd_planet_plan/whole_release
+	parent_type = /datum/rd_planet_plan/release_budget
 	use_spare_tick = TRUE
 
 #ifdef RUSTDREAM_BENCH
@@ -60,7 +63,7 @@
 
 /datum/rd_planet_plan/var/release_wait_ms = 0
 
-/datum/rd_planet_plan/whole_release/yield_budget(reserve_ms = 0, next_tick = FALSE)
+/datum/rd_planet_plan/release_budget/yield_budget(reserve_ms = 0, next_tick = FALSE)
 	var/start = rustg_time_milliseconds("bench_build")
 	. = ..()
 	release_wait_ms += rustg_time_milliseconds("bench_build") - start
@@ -232,6 +235,7 @@
 #ifdef RUSTDREAM_BENCH
 		touched_count = length(touched)
 #endif
+		var/anonymous_release = SSlighting.rd_renderer_owned && istype(budget, /datum/rd_planet_plan/whole_release)
 		var/checked = 0
 		for(var/turf/tile as anything in touched)
 			// Most sparse tiles only have ordinary terrain fields. Amortize
@@ -243,13 +247,18 @@
 				if(below)
 					shafts[tile] = below
 				tile.UnregisterSignal(tile, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
-			var/datum/lighting_object/holder = tile.lighting_object
+			// An exclusive release retires unobserved masks as it resets their coordinates.
+			var/datum/lighting_object/holder = anonymous_release ? RD_CALL("rd_light_dm_holder")(tile) : tile.lighting_object
 			// The exclusive plane lease includes every same-z ambient neighbor. Their own
 			// strips retire those receivers and emitters. Outside this lease Destroy wakes them.
 			if(holder && SSlighting.rd_native && istype(budget, /datum/rd_planet_plan/whole_release))
 				holder.rd_releasing_plane = TRUE
-			if(tile.lighting_corner_NE || tile.lighting_corner_SE || tile.lighting_corner_SW || tile.lighting_corner_NW || tile.light || tile.rd_light_registered)
-				tile.scrub_lighting_for_teardown()
+			var/dm_lighting = tile.lighting_corner_NE || tile.lighting_corner_SE || tile.lighting_corner_SW || tile.lighting_corner_NW || tile.light
+			if(dm_lighting || tile.rd_light_registered)
+				if(anonymous_release && !holder && !dm_lighting)
+					tile.rd_remove_light()
+				else
+					tile.scrub_lighting_for_teardown()
 			else if(holder)
 				qdel(holder, force = TRUE)
 			if(holder && !QDELETED(holder))

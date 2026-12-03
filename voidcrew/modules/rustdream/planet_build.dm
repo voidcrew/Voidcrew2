@@ -587,10 +587,13 @@
 	var/turf/last
 	var/built = 0
 	for(var/turf/tile as anything in batch)
-		if(!(tile.flags_1 & INITIALIZED_1) || !areas[tile.loc] || tile.lighting_object || !tile.rd_wants_light_receiver())
+		if(!(tile.flags_1 & INITIALIZED_1) || !areas[tile.loc] || (SSlighting.rd_renderer_owned && tile.rd_light_receiver()) || tile.lighting_object || !tile.rd_wants_light_receiver())
 			continue
 		if(tile.x <= layer.low_x || tile.x >= layer.high_x || tile.y <= layer.low_y || tile.y >= layer.high_y)
 			built += rd_build_terrain_light(tile, FALSE)
+			continue
+		if(SSlighting.rd_renderer_owned && (tile.rd_explicit_light_links || (tile.turf_flags & RESERVATION_TURF) || istransparentturf(tile)))
+			built += rd_build_terrain_light(tile, TRUE)
 			continue
 		if(last && (tile.y != last.y || tile.x != last.x + 1))
 			rd_publish_receiver_run(run)
@@ -615,6 +618,14 @@
 	SSrustdream_bench.terrain_receiver_tiles += length(run)
 #endif
 	var/turf/first = run[1]
+	if(SSlighting.rd_renderer_owned)
+		var/list/plan = RD_CALL("rd_light_receiver_plan")(first.z, first.x, first.y, length(run), 1, /datum/lighting_object, GLOB.default_lighting_underlays_by_z[first.z])
+		for(var/turf/tile as anything in plan["visibility_changed"])
+			tile.rd_dirty_overlay_cell()
+		for(var/turf/tile as anything in plan["rejected"])
+			// A previous constructor may have installed a holder on another rejected tile.
+			rd_build_terrain_light(tile, TRUE)
+		return
 	RD_CALL("rd_light_region")(first.z, first.x, first.y, length(run), 1, TRUE)
 	for(var/turf/tile as anything in run)
 		new /datum/lighting_object(tile, planned_interior = TRUE, registered = TRUE)

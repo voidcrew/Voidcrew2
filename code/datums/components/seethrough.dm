@@ -36,8 +36,18 @@
 
 	setup_perimeter(parent)
 
+// VOIDCREW EDIT ADDITION START: retire the perimeter and its client images with their owner.
+/datum/component/seethrough/Destroy(force)
+	clear_perimeter()
+	return ..()
+// VOIDCREW EDIT ADDITION END
+
 ///Loop through a list with relative coordinate lists to mark those tiles and hide our parent when someone enters those tiles
 /datum/component/seethrough/proc/setup_perimeter(atom/parent)
+	// VOIDCREW EDIT ADDITION START: a prior movement timer may outlive its parent.
+	if(QDELETED(src) || QDELETED(parent))
+		return
+	// VOIDCREW EDIT ADDITION END
 	watched_turfs = list()
 
 	for(var/list/coordinates as anything in relative_turf_coords)
@@ -94,7 +104,7 @@
 		UnregisterSignal(mob, COMSIG_MOB_LOGOUT)
 
 		//after playing the fade-in animation, remove the screen obj
-		addtimer(CALLBACK(src, TYPE_PROC_REF(/datum/component/seethrough,clear_image), trickery_image, mob.client), animation_time)
+		addtimer(CALLBACK(GLOBAL_PROC, GLOBAL_PROC_REF(remove_image_from_client), trickery_image, mob.client), animation_time) // VOIDCREW EDIT: finish the fade if our owner is deleted.
 
 ///Apply the trickery image and animation
 /datum/component/seethrough/proc/trick_mob(mob/fool)
@@ -127,28 +137,25 @@
 /datum/component/seethrough/proc/dismantle_perimeter()
 	SIGNAL_HANDLER
 
+	// VOIDCREW EDIT CHANGE START: movement can rebuild, destruction only clears.
+	clear_perimeter()
+	if(!QDELETED(src) && !QDELETED(parent))
+		addtimer(CALLBACK(src, TYPE_PROC_REF(/datum/component/seethrough,setup_perimeter), parent), perimeter_reset_timer, TIMER_OVERRIDE | TIMER_UNIQUE)
+
+/datum/component/seethrough/proc/clear_perimeter()
+	// VOIDCREW EDIT CHANGE END
 	for(var/turf in watched_turfs)
 		UnregisterSignal(turf, list(COMSIG_ATOM_ENTERED, COMSIG_ATOM_EXITED))
 
 	watched_turfs = null
 	clear_all_images()
 
-	//Timer override, so if our atom keeps moving the timer is reset until they stop for X time
-	addtimer(CALLBACK(src, TYPE_PROC_REF(/datum/component/seethrough,setup_perimeter), parent), perimeter_reset_timer, TIMER_OVERRIDE | TIMER_UNIQUE)
-
-///Remove a screen image from a client
-/datum/component/seethrough/proc/clear_image(image/removee, client/remove_from)
-	remove_from?.images -= removee //player could've logged out during the animation, so check just in case
-
 /datum/component/seethrough/proc/clear_all_images()
 	for(var/mob/fool in tricked_mobs)
 		var/image/trickery_image = tricked_mobs[fool]
 		fool.client?.images -= trickery_image
 		UnregisterSignal(fool, COMSIG_MOB_LOGOUT)
-		var/datum/hud/our_hud = fool.hud_used
-
-		for(var/atom/movable/screen/plane_master/seethrough in our_hud.get_true_plane_masters(SEETHROUGH_PLANE))
-			seethrough.hide_plane(fool)
+		// VOIDCREW EDIT: as on ordinary exit, another perimeter may still use the shared plane.
 
 	tricked_mobs.Cut()
 

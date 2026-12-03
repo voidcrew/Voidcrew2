@@ -93,6 +93,7 @@
 		COMSIG_ATOM_ATTACK_ROBOT,
 		COMSIG_ATOM_ATTACK_ROBOT_SECONDARY,
 	))
+	current_turf = null // VOIDCREW EDIT: disconnect also releases the cached coordinate.
 
 /datum/component/redirect_attack_hand_from_turf/proc/on_attack_hand(turf/source, mob/user, list/modifiers)
 	SIGNAL_HANDLER
