@@ -63,19 +63,19 @@
 	if(target == "/list" && field == "list")
 		if(shared && proc_path == "/turf/open/proc/planetary_shared_air" && line == 125)
 			return "first use: intern shared planetary air"
-		if(above_new && proc_path == "/turf/open/Initialize" && line == 75)
+		if(above_new && proc_path == "/turf/open/Initialize" && line == 80)
 			return "first use: register planetary mix"
 		var/list/stack = subject.baseturfs
 		if(islist(stack) && GLOB.string_lists[stack.Join("-")] == stack)
-			if((proc_path == "/proc/string_list" && line == 14) || (proc_path == "/turf/proc/assemble_baseturfs" && line == 500))
+			if((proc_path == "/proc/string_list" && line == 14) || (proc_path == "/turf/proc/assemble_baseturfs" && (line == 518 || line == 520)))
 				return "first use: intern this baseturf stack"
-		if(ispath(stack, /turf) && stack == initial(subject.baseturfs) && proc_path == "/turf/proc/assemble_baseturfs" && line == 485)
+		if(ispath(stack, /turf) && stack == initial(subject.baseturfs) && proc_path == "/turf/proc/assemble_baseturfs" && line == 501)
 			return "first use: intern this baseturf path"
 		return null
 	if(!(shared && target == "/datum/gas_mixture/immutable/planetary/shared_turf") && !(above_new && target == "/datum/gas_mixture/immutable/planetary"))
 		return null
 	if(field == "<new>" || field == "type")
-		if((target == "/datum/gas_mixture/immutable/planetary/shared_turf" && proc_path == "/turf/open/proc/planetary_shared_air" && line == 123) || (target == "/datum/gas_mixture/immutable/planetary" && proc_path == "/turf/open/Initialize" && line == 73))
+		if((target == "/datum/gas_mixture/immutable/planetary/shared_turf" && proc_path == "/turf/open/proc/planetary_shared_air" && line == 123) || (target == "/datum/gas_mixture/immutable/planetary" && proc_path == "/turf/open/Initialize" && line == 78))
 			return "first use: construct canonical gas mixture"
 	else if(!proc_path && field == "initial_gas" && line == 59)
 		return "first use: construct canonical gas mixture"
