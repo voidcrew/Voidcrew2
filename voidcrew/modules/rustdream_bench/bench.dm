@@ -901,6 +901,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_wide_planet()
 		return
+	if(mode == "certification_ice" || mode == "certification_probe")
+		run_image_certification()
+		return
 	if(mode == "lighting" || mode == "lighting_levels")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		rd_lighting_run()

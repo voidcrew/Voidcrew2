@@ -10,7 +10,11 @@ class VoidworksCompatReminderTest(unittest.TestCase):
     def test_watched_files_exist(self):
         root = Path(__file__).resolve().parents[2]
         for name in WATCHED:
-            self.assertTrue((root / name).is_file(), f"{name} moved; update WATCHED")
+            self.assertTrue(any(path.is_file() for path in root.glob(name)), f"{name} moved; update WATCHED")
+
+    def test_recipe_folder_changes_are_watched(self):
+        recipe = "_maps/voidcrew/planets/recipes/new.recipe.json"
+        self.assertEqual(reminders([recipe, "_maps/voidcrew/planets/other.json"]), [(recipe, "planet recipe documents")])
 
     def test_watched_change_is_reported(self):
         found = reminders(["voidcrew/edits/jobs.dm", "code/game/objects/items.dm", ""])

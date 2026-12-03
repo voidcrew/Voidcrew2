@@ -1,17 +1,6 @@
 /proc/rd_reviewed_turfs()
 	return rd_has("level_image", 3) ? rd_local_image_classes() : rd_v2_image_classes()
 
-/// The original registry accepts only these fourteen open classes.
-/proc/rd_v2_image_classes()
-	var/static/list/reviewed = list(
-		/turf/open/floor/plating/mossy_stone, /turf/open/floor/plating/rubble, /turf/open/floor/plating/tunnel,
-		/turf/open/misc/asteroid/planetary_basalt/lava_land_surface, /turf/open/misc/asteroid/snow/breathable,
-		/turf/open/misc/asteroid/sand/beach, /turf/open/misc/asteroid/sand/beach/dense,
-		/turf/open/misc/dirt/dry, /turf/open/misc/dirt/jungle, /turf/open/misc/dirt/jungle/dark,
-		/turf/open/misc/dirt/jungle/wasteland, /turf/open/misc/dirt/snow, /turf/open/misc/dust, /turf/open/misc/wasteland,
-	)
-	return reviewed
-
 /// Same bottom-to-top chain and shared list identity as assemble_baseturfs().
 /proc/rd_image_baseturfs(turf/path)
 	var/turf/base = initial(path.baseturfs) || path
@@ -106,26 +95,6 @@
 		row["icon_state"] = state
 		handles[state] = RD_CALL("rd_image_define")(path, row)
 	return handles
-
-/// The v2 native registry accepts fourteen exact open classes. For simple eager
-/// terrain the same immutable values can be installed on the live turf in DM.
-/// A key here certifies its complete Initialize chain on vacant unstacked ground.
-/proc/rd_local_image_classes()
-	var/static/list/classes
-	if(!classes)
-		classes = list(
-			/turf/open/misc/asteroid/basalt = TRUE,
-			/turf/open/misc/asteroid/basalt/lava_land_surface = TRUE,
-			/turf/open/misc/asteroid/snow/icemoon/breathable = TRUE,
-			/turf/closed/mineral/random/volcanic/voidcrew = TRUE,
-			/turf/closed/mineral/random/high_chance/volcanic/voidcrew = TRUE,
-			/turf/closed/mineral/random/snow = TRUE,
-		)
-		// Cave lighting and dock-strip placement also make otherwise certified
-		// open cells eager. Their runtime floor initializers have identical rows.
-		for(var/path in rd_v2_image_classes())
-			classes[path] = TRUE
-	return classes
 
 GLOBAL_VAR(rd_materializing_ground)
 
