@@ -14,6 +14,7 @@
 /datum/controller/subsystem/rustdream_bench
 	var/wide_residents = FALSE
 	var/list/wide_cert
+	var/list/wide_checked_region
 	var/wide_release_z
 	var/wide_ready_ms
 	var/wide_load_success
@@ -22,12 +23,24 @@
 // this z for reuse. Never re-run a mutating release operation for measurement.
 /datum/space_level/rd_checked_bands(list/rect, datum/rd_planet_plan/budget, area/reset, list/vacated, atomic = FALSE)
 	. = ..()
-	if(atomic && z_value == SSrustdream_bench?.wide_release_z && islist(.))
+	if(z_value == SSrustdream_bench?.wide_release_z && islist(.))
 		var/list/cert = .
-		SSrustdream_bench.wide_cert = list("z" = z_value, "rect" = rect.Copy(), "checked" = cert["checked"],
+		var/list/record = list("z" = z_value, "rect" = rect.Copy(), "checked" = cert["checked"],
 			"clean" = cert["clean"], "exceptions" = cert["exception_count"], "registrations" = cert["registration_count"],
 			"conflicts" = length(cert["conflicts"]), "written_behind" = length(cert["written_behind"]),
 			"plane_links" = cert["plane_links"], "resized" = cert["resized"])
+		if(atomic)
+			record["publication"] = "checked bands"
+			SSrustdream_bench.wide_cert = record
+		else
+			SSrustdream_bench.wide_checked_region = record
+
+/datum/space_level/rd_seal_wide_region(list/rect, area/reset)
+	. = ..()
+	if(. == 1 && z_value == SSrustdream_bench?.wide_release_z && SSrustdream_bench.wide_checked_region?["clean"])
+		var/list/record = SSrustdream_bench.wide_checked_region.Copy()
+		record["publication"] = "read-only verification"
+		SSrustdream_bench.wide_cert = record
 
 /datum/controller/subsystem/rustdream_bench/proc/wide_begin(phase)
 	begin_measurement(phase)
@@ -278,6 +291,7 @@
 	target.rd_approach_release_at = world.time
 	wide_cert = null
 	wide_release_z = z
+	wide_checked_region = null
 	request_memory_sample("before_unload", biome)
 	wide_begin("unload")
 	var/released = target.unload_level()
@@ -343,6 +357,7 @@
 	second.rd_approach_release_at = world.time
 	wide_cert = null
 	wide_release_z = second_z
+	wide_checked_region = null
 	wide_begin("second_unload")
 	var/released = second.unload_level()
 	pair["unload"] = wide_end("second_unload")
