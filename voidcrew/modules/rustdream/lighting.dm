@@ -42,7 +42,7 @@
 	rd_publication_timing = rd_has("lighting", 2)
 	rd_renderer_owned = rd_has("renderer_owned_holders")
 	rd_publish_rects = rd_has("light_publish_rects")
-	rd_ambient_neighbors = rd_has("light_ambient_neighbors")
+	rd_ambient_neighbors = rd_has("light_ambient_neighbors", 2)
 	rd_terrain_lighting_v2 = rd_has("level_lighting", 2)
 	wait = 1
 	for(var/datum/component/overlay_lighting/glow)
@@ -285,6 +285,8 @@
 		sky.update_starlight()
 	if(old_type && is_target == (!ispath(old_type, /turf/open/space) && !ispath(old_type, /turf/cordon)))
 		return
+	if(is_target && SSlighting.rd_ambient_neighbors && !RD_CALL("rd_light_boundary_work")(src, TRUE, FALSE))
+		return
 	for(var/turf/open/space/neighbor in RANGE_TURFS(1, src))
 		if(is_target)
 			neighbor.enable_starlight(TRUE)
@@ -295,6 +297,9 @@
 	if(added)
 		var/area/ground = loc
 		if(isspaceturf(src) || istype(src, /turf/cordon))
+			return
+		var/check_ambient = !ground.ambient_lighting || ground.static_lighting || !ground.base_lighting_alpha
+		if(SSlighting.rd_ambient_neighbors && !RD_CALL("rd_light_boundary_work")(src, TRUE, check_ambient))
 			return
 		// Membership is already known. Wake each neighbor directly instead of
 		// asking every ambient neighbor to scan the same nine tiles again.

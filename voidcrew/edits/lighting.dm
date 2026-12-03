@@ -143,7 +143,7 @@
 		return FALSE
 	// Query the same live receiver and area policy in one call. Start or stop the
 	// source here so later shuttle callbacks observe the change immediately.
-	if(SSlighting.rd_ambient_neighbors)
+	if(SSlighting.rd_native && SSlighting.rd_ambient_neighbors)
 		if(RD_CALL("rd_light_bleed_target_near")(src, /turf/cordon))
 			enable_ambient_bleed(our_area, rd_source_rows)
 			return TRUE
@@ -173,6 +173,8 @@
 /// Have the base-lit tiles around us work out again whether they should be bleeding onto
 /// us. Called when we start or stop being something worth bleeding onto.
 /turf/proc/reconsider_ambient_bleed_neighbors()
+	if(SSlighting.rd_native && SSlighting.rd_ambient_neighbors && !RD_CALL("rd_light_boundary_work")(src, FALSE, TRUE))
+		return
 	for(var/turf/neighbor as anything in RANGE_TURFS(1, src))
 		if(neighbor == src)
 			continue
