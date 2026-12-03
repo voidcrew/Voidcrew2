@@ -32,3 +32,34 @@
 
 	TEST_ASSERT_EQUAL(hermit.AIStatus, AI_ON, "an idle hostile failed to wake up for a valid target standing on top of it")
 	TEST_ASSERT_EQUAL(hermit.target, victim, "the woken hostile did not take the only valid target as its target")
+
+/// A target field keeps its arrival callbacks and its full starting area.
+/datum/unit_test/voidcrew_ai_target_field_signals/Run()
+	var/mob/living/basic/mouse/pawn = allocate(/mob/living/basic/mouse)
+	var/turf/center = get_turf(pawn)
+	var/turf/edge = get_step(get_step(center, EAST), EAST)
+	var/datum/ai_behavior/find_potential_targets/behavior = GET_AI_BEHAVIOR(/datum/ai_behavior/find_potential_targets)
+	var/previous_setting = GLOB.optimize_signal_updates
+	for(var/enabled in list(FALSE, TRUE))
+		GLOB.optimize_signal_updates = enabled
+		var/datum/proximity_monitor/advanced/ai_target_tracking/field = allocate(/datum/proximity_monitor/advanced/ai_target_tracking, pawn, 2, TRUE, behavior, pawn.ai_controller, BB_BASIC_MOB_CURRENT_TARGET, BB_TARGETING_STRATEGY, BB_BASIC_MOB_CURRENT_TARGET_HIDING_LOCATION)
+		var/datum/proximity_monitor/ordinary = allocate(/datum/proximity_monitor, pawn, 2)
+		GLOB.optimize_signal_updates = previous_setting
+
+		TEST_ASSERT(center in field.field_turfs, "Target monitor lost its initial center")
+		TEST_ASSERT(edge in field.edge_turfs, "Target monitor lost its initial edge")
+		TEST_ASSERT(!field.first_build, "Target monitor still suppresses discoveries after its first build")
+		for(var/turf/tile as anything in list(center, edge))
+			var/list/callbacks = field._signal_procs[tile]
+			TEST_ASSERT_EQUAL(callbacks[COMSIG_ATOM_ENTERED], TYPE_PROC_REF(/datum/proximity_monitor, on_entered), "Missing arrival callback")
+			TEST_ASSERT_EQUAL(callbacks[COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON], TYPE_PROC_REF(/datum/proximity_monitor, on_initialized), "Missing initialization callback")
+			TEST_ASSERT_EQUAL(!!callbacks[COMSIG_ATOM_EXITED], !enabled, "Unexpected exit subscription")
+			TEST_ASSERT(ordinary._signal_procs[tile][COMSIG_ATOM_EXITED], "A different proximity monitor lost its exit hook")
+			var/list/listeners = tile._listen_lookup[COMSIG_ATOM_ENTERED]
+			TEST_ASSERT(listeners.Find(field) && listeners.Find(field) < listeners.Find(ordinary), "Arrival callback order changed")
+
+		field.set_range(0)
+		TEST_ASSERT_NULL(field._signal_procs[edge], "A resized monitor still watches its previous edge")
+		TEST_ASSERT_EQUAL(!!field._signal_procs[center][COMSIG_ATOM_EXITED], !enabled, "Resizing changed the monitor's signal selection")
+		qdel(field)
+		qdel(ordinary)

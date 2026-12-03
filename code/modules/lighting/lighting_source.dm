@@ -77,7 +77,7 @@ GLOBAL_LIST_EMPTY(lighting_sheets)
 	if (source_atom)
 		remove_from_light_sources(source_atom)
 
-	if (top_atom)
+	if (top_atom && (!GLOB.optimize_signal_updates || top_atom != source_atom)) // VOIDCREW EDIT: New registers a common host once.
 		remove_from_light_sources(top_atom)
 
 	if (needs_update)
@@ -99,6 +99,8 @@ GLOBAL_LIST_EMPTY(lighting_sheets)
 	//yes, we register the signal to the top atom too, this is intentional and ensures contained lighting updates properly
 	if(ismovable(new_atom_host))
 		RegisterSignal(new_atom_host, COMSIG_MOVABLE_MOVED, PROC_REF(update_host_lights))
+	else if(GLOB.optimize_signal_updates) // VOIDCREW EDIT: recalculate_directional_opacity emits only to the turf's movable contents.
+		return TRUE
 	RegisterSignal(new_atom_host, COMSIG_TURF_NO_LONGER_BLOCK_LIGHT, PROC_REF(force_update))
 	return TRUE
 
@@ -110,6 +112,8 @@ GLOBAL_LIST_EMPTY(lighting_sheets)
 	LAZYREMOVE(old_atom_host.light_sources, src)
 	if(ismovable(old_atom_host))
 		UnregisterSignal(old_atom_host, COMSIG_MOVABLE_MOVED)
+	else if(GLOB.optimize_signal_updates && !_signal_procs?[old_atom_host]?[COMSIG_TURF_NO_LONGER_BLOCK_LIGHT]) // VOIDCREW EDIT: also clean up a registration made before the switch changed.
+		return TRUE
 	UnregisterSignal(old_atom_host, COMSIG_TURF_NO_LONGER_BLOCK_LIGHT)
 	return TRUE
 

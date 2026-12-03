@@ -323,6 +323,7 @@ GLOBAL_LIST_EMPTY(ship_site_occupancy)
 			var/area/cur_area = curT.loc
 			if(istype(cur_area, area_type))
 				shuttle_areas[cur_area] = TRUE
+		SSshuttle.invalidate_port_areas()
 	link_to_z_level()
 
 /**

@@ -423,6 +423,7 @@ GLOBAL_LIST_EMPTY(shuttle_frames_by_turf)
 	mobile_port.shuttle_id = id
 	mobile_port.port_direction = REVERSE_DIR(shuttle_dir)
 	mobile_port.dir = port_dir
+	SSshuttle.shared_area_positions = null // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
 	mobile_port.calculate_docking_port_information()
 	mobile_port.turf_count = length(turfs)
 
@@ -474,6 +475,7 @@ GLOBAL_LIST_EMPTY(shuttle_frames_by_turf)
 
 	for(var/area/shuttle_area as anything in shuttle_areas)
 		shuttle.shuttle_areas[shuttle_area] = TRUE
+		SSshuttle.invalidate_port_areas() // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
 
 	var/list/bounds = shuttle.return_coords()
 	var/x0 = bounds[1]
@@ -559,6 +561,7 @@ GLOBAL_LIST_EMPTY(shuttle_frames_by_turf)
 			var/obj/docking_port/mobile/custom/as_custom = shuttle
 			if(!(istype(as_custom) && area == as_custom.default_area))
 				shuttle.shuttle_areas -= area
+				SSshuttle.invalidate_port_areas() // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
 				qdel(area)
 	if(!shuttle.turf_count)
 		qdel(shuttle)

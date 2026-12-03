@@ -48,7 +48,8 @@
 	filter = null
 
 /datum/proximity_monitor/advanced/ai_target_tracking/recalculate_field(full_recalc = FALSE)
-	. = ..()
+	// VOIDCREW EDIT: first_build makes every setup callback on this exact type return immediately.
+	. = ..(full_recalc, first_build && GLOB.optimize_signal_updates && type == /datum/proximity_monitor/advanced/ai_target_tracking)
 	first_build = FALSE
 
 /datum/proximity_monitor/advanced/ai_target_tracking/setup_field_turf(turf/target)

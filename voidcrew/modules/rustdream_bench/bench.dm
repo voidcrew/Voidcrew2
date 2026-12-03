@@ -143,6 +143,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	prewarm_plan = cfg["prewarm"]
 	if(!islist(cfg))
 		return
+	if(!isnull(cfg["loaded_profile_pulse"]))
+		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
 	air_scenario = !!cfg["air_scenario"]
 	wide_residents = !!cfg["wide_residents"]
 	loaded_path = !!cfg["loaded_path"]
@@ -913,6 +915,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(mode == "live_round")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_live_landings()
+		return
+	if(mode == "loaded_round")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_loaded_round()
 		return
 	if(mode == "busy_round")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)

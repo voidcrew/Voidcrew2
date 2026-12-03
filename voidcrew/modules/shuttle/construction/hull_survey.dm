@@ -679,6 +679,7 @@
 	port.forceMove(destination)
 	if(!isnull(new_dir))
 		port.dir = new_dir
+		SSshuttle.shared_area_positions = null
 	if(!isnull(new_port_direction))
 		port.port_direction = new_port_direction
 
@@ -1039,6 +1040,7 @@
 	var/area/new_area = new port.area_type()
 	new_area.setup(area_name)
 	port.shuttle_areas[new_area] = TRUE
+	SSshuttle.invalidate_port_areas()
 	// Voidcrew areas learn their owning port here, which is what tells hull_area_is_guest()
 	// and the pre-move hull audit that these tiles are ours.
 	new_area.connect_to_shuttle(FALSE, port, port.get_docked())

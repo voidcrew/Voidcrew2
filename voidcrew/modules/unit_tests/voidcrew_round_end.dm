@@ -45,6 +45,7 @@
 		CONFIG_SET(flag/allow_vote_transfer, saved_transfer)
 		GLOB.station_was_nuked = saved_nuked
 		SSshuttle.mobile_docking_ports = saved_ports
+		SSshuttle.invalidate_port_areas()
 	saved_overmap = null
 	saved_ticker = null
 	saved_ports = null
@@ -68,6 +69,7 @@
 	SSticker.current_state = GAME_STATE_FINISHED
 	SSticker.setup_done = TRUE
 	SSshuttle.mobile_docking_ports = list()
+	SSshuttle.invalidate_port_areas()
 	var/datum/config_entry/number/round_time_limit/entry = config.entries_by_type[/datum/config_entry/number/round_time_limit]
 	TEST_ASSERT_EQUAL(initial(entry.default), 360, "Untouched server configs must default to six hours")
 	CONFIG_SET(number/round_time_limit, initial(entry.default))
