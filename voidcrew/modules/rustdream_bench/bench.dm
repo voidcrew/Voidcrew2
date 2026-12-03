@@ -121,11 +121,11 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	load_job_config()
 
-	if(mode in list("connected_round", "viewport_tour"))
+	if(mode in list("connected_round", "viewport_tour", "planet_abandon"))
 		// These isolated loopback worlds admit regular guest players without local admin powers.
 		CONFIG_SET(flag/guest_ban, FALSE)
 		CONFIG_SET(flag/enable_localhost_rank, FALSE)
-	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "loaded_round", "lighting", "lighting_levels", "shared_unload", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical")))
+	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical")))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -919,6 +919,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 	UNTIL(Master.init_stage_completed >= INITSTAGE_MAX && SSticker.current_state >= GAME_STATE_PREGAME)
 	SSticker.delay_end = TRUE
 	SSticker.roundend_check_paused = TRUE
+	if(mode == "planet_abandon")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_planet_abandon()
+		return
 	if(mode == "viewport_tour")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_viewport_tour()
@@ -1252,4 +1256,5 @@ SUBSYSTEM_DEF(rustdream_bench)
 	rustg_file_write("done", "[out_dir]/done.txt")
 	shutdown()
 
+#include "planet_abandon.dm"
 #endif
