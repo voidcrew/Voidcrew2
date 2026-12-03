@@ -98,11 +98,11 @@
 	RegisterSignal(assailant, COMSIG_HOSTILE_PRE_ATTACKINGTARGET, PROC_REF(count_attack))
 	for(var/i in 1 to 14)
 		var/mob/living/basic/mouse/worker = new(at(i, 2 + (i % 4)))
-		worker.status_flags |= GODMODE
+		ADD_TRAIT(worker, TRAIT_GODMODE, "loaded_round")
 		adopt(worker)
 	for(var/i in 1 to 3)
 		var/mob/living/carbon/human/npc/ambient_npc/outpost/worker/janitor/worker = new(at(2 + i, 6))
-		worker.status_flags |= GODMODE
+		ADD_TRAIT(worker, TRAIT_GODMODE, "loaded_round")
 		adopt(worker)
 		new /obj/effect/decal/cleanable/dirt(at(2 + i, 7))
 
