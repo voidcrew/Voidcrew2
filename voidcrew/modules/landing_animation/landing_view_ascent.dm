@@ -36,6 +36,8 @@
 	var/bow_y = 0
 	var/screen_bow_x = 0
 	var/screen_bow_y = 0
+	/// Shared by the aboard and ground shadows when the launch footprint still matches.
+	var/list/shadow_squares
 
 /**
  * * hull_turfs - null while the hull is still on its berth; lift_off() is called when it leaves
@@ -55,6 +57,7 @@
 	close = add_picture()
 	light = add_picture()
 	shadow = add_picture()
+	shadow_squares = landing_shadow_squares(berth_turfs, ground_x, ground_y)
 	hold_ground(ground, close, light)
 	// all the country around the berth; the ground under the hull is drawn once the hull is off it
 	bake_far(ground, CALLBACK(src, PROC_REF(country_drawn)))
@@ -69,6 +72,7 @@
 	if(ship?.launch_view == src)
 		ship.launch_view = null
 	ship = null
+	shadow_squares = null
 	return ..()
 
 /// The takeoff this was made ready for never came
@@ -88,10 +92,17 @@
  * * planet_turfs - the berth turfs it left, in the same order
  * * rotation - clockwise degrees from its heading in transit to its heading on the berth
  */
-/datum/landing_view/ascent/proc/lift_off(list/hull_turfs, list/planet_turfs, rotation)
+/datum/landing_view/ascent/proc/lift_off(list/hull_turfs, list/planet_turfs, rotation, list/light_candidates)
 	if(ended || liftoff)
 		return
-	if(!set_ground(planet_turfs) || !attach(hull_turfs, rotation))
+	if(!compare_list(berth_turfs, planet_turfs))
+		if(!set_ground(planet_turfs))
+			qdel(src)
+			return
+		shadow_squares = landing_shadow_squares(planet_turfs, ground_x, ground_y)
+	else
+		berth_turfs = planet_turfs
+	if(!attach(hull_turfs, rotation))
 		qdel(src)
 		return
 	liftoff = world.time
@@ -101,6 +112,8 @@
 	close.held_back = FALSE
 	light.held_back = FALSE
 	// the ground's light is still on the hull's edge (see takeoff()): it gives way to the stars' as it climbs
+	if(light_candidates)
+		light_twins = landing_view_space_twins(light_candidates)
 	fade_light(1, 0, 2.6 SECONDS)
 	var/screen_bow = rotation ? turn(bow_dir, rotation) : bow_dir
 	screen_bow_x = (screen_bow & EAST) ? 1 : ((screen_bow & WEST) ? -1 : 0)
@@ -109,11 +122,19 @@
 	// show as their painted selves for a moment
 	bake_near(close, detail_reach(), null, LANDING_GROUND_UNDER, TRUE)
 	add_ground()
-	add_clouds()
-	add_planet()
+	prepare_sky()
 	sync_viewers()
 	cue('voidcrew/sound/effects/landing/launch.ogg', 60, 3 SECONDS, 0.06)
 	addtimer(CALLBACK(src, PROC_REF(finish)), ASCENT_LENGTH)
+
+/// Both layers start transparent. Their tracks remain anchored to liftoff when queued a tick later.
+/datum/landing_view/ascent/proc/prepare_sky()
+	set waitfor = FALSE
+	sleep(world.tick_lag)
+	if(QDELETED(src) || ended)
+		return
+	add_clouds()
+	add_planet()
 
 /// The climb is over. The planet is left where it is, under a ship still over it, for the view from orbit to take up.
 /datum/landing_view/ascent/proc/finish()
@@ -176,7 +197,7 @@
 	cloud_light.mark(liftoff + 3.5 SECONDS, 255, LANDING_CURVE_IN)
 	add_daylight(cloud_light)
 
-	shadow.parts = list(list(landing_view_shadow_look(berth_turfs, ground_x, ground_y), 0, 0, 1))
+	shadow.parts = list(list(landing_view_shadow_look(berth_turfs, ground_x, ground_y, shadow_squares), 0, 0, 1))
 	shadow.scale.mark(liftoff, 1)
 	shadow.scale.mark(liftoff + 1.2 SECONDS, 1.2, LANDING_CURVE_BOTH)
 	shadow.scale_with = ground.scale

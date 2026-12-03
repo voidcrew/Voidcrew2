@@ -47,6 +47,26 @@
 				found += effect
 	return found
 
+/// A changed transit-edge turf is selected by type after preflight, including on a rotated landing.
+/datum/unit_test/voidcrew_landing_light_edge/Run()
+	var/turf/transit = run_loc_floor_bottom_left
+	var/turf/edge = get_step(transit, EAST)
+	var/turf/berth = get_step(transit, NORTHEAST)
+	var/list/candidates = landing_view_light_twins(list(transit), list(berth), 90, include_nonspace = TRUE)
+	var/list/twin = candidates[edge]
+	TEST_ASSERT_NOTNULL(twin, "Preflight lost the nonspace neighbour before the move")
+	TEST_ASSERT_EQUAL(twin[1], get_step(berth, SOUTH), "The rotated transit neighbour projects onto the wrong berth turf")
+	TEST_ASSERT(twin[2], "The adjacent edge must contribute starlight")
+	var/list/before = landing_view_space_twins(candidates)
+	TEST_ASSERT(!before[edge], "A nonspace edge was selected")
+	var/original_type = edge.type
+	edge = edge.ChangeTurf(/turf/open/space)
+	var/list/after = landing_view_space_twins(candidates)
+	var/list/live = landing_view_light_twins(list(transit), list(berth), 90)
+	var/matches = after[edge] == twin && compare_list(live, after)
+	edge.ChangeTurf(original_type)
+	TEST_ASSERT(matches, "The prepared geometry missed a neighbour opened during preflight")
+
 /// Everything a view from aboard leaves standing around the hull in transit, and on its areas
 /datum/unit_test/voidcrew_landing_animation/proc/view_leftovers(list/hull_turfs, list/area/areas)
 	var/list/found = list()

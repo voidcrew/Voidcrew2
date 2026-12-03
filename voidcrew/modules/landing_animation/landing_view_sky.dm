@@ -171,8 +171,8 @@
 	air.slide_y = planet.slide_y
 	return air
 
-/// The hull's outline in soft black, as one part of a world picture drawn about [mid_x], [mid_y]
-/proc/landing_view_shadow_look(list/hull_turfs, mid_x, mid_y)
+/// Coordinate-only silhouette shared by the aboard and ground views.
+/proc/landing_shadow_squares(list/hull_turfs, mid_x, mid_y)
 	var/list/squares = list()
 	for(var/turf/hull_turf as anything in hull_turfs)
 		var/mutable_appearance/square = mutable_appearance('icons/effects/alphacolors.dmi', "white", appearance_flags = RESET_COLOR)
@@ -180,9 +180,13 @@
 		square.pixel_w = (hull_turf.x - mid_x) * ICON_SIZE_X
 		square.pixel_z = (hull_turf.y - mid_y) * ICON_SIZE_Y
 		squares += square
+	return squares
+
+/// The hull's outline in soft black, as one part of a world picture drawn about [mid_x], [mid_y]
+/proc/landing_view_shadow_look(list/hull_turfs, mid_x, mid_y, list/prepared_squares)
 	var/mutable_appearance/look = landing_view_world_look(new /mutable_appearance, LANDING_VIEW_LAYER_SHADOW)
 	look.appearance_flags = KEEP_TOGETHER
-	look.overlays = squares
+	look.overlays = prepared_squares || landing_shadow_squares(hull_turfs, mid_x, mid_y)
 	look.filters = gauss_blur_filter(size = 12)
 	return look
 
