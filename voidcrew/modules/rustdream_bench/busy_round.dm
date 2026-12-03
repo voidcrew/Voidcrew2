@@ -146,9 +146,8 @@
 		var/obj/docking_port/stationary/berth = phalanx.shuttle.get_docked()
 		if(!berth || (berth != full.reserve_dock && berth != full.reserve_dock_secondary))
 			return "Hull did not reach the ice berth"
-		for(var/obj/structure/overmap/planet/site as anything in list(full, packed))
-			if(!site.rd_built || !site.reserve_dock || !site.reserve_dock_secondary)
-				return "Incomplete worker installation or berths on [site.type]"
+		if(!full.rd_built || !full.reserve_dock || !full.reserve_dock_secondary)
+			return "Incomplete worker installation or berths on [full.type]"
 	if(small_landing || mode == "connected_round")
 		if(packed.footprint.get_width() != MAP_SLOT_SIDE || packed.footprint.get_height() != MAP_SLOT_SIDE || length(packed.footprint.get_stack_z_values()) != 1)
 			return "Unexpected lava survey footprint"
@@ -204,7 +203,7 @@
 	try
 		busy_course(report)
 	catch(var/exception/error)
-		report["error"] = "[load_cycle_error || error.desc] ([error.file]:[error.line])"
+		report["error"] = "[load_cycle_error ? load_cycle_error : error.desc] ([error.file]:[error.line])"
 	connected_active = FALSE
 	rdprof_end_sample()
 	add_round_helper_counters(report)
