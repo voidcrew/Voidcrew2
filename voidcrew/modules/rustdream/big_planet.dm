@@ -34,6 +34,9 @@
 /// Checked without yielding in the allocator. An uncertified release still occupies its lease.
 /datum/controller/subsystem/overmap/proc/has_large_planet_lease()
 	for(var/datum/map_zone/zone as anything in map_zones)
-		if(zone.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && zone.used_slot_count())
+		if(zone.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && zone.used_slot_count() && !zone.has_free_slot(MAP_TENANT_CLASS_LARGE_PLANET))
 			return TRUE
 	return FALSE
+
+/datum/map_footprint/proc/is_exclusive_planet()
+	return tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET || tenant_class == MAP_TENANT_CLASS_LARGE_PLANET

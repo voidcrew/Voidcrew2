@@ -305,7 +305,7 @@
 
 /datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas)
 	var/list/receipt
-	if(stack_levels > 1 && layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+	if((stack_levels > 1 || layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
 		receipt = commit_terrain_bands(depth, layer, areas)
 		if(!receipt)
 			if(!prepare_dense_substrate(layer))
@@ -410,11 +410,11 @@
 
 /datum/rd_planet_plan/proc/publish_committed_areas(list/receipt, z_level)
 	for(var/area/previous as anything in receipt["previous_areas"])
-		if(stack_levels > 1)
+		if(stack_levels > 1 || size == PLANET_LARGE_SIZE)
 			check_budget()
 		previous.rd_refresh_turfs(z_level)
 	for(var/area/region as anything in receipt["area_tiles"])
-		if(stack_levels > 1)
+		if(stack_levels > 1 || size == PLANET_LARGE_SIZE)
 			check_budget()
 		region.rd_refresh_turfs(z_level)
 		region.reg_in_areas_in_z()

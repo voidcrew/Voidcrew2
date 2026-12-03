@@ -465,6 +465,8 @@
  */
 /proc/map_slot_rect(tenant_class, slot_index = 1)
 	if(map_slot_capacity_for_class(tenant_class) <= 1)
+		if(tenant_class != MAP_TENANT_CLASS_LARGE_PLANET && SSmapping.rd_original_maxx)
+			return list(1, 1, SSmapping.rd_original_maxx, SSmapping.rd_original_maxy)
 		return list(1, 1, world.maxx, world.maxy)
 	var/zero_based = clamp(slot_index, 1, MAP_SLOT_LATTICE_CAPACITY) - 1
 	var/column = zero_based % MAP_SLOT_LATTICE_COLUMNS

@@ -169,6 +169,10 @@
 		var/area/space_area = GLOB.areas_by_type[world.area]
 		var/w = layer.get_width()
 		var/h = layer.get_height()
+		if(layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && rd_has("level_pristine"))
+			if(RD_CALL("rd_region_pristine")(z, layer.low_x, layer.low_y, w, h, /turf/open/space/basic, space_area))
+				return TRUE
+			return can_replace_substrate(layer)
 		if(RD_CALL("rd_area_turf_count")(space_area, z) == world.maxx * world.maxy && !length(RD_CALL("rd_region_touched")(z, layer.low_x, layer.low_y, w, h)) && !length(RD_CALL("rd_region_contents")(z, layer.low_x, layer.low_y, w, h)))
 			for(var/turf/tile as anything in layer.get_block())
 				if(tile.type != /turf/open/space/basic)

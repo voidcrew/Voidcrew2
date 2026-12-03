@@ -422,7 +422,7 @@
 	var/strip_top = owner.get_dock_strip_top_y(site.level)
 	// Keep one mineral allocation pool across both sides of dock readiness.
 	ruin_minerals = expand_weights(GLOB.ore_vent_minerals_lavaland)
-	var/defer = isnull(owner.rd_defer_ruins) ? site.is_whole_level() : owner.rd_defer_ruins
+	var/defer = isnull(owner.rd_defer_ruins) ? (site.is_whole_level() || site.is_exclusive_planet()) : owner.rd_defer_ruins
 	if(defer && !isnull(ruin_turfs))
 		pending_ruins = list()
 	while(consumed < count)
