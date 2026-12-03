@@ -1050,6 +1050,8 @@
 		// the coordinate instead of being freed - see scrub_datum_state_for_raw_swap() in
 		// voidcrew/edits/turf.dm.
 		T.scrub_datum_state_for_raw_swap()
+		if(T._listen_lookup || length(T._signal_procs))
+			T._clear_signal_refs(releasing_coordinate = TRUE)
 		// END VOIDCREW EDIT
 		// The same raw swap orphans two more registrations that Destroy() would have cleared.
 		//

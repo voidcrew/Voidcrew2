@@ -257,6 +257,8 @@
 				return budget.decline_release("lighting object refused deletion at ([tile.x],[tile.y],[z_value])")
 			if(tile._datum_components || tile._listen_lookup || HAS_TRAIT(tile, TURF_Z_TRANSPARENT_TRAIT))
 				tile.scrub_datum_state_for_raw_swap()
+			if(tile._listen_lookup || length(tile._signal_procs))
+				tile._clear_signal_refs(releasing_coordinate = TRUE)
 			var/turf/open/open = tile
 			if(isopenturf(open) && (open.excited || open.excited_group))
 				SSair.remove_from_active(open)
