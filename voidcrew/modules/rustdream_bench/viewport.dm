@@ -255,6 +255,19 @@
 	var/turf/lower = GET_TURF_BELOW(edge)
 	if(!lower)
 		return "No lower deck at the rim"
+	// Our outer test catches runtimes. On a cold world the first screentip
+	// logs a once-per-type legacy signal diagnostic using CRASH(), which would
+	// otherwise abort the observed client's lobby transfer inside that catch.
+	var/mob/dead/observer/prior = new(edge)
+	try
+		var/datum/hud/ghost/prior_hud = new(prior)
+		qdel(prior_hud)
+	catch(var/exception/error)
+		if(!findtext(error.desc, "the older method. Change it to RegisterSignals"))
+			qdel(prior)
+			return "Unexpected reference HUD diagnostic at [error.file]:[error.line]"
+		report["screentip_first_registration_warning"] = TRUE
+	qdel(prior)
 	var/mob/dead/new_player/lobby = player.mob
 	lobby.make_me_an_observer(confirmed = TRUE)
 	var/mob/dead/observer/ghost = player.mob
