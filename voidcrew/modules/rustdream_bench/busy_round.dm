@@ -255,6 +255,13 @@
 		load_actions["moves"]++
 		load_movers["[source.client.rd_load_slot]"]++
 
+/datum/controller/subsystem/rustdream_bench/proc/connected_crew_death(mob/living/carbon/human/source, gibbed)
+	SIGNAL_HANDLER
+	var/turf/tile = get_turf(source)
+	busy_mark("crew_death", list("slot" = source.client?.rd_load_slot, "x" = tile?.x, "y" = tile?.y, "z" = tile?.z,
+		"health" = source.health, "brute" = source.getBruteLoss(), "burn" = source.getFireLoss(),
+		"oxygen" = source.getOxyLoss(), "toxin" = source.getToxLoss(), "gibbed" = gibbed))
+
 /datum/controller/subsystem/rustdream_bench/proc/connected_seat(client/player, list/ships)
 	var/slot = player.rd_load_slot
 	var/site = ((slot - 1) % (length(ships) + length(load_camps))) + 1
@@ -271,6 +278,9 @@
 	var/mob/living/carbon/human/body = player.mob
 	if(!istype(body) || body.client != player || !body.hud_used || body.mind?.assigned_role != job)
 		return "Crew slot [slot] lacks an attached human, HUD or assigned role after latejoin"
+	// Keep the same walking human and HUD for the entire measurement, including on exposed ground.
+	body.add_traits(list(TRAIT_GODMODE, TRAIT_NODEATH), "connected_round")
+	RegisterSignal(body, COMSIG_LIVING_DEATH, PROC_REF(connected_crew_death))
 	var/obj/machinery/cryopod/pod = body.loc
 	if(istype(pod))
 		pod.open_machine()
@@ -282,7 +292,8 @@
 		location = camp.site_name
 	player.rd_load_seated = TRUE
 	RegisterSignal(body, COMSIG_MOB_CLIENT_MOVED, PROC_REF(connected_moved))
-	busy_mark("crew", list("slot" = slot, "site" = location, "z" = body.z, "type" = "[body.type]", "hud" = !!body.hud_used))
+	busy_mark("crew", list("slot" = slot, "site" = location, "z" = body.z, "type" = "[body.type]", "hud" = !!body.hud_used,
+		"protected" = HAS_TRAIT_FROM(body, TRAIT_GODMODE, "connected_round") && HAS_TRAIT_FROM(body, TRAIT_NODEATH, "connected_round")))
 	return TRUE
 
 /// Run the actual game latejoin on a fresh call stack, as it would run from
