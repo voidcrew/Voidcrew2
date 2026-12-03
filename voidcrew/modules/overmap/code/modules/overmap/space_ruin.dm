@@ -72,12 +72,14 @@ GLOBAL_LIST_EMPTY(space_ruin_signals)
 /obj/structure/overmap/space_ruin/Initialize(mapload, datum/map_template/ruin/space/template)
 	. = ..()
 	GLOB.space_ruin_signals += src
+	SSovermap_zones?.interior_positions = null
 	if(template)
 		set_ruin_template(template)
 
 /obj/structure/overmap/space_ruin/Destroy()
 	cancel_despawn_timer()
 	GLOB.space_ruin_signals -= src
+	SSovermap_zones?.interior_positions = null
 	ruin_bottom_left = null
 	// The orderly teardowns (release_interior -> remove_mapzone) leave both of these null.
 	// What lands here with either still set is a ruin deleted OUT of that path - an admin
@@ -91,6 +93,7 @@ GLOBAL_LIST_EMPTY(space_ruin_signals)
 		log_mapping("SSovermap: space ruin '[name]' was deleted while still holding [departing_footprint ? departing_footprint.describe() : "a map zone with no footprint"] - releasing the slot without a teardown sweep")
 		footprint = null
 		mapzone = null
+		SSovermap_zones?.interior_positions = null
 		departing_zone?.release_slot(departing_footprint)
 	return ..()
 
@@ -303,9 +306,11 @@ GLOBAL_LIST_EMPTY(space_ruin_signals)
 		return
 
 	mapzone = encounter_values[1]
+	SSovermap_zones?.interior_positions = null
 	reserve_dock = encounter_values[2]
 	reserve_dock_secondary = encounter_values[3]
 	footprint = encounter_values[4]
+	SSovermap_zones?.interior_positions = null
 	// Where the template actually landed. Missions, the contested cache's vault link and
 	// the lich's interior index all measure from here, so it comes back from the placer
 	// rather than being re-derived from arithmetic that would then have to be kept in step.
@@ -644,6 +649,7 @@ GLOBAL_LIST_EMPTY(space_ruin_signals)
 		departing_zone.release_slot(departing_footprint)
 		mapzone = null
 		footprint = null
+		SSovermap_zones?.interior_positions = null
 	ruin_bottom_left = null
 
 /**

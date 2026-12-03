@@ -703,9 +703,11 @@ ADMIN_VERB(load_away_mission, R_FUN, "Load Away Mission", "Load a specific away 
 	// live at the callers and only one of the six ever made it (space_ruin.dm, which
 	// still does its own so it can pick a different ruin). Refuse here instead.
 	if(!reservation_can_ever_fit(width, height))
+		// VOIDCREW EDIT START: report the transit bounds retained after a wide planet survey.
 		log_mapping("request_turf_block_reservation: refused an impossible [width]x[height] reservation - the ceiling is \
 			[(rd_original_maxx || world.maxx) - (SHUTTLE_TRANSIT_BORDER * 2) - 1]x[(rd_original_maxy || world.maxy) - (SHUTTLE_TRANSIT_BORDER * 2) - 1]. Granting it \
 			is impossible and attempting it leaks a reservation z-level per try.")
+		// VOIDCREW EDIT END
 		return null
 	UNTIL((!z_reservation || reservation_ready["[z_reservation]"]) && !clearing_reserved_turfs)
 	var/datum/turf_reservation/reserve = new reservation_type

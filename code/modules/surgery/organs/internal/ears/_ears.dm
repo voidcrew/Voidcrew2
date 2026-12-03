@@ -109,6 +109,10 @@
 			RegisterSignal(owner, COMSIG_MOB_SAY, PROC_REF(adjust_speech))
 			ADD_TRAIT(owner, TRAIT_DEAF, EAR_DAMAGE)
 	else
+		// VOIDCREW EDIT ADDITION START: healthy ears reach this every life tick.
+		if(GLOB.optimize_signal_updates && !HAS_TRAIT(owner, TRAIT_DEAF) && !_signal_procs?[owner])
+			return
+		// VOIDCREW EDIT ADDITION END
 		REMOVE_TRAIT(owner, TRAIT_DEAF, EAR_DAMAGE)
 		UnregisterSignal(owner, COMSIG_MOB_SAY)
 

@@ -25,6 +25,8 @@
 	var/datum/rd_planet_plan/budget
 	if(footprint?.is_exclusive_planet() && footprint.is_whole_level())
 		budget = new /datum/rd_planet_plan/whole_release
+		if(footprint.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET)
+			budget.use_spare_tick = FALSE
 	else
 		budget = new /datum/rd_planet_plan/release_budget
 	var/checked_dm_stack = ispath(initial(planet.planet_template), /datum/planet/multiz) && CONFIG_GET(flag/rustdream_checked_unload) && rd_has("level_cleanup")

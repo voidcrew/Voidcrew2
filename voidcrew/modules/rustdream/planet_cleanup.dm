@@ -35,6 +35,8 @@ SUBSYSTEM_DEF(rd_cleanup)
 
 /datum/map_footprint/var/rd_cleanup_pending = FALSE
 /datum/rd_planet_plan/var/cleanup_deadline
+/// A single rectangle can stay under its native write watch right up to publication.
+/datum/rd_planet_plan/var/single_wide_release = FALSE
 
 /datum/rd_planet_plan/proc/wait_cleanup_index()
 	if(world.time >= cleanup_deadline)
@@ -105,10 +107,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 				for(var/turf/border as anything in map_boundary_ring(layer.low_x, layer.low_y, layer.high_x, layer.high_y, level.z_value))
 					if(!istype(border, /turf/cordon))
 						border.air_update_turf(TRUE, TRUE)
-		// A later depth's Destroy, air repair or a yield can dirty an earlier receipt.
-		// Re-certify the reset substrate in one DM turn with no intervening callbacks.
-		// The original bridge repeats release receipts. Newer bridges can inspect the reset substrate directly.
+		// Check all reset rectangles in one turn. A single wide region can yield
+		// because its native watch remains live through its final receipt.
 		var/read_only_seal = recipe_headroom && rd_has("level_cleanup_seal")
+		single_wide_release = length(regions) == 1 && root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
 		for(var/attempt = 1; attempt <= 3; attempt++)
 			if(read_only_seal)
 				check_budget(6)
@@ -200,7 +202,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/start = rustg_time_milliseconds("bench_build")
 		var/wait_start = budget.release_wait_ms
 #endif
+		var/visited = 0
 		for(var/atom/movable/member in members)
+			if(!(visited++ % 64))
+				budget.check_budget()
 			var/turf/tile = member.loc
 			if(!isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, rect[1], rect[3]) || !ISINRANGE(tile.y, rect[2], rect[4]))
 				continue
@@ -222,8 +227,23 @@ SUBSYSTEM_DEF(rd_cleanup)
 			if(istype(member, /obj/machinery/duct))
 				var/obj/machinery/duct/duct = member
 				duct.drop_on_wrench = null
+			// The shell's gameplay Destroy creates, outfits and gibs an adult
+			// ashwalker. Retire the contained ghost spawner first on lease expiry.
+			if(istype(member, /obj/structure/ash_walker_eggshell))
+				var/obj/structure/ash_walker_eggshell/shell = member
+				if(shell.egg && shell.egg.loc == shell)
+					QDEL_NULL(shell.egg)
 			try
+#ifdef RUSTDREAM_BENCH
+				var/started = rustg_time_milliseconds("bench_build")
+				var/member_type = member.type
+#endif
 				qdel(member)
+#ifdef RUSTDREAM_BENCH
+				var/destroy_ms = rustg_time_milliseconds("bench_build") - started
+				if(destroy_ms >= 10)
+					WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_SLOW_MEMBER z=[z_value] type=[member_type] ms=[destroy_ms]")
+#endif
 			catch(var/exception/error)
 				// Match the ordinary release's interrupted-Destroy recovery for a
 				// partially initialized stamp. A refusal never takes this branch.
@@ -265,16 +285,20 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/start = rustg_time_milliseconds("bench_build")
 		var/before_wait = budget.release_wait_ms
 #endif
-		var/list/touched = RD_CALL("rd_region_touched")(z_value, rect[1], rect[2], width, rect[4]-rect[2]+1, TRUE)
-		var/count = 0
-		for(var/turf/tile as anything in touched)
-			if(!(count++ % 64))
-				budget.check_budget()
-			var/datum/lighting_object/holder = tile.lighting_object
-			if(holder)
-				qdel(holder, force = TRUE)
-				if(!QDELETED(holder))
-					throw EXCEPTION("Lighting holder refused deletion at [tile.x],[tile.y],[z_value]")
+		var/height = rect[4] - rect[2] + 1
+		var/holder_strip = width > 255 ? strip_height : height
+		for(var/y = rect[2]; y <= rect[4]; y += holder_strip)
+			budget.check_budget(2)
+			var/list/touched = RD_CALL("rd_region_touched")(z_value, rect[1], y, width, min(holder_strip, rect[4]-y+1), TRUE)
+			var/count = 0
+			for(var/turf/tile as anything in touched)
+				if(!(count++ % 64))
+					budget.check_budget()
+				var/datum/lighting_object/holder = tile.lighting_object
+				if(holder)
+					qdel(holder, force = TRUE)
+					if(!QDELETED(holder))
+						throw EXCEPTION("Lighting holder refused deletion at [tile.x],[tile.y],[z_value]")
 #ifdef RUSTDREAM_BENCH
 		flag_ms["[RD_CLEAN_HOLDER]"] = rustg_time_milliseconds("bench_build") - start - (budget.release_wait_ms - before_wait)
 #endif
@@ -516,6 +540,8 @@ SUBSYSTEM_DEF(rd_cleanup)
 /datum/space_level/proc/rd_checked_bands(list/rect, datum/rd_planet_plan/budget, area/reset, list/vacated, atomic = FALSE)
 	var/width = rect[3] - rect[1] + 1
 	var/height = rect[4] - rect[2] + 1
+	var/can_yield = !atomic || budget.single_wide_release
+	var/verify_rows = can_yield && width > 255 && rd_has("level_cleanup", 2) ? max(1, round(2048 / width)) : 0
 #ifdef RUSTDREAM_BENCH
 	var/band_start = rustg_time_milliseconds("bench_build")
 	var/band_wait = budget.release_wait_ms
@@ -527,7 +553,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		if(!Master.rd_band_handle)
 			handle = RD_CALL("rd_level_release_checked_begin")(z_value, rect[1], rect[2], width, height, /turf/open/space/basic, reset)
 		if(!handle)
-			if(atomic)
+			if(!can_yield)
 				return null
 			budget.wait_cleanup_index()
 	Master.rd_band_handle = handle
@@ -535,19 +561,20 @@ SUBSYSTEM_DEF(rd_cleanup)
 	try
 		var/done = FALSE
 		while(!receipt)
-			if(!atomic)
+			if(can_yield)
 				budget.check_budget(2)
 			var/list/step
 			if(done)
-				step = RD_CALL("rd_level_finish")(handle)
+				step = verify_rows ? RD_CALL("rd_level_finish")(handle, verify_rows) : RD_CALL("rd_level_finish")(handle)
 			else if(budget.recipe_headroom && width < 16)
-				// The native timed form rechecks every row. On two-cell-wide cordons
-				// one small block covers many rows with a single obligation query.
+				// One small block covers many narrow cordon rows per obligation query.
 				step = RD_CALL("rd_level_band")(handle, min(height, round(128 / width)))
 			else
 				step = RD_CALL("rd_level_band")(handle, height, 2000)
 			if(!step["ready"])
-				if(atomic)
+				if(step["verifying"])
+					continue
+				if(!can_yield)
 					RD_CALL("rd_level_cancel")(handle)
 					Master.rd_band_handle = 0
 					vacated |= SSmapping.areas_in_z["[z_value]"] || list()

@@ -6782,6 +6782,7 @@
 #include "voidcrew\datums\map_footprint.dm"
 #include "voidcrew\datums\map_zones.dm"
 #include "voidcrew\datums\pod_style.dm"
+#include "voidcrew\datums\position_lookup.dm"
 #include "voidcrew\datums\weather.dm"
 #include "voidcrew\datums\weather_site.dm"
 #include "voidcrew\datums\looping_sounds\sonar.dm"
@@ -8090,6 +8091,7 @@
 #include "voidcrew\modules\ui_harness\ui_harness.dm"
 #if defined(UNIT_TESTS) || defined(SPACEMAN_DMM) || defined(RUSTDREAM_BENCH)
 #include "voidcrew\modules\unit_tests\rustdream_checked_unload.dm"
+#include "voidcrew\modules\unit_tests\voidcrew_position_lookup.dm"
 #endif
 #if defined(UNIT_TESTS) || defined(SPACEMAN_DMM)
 #include "voidcrew\modules\unit_tests\rustdream_bridge.dm"

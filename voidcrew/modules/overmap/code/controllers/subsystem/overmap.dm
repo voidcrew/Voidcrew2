@@ -103,7 +103,6 @@ SUBSYSTEM_DEF(overmap)
 
 /datum/controller/subsystem/overmap/Initialize(start_timeofday)
 	RegisterSignal(SSticker, COMSIG_TICKER_ROUND_STARTING, PROC_REF(arm_round_end))
-	SSmapping.rd_prepare_large_planet_world()
 	create_map()
 	setup_sun()
 	setup_planets()
@@ -889,7 +888,7 @@ SUBSYSTEM_DEF(overmap)
 		spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep, 1, ZONE_GREEN, layout)
 
 	var/large_marker = rd_large_planet_marker()
-	if(large_marker && SSmapping.rd_original_maxx && world.maxx == PLANET_LARGE_SIZE && world.maxy == PLANET_LARGE_SIZE)
+	if(large_marker && SSmapping.rd_enable_large_planet())
 		spawn_dynamic_planet(large_marker, 1, ZONE_GREEN, layout)
 
 	qdel(layout)

@@ -88,6 +88,9 @@
 				turf_count++
 				shuttle_areas[cur_area] = TRUE
 
+	if(registered) // VOIDCREW EDIT: initialization may fill an already registered area set.
+		SSshuttle.invalidate_port_areas()
+
 #ifdef TESTING
 	highlight("#0f0")
 #endif
@@ -219,6 +222,7 @@
 		if(WEST)
 			dwidth = port_y_offset - 1
 			dheight = width - port_x_offset
+	SSshuttle.shared_area_positions = null // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
 #undef WORLDMAXX_CUTOFF
 #undef WORLDMAXY_CUTOFF
 
@@ -255,6 +259,7 @@
 			SSshuttle.assoc_mobile[shuttle_id] = 1
 
 	SSshuttle.mobile_docking_ports += src
+	SSshuttle.invalidate_port_areas() // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
 
 	if(custom)
 		SSshuttle.custom_shuttles += src
@@ -271,6 +276,7 @@
 /obj/docking_port/mobile/unregister()
 	. = ..()
 	SSshuttle.mobile_docking_ports -= src
+	SSshuttle.invalidate_port_areas() // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
 	SSshuttle.custom_shuttles -= src
 
 

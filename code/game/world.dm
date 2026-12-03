@@ -435,6 +435,8 @@ GLOBAL_VAR(restart_counter)
 		return
 	var/old_max = world.maxx
 	maxx = new_maxx
+	SSshuttle?.shared_area_positions = null // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
+	SSovermap_zones?.interior_positions = null // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
 	if(!map_load_z_cutoff)
 		return
 	var/area/global_area = GLOB.areas_by_type[world.area] // We're guaranteed to be touching the global area, so we'll just do this
@@ -452,6 +454,8 @@ GLOBAL_VAR(restart_counter)
 		return
 	var/old_maxy = maxy
 	maxy = new_maxy
+	SSshuttle?.shared_area_positions = null // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
+	SSovermap_zones?.interior_positions = null // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
 	if(!map_load_z_cutoff)
 		return
 	var/area/global_area = GLOB.areas_by_type[world.area] // We're guaranteed to be touching the global area, so we'll just do this

@@ -8,13 +8,23 @@
 	///If we don't check turfs in range if the host's loc isn't a turf
 	var/ignore_if_not_on_turf
 	///The signals of the connect range component, needed to monitor the turfs in range.
-	var/static/list/loc_connections = list(
+	var/list/loc_connections // VOIDCREW EDIT: selected once for this monitor, including later range/host changes.
+	var/static/list/default_loc_connections = list( // VOIDCREW EDIT: shared by all monitors that need exit callbacks.
 		COMSIG_ATOM_ENTERED = PROC_REF(on_entered),
 		COMSIG_ATOM_EXITED = PROC_REF(on_uncrossed),
 		COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON = PROC_REF(on_initialized),
 	)
 
 /datum/proximity_monitor/New(atom/_host, range, _ignore_if_not_on_turf = TRUE)
+	// VOIDCREW EDIT ADDITION START: the AI target field consumes arrivals and initializations only.
+	loc_connections = default_loc_connections
+	if(GLOB.optimize_signal_updates && type == /datum/proximity_monitor/advanced/ai_target_tracking)
+		var/static/list/arrival_connections = list(
+			COMSIG_ATOM_ENTERED = PROC_REF(on_entered),
+			COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON = PROC_REF(on_initialized),
+		)
+		loc_connections = arrival_connections
+	// VOIDCREW EDIT ADDITION END
 	ignore_if_not_on_turf = _ignore_if_not_on_turf
 	current_range = range
 	set_host(_host)

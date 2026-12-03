@@ -1,6 +1,14 @@
 #ifdef RUSTDREAM_BENCH
 /// The lead's paired worlds use the same DMB and seed, changing only the lighting capability.
 GLOBAL_VAR(rd_lighting_boot_start)
+GLOBAL_VAR_INIT(rd_bench_round_helpers, FALSE)
+/// Loaded worlds may verify every setup query, then time just the selected lookup mode.
+GLOBAL_VAR(rd_bench_loaded_query_mode)
+
+/datum/controller/configuration/Load(_directory)
+	. = ..()
+	if(GLOB.rd_bench_round_helpers)
+		CONFIG_SET(flag/enable_stacked_planets, TRUE)
 
 /world/New()
 	GLOB.rd_lighting_boot_start = world.realtime
@@ -10,6 +18,13 @@ GLOBAL_VAR(rd_lighting_boot_start)
 		if(islist(job) && (job["mode"] in list("lighting", "lighting_levels", "busy_round", "loaded_round", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe")) && job["base_seed"])
 			if(job["mode"] == "loaded_round")
 				GLOB.rd_loaded_round = TRUE
+			if(job["profile_round_helpers"])
+				GLOB.rd_bench_round_helpers = TRUE
+				GLOB.position_lookup_mode = job["position_lookup_mode"]
+				if(job["mode"] == "loaded_round" && job["check_loaded_setup"])
+					GLOB.rd_bench_loaded_query_mode = GLOB.position_lookup_mode
+					GLOB.position_lookup_mode = 2
+				GLOB.optimize_signal_updates = !!job["optimize_signal_updates"]
 			if(job["mode"] in list("lighting_levels", "loaded_round"))
 				GLOB.rd_census_seed = job["base_seed"]
 			rand_seed(job["base_seed"])

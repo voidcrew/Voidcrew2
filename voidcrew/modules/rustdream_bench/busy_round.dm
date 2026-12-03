@@ -139,6 +139,14 @@
 	for(var/obj/structure/overmap/planet/site as anything in residents)
 		report["remaining_residents"] += list(list("loaded" = site.loaded, "awake" = live_resident_mobs(site)))
 
+/datum/controller/subsystem/rustdream_bench/proc/add_round_helper_counters(list/report)
+	if(GLOB.position_lookup_mode == 2 || (GLOB.rd_bench_round_helpers && GLOB.position_lookup_mode == 1))
+		report["position_lookup_lifecycle"] = check_position_lookup_lifecycle()
+	report["position_lookup_mode"] = GLOB.position_lookup_mode
+	report["position_lookup_checks"] = GLOB.position_lookup_checks
+	report["position_lookup_mismatches"] = GLOB.position_lookup_mismatches
+	report["optimize_signal_updates"] = GLOB.optimize_signal_updates
+
 /datum/controller/subsystem/rustdream_bench/proc/run_busy_round()
 	var/list/report = list("mode" = mode, "seed" = base_seed, "subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()),
 		"native_lighting" = !!SSlighting.rd_native, "tick_lag" = world.tick_lag, "log_directory" = GLOB.log_directory)
@@ -147,10 +155,14 @@
 	rustg_time_reset("bench_build")
 	rustg_time_reset("busy_round")
 	var/runtimes = GLOB.total_runtimes
+	report["boot_runtimes"] = runtimes
+	rdprof_begin_sample()
 	try
 		busy_course(report)
 	catch(var/exception/error)
 		report["error"] = "[error.desc] ([error.file]:[error.line])"
+	rdprof_end_sample()
+	add_round_helper_counters(report)
 	tick_monitor_active = FALSE
 	landing_subsystem_ms = null
 	report["ticks"] = tick_samples

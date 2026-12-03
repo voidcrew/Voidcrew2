@@ -203,6 +203,21 @@ GLOBAL_VAR(rd_materializing_ground)
 
 GLOBAL_VAR(rd_baked_lava)
 
+/// Set only during one wide river turf's synchronous initialization and smoothing.
+GLOBAL_VAR(rd_wide_river_tile)
+GLOBAL_VAR(rd_wide_river_masks)
+
+/// The two exact river types contribute only three masks when neither the open
+/// turf's damage overlay nor an overlay signal handler contributes a drawable.
+/// All rows belong to one unstacked z. The initial icon, colors, plane and
+/// layer are constants of the exact type, and the junction selects mask_state.
+/turf/open/lava/proc/rd_initial_mask_key()
+	if(_listen_lookup?[COMSIG_ATOM_UPDATE_OVERLAYS] || !isnull(damaged_dmi) || !istext(mask_state))
+		return null
+	if(mask_icon != initial(mask_icon) || light_color != initial(light_color) || plane != initial(plane) || layer != initial(layer))
+		return null
+	return "[type]|[mask_state]"
+
 /// Keep ordinary lava's mask, emissive overlays, signals and appearance update.
 /// Only the already-computed neighborhood query can be elided.
 /turf/open/lava/smooth/bitmask_smooth()

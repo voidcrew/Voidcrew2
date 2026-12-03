@@ -10,6 +10,7 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 	/// Exact class tables for the DM portion of a native commit receipt.
 	var/list/eager_image_classes
 	var/list/horizontal_air_classes
+	var/region_all_type = FALSE
 
 /datum/controller/subsystem/rd_planet_tiles/Initialize()
 	if(!rd_has("level", 2) || !rd_has("vars") || !rd_has("planet", 2) || !rd_has("job"))
@@ -41,6 +42,7 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 		// Older engines finish additional reviewed classes on the DM side.
 		eager_image_classes = rd_local_image_classes()
 		horizontal_air_classes = rd_simple_air_classes()
+		region_all_type = rd_has("region_all_type")
 		if(CONFIG_GET(flag/enable_stacked_planets))
 			SSmapping.ensure_gas_plane_overlays(PLANET_STACK_DEPTH - 1)
 		ready = TRUE
