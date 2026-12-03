@@ -40,3 +40,43 @@
 
 /datum/map_footprint/proc/is_exclusive_planet()
 	return tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET || tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
+
+/// Snapshot the old edges without yielding. Avoid changing a 255-wide site's
+/// physical extent beneath a build or an unload that already selected its rectangles.
+/datum/controller/subsystem/mapping/proc/rd_occupied_edge_levels()
+	var/list/levels = list()
+	for(var/datum/space_level/level as anything in z_list)
+		for(var/datum/map_footprint/site as anything in level.footprints)
+			var/obj/structure/overmap/planet/owner = site.owner
+			if(!istype(owner) || !site.is_whole_level() || !owner.is_terrain_planet())
+				continue
+			if(owner.loading || owner.unloading)
+				return null
+			levels += level
+			break
+	return levels
+
+/// Called before the first expanded bounds can be observed by a player.
+/// The added row and column are virgin basic space with no air links or occupants.
+/datum/space_level/proc/rd_seal_exposed_edges(old_x, old_y)
+	var/list/strips = list()
+	if(world.maxx > old_x)
+		strips += list(list(old_x + 1, 1, old_x + 1, old_y))
+	if(world.maxy > old_y)
+		strips += list(list(1, old_y + 1, world.maxx, old_y + 1))
+	var/cordon = rd_cordon_plane_type()
+	var/area/space_area = GLOB.areas_by_type[world.area]
+	var/native = cordon && space_area?.area_has_base_lighting && !space_area._listen_lookup?[COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON] && !SSdcs._listen_lookup?[COMSIG_GLOB_ATOM_AFTER_POST_INIT]
+	for(var/list/strip as anything in strips)
+		var/applied = FALSE
+		if(native)
+			try
+				applied = RD_CALL("rd_level_release")(z_value, strip[1], strip[2], strip[3] - strip[1] + 1, strip[4] - strip[2] + 1, cordon, space_area)
+			catch(var/exception/error)
+				log_mapping("Falling back to ordinary cordon on expanded z[z_value]: [error.desc]")
+		if(!applied)
+			for(var/turf/tile as anything in block(strip[1], strip[2], z_value, strip[3], strip[4], z_value))
+				place_cordon_turf(tile)
+	cordon_placed = TRUE
+	LAZYINITLIST(cordon_strips)
+	cordon_strips += strips

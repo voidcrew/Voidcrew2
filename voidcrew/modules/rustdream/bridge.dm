@@ -58,6 +58,15 @@
 		// Another request or a map load can advance the bounds during a budget yield.
 		if(old_x >= PLANET_LARGE_SIZE && old_y >= PLANET_LARGE_SIZE)
 			break
+		var/first_strip = old_x == rd_original_maxx && old_y == rd_original_maxy
+		var/list/edge_levels
+		if(first_strip)
+			edge_levels = rd_occupied_edge_levels()
+			if(isnull(edge_levels))
+				if(Master.rd_service_owner == plan)
+					Master.rd_end_service()
+				sleep(world.tick_lag)
+				continue
 #ifdef RUSTDREAM_BENCH
 		var/strip_start = TICK_USAGE_REAL
 #endif
@@ -65,13 +74,20 @@
 		// A live server with more levels takes narrower strips.
 		var/extend_x = old_x < PLANET_LARGE_SIZE
 		var/rows = max(1, round(16384 / (world.maxz * (extend_x ? old_y : old_x))))
-		if(extend_x)
+		if(first_strip)
+			// Open both old boundaries together. Existing whole planets used the
+			// map edge itself to stop movement and air before this tick.
+			world.increase_max_x(min(PLANET_LARGE_SIZE, old_x + 1))
+			world.increase_max_y(min(PLANET_LARGE_SIZE, old_y + 1))
+		else if(extend_x)
 			world.increase_max_x(min(PLANET_LARGE_SIZE, old_x + rows))
 		else
 			world.increase_max_y(min(PLANET_LARGE_SIZE, old_y + rows))
 		if(world.maxx == old_x && world.maxy == old_y)
 			return FALSE
 		SEND_GLOBAL_SIGNAL(COMSIG_GLOB_EXPANDED_WORLD_BOUNDS, world.maxx > old_x, world.maxy > old_y)
+		for(var/datum/space_level/level as anything in edge_levels)
+			level.rd_seal_exposed_edges(old_x, old_y)
 #ifdef RUSTDREAM_BENCH
 		strips++
 		max_strip_ms = max(max_strip_ms, (TICK_USAGE_REAL - strip_start) * world.tick_lag)
