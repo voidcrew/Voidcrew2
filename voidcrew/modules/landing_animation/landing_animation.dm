@@ -197,6 +197,8 @@
 	var/list/new_turfs
 	var/list/moved_atoms
 	var/list/tiles
+	var/list/old_light_rect
+	var/list/new_light_rect
 
 /// Ordered docking turfs run from one corner of the rectangle to the opposite corner in every heading.
 /datum/landing_lighting/proc/bordered_tiles(list/ordered)
@@ -204,10 +206,26 @@
 	var/turf/last = ordered[length(ordered)]
 	return block(max(1, min(first.x, last.x) - 1), max(1, min(first.y, last.y) - 1), first.z, min(world.maxx, max(first.x, last.x) + 1), min(world.maxy, max(first.y, last.y) + 1), first.z)
 
+/// Inclusive, clipped bounds in the same order for every heading.
+/datum/landing_lighting/proc/bordered_rect(list/ordered)
+	var/turf/first = ordered[1]
+	var/turf/last = ordered[length(ordered)]
+	return list(first.z, max(1, min(first.x, last.x) - 1), max(1, min(first.y, last.y) - 1), min(world.maxx, max(first.x, last.x) + 1), min(world.maxy, max(first.y, last.y) + 1))
+
 /// Finish the three SSlighting passes for this move before the hull is visible.
 /datum/landing_lighting/proc/landing_settle_lighting()
-	if(SSlighting.rd_native || !length(new_turfs))
-		// Native source generations publish at the engine tick boundary.
+	if(!length(new_turfs))
+		return
+	if(SSlighting.rd_native)
+		if(SSlighting.rd_publish_rects)
+			if(!old_light_rect)
+				old_light_rect = bordered_rect(old_turfs)
+				new_light_rect = bordered_rect(new_turfs)
+			var/list/rows = RD_CALL("rd_light_publish_rects")(old_light_rect, new_light_rect)
+			if(islist(rows))
+				SSlighting.rd_apply_rows(rows)
+			else
+				log_mapping("Could not publish shuttle lighting from [old_light_rect.Join(",")] to [new_light_rect.Join(",")]")
 		return
 	if(!tiles)
 		tiles = bordered_tiles(old_turfs) | bordered_tiles(new_turfs)

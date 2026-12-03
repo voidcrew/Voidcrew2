@@ -8,6 +8,8 @@
 /datum/controller/subsystem/lighting
 	var/static/rd_native = FALSE
 	var/static/rd_renderer_owned = FALSE
+	var/static/rd_publish_rects = FALSE
+	var/static/rd_terrain_lighting_v2 = FALSE
 	var/static/rd_configured = FALSE
 	/// Last tick on which the renderer consumed rows. Initialize and the MC can overlap.
 	var/static/rd_render_tick = -1
@@ -20,6 +22,11 @@
 	var/static/list/rd_docked_fixtures
 #ifdef RUSTDREAM_BENCH
 	var/static/rd_render_idle_tick = -1
+	var/static/rd_render_ms = 0
+	var/static/rd_render_rows = 0
+	var/static/rd_terrain_holder_ms = 0
+	var/static/rd_terrain_holders = 0
+	var/static/rd_receiver_run_ms = 0
 #endif
 
 /datum/controller/subsystem/lighting/OnConfigLoad()
@@ -31,6 +38,8 @@
 	if(!rd_native)
 		return
 	rd_renderer_owned = rd_has("renderer_owned_holders")
+	rd_publish_rects = rd_has("light_publish_rects")
+	rd_terrain_lighting_v2 = rd_has("level_lighting", 2)
 	wait = 1
 	for(var/datum/component/overlay_lighting/glow)
 		if(glow.current_holder?.affected_dynamic_lights?[glow])
@@ -352,28 +361,42 @@
 	var/area/ground = tile.loc
 	tile.rd_set_visible_luminosity(row[i] || ground.area_has_base_lighting)
 
-/datum/controller/subsystem/lighting/proc/rd_render()
-	if(rd_render_tick == world.time)
-		return
-	rd_render_tick = world.time
-	// Never abandon a destructive read. Check the tick between small batches,
-	// and cap total rows even during subsystem initialization.
-	for(var/batch in 1 to 8)
-		var/list/rows = rd_renderer_owned ? RD_CALL("rd_light_drain")(16, TRUE) : RD_CALL("rd_light_drain")(16)
-		for(var/list/row as anything in rows)
-			var/turf/tile = row[1]
-			// A two-field row was applied by the renderer. The mask stays private until DM observes it.
-			if(length(row) == 2)
-				tile.rd_dirty_overlay_cell()
-				continue
-			if(length(row) == 1)
+/// Both the ordinary drain and the synchronous hull publication use these rows.
+/datum/controller/subsystem/lighting/proc/rd_apply_rows(list/rows)
+	for(var/list/row as anything in rows)
+		var/turf/tile = row[1]
+		switch(length(row))
+			if(1)
 				if(tile.lighting_object)
 					qdel(tile.lighting_object, force = TRUE)
 				tile.rd_set_visible_luminosity(1)
+			if(2)
+				// The renderer updated the anonymous mask and its visible luminosity.
+				tile.rd_dirty_overlay_cell()
+			if(3)
+				// The mask on a materialized holder was updated in place.
+				var/area/ground = tile.loc
+				tile.rd_set_visible_luminosity(row[3] || ground.area_has_base_lighting)
 			else
 				if(!tile.lighting_object)
 					new /datum/lighting_object(tile, planned_interior = TRUE, registered = TRUE)
 				tile.lighting_object.rd_apply(row, 2)
+
+/datum/controller/subsystem/lighting/proc/rd_render()
+	if(rd_render_tick == world.time)
+		return
+	rd_render_tick = world.time
+#ifdef RUSTDREAM_BENCH
+	var/render_start = TICK_USAGE_REAL
+#endif
+	// Never abandon a destructive read. Check the tick between small batches,
+	// and cap total rows even during subsystem initialization.
+	for(var/batch in 1 to 8)
+		var/list/rows = rd_renderer_owned ? RD_CALL("rd_light_drain")(16, TRUE) : RD_CALL("rd_light_drain")(16)
+		rd_apply_rows(rows)
+#ifdef RUSTDREAM_BENCH
+		rd_render_rows += length(rows)
+#endif
 		#ifdef RUSTDREAM_BENCH
 		if(length(rows) < 16)
 			rd_render_idle_tick = world.time
@@ -381,6 +404,9 @@
 		if(length(rows) < 16 || TICK_CHECK)
 			break
 	rd_refresh_overlays()
+#ifdef RUSTDREAM_BENCH
+	rd_render_ms += (TICK_USAGE_REAL - render_start) * world.tick_lag
+#endif
 
 /// Discover movable emitters only when an admin opens the lighting editor.
 /proc/rd_debug_lights(list/counts)
