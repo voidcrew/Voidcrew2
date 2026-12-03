@@ -12,6 +12,7 @@
 	var/list/loaded_awake
 	var/list/loaded_sites
 	var/list/loaded_levels
+	var/loaded_profile_pulse = 1
 
 // Mirror the game's human NPC spike harness. Only actors enrolled in this run see a player.
 /mob/living/carbon/human/npc/npc_players_on_level()
@@ -50,6 +51,11 @@
 	var/path_steps = 0
 	var/attacks = 0
 	var/initial_moles
+	var/datum/pirate_crew/crew
+	var/mob/living/carbon/human/boarder
+	var/crew_attack_actions = 0
+	var/hunting_samples = 0
+	var/awake_crew_samples = 0
 
 /obj/effect/abstract/rd_loaded_site/proc/at(dx, dy)
 	return locate(x + dx, y + dy, z)
@@ -79,19 +85,13 @@
 		SSair.add_to_active(neighbor)
 	supply = new(at(1, 11))
 	supply.release_pressure = 3 * ONE_ATMOSPHERE
-	initial_moles = supply.air_contents.total_moles()
 	if(is_planet)
 		for(var/i in 1 to LOADED_PULSES)
 			var/turf/floor = at(i, 8)
 			veins += floor.ChangeTurf(/turf/closed/mineral, /turf/open/floor/iron)
 	// Each of the eight workplaces has local AI and a production damage chain.
 	// As in the spike harness, targets can be hit repeatedly throughout the window.
-	sparring_target = new(at(12, 3))
-	sparring_target.faction = list("bench_target")
-	sparring_target.physiology.brute_mod = 0
-	sparring_target.physiology.burn_mod = 0
-	sparring_target.physiology.bleed_mod = 0
-	sparring_target.physiology.stamina_mod = 0
+	sparring_target = training_target(at(12, 3))
 	adopt(sparring_target)
 	assailant = new /mob/living/basic/trooper/pirate/melee(at(11, 3))
 	adopt(assailant)
@@ -106,6 +106,44 @@
 		adopt(worker)
 		new /obj/effect/decal/cleanable/dirt(at(2 + i, 7))
 
+/obj/effect/abstract/rd_loaded_site/proc/training_target(turf/spot)
+	var/mob/living/carbon/human/body = new(spot)
+	body.faction = list("bench_target")
+	body.physiology.brute_mod = 0
+	body.physiology.burn_mod = 0
+	body.physiology.bleed_mod = 0
+	body.physiology.stamina_mod = 0
+	return body
+
+/// Check every LINDA edge along the deck, from the gas outlet to the vacuum turf.
+/obj/effect/abstract/rd_loaded_site/proc/connected_to_vacuum()
+	if(!isspaceturf(leak) || leak.return_air_readonly()?.return_pressure() > 0)
+		return FALSE
+	var/turf/open/current = get_turf(supply)
+	for(var/dx in 2 to 15)
+		var/turf/open/next = at(dx, 11)
+		if(!(next in current.atmos_adjacent_turfs))
+			return FALSE
+		current = next
+	var/turf/open/elbow = at(15, 12)
+	return (elbow in current.atmos_adjacent_turfs) && (leak in elbow.atmos_adjacent_turfs)
+
+/obj/effect/abstract/rd_loaded_site/proc/start_load()
+	initial_moles = supply.air_contents.total_moles()
+	supply.toggle_valve(sparring_target)
+	if(crew && boarder)
+		// GET_CLIENT(), the gate for crew intel, supports this in-game test stand-in.
+		// It never connects or enters a global player/client list.
+		boarder.mock_client = new
+		boarder.mock_client.mob = boarder
+		crew.refresh_battlefield()
+		crew.report_sighting(boarder, get_turf(boarder))
+		crew.raise_alert()
+
+/obj/effect/abstract/rd_loaded_site/proc/count_crew_attack()
+	SIGNAL_HANDLER
+	crew_attack_actions++
+
 /obj/effect/abstract/rd_loaded_site/proc/count_attack()
 	SIGNAL_HANDLER
 	attacks++
@@ -118,6 +156,13 @@
 /// Called in a deterministic order by the fixture. The path search runs under SSpathfinder.
 /obj/effect/abstract/rd_loaded_site/process(seconds_per_tick)
 	pulse++
+	if(crew)
+		for(var/mob/living/member in crew.members)
+			var/datum/ai_controller/controller = member.ai_controller
+			if(controller?.ai_status == AI_STATUS_ON)
+				awake_crew_samples++
+			if(controller?.blackboard?[BB_PIRATE_HUNT_TARGET] == boarder || controller?.blackboard?[BB_BASIC_MOB_CURRENT_TARGET] == boarder)
+				hunting_samples++
 	if(length(veins))
 		var/turf/closed/mineral/vein = veins[pulse]
 		if(istype(vein))
@@ -137,8 +182,12 @@
 	var/ambient_active = 0
 	var/guards_on_duty = 0
 	var/guards_on_activity = 0
+	var/list/population = list()
+	var/list/health_counts = list()
 	for(var/mob/living/actor in actors)
 		var/turf/location = get_turf(actor)
+		population["[actor.type]|z[location?.z]|stat[actor.stat]"]++
+		health_counts["[actor.type]|[round(actor.health, 0.01)]"]++
 		alive += actor.stat != DEAD
 		local += location?.z == z
 		awake += actor.ai_controller?.ai_status == AI_STATUS_ON
@@ -150,8 +199,12 @@
 			guards_on_duty += guard.on_duty()
 			guards_on_activity += !!(guard.activity || guard.response)
 	return list("name" = site_name, "z" = z, "enrolled" = length(actors), "alive" = alive, "local" = local, "mined" = mined,
+		"population_by_type_level_state" = population, "health_by_type_hp" = health_counts,
 		"canisters" = !!supply, "awake" = awake, "ambient_active" = ambient_active, "guards_on_duty" = guards_on_duty, "guards_on_activity" = guards_on_activity,
-		"paths" = paths, "path_steps" = path_steps, "attacks_attempted" = attacks, "moles_released" = initial_moles - supply.air_contents.total_moles())
+		"paths" = paths, "path_steps" = path_steps, "attacks_attempted" = attacks,
+		"crew_size" = length(crew?.members), "crew_awake_samples" = awake_crew_samples, "crew_hunting_samples" = hunting_samples, "crew_attack_actions" = crew_attack_actions,
+		"initial_moles" = initial_moles, "final_moles" = supply.air_contents.total_moles(), "moles_released" = initial_moles - supply.air_contents.total_moles(),
+		"outlet_connected_to_vacuum" = connected_to_vacuum())
 
 /datum/controller/subsystem/rustdream_bench/proc/loaded_camp(label, turf/origin, planet = FALSE)
 	if(!origin || loaded_levels["[origin.z]"])
@@ -237,12 +290,19 @@
 	for(var/turf/tile as anything in port.return_ordered_turfs(port.x, port.y, port.z, port.dir))
 		if(!tile || !port.shuttle_areas[tile.loc] || !isfloorturf(tile) || tile.is_blocked_turf() || tile.return_air()?.return_pressure() < 60)
 			continue
+		if(!site.boarder)
+			site.boarder = site.training_target(tile)
+			site.adopt(site.boarder)
+			continue
 		var/mob/living/carbon/human/npc/faction_pirate/grey/melee/mate = new(tile)
-		pirate_crew_enlist_defender(mate, ship)
+		if(!pirate_crew_enlist_defender(mate, ship))
+			return FALSE
 		site.adopt(mate)
+		site.RegisterSignal(mate, COMSIG_MOB_ITEM_ATTACK, TYPE_PROC_REF(/obj/effect/abstract/rd_loaded_site, count_crew_attack))
 		if(++crew == 6)
 			break
-	return crew > 0
+	site.crew = pirate_crew_of(ship, FALSE)
+	return crew == 6 && site.crew
 
 /datum/controller/subsystem/rustdream_bench/proc/run_loaded_round()
 	var/list/report = list("mode" = mode, "seed" = base_seed, "clients" = length(GLOB.clients), "tick_lag" = world.tick_lag,
@@ -275,26 +335,43 @@
 	shutdown()
 
 /datum/controller/subsystem/rustdream_bench/proc/loaded_sample(list/report)
+	loaded_profile_pulse = clamp(loaded_profile_pulse, 1, LOADED_PULSES)
 	var/runtime_start = GLOB.total_runtimes
 	report["setup_runtimes"] = runtime_start - report["boot_runtimes"]
 	report["world_living_before"] = length(GLOB.mob_living_list)
 	rand_seed(base_seed)
 	var/list/fire_counts = list(SSair.times_fired, SSmobs.times_fired, SSmachines.times_fired, SSpathfinder.times_fired)
 	for(var/obj/effect/abstract/rd_loaded_site/site in loaded_sites)
-		site.supply.valve_open = TRUE
+		site.start_load()
 	current_stage = "loaded"
 	tick_samples.Cut()
 	rustg_time_reset("bench_tick_wall")
 	tick_monitor_active = TRUE
-	rdprof_begin_sample()
+	var/trace_runtime_start
+	report["level_ai_enabled"] = SSai_behaviors.rd_level_ai
+	if(SSai_behaviors.rd_level_ai)
+		report["ai_before"] = RD_CALL("rd_ai_waiting_stats")()
 	for(var/n in 1 to LOADED_PULSES)
+		if(n == loaded_profile_pulse)
+			report["profile_after_ticks"] = length(tick_samples)
+			report["loaded_profile_pulse"] = n
+			trace_runtime_start = GLOB.total_runtimes
+			rdprof_begin_sample()
 		for(var/obj/effect/abstract/rd_loaded_site/site in loaded_sites)
 			site.process(2)
 		sleep(2 SECONDS)
 	rdprof_end_sample()
+	if(SSai_behaviors.rd_level_ai)
+		report["ai_after"] = RD_CALL("rd_ai_waiting_stats")()
 	tick_monitor_active = FALSE
 	report["runtimes"] = GLOB.total_runtimes - runtime_start
+	report["profile_runtimes"] = GLOB.total_runtimes - trace_runtime_start
 	report["world_living_after"] = length(GLOB.mob_living_list)
+	var/list/world_population = list()
+	for(var/mob/living/actor in GLOB.mob_living_list)
+		var/turf/location = get_turf(actor)
+		world_population["[actor.type]|z[location?.z]|stat[actor.stat]"]++
+	report["world_population_by_type_level_state"] = world_population
 	report["fires_air_mobs_machines_pathfinder"] = list(SSair.times_fired - fire_counts[1], SSmobs.times_fired - fire_counts[2], SSmachines.times_fired - fire_counts[3], SSpathfinder.times_fired - fire_counts[4])
 	report["ticks"] = tick_samples
 	report["tick_summary"] = summarize_ticks(tick_samples)
