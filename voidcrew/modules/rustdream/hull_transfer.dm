@@ -6,3 +6,7 @@
 	if(!islist(receipt) || receipt != moved_atoms)
 		CRASH("Invalid native hull transfer receipt")
 	return null
+
+/// Called by the guarded physical transfer's LINDA update after its source passability check.
+/proc/rd_hull_prune_air(turf/source, list/adjacent, list/directions)
+	return RD_CALL("rd_hull_prune_air")(source, adjacent, directions)

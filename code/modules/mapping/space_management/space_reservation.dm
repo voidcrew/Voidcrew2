@@ -365,6 +365,9 @@
 
 /// Gets the turf below the given target. Returns null if there is no turf below the target
 /datum/turf_reservation/proc/get_turf_below(turf/target)
+	// VOIDCREW EDIT: a single allocated depth has no vertical neighbour at any XY.
+	if(length(bottom_left_turfs) <= 1)
+		return null
 	var/list/bounds_info = calculate_turf_bounds_information(target)
 	if(isnull(bounds_info))
 		return null
@@ -382,6 +385,9 @@
 
 /// Gets the turf above the given target. Returns null if there is no turf above the target
 /datum/turf_reservation/proc/get_turf_above(turf/target)
+	// VOIDCREW EDIT: test the published corners, including partially built and released reservations.
+	if(length(bottom_left_turfs) <= 1)
+		return null
 	var/list/bounds_info = calculate_turf_bounds_information(target)
 	if(isnull(bounds_info))
 		return null
