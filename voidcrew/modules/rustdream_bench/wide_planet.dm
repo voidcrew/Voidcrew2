@@ -73,7 +73,7 @@
 	wide_save(report, "playing")
 	var/start_runtimes = GLOB.total_runtimes
 	try
-		var/expected_side = report["requested"] ? 510 : 255
+		var/expected_side = 255
 		if(world.maxx != expected_side || world.maxy != expected_side || length(GLOB.clients))
 			throw EXCEPTION("Expected a headless [expected_side] square world")
 		if(!!SSlighting.rd_native != !!CONFIG_GET(number/rustdream_native_lighting))
@@ -86,6 +86,8 @@
 		wide_begin("idle")
 		sleep(10 SECONDS)
 		report["idle"] = wide_end("idle")
+		if(world.maxx != expected_side || world.maxy != expected_side)
+			throw EXCEPTION("Unsurveyed world grew during idle")
 		wide_save(report, "idle measured")
 		if(mode == "wide_planet")
 			wide_course(report)
@@ -153,6 +155,11 @@
 		ship.forceMove(SSovermap.get_unused_overmap_square())
 	ship.full_stop()
 	RegisterSignal(target, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(wide_survey_finished))
+	if(world.maxx != 255 || world.maxy != 255)
+		throw EXCEPTION("Ordinary residents or ship creation grew the world")
+	var/turf/old_tile = locate(97, 83, 2)
+	var/old_ref = REF(old_tile)
+	var/datum/spatial_grid_cell/old_cell = SSspatial_grid.get_cell_of(old_tile)
 	request_memory_sample("before_load", biome)
 	wide_save(report, "survey requested")
 	rand_seed(base_seed)
@@ -167,6 +174,14 @@
 	if(!wide_load_success || !target.loaded || !target.rd_native_ground || !site?.is_whole_level() || site.get_width() != 510 || site.get_height() != 510 || length(site.get_stack_z_values()) != 1)
 		throw EXCEPTION("Survey failed to publish a native 510-square single level")
 	var/z = site.z_value
+	report["survey_world"] = list(world.maxx, world.maxy, world.maxz)
+	report["saved_turf_ref_stable"] = (locate(old_ref) == old_tile && REF(old_tile) == old_ref)
+	report["saved_grid_cell_stable"] = (SSspatial_grid.get_cell_of(old_tile) == old_cell)
+	var/turf/far_corner = locate(510, 510, old_tile.z)
+	var/area/default_area = GLOB.areas_by_type[world.area]
+	report["expanded_corner_indexed"] = !!(far_corner && far_corner.loc == default_area && SSspatial_grid.get_cell_of(far_corner) && (far_corner in default_area.get_turfs_by_zlevel(old_tile.z)))
+	if(!report["saved_turf_ref_stable"] || !report["saved_grid_cell_stable"] || !report["expanded_corner_indexed"] || SSmapping.reservation_can_ever_fit(231, 1))
+		throw EXCEPTION("Expansion changed a saved turf reference, grid cell or transit footprint, or omitted the new corner")
 	report["footprint"] = list(site.low_x, site.low_y, site.high_x, site.high_y, z)
 	var/list/docks = list(target.reserve_dock, target.reserve_dock_secondary)
 	var/list/berths = list()

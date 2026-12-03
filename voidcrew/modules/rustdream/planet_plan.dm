@@ -137,11 +137,14 @@ GLOBAL_VAR(rd_parent_mineral)
 		return
 	var/size = initial(recipe.planet_size)
 	if(initial(recipe.whole_level))
-		if(size == PLANET_LARGE_SIZE && (type != rd_large_planet_marker() || !rd_can_commit_planet() || !rd_has("level_cleanup") || SSovermap.has_large_planet_lease()))
-			return
-		var/list/rect = map_slot_rect(size == PLANET_LARGE_SIZE ? MAP_TENANT_CLASS_LARGE_PLANET : MAP_TENANT_CLASS_WHOLE_PLANET)
-		if(size != rect[3] || size != rect[4])
-			return
+		if(size == PLANET_LARGE_SIZE)
+			// Prewarming uses the recipe dimensions. The first live survey grows the map.
+			if(!SSmapping.rd_original_maxx || type != rd_large_planet_marker() || !rd_can_commit_planet() || !rd_has("level_cleanup") || SSovermap.has_large_planet_lease())
+				return
+		else
+			var/list/rect = map_slot_rect(MAP_TENANT_CLASS_WHOLE_PLANET)
+			if(size != rect[3] || size != rect[4])
+				return
 	else
 		size = min(size, MAP_SLOT_SIDE)
 	var/band = clamp(get_effective_zone_band() - ZONE_GREEN, 0, 2)
@@ -224,6 +227,9 @@ GLOBAL_VAR(rd_parent_mineral)
 			return
 		rd_prewarm = null
 		rd_drop_prewarm()
+		if(plan.size == PLANET_LARGE_SIZE && !SSmapping.rd_grow_large_planet_world(plan))
+			qdel(plan)
+			return
 		if(!plan.await_worker())
 			qdel(plan)
 			return
@@ -434,7 +440,9 @@ GLOBAL_VAR(rd_parent_mineral)
 /// Claim the empty terrain rectangle using the strongest available bridge.
 /datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)
 	site = footprint
-	use_spare_tick = site.is_exclusive_planet()
+	// A wide build runs through many ticks with pending lighting, atmos and
+	// network publication after DM yields. Leave the normal queue headroom.
+	use_spare_tick = site.is_exclusive_planet() && site.tenant_class != MAP_TENANT_CLASS_LARGE_PLANET
 	surface = ground
 	if(site.get_width() != size || site.get_height() != size)
 		throw EXCEPTION("Planet plan dimensions differ from the claimed slot")

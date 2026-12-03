@@ -16,24 +16,66 @@
 	var/rd_original_maxx
 	var/rd_original_maxy
 
-/// Mapping, atom, air and lighting initialization have already visited the authored game maps.
-/// Grow once before laying out the overmap or its ships. The added substrate is basic space
-/// (inert New, no initial air or lighting object). A later planet commit installs live terrain.
-/datum/controller/subsystem/mapping/proc/rd_prepare_large_planet_world()
-	if(!CONFIG_GET(string/rustdream_big_planet) || rd_original_maxx)
-		return
+/// Authorize the extra chart contact without allocating any terrain or changing the live grid.
+/datum/controller/subsystem/mapping/proc/rd_enable_large_planet()
 	if(world.maxx > PLANET_LARGE_SIZE || world.maxy > PLANET_LARGE_SIZE || world.turf != /turf/open/space/basic)
 		log_mapping("Large planet requires a basic-space world no larger than [PLANET_LARGE_SIZE] per axis.")
-		return
-	if(!rd_has("level", 2) || !rd_has("vars") || !rd_has("planet", 2) || !rd_has("job"))
+		return FALSE
+	if(!rd_has("level", 2) || !rd_has("vars") || !rd_has("planet", 2) || !rd_has("job") || !rd_has("level_cleanup") || !rd_has("stable_turf_refs"))
 		log_mapping("Large planet disabled because the native planet bridge is unavailable.")
-		return
+		return FALSE
+	if(rd_original_maxx)
+		return TRUE
 	rd_original_maxx = world.maxx
 	rd_original_maxy = world.maxy
-	world.increase_max_x(PLANET_LARGE_SIZE)
-	world.increase_max_y(PLANET_LARGE_SIZE)
-	SEND_GLOBAL_SIGNAL(COMSIG_GLOB_EXPANDED_WORLD_BOUNDS, world.maxx > rd_original_maxx, world.maxy > rd_original_maxy)
-	log_mapping("Large planet world prepared: [world.maxx]x[world.maxy] with [rd_original_maxx]x[rd_original_maxy] transit levels.")
+	return TRUE
+
+/// Each strip publishes the native turfs, their DM area membership and the spatial grid
+/// without sleeping. Players and ordinary loads see a complete map at every yield.
+/datum/controller/subsystem/mapping/proc/rd_grow_large_planet_world(datum/rd_planet_plan/plan)
+	if(!rd_original_maxx || world.maxx > PLANET_LARGE_SIZE || world.maxy > PLANET_LARGE_SIZE)
+		return FALSE
+	if(world.maxx == PLANET_LARGE_SIZE && world.maxy == PLANET_LARGE_SIZE)
+		return TRUE
+#ifdef RUSTDREAM_BENCH
+	var/start = world.time
+	var/strips = 0
+	var/max_strip_ms = 0
+#endif
+	while(world.maxx < PLANET_LARGE_SIZE || world.maxy < PLANET_LARGE_SIZE)
+		plan.check_budget(8)
+		if(Master.rd_unclosed_band)
+			return FALSE
+		if(adding_new_zlevel || Master.rd_band_handle || Master.map_loading || Master.rd_map_reader)
+			if(Master.rd_service_owner == plan)
+				Master.rd_end_service()
+			sleep(world.tick_lag)
+			continue
+		var/old_x = world.maxx
+		var/old_y = world.maxy
+		// Another request or a map load can advance the bounds during a budget yield.
+		if(old_x >= PLANET_LARGE_SIZE && old_y >= PLANET_LARGE_SIZE)
+			break
+#ifdef RUSTDREAM_BENCH
+		var/strip_start = TICK_USAGE_REAL
+#endif
+		// Bound the sum of the area block sizes across all existing z levels.
+		// A live server with more levels takes narrower strips.
+		var/extend_x = old_x < PLANET_LARGE_SIZE
+		var/rows = max(1, round(16384 / (world.maxz * (extend_x ? old_y : old_x))))
+		if(extend_x)
+			world.increase_max_x(min(PLANET_LARGE_SIZE, old_x + rows))
+		else
+			world.increase_max_y(min(PLANET_LARGE_SIZE, old_y + rows))
+		if(world.maxx == old_x && world.maxy == old_y)
+			return FALSE
+		SEND_GLOBAL_SIGNAL(COMSIG_GLOB_EXPANDED_WORLD_BOUNDS, world.maxx > old_x, world.maxy > old_y)
+#ifdef RUSTDREAM_BENCH
+		strips++
+		max_strip_ms = max(max_strip_ms, (TICK_USAGE_REAL - strip_start) * world.tick_lag)
+	WRITE_LOG(GLOB.worldgen_log, "RD_WORLD_GROW strips=[strips] max_strip_ms=[max_strip_ms] elapsed_ticks=[1 + (world.time - start) / world.tick_lag] world=[world.maxx]x[world.maxy]x[world.maxz]")
+#endif
+	return world.maxx == PLANET_LARGE_SIZE && world.maxy == PLANET_LARGE_SIZE
 
 /datum/controller/subsystem/mapping/OnConfigLoad()
 	. = ..()
