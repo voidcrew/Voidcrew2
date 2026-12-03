@@ -353,6 +353,16 @@
 		result += list(list(row[i] + (day ? day[1] : 0), row[i+1] + (day ? day[2] : 0), row[i+2] + (day ? day[3] : 0)))
 	return result
 
+/// Paint a reviewed holder from its published cell, preserving the existing mask and underlay list.
+/datum/lighting_object/proc/rd_paint_holder()
+	var/painted = RD_CALL("rd_light_paint_holder")(src, GLOB.default_lighting_underlays_by_z)
+	if(!painted)
+		return FALSE
+	var/turf/tile = affected_turf
+	var/area/ground = tile.loc
+	tile.rd_set_visible_luminosity(painted == 2 || ground.area_has_base_lighting)
+	return TRUE
+
 /// Accept either drain rows (lit at 2) or nondestructive color reads (lit at 1).
 /datum/lighting_object/proc/rd_apply(list/row, i)
 	var/turf/tile = affected_turf
