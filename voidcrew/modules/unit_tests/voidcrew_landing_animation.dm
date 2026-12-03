@@ -97,6 +97,26 @@
 	TEST_ASSERT_EQUAL(red_look.color, COLOR_RED, "The second capture changed the first floor snapshot")
 	TEST_ASSERT_EQUAL(blue_look.color, COLOR_BLUE, "The second capture reused the old floor color")
 
+/// Reusing unpublished shapes must keep an earlier layer's tint and match a fresh layout.
+/datum/unit_test/voidcrew_landing_veil_geometry/Run()
+	var/datum/landing_view/view = allocate(/datum/landing_view)
+	view.palette = allocate(/datum/landing_view_palette)
+	var/list/extent = list(3, 7, 5, 4)
+	var/list/shapes = landing_veil_shapes(extent)
+	view.palette.veil = COLOR_RED
+	var/list/red = view.cloud_veil(FALSE, extent, shapes)
+	view.palette.veil = COLOR_BLUE
+	var/list/blue = view.cloud_veil(FALSE, extent, shapes)
+	var/list/fresh = view.cloud_veil(FALSE, extent)
+	TEST_ASSERT_EQUAL(length(blue), length(fresh), "Prepared veil has a different part count")
+	for(var/i in 1 to length(blue))
+		var/mutable_appearance/first = red[i][1]
+		var/mutable_appearance/overlay = first.overlays[1]
+		TEST_ASSERT_EQUAL(overlay.color, COLOR_RED, "A later tint changed an earlier veil")
+		var/mutable_appearance/reused = blue[i][1]
+		var/mutable_appearance/rebuilt = fresh[i][1]
+		TEST_ASSERT_EQUAL(reused.appearance, rebuilt.appearance, "Prepared veil part differs at [i]")
+
 /// Everything a view from aboard leaves standing around the hull in transit, and on its areas
 /datum/unit_test/voidcrew_landing_animation/proc/view_leftovers(list/hull_turfs, list/area/areas)
 	var/list/found = list()

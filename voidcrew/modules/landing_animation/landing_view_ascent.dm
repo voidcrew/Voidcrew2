@@ -38,6 +38,9 @@
 	var/screen_bow_y = 0
 	/// Shared by the aboard and ground shadows when the launch footprint still matches.
 	var/list/shadow_squares
+	/// Unpublished shapes prepared during spool-up. Recheck the four extent values when the hull lifts.
+	var/list/veil_extent
+	var/list/veil_shapes
 
 /**
  * * hull_turfs - null while the hull is still on its berth; lift_off() is called when it leaves
@@ -67,12 +70,24 @@
 		lift_off(hull_turfs, berth_turfs, rotation)
 	else
 		addtimer(CALLBACK(src, PROC_REF(give_up)), ASCENT_WAIT, TIMER_DELETE_ME)
+		if(rd_has("hull_transfer"))
+			prepare_veil()
+
+/datum/landing_view/ascent/proc/prepare_veil()
+	set waitfor = FALSE
+	sleep(world.tick_lag)
+	if(QDELETED(src) || ended || liftoff)
+		return
+	veil_extent = ground_extent()
+	veil_shapes = landing_veil_shapes(veil_extent)
 
 /datum/landing_view/ascent/Destroy(force)
 	if(ship?.launch_view == src)
 		ship.launch_view = null
 	ship = null
 	shadow_squares = null
+	veil_extent = null
+	veil_shapes = null
 	return ..()
 
 /// The takeoff this was made ready for never came
@@ -174,9 +189,12 @@
 	// past the reach of those pictures there is only cloud, closing in as the ground falls away
 	var/datum/landing_track/veil_alpha = veil_fade(ground.scale)
 	var/list/extent = ground_extent()
+	var/list/shapes = (veil_shapes && compare_list(veil_extent, extent)) ? veil_shapes : landing_veil_shapes(extent)
+	veil_shapes = null
+	veil_extent = null
 	for(var/for_light in list(FALSE, TRUE))
 		var/datum/landing_view_piece/veil = add_picture()
-		veil.parts = cloud_veil(for_light, extent)
+		veil.parts = cloud_veil(for_light, extent, shapes)
 		veil.scale = ground.scale
 		veil.alpha = veil_alpha
 		veil.slide_x = ground.slide_x
