@@ -73,6 +73,9 @@
 			"managed" = tracker?.spawned_count, "awake" = live_resident_mobs(site, TRUE))
 		report["residents"] += list(resident)
 		busy_mark("resident", resident)
+	if(air_scenario)
+		busy_air_course(other.shuttle, report)
+		return
 	var/obj/structure/overmap/planet/full = busy_contact("ice_deep_full", base_seed)
 	var/obj/structure/overmap/planet/packed = busy_contact("lava", base_seed + 4)
 	RegisterSignal(full, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(busy_ready))

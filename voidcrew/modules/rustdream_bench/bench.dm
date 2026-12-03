@@ -143,6 +143,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	prewarm_plan = cfg["prewarm"]
 	if(!islist(cfg))
 		return
+	air_scenario = !!cfg["air_scenario"]
 	background_load_ms = max(0, text2num("[cfg["background_load_ms"]]"))
 	measure_landing_unloads = !!cfg["measure_landing_unloads"]
 	if(cfg["run_id"])
