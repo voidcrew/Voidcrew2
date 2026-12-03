@@ -29,6 +29,8 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 		// Older engines finish additional reviewed classes on the DM side.
 		eager_image_classes = rd_local_image_classes()
 		horizontal_air_classes = rd_simple_air_classes()
+		if(CONFIG_GET(flag/enable_stacked_planets))
+			SSmapping.ensure_gas_plane_overlays(PLANET_STACK_DEPTH - 1)
 		ready = TRUE
 	catch(var/exception/error)
 		log_mapping("RustDream planet tile registration declined: [error]")

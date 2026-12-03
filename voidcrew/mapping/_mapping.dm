@@ -240,7 +240,11 @@
 		var/new_z = length(z_list) + 1
 		if(world.maxz < new_z)
 			world.incrementMaxZ()
-			CHECK_TICK
+			if(native_planet)
+				// Keep the mint lock until the level and its lookup tables are complete.
+				sleep(world.tick_lag)
+			else
+				CHECK_TICK
 		var/datum/space_level/level = new z_type(new_z, layer_name, traits)
 		manage_z_level(level, filled_with_space = TRUE, contain_turfs = contain_turfs && !native_planet)
 		if(contain_turfs && native_planet)
@@ -540,3 +544,14 @@
 
 /datum/controller/subsystem/mapping/get_station_center()
 	return SSovermap.overmap_centre || locate(OVERMAP_LEFT_SIDE_COORD, OVERMAP_NORTH_SIDE_COORD, OVERMAP_Z_LEVEL)
+
+/// The gas table is indexed by plane offset + 1. Preparing extra rows doesn't publish a new z or HUD plane.
+/datum/controller/subsystem/mapping/proc/ensure_gas_plane_overlays(last_offset)
+	for(var/datum/gas/gas_type as anything in GLOB.meta_gas_info)
+		if(isnull(initial(gas_type.moles_visible)))
+			continue
+		var/list/gas_info = GLOB.meta_gas_info[gas_type]
+		var/list/overlays = gas_info[META_GAS_OVERLAY]
+		var/first_missing = length(overlays)
+		if(first_missing <= last_offset)
+			gas_info[META_GAS_OVERLAY] += generate_gas_overlays(first_missing, last_offset, gas_type)
