@@ -7,6 +7,7 @@
 /// The calculation backend owns live registrations for the lifetime of the world.
 /datum/controller/subsystem/lighting
 	var/static/rd_native = FALSE
+	var/static/rd_publication_timing = FALSE
 	var/static/rd_renderer_owned = FALSE
 	var/static/rd_publish_rects = FALSE
 	var/static/rd_terrain_lighting_v2 = FALSE
@@ -37,6 +38,7 @@
 	rd_native = CONFIG_GET(number/rustdream_native_lighting) && rd_has("lighting", 1)
 	if(!rd_native)
 		return
+	rd_publication_timing = rd_has("lighting", 2)
 	rd_renderer_owned = rd_has("renderer_owned_holders")
 	rd_publish_rects = rd_has("light_publish_rects")
 	rd_terrain_lighting_v2 = rd_has("level_lighting", 2)

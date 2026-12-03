@@ -4,6 +4,10 @@ GLOBAL_VAR(rd_parent_mineral)
 /// Stack depth commits share the VM's tick, even across simultaneous approaches.
 /datum/controller/master/var/rd_stack_commit_tick = -1
 
+/// Native lighting publishes after DM has yielded. Its last slice estimates
+/// how much of this tick's apparent spare time will still be needed.
+/datum/controller/master/var/rd_lighting_reserve_ms = 0
+
 /// Plans with a waiting CPU continuation. Readers waiting on the preloader do not take a turn.
 /datum/controller/master/var/list/rd_budget_waiters = list()
 
@@ -302,6 +306,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(Master.rd_budget_tick == world.time)
 		return
 	Master.rd_budget_tick = world.time
+	Master.rd_lighting_reserve_ms = SSlighting.rd_publication_timing ? RD_CALL("rd_light_publication_ms")() : 0
 	var/minimum_ms = max(0, RD_PLANET_GUARANTEE_MS - (Master.rd_service_tick == world.time ? Master.rd_service_ms : 0))
 	if(RUNNING_BEFORE_MASTER)
 		// A fresh caller can arrive inside a dispatch, or before an MC that is
@@ -311,7 +316,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(length(Master.rd_budget_waiters) > ((src in Master.rd_budget_waiters) ? 1 : 0))
 		// On a late entry, consume the remaining nominal tick before borrowing overtime.
 		minimum_ms = max(minimum_ms, min(RD_PLANET_BACKLOG_MS, 50 * world.tick_lag, 100 * world.tick_lag - now_ms))
-	Master.rd_tick_end_ms = min(RD_PLANET_WALL_CEILING_MS, max(RD_PLANET_TICK_CEILING * world.tick_lag, now_ms + minimum_ms))
+	Master.rd_tick_end_ms = min(RD_PLANET_WALL_CEILING_MS, max(RD_PLANET_TICK_CEILING * world.tick_lag - Master.rd_lighting_reserve_ms, now_ms + minimum_ms))
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.on_worldgen_slice_start()
 #endif
@@ -344,7 +349,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	// enough to fit under the hard ceiling, including on its first request.
 	var/end_ms = Master.rd_tick_end_ms
 	if(use_spare_tick && reserve_ms <= 2 && !RUNNING_BEFORE_MASTER && !length(Master.rd_budget_waiters))
-		end_ms = max(end_ms, min(RD_PLANET_WALL_CEILING_MS, 100 * world.tick_lag))
+		end_ms = max(end_ms, min(RD_PLANET_WALL_CEILING_MS, 100 * world.tick_lag - Master.rd_lighting_reserve_ms))
 	if(now_ms >= end_ms)
 		return TRUE
 	if(reserve_ms)

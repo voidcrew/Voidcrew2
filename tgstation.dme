@@ -7818,6 +7818,7 @@
 #include "voidcrew\modules\rustdream\template_dump.dm"
 #include "voidcrew\modules\rustdream_bench\background_load.dm"
 #include "voidcrew\modules\rustdream_bench\bench.dm"
+#include "voidcrew\modules\rustdream_bench\busy_round.dm"
 #include "voidcrew\modules\rustdream_bench\concurrent_landings.dm"
 #include "voidcrew\modules\rustdream_bench\distributions.dm"
 #include "voidcrew\modules\rustdream_bench\lighting.dm"
