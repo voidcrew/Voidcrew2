@@ -398,6 +398,11 @@ SUBSYSTEM_DEF(rustdream_bench)
 	current_stage = "post_settle"
 
 /datum/controller/subsystem/rustdream_bench/proc/on_worldgen_begin(datum/worldgen_probe/probe)
+	if(preview_contact && probe?.event_type == "stage" && preview_contact.footprint)
+		if(probe.label == "ruins")
+			preview_grids["before_ruins"] = rd_preview_grid(preview_contact.footprint)
+		else if(probe.label == "populate")
+			preview_grids["before_population"] = rd_preview_grid(preview_contact.footprint)
 	if(distribution_contact && probe?.event_type == "stage" && (probe.label in list("ruins", "rivers", "populate")))
 		distribution_stages[probe.label] = distribution_counts(distribution_contact.footprint)
 	if(!measuring_active || !probe)
@@ -882,6 +887,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 	UNTIL(Master.init_stage_completed >= INITSTAGE_MAX && SSticker.current_state >= GAME_STATE_PREGAME)
 	SSticker.delay_end = TRUE
 	SSticker.roundend_check_paused = TRUE
+	if(mode == "planet_preview")
+		run_planet_preview()
+		return
 	if(mode == "lighting" || mode == "lighting_levels")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		rd_lighting_run()
