@@ -321,7 +321,10 @@ def exec_single_run(spec_path: Path) -> int:
                     last_timeline = now
                     mem = query_process_memory(proc.pid)
                     if connected is not None:
-                        connected.poll(elapsed, mem)
+                        abort_reason = connected.poll(elapsed, mem)
+                        if abort_reason:
+                            print(f"[bench] {run_id} ABORT: {abort_reason}", flush=True)
+                            break
                     if mem:
                         rss = mem["rss_bytes"]
                         priv = mem["private_bytes"]

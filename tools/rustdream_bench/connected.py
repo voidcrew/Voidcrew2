@@ -59,7 +59,7 @@ class ConnectedRound:
             if self.client is None or self.client.poll() is not None:
                 (self.run / "load_drained.txt").touch()
         elif self.client is not None and self.client.poll() is not None:
-            raise RuntimeError("load client exited before the cohort finished")
+            return f"load client exited with code {self.client.returncode} before the cohort finished"
         marks = self.run / "marks.ndjson"
         if self.reader is None and marks.is_file():
             self.reader = self.files.enter_context(marks.open("rb"))
