@@ -125,7 +125,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		// These isolated loopback worlds admit regular guest players without local admin powers.
 		CONFIG_SET(flag/guest_ban, FALSE)
 		CONFIG_SET(flag/enable_localhost_rank, FALSE)
-	if(mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "loaded_round", "lighting", "lighting_levels", "shared_unload", "wide_idle", "wide_planet"))
+	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "loaded_round", "lighting", "lighting_levels", "shared_unload", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical")))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -159,6 +159,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["load_join_timeout"]))
 		load_join_timeout = clamp(text2num("[cfg["load_join_timeout"]]"), 1, 900)
 	wide_residents = !!cfg["wide_residents"]
+	mycelial_after_wide = !!cfg["mycelial_after_wide"]
 	wide_after_idle = cfg["wide_after_idle"]
 	loaded_path = !!cfg["loaded_path"]
 	loaded_sense = !!cfg["loaded_sense"]
@@ -909,11 +910,26 @@ SUBSYSTEM_DEF(rustdream_bench)
 			quiet_windows = 0
 	return max_wait_sec
 
+/datum/controller/subsystem/rustdream_bench/proc/mycelial_benchmark_mode()
+	return mode in list("mycelial_appearance_dm", "mycelial_appearance_native", "mycelial_timing_dm", "mycelial_timing_native")
+
 /datum/controller/subsystem/rustdream_bench/proc/run_benchmark()
 	log_world("rustdream_bench: run_id=[run_id] mode=[mode] waiting for MC init")
 	UNTIL(Master.init_stage_completed >= INITSTAGE_MAX && SSticker.current_state >= GAME_STATE_PREGAME)
 	SSticker.delay_end = TRUE
 	SSticker.roundend_check_paused = TRUE
+	if(mode == "mycelial_dm" || mode == "mycelial_recipe")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_mycelial_recipe()
+		return
+	if(mode == "mycelial_vertical")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_mycelial_vertical()
+		return
+	if(mycelial_benchmark_mode())
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_mycelial_appearance()
+		return
 	if(mode == "planet_preview")
 		run_planet_preview()
 		return

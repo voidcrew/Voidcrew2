@@ -250,7 +250,7 @@
 	// find out that the biggest job in the system is a teardown.
 	var/datum/worldgen_probe/probe = worldgen_begin("teardown", "[name] ([whole_level ? "whole level" : "slot"])")
 	var/datum/rd_planet_plan/budget = istype(throttled, /datum/rd_planet_plan) ? throttled : null
-	if(budget?.use_level_commit && root && (CONFIG_GET(flag/rustdream_checked_unload) || root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && rd_has("level_cleanup"))
+	if(budget?.use_level_commit && root && (budget.require_checked_release || CONFIG_GET(flag/rustdream_checked_unload) || root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && rd_has("level_cleanup"))
 		// Set before the first callback. A partial reset cannot enter the ordinary
 		// sweep or the allocator's single-turf failed-install retry.
 		root.rd_cleanup_pending = TRUE
@@ -698,7 +698,7 @@
 	cordon_strips = strips
 
 	var/datum/rd_planet_plan/plan = throttled
-	if(istype(plan) && plan.stack_levels > 1 && plan.use_level_commit && rd_place_stack_cordon(strips))
+	if(istype(plan) && plan.stack_levels > 1 && plan.use_level_commit && rd_place_stack_cordon(strips, plan))
 		return
 
 	var/skipped_ship_turfs = 0

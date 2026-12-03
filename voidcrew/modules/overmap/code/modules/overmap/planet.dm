@@ -235,7 +235,10 @@
 			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
 			return "The deep survey is unavailable."
 		// Terrain generation is the heaviest job there is - see worldgen_queue.dm.
-		if(!rd_build && !SSovermap.worldgen_claim(src, "planet build ([display_name || name])", user, queue_timeout, waiting_ship))
+		var/datum/rd_planet_plan/authored/recipe_build = rd_build
+		var/needs_worldgen_claim = !rd_build || istype(recipe_build)
+		if(needs_worldgen_claim && !SSovermap.worldgen_claim(src, "planet build ([display_name || name])", user, queue_timeout, waiting_ship))
+			QDEL_NULL(rd_build)
 			loading = FALSE
 			worldgen_end(load_probe, "queue-timeout")
 			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
@@ -252,6 +255,9 @@
 		else if(user)
 			to_chat(user, span_notice(survey_message))
 		var/build_ticket = SSovermap.worldgen_active_ticket
+		if(istype(recipe_build))
+			SSovermap.worldgen_recipe_budget = recipe_build
+			recipe_build.recipe_ticket = build_ticket
 		var/build_result = build_planet(load_probe)
 		if(rd_build)
 			if(!build_result && footprint)
@@ -265,6 +271,7 @@
 					remove_mapzone()
 			rd_built = build_result == TRUE
 			rd_native_ground = rd_built && !!rd_build.committed_areas
+			rd_authored_recipe_ground = rd_native_ground && istype(recipe_build)
 			if(rd_built && length(rd_build.pending_ruins))
 				rd_deferred_at_ready = length(rd_build.pending_ruins)
 			else
@@ -302,7 +309,7 @@
 		// Deliberately inside the worldgen claim. Releasing first would let the next
 		// build start pouring its own light sources onto the same level, and this wait
 		// would never see the bottom of it.
-		if(!rd_built)
+		if(needs_worldgen_claim)
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.on_lighting_settle_begin()
 			var/bench_settle_ok = SSovermap.wait_for_lighting_settle(cap = 90 SECONDS, wait_footprint = footprint)
@@ -585,21 +592,26 @@
 		// One tracker indexes every z of a stack. Register before the generator submits fauna.
 		planet_key = "[REF(src)]"
 		SSplanet_mobs.register_planet(planet_key, surface_level.z_value, footprint, zone_band)
-		var/datum/worldgen_v2/generator = new authored.worldgen_type
 		var/success = FALSE
+		var/datum/worldgen_v2/generator
 		try
-			var/list/layer_areas = list(surface_area)
-			surface_area.zone_band = zone_band
-			for(var/depth in 2 to stack_levels)
-				var/datum/map_footprint/layer_site = footprint.footprint_for_depth(depth)
-				var/datum/planet_layer/layer = authored.layer_for_depth(depth)
-				var/area_path = initial(layer.area_type)
-				var/area/overmap_encounter/planetoid/area = new area_path(null, GET_Z_PLANE_OFFSET(layer_site.z_value))
-				layer_site.level.fill_in(area_override = area, footprint = layer_site)
-				area.zone_band = zone_band
-				layer_areas += area
-			var/seed = isnull(worldgen_seed) ? rand(1, 999999) : worldgen_seed
-			success = generator.generate_stack(footprint, zone.z_levels, layer_areas, seed, zone_band)
+			var/datum/rd_planet_plan/authored/recipe_build = rd_build
+			if(istype(recipe_build))
+				success = recipe_build.realize(src, surface_area, zone_band)
+			else
+				generator = new authored.worldgen_type
+				var/list/layer_areas = list(surface_area)
+				surface_area.zone_band = zone_band
+				for(var/depth in 2 to stack_levels)
+					var/datum/map_footprint/layer_site = footprint.footprint_for_depth(depth)
+					var/datum/planet_layer/layer = authored.layer_for_depth(depth)
+					var/area_path = initial(layer.area_type)
+					var/area/overmap_encounter/planetoid/area = new area_path(null, GET_Z_PLANE_OFFSET(layer_site.z_value))
+					layer_site.level.fill_in(area_override = area, footprint = layer_site)
+					area.zone_band = zone_band
+					layer_areas += area
+				var/seed = isnull(worldgen_seed) ? rand(1, 999999) : worldgen_seed
+				success = generator.generate_stack(footprint, zone.z_levels, layer_areas, seed, zone_band)
 		catch(var/exception/error)
 			log_mapping("Authored stack [name] failed: [error]")
 		qdel(generator)
@@ -1661,6 +1673,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 
 	rd_built = FALSE
 	rd_native_ground = FALSE
+	rd_authored_recipe_ground = FALSE
 	rd_approach_release_at = null
 	loaded = FALSE
 	visited = FALSE

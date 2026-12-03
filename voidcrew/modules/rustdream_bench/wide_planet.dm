@@ -9,10 +9,13 @@
 			CONFIG_SET(string/rustdream_big_planet, job["rustdream_big_planet"] || "")
 			CONFIG_SET(number/rustdream_native_lighting, !!job["native_lighting"])
 			CONFIG_SET(flag/rustdream_checked_unload, TRUE)
+			if(job["mycelial_after_wide"])
+				CONFIG_SET(flag/rustdream_recipe_planets, FALSE)
 	return ..()
 
 /datum/controller/subsystem/rustdream_bench
 	var/wide_residents = FALSE
+	var/mycelial_after_wide = FALSE
 	var/wide_after_idle
 	var/list/wide_cert
 	var/list/wide_checked_region
@@ -155,6 +158,10 @@
 /datum/controller/subsystem/rustdream_bench/proc/wide_course(list/report, setting)
 	var/biome = replacetext(setting, "_pair", "")
 	var/pair = setting != biome
+	if(mycelial_after_wide)
+		report["recipe_enabled_during_wide"] = CONFIG_GET(flag/rustdream_recipe_planets)
+		if(report["recipe_enabled_during_wide"] || !wide_residents)
+			throw EXCEPTION("Combined course requires a wide survey with the recipe disabled and three residents")
 	if(!(biome in list("lava", "ice")) || !rd_can_commit_planet() || !SSrd_cleanup.can_fire)
 		throw EXCEPTION("Missing configured wide planet or tile/checked-unload capability")
 	var/wanted = rd_large_planet_marker()
@@ -354,6 +361,30 @@
 		for(var/obj/structure/overmap/planet/resident as anything in resident_sites)
 			if(!resident.loaded || !resident.footprint)
 				throw EXCEPTION("An ordinary planet lost its lease during the paired survey")
+	if(mycelial_after_wide)
+		wide_save(report, "wide course passed")
+		CONFIG_SET(flag/rustdream_recipe_planets, TRUE)
+		var/list/combined = list("seed" = base_seed, "zone_band" = ZONE_RED, "world_xy" = list(world.maxx, world.maxy),
+			"big_planet" = CONFIG_GET(string/rustdream_big_planet), "recipe_enabled" = CONFIG_GET(flag/rustdream_recipe_planets),
+			"native_lighting" = !!SSlighting.rd_native, "checked_unload" = !!SSrd_cleanup.can_fire)
+		report["mycelial_after_wide"] = combined
+		if(!combined["recipe_enabled"] || !combined["checked_unload"] || combined["big_planet"] != setting || world.maxx != 510 || world.maxy != 510)
+			throw EXCEPTION("Expected both planet flags on in the expanded world")
+		var/list/errors = list()
+		combined["errors"] = errors
+		mycelial_course = "timing"
+		mycelial_lifecycle(combined, errors)
+		if(length(errors))
+			throw EXCEPTION("Mycelial on the expanded map failed: [jointext(errors, ", ")]")
+		var/list/images = combined["recipe_metrics"]?["image_counts"]
+		if(length(images) != 3 || !images[1] || !images[2] || !images[3])
+			throw EXCEPTION("Missing Mycelial terrain images on a depth of the expanded map")
+		var/remaining = 0
+		for(var/obj/structure/overmap/planet/resident as anything in resident_sites)
+			remaining += !!(resident.loaded && resident.rd_native_ground && resident.footprint?.get_width() == PLANET_MIN_SIZE)
+		combined["remaining_residents"] = remaining
+		if(remaining != 3)
+			throw EXCEPTION("Mycelial changed an ordinary resident on the expanded map")
 	report["completed"] = TRUE
 
 /// Measure the additional resident in a separate course after the first has been visited.

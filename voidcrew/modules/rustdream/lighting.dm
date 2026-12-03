@@ -241,6 +241,10 @@
 		return
 	if(z > length(SSmapping.multiz_levels) || !SSmapping.multiz_levels[z])
 		return
+	if(!rd_explicit_light_links && !(turf_flags & RESERVATION_TURF))
+		var/vertical = SSrd_planet_tiles?.vertical_classes?[type]
+		if(vertical && ((vertical != "solid") == !!istransparentturf(src)))
+			return
 	rd_explicit_light_links = TRUE
 	RD_CALL("rd_light_links")(src, !!istransparentturf(src), GET_TURF_BELOW(src), GET_TURF_ABOVE(src))
 

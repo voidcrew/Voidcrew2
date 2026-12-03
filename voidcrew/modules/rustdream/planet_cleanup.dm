@@ -53,6 +53,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/list/observers = list()
 	var/turf/holding
 	var/list/levels = root.get_stack_z_values()
+	// A legacy light on another retiring depth can still own this depth's corners.
+	// Release those sources before requiring the first plane to be pristine.
+	var/prepare_whole_stack = !SSlighting.rd_native && length(levels) > 1
 	for(var/depth in 1 to length(zone.z_levels))
 		var/datum/space_level/level = zone.z_levels[depth]
 		var/datum/map_footprint/layer = root.footprint_for_depth(depth)
@@ -88,8 +91,15 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 			WRITE_LOG(GLOB.worldgen_log, "RD_CLEANUP_PREPARED z=[level.z_value] ms=[rustg_time_milliseconds("bench_build") - start]")
 #endif
-			level.rd_scrub_release_air(rect)
-			level.rd_certify_region(rect, src, reset, holding, observers)
+			if(!prepare_whole_stack)
+				level.rd_scrub_release_air(rect)
+				level.rd_certify_region(rect, src, reset, holding, observers)
+		if(prepare_whole_stack)
+			for(var/list/region as anything in regions)
+				var/datum/space_level/level = region[1]
+				var/list/rect = region[2]
+				level.rd_scrub_release_air(rect)
+				level.rd_certify_region(rect, src, reset, holding, observers)
 		for(var/datum/space_level/level as anything in zone.z_levels)
 			var/datum/map_footprint/layer = root.footprint_for_z(level.z_value)
 			if(layer in uninstalled_stack_layers)
@@ -107,13 +117,15 @@ SUBSYSTEM_DEF(rd_cleanup)
 				for(var/turf/border as anything in map_boundary_ring(layer.low_x, layer.low_y, layer.high_x, layer.high_y, level.z_value))
 					if(!istype(border, /turf/cordon))
 						border.air_update_turf(TRUE, TRUE)
-		// Seal adjacent rectangles in the same turn. A single wide region has
-		// no earlier receipt to keep current: its watch stays live through finish.
+		// Check all reset rectangles in one turn. A single wide region can yield
+		// because its native watch remains live through its final receipt.
 		single_wide_release = length(regions) == 1 && root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
-		var/read_only_seal = single_wide_release && rd_has("level_cleanup_seal", 2)
-		for(var/attempt in 1 to 3)
+		var/read_only_seal = single_wide_release ? rd_has("level_cleanup_seal", 2) : (recipe_headroom && rd_has("level_cleanup_seal"))
+		for(var/attempt = 1; attempt <= 3; attempt++)
+			if(attempt == 3 && !single_wide_release)
+				read_only_seal = FALSE
 			if(read_only_seal)
-				check_budget(4)
+				check_budget(single_wide_release ? 4 : 6)
 			while(Master.rd_band_handle || !RD_CALL("rd_cleanup_sync")())
 				wait_cleanup_index()
 			var/complete = TRUE
@@ -121,13 +133,26 @@ SUBSYSTEM_DEF(rd_cleanup)
 				var/datum/space_level/level = region[1]
 				var/list/rect = region[2]
 				if(read_only_seal)
-					var/clean = level.rd_seal_wide_region(rect, reset)
+					var/clean
+					if(single_wide_release)
+						clean = level.rd_seal_wide_region(rect, reset)
+					else
+						clean = RD_CALL("rd_region_released")(level.z_value, rect[1], rect[2], rect[3]-rect[1]+1, rect[4]-rect[2]+1, /turf/open/space/basic, reset)
 					if(clean == 1)
 						continue
 					if(clean == -1)
 						wait_cleanup_index()
-					// Dirty substrate, journal work or a time cap: keep the
-					// established write-watched, paged final certification.
+					if(!single_wide_release)
+						// A yield or repair invalidates every earlier rectangle's seal.
+						if(clean == -1)
+							attempt--
+						else
+							level.rd_prepare_checked(rect, src, holding, observers)
+							level.rd_certify_region(rect, src, reset, holding, observers)
+						complete = FALSE
+						break
+					// The wide lease has only this rectangle. Its paged watch
+					// covers writes during the fallback, including after timeout.
 					read_only_seal = FALSE
 				var/list/vacated = list()
 				var/list/cert
@@ -591,6 +616,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 			var/list/step
 			if(done)
 				step = verify_rows ? RD_CALL("rd_level_finish")(handle, verify_rows) : RD_CALL("rd_level_finish")(handle)
+			else if(budget.recipe_headroom && width < 16)
+				// One small block covers many narrow cordon rows per obligation query.
+				step = RD_CALL("rd_level_band")(handle, min(height, round(128 / width)))
 			else
 				step = RD_CALL("rd_level_band")(handle, height, 2000)
 			if(!step["ready"])

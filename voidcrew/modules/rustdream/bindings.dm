@@ -26,6 +26,8 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 			list(/turf/closed/mineral, "turf_type", "tile", "palette8"), \
 			list(/turf, "smoothing_junction", "tile", "u8"), \
 			list(/turf, "atmos_adjacent_turfs", "tile", "val")))
+		if(rd_has("level_vertical"))
+			register_vertical_classes()
 		if(rd_has("level_certify"))
 			var/list/groups = rd_class_declarations()
 			for(var/turf/path as anything in groups)

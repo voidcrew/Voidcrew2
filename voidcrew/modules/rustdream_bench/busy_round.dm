@@ -50,7 +50,7 @@
 		"height" = site.footprint?.get_height(), "levels" = site.footprint?.get_stack_z_values(),
 		"slot" = site.footprint?.slot_index, "berths" = !!(site.reserve_dock && site.reserve_dock_secondary)))
 
-/datum/controller/subsystem/rustdream_bench/proc/busy_course(list/report)
+/datum/controller/subsystem/rustdream_bench/proc/busy_prepare_round(list/report)
 	var/obj/structure/overmap/ship/phalanx = SSovermap.initial_ship
 	if(!findtext(phalanx?.name, "Phalanx"))
 		phalanx = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/phalanx)
@@ -75,6 +75,13 @@
 			"managed" = tracker?.spawned_count, "awake" = live_resident_mobs(site, TRUE))
 		report["residents"] += list(resident)
 		busy_mark("resident", resident)
+	return list(phalanx, other, residents)
+
+/datum/controller/subsystem/rustdream_bench/proc/busy_course(list/report)
+	var/list/setup = busy_prepare_round(report)
+	var/obj/structure/overmap/ship/phalanx = setup[1]
+	var/obj/structure/overmap/ship/other = setup[2]
+	var/list/residents = setup[3]
 	if(mode == "connected_round")
 		connected_course(report, phalanx, other, residents)
 		return

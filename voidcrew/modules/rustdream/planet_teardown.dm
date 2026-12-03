@@ -25,19 +25,21 @@
 	var/datum/rd_planet_plan/budget
 	if(footprint?.is_exclusive_planet() && footprint.is_whole_level())
 		budget = new /datum/rd_planet_plan/whole_release
-		if(footprint.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET)
-			budget.recipe_headroom = TRUE
-			if(SSovermap.worldgen_owner == src)
-				budget.recipe_ticket = SSovermap.worldgen_active_ticket
 	else
 		budget = new /datum/rd_planet_plan/release_budget
 	var/checked_dm_stack = ispath(initial(planet.planet_template), /datum/planet/multiz) && CONFIG_GET(flag/rustdream_checked_unload) && rd_has("level_cleanup")
-	budget.use_level_commit = rd_can_commit_planet() && (rd_native_ground || rd_build?.committed_areas || checked_dm_stack)
+	budget.require_checked_release = istype(rd_build, /datum/rd_planet_plan/authored) || (rd_native_ground && ispath(initial(planet.planet_template), /datum/planet/multiz))
+	budget.use_level_commit = rd_can_commit_planet() && (rd_native_ground || rd_build?.committed_areas || checked_dm_stack || budget.require_checked_release)
+	budget.recipe_headroom = footprint?.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET || rd_authored_recipe_ground || istype(rd_build, /datum/rd_planet_plan/authored)
+	if(budget.recipe_headroom && SSovermap.worldgen_owner == src)
+		budget.recipe_ticket = SSovermap.worldgen_active_ticket
 	budget.uninstalled_stack_layers = rd_build?.uninstalled_stack_layers
 	remove_mapzone(throttled = budget)
 	qdel(budget)
 
 /datum/rd_planet_plan/release_budget
+
+/datum/rd_planet_plan/var/require_checked_release = FALSE
 
 /datum/rd_planet_plan/whole_release
 	parent_type = /datum/rd_planet_plan/release_budget

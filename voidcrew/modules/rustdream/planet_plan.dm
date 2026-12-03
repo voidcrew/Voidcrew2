@@ -61,6 +61,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/mob_reserve_ms = RD_PLANET_MOB_RESERVE_MS
 	var/job
 	var/recipe_handle
+	/// The authored planner may still be yielding before it submits a job.
+	var/preparing_recipe = FALSE
 	var/worker_attempts = 0
 	var/worker_wait_ms = 0
 	var/seed
@@ -82,7 +84,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/legacy_ruin_budget = FALSE
 	/// A lone whole-level operation can use the nominal time left after the MC has run.
 	var/use_spare_tick = FALSE
-	/// Use WP-180's queue-aware recipe deadline, including map and lighting publication.
+	/// This job runs behind due DM work and leaves time for the renderer and map output.
 	var/recipe_headroom = FALSE
 	var/recipe_ticket
 	var/recipe_tick = -1
@@ -134,13 +136,21 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/rd_approach_release_at
 	var/rd_built = FALSE
 	var/rd_native_ground = FALSE
+	/// Retain the installed carrier through play and config reloads until unload.
+	var/rd_authored_recipe_ground = FALSE
 
 /obj/structure/overmap/planet/proc/rd_prepare_plan(worker_seed)
 	if(!is_terrain_planet() || !rd_has("planet", 2) || !rd_has("job"))
 		return
 	var/datum/planet/recipe = initial(planet.planet_template)
 	if(ispath(recipe, /datum/planet/multiz))
-		return // Authored stacks realize their correlated layers in DM.
+		var/datum/planet_recipe/definition = initial(recipe.recipe_type)
+		if(definition && CONFIG_GET(flag/rustdream_recipe_planets) && rd_has("recipe_perimeter") && rd_has("recipe") && rd_can_commit_planet() && rd_has("level_commit_bands") && rd_has("level_cleanup") && (!initial(definition.queues_terrain_air) || rd_has("recipe_ordered_air")))
+			var/handle = rd_recipe_handle(definition)
+			if(handle)
+				return rd_prepare_recipe(recipe, handle, isnull(worker_seed) ? worldgen_seed : worker_seed)
+		rd_drop_prewarm()
+		return
 	var/levels = initial(recipe.planet_levels)
 	if(levels > 1 && !rd_can_commit_planet())
 		return
@@ -285,6 +295,12 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(!length(rd_courses) || !rd_prewarm || loaded || loading || unloading || mapzone)
 		return
 	if(!rd_has("planet", 2) || !rd_has("job"))
+		rd_drop_prewarm()
+		return
+	if(rd_prewarm.preparing_recipe)
+		rd_schedule_approach_poll()
+		return
+	if(!rd_prewarm.job)
 		rd_drop_prewarm()
 		return
 	var/status = RD_CALL("rd_job_poll")(rd_prewarm.job)
@@ -466,7 +482,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	// A large atomic operation may exceed the soft target on a fresh turn,
 	// but its full reserve must still fit under the hard wall ceiling.
 	while(TRUE)
-		if(!build_owner_valid())
+		if(!build_owner_valid() || (recipe_ticket && SSovermap.worldgen_active_ticket != recipe_ticket))
 			Master.rd_budget_waiters -= src
 			throw EXCEPTION("Planet footprint released during build")
 		if(active_ruin)
