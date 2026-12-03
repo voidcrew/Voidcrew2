@@ -1,0 +1,24 @@
+{
+  "recipe": 1,
+  "name": "test_three_level",
+  "sizes": {"min": 16, "max": 123},
+  "levels": ["surface", "shelf", "deep"],
+  "kinds": {"surface": ["floor", "hole"], "shelf": ["floor"], "deep": ["floor"]},
+  "layers": {"sites": ["stair_site", "survey_site"]},
+  "palette": {
+    "surface": {"floor": {"turf": "sand"}, "hole": {"turf": "shaft", "vertical": "open"}},
+    "shelf": {"floor": {"turf": [["basalt", 3], ["sand", 1]]}},
+    "deep": {"floor": {"turf": "basalt"}}
+  },
+  "connectors": {
+    "stair": {"object": "stairs", "on": "lower", "dir": "north",
+              "moves": [{"from": [0, 0, "lower"], "to": [0, 1, "upper"], "both": true}]}
+  },
+  "stages": [
+    {"stage": "paint", "level": "surface", "rules": [{"when": "x == 6 and y == 6", "set": "hole"}]},
+    {"stage": "point", "level": "shelf", "out": "stair_site", "count": 1, "x": [6, 6], "y": [6, 6]},
+    {"stage": "place", "connector": "stair", "at": "stair_site"},
+    {"stage": "point", "level": "deep", "out": "survey_site", "count": 1, "x": [9, 9], "y": [9, 9]},
+    {"stage": "landmarks", "pads": [{"name": "survey", "level": "deep", "at": "survey_site", "reserve": [3, 3], "prefab": "survey_pad"}]}
+  ]
+}
