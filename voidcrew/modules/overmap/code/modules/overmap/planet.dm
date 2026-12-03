@@ -47,6 +47,8 @@
 	var/designation
 	/// Key identifying this planet's SSplanet_mobs tracker while it is loaded
 	var/planet_key
+	/// Optional seed for an authored DM stack.
+	var/worldgen_seed
 	/// Stoppable timer id for the unload countdown
 	var/despawn_timer_id
 	/// TRUE while the planet is tearing its z-levels down, blocks ship_act() and reload
@@ -221,7 +223,7 @@
 		rd_last_ruin_ms = null
 #endif
 		rd_build = rd_acquire_plan()
-		if(!rd_build && get_planet_levels() > 1)
+		if(!rd_build && get_planet_levels() > 1 && !ispath(initial(planet.planet_template), /datum/planet/multiz))
 			loading = FALSE
 			worldgen_end(load_probe, "no-stack-plan")
 			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
@@ -436,10 +438,14 @@
 	// ZTRAIT_BASETURF - one value per z, and the ground every dug-up turf falls back to - and
 	// that is now carried on the footprint below and resolved per turf by
 	// footprint_baseturf_for_turf(). Capacity 4 (map_slot_capacity_for_class).
-	var/stacked = rd_build?.stack_levels > 1
+	var/datum/planet/multiz/authored
+	if(ispath(planet_type, /datum/planet/multiz))
+		authored = new planet_type
+	var/stack_levels = authored?.planet_levels || rd_build?.stack_levels || 1
+	var/stacked = stack_levels > 1
 	if(stacked)
 		var/stack_class = initial(planet_type.whole_level) ? MAP_TENANT_CLASS_WHOLE_PLANET : MAP_TENANT_CLASS_PLANET_STACK
-		footprint = SSovermap.claim_free_stack(rd_build.stack_levels, stack_class, src)
+		footprint = SSovermap.claim_free_stack(stack_levels, stack_class, src)
 	else
 		var/slot_class = initial(planet_type.whole_level) ? MAP_TENANT_CLASS_WHOLE_PLANET : MAP_TENANT_CLASS_PLANET
 		footprint = SSovermap.claim_free_slot(slot_class, src, zone_name = "Planet")
@@ -447,7 +453,7 @@
 		log_mapping("SSovermap: planet '[display_name || name]' could not claim a map slot - build aborted")
 		worldgen_end(build_probe, "no-slot")
 		return FALSE
-	var/datum/planet_river_build/river_build = rd_build ? null : new /datum/planet_river_build(footprint)
+	var/datum/planet_river_build/river_build = (rd_build || authored) ? null : new /datum/planet_river_build(footprint)
 	// A unique native alliance per footprint. Enabled before any turf population or ruin
 	// load so every living mob created on this surface can inherit it in Initialize().
 	footprint.enable_planetary_faction()
@@ -476,7 +482,7 @@
 		surface_level = zone.z_levels[1]
 	else if(stacked)
 		zone.rd_minting = TRUE
-		var/list/minted = SSmapping.add_new_zlevel_stack(list("Planet surface", "Planet caverns", "Planet deep caverns"), surface_traits, rd_build.stack_levels, mint_reason = "stacked planet '[name]'", native_planet = rd_build.use_level_commit)
+		var/list/minted = SSmapping.add_new_zlevel_stack(list("Planet surface", "Planet caverns", "Planet deep caverns"), surface_traits, stack_levels, mint_reason = "stacked planet '[name]'", native_planet = rd_build?.use_level_commit || (authored && rd_can_commit_planet()))
 		zone.rd_minting = FALSE
 		if(zone.add_space_level_stack(minted))
 			surface_level = zone.z_levels[1]
@@ -521,7 +527,12 @@
 	if(stacked)
 		var/list/underground_traits = surface_traits.Copy()
 		underground_traits -= ruin_trait
-		for(var/depth in 2 to rd_build.stack_levels)
+		for(var/depth in 2 to stack_levels)
+			if(authored)
+				var/datum/planet_layer/layer = authored.layer_for_depth(depth)
+				var/datum/map_footprint/layer_site = footprint.footprint_for_depth(depth)
+				layer_site.baseturf = initial(layer.baseturf)
+				underground_traits[ZTRAIT_BASETURF] = layer_site.baseturf
 			apply_planet_level_traits(zone.z_levels[depth], underground_traits, null, level_first_tenant, underground = TRUE)
 		footprint.set_stack_rect(footprint.low_x, footprint.low_y, min(planet_size, footprint.get_width()), min(planet_size, footprint.get_height()))
 	else if(footprint.is_whole_level())
@@ -550,6 +561,41 @@
 	// finds the band already painted and never repaints over live ground.
 	for(var/datum/space_level/layer as anything in zone.z_levels)
 		layer.place_cordon(rd_build || TRUE, fresh_level && rd_build?.use_level_commit)
+
+	if(authored)
+		// One tracker indexes every z of a stack. Register before the generator submits fauna.
+		planet_key = "[REF(src)]"
+		SSplanet_mobs.register_planet(planet_key, surface_level.z_value, footprint, zone_band)
+		var/datum/worldgen_v2/generator = new authored.worldgen_type
+		var/success = FALSE
+		try
+			var/list/layer_areas = list(surface_area)
+			surface_area.zone_band = zone_band
+			for(var/depth in 2 to stack_levels)
+				var/datum/map_footprint/layer_site = footprint.footprint_for_depth(depth)
+				var/datum/planet_layer/layer = authored.layer_for_depth(depth)
+				var/area_path = initial(layer.area_type)
+				var/area/overmap_encounter/planetoid/area = new area_path(null, GET_Z_PLANE_OFFSET(layer_site.z_value))
+				layer_site.level.fill_in(area_override = area, footprint = layer_site)
+				area.zone_band = zone_band
+				layer_areas += area
+			var/seed = isnull(worldgen_seed) ? rand(1, 999999) : worldgen_seed
+			success = generator.generate_stack(footprint, zone.z_levels, layer_areas, seed, zone_band)
+		catch(var/exception/error)
+			log_mapping("Authored stack [name] failed: [error]")
+		qdel(generator)
+		qdel(authored)
+		if(!success)
+			SSplanet_mobs.unregister_planet(planet_key)
+			planet_key = null
+			rd_teardown()
+			worldgen_end(build_probe, "generation-failed")
+			return FALSE
+		reserve_dock_strip(surface_level)
+		footprint.add_planetary_faction_to_existing_mobs()
+		create_docking_ports()
+		worldgen_end(build_probe)
+		return TRUE
 
 	// Terrain first: this lays biome turfs down and tags each one with the biome it came
 	// from, which everything below reads.
@@ -1567,7 +1613,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		planet_key = null
 
 	remove_docks()
-	if(rd_built && footprint)
+	if(footprint && (rd_built || ispath(initial(planet.planet_template), /datum/planet/multiz)))
 		rd_teardown()
 	else
 		remove_mapzone(throttled = queue_teardown)

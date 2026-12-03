@@ -130,6 +130,8 @@ GLOBAL_VAR(rd_parent_mineral)
 	if(!is_terrain_planet() || !rd_has("planet", 2) || !rd_has("job"))
 		return
 	var/datum/planet/recipe = initial(planet.planet_template)
+	if(ispath(recipe, /datum/planet/multiz))
+		return // Authored stacks realize their correlated layers in DM.
 	var/levels = initial(recipe.planet_levels)
 	if(levels > 1 && !rd_can_commit_planet())
 		return

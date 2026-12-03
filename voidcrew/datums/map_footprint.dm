@@ -587,7 +587,8 @@
 	if(!first || !second)
 		return FALSE
 	if(first.z != second.z)
-		return FALSE
+		var/datum/map_footprint/site = map_footprint_containing_turf(first)
+		return site?.get_stack_root().contains_turf(second) || FALSE
 	var/datum/map_footprint/first_site = map_footprint_at_turf(first)
 	var/datum/map_footprint/second_site = map_footprint_at_turf(second)
 	if(isnull(first_site) && isnull(second_site))

@@ -86,6 +86,11 @@
 	static_lighting = TRUE
 	base_lighting_alpha = 48
 	base_lighting_color = "#84B9CF"
+	project_shaft_wash = TRUE
+
+/area/overmap_encounter/planetoid
+	/// Share this area's base light with shafts overlooking it.
+	var/project_shaft_wash = FALSE
 	/// A shaft displays the turf through vis_contents, which does not include its area.
 	/// Project the same appearance on the upper z only at coordinates visible through a shaft.
 	var/obj/effect/abstract/projected_wash
@@ -96,13 +101,13 @@
 	base_lighting_plane_offset = plane_offset || 0
 	return ..()
 
-/area/overmap_encounter/planetoid/cave/stack_deep/proc/shaft_wash()
+/area/overmap_encounter/planetoid/proc/shaft_wash()
 	if(!projected_wash)
 		projected_wash = new(null)
 		refresh_projected_wash()
 	return projected_wash
 
-/area/overmap_encounter/planetoid/cave/stack_deep/proc/refresh_projected_wash()
+/area/overmap_encounter/planetoid/proc/refresh_projected_wash()
 	if(!projected_wash)
 		return
 	if(length(lighting_effects))
@@ -111,30 +116,26 @@
 	else
 		projected_wash.alpha = 0
 
-/area/overmap_encounter/planetoid/cave/stack_deep/add_base_lighting()
+/area/overmap_encounter/planetoid/add_base_lighting()
 	. = ..()
 	refresh_projected_wash()
 
-/area/overmap_encounter/planetoid/cave/stack_deep/remove_base_lighting()
+/area/overmap_encounter/planetoid/remove_base_lighting()
 	. = ..()
 	refresh_projected_wash()
 
-/area/overmap_encounter/planetoid/cave/stack_deep/starlight_changed(datum/source, old_star, new_star)
+/area/overmap_encounter/planetoid/starlight_changed(datum/source, old_star, new_star)
 	. = ..()
 	refresh_projected_wash()
-
-/area/overmap_encounter/planetoid/cave/stack_deep/Destroy()
-	QDEL_NULL(projected_wash)
-	return ..()
 
 /datum/z_pillar/proc/update_stack_wash(turf/below, area/old_area)
 	SIGNAL_HANDLER
 	var/turf/above = GET_TURF_ABOVE(below)
-	var/area/overmap_encounter/planetoid/cave/stack_deep/previous = old_area
+	var/area/overmap_encounter/planetoid/previous = old_area
 	if(istype(previous) && previous.projected_wash)
 		above?.vis_contents -= previous.projected_wash
-	var/area/overmap_encounter/planetoid/cave/stack_deep/current = below.loc
-	if(above && turf_sources[below] && istype(current))
+	var/area/overmap_encounter/planetoid/current = below.loc
+	if(above && turf_sources[below] && istype(current) && current.project_shaft_wash)
 		above.vis_contents |= current.shaft_wash()
 
 /// Planetary-atmosphere open space placed above stone-ledge stairs in stacked planets.
@@ -519,7 +520,7 @@
 /obj/structure/overmap/planet/ice/deep/full
 	planet = /datum/overmap/planet/ice/deep/full
 
-ADMIN_VERB(spawn_stacked_planet, R_ADMIN|R_DEBUG, "Overmap: Spawn Stacked Planet", "Place an opt-in three-level Deep Frozen Planet contact on the overmap.", ADMIN_CATEGORY_DEBUG)
+ADMIN_VERB(spawn_stacked_planet, R_ADMIN|R_DEBUG, "Overmap: Spawn Stacked Planet", "Place a three-level planet contact on the overmap.", ADMIN_CATEGORY_DEBUG)
 	var/list/band_choices = list(
 		"Green" = ZONE_GREEN,
 		"Yellow" = ZONE_YELLOW,
@@ -528,14 +529,18 @@ ADMIN_VERB(spawn_stacked_planet, R_ADMIN|R_DEBUG, "Overmap: Spawn Stacked Planet
 	var/band_label = tgui_input_list(user, "Which zone band should the three-level planet spawn in?", "Spawn Stacked Planet", band_choices)
 	if(!band_label)
 		return
-	var/list/footprints = list("Shared slot" = /obj/structure/overmap/planet/ice/deep, "Whole levels" = /obj/structure/overmap/planet/ice/deep/full)
-	var/footprint_label = tgui_input_list(user, "Which footprint should this planet occupy?", "Spawn Stacked Planet", footprints)
-	if(!footprint_label)
+	var/list/planet_types = list(
+		"Deep Frozen Planet (shared slot)" = /obj/structure/overmap/planet/ice/deep,
+		"Deep Frozen Planet (whole levels)" = /obj/structure/overmap/planet/ice/deep/full,
+		"Mycelial Abyss (shared slot)" = /obj/structure/overmap/planet/mycelial_abyss,
+	)
+	var/planet_label = tgui_input_list(user, "Which planet should spawn?", "Spawn Stacked Planet", planet_types)
+	if(!planet_label)
 		return
 	var/wanted_band = band_choices[band_label]
-	var/obj/structure/overmap/planet/spawned = SSovermap.spawn_dynamic_planet(footprints[footprint_label], 1, wanted_band)
+	var/obj/structure/overmap/planet/spawned = SSovermap.spawn_dynamic_planet(planet_types[planet_label], 1, wanted_band)
 	if(!spawned)
-		to_chat(user, span_warning("Could not place a Deep Frozen Planet on the overmap (no free square)."))
+		to_chat(user, span_warning("Could not place the planet on the overmap (no free square)."))
 		return
 	var/list/coords = spawned.get_relative_overmap_coords()
 	to_chat(user, span_notice("Spawned '[spawned.name]' in [band_label] band at overmap ([coords[1]], [coords[2]])."))

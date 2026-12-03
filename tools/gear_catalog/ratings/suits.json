@@ -1950,6 +1950,7 @@
   "/obj/item/clothing/suit/hooded/chaplainsuit": "abstract",
   "/obj/item/clothing/suit/hooded/cloak": "abstract",
   "/obj/item/clothing/suit/hooded/cloak/rimeward": "literal only",
+  "/obj/item/clothing/suit/hooded/cloak/sporeward": "literal only",
   "/obj/item/clothing/suit/hooded/cultrobes/alt/ghost": "no route",
   "/obj/item/clothing/suit/hooded/cultrobes/cult_shield": "no route",
   "/obj/item/clothing/suit/hooded/cultrobes/eldritch": "no route",

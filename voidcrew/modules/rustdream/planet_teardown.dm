@@ -27,7 +27,8 @@
 		budget = new /datum/rd_planet_plan/whole_release
 	else
 		budget = new /datum/rd_planet_plan/release_budget
-	budget.use_level_commit = rd_can_commit_planet() && (rd_native_ground || rd_build?.committed_areas)
+	var/checked_dm_stack = ispath(initial(planet.planet_template), /datum/planet/multiz) && CONFIG_GET(flag/rustdream_checked_unload) && rd_has("level_cleanup")
+	budget.use_level_commit = rd_can_commit_planet() && (rd_native_ground || rd_build?.committed_areas || checked_dm_stack)
 	budget.uninstalled_stack_layers = rd_build?.uninstalled_stack_layers
 	remove_mapzone(throttled = budget)
 	qdel(budget)

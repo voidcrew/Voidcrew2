@@ -164,6 +164,9 @@
 		/datum/shop_buyback/general/fresh_catch,
 		/datum/shop_buyback/general/bear_pelt,
 		/datum/shop_buyback/general/spice_pods,
+		/datum/shop_buyback/general/heart_mycelium,
+		/datum/shop_buyback/general/beetle_carapace,
+		/datum/shop_buyback/general/weaver_silk_gland,
 		/datum/shop_buyback/general/pearl_clam,
 		/datum/shop_buyback/general/sea_crystal,
 	)
