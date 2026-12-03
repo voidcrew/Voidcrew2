@@ -223,7 +223,7 @@
 /client/var/rd_load_seated = FALSE
 
 /client/New(TopicData)
-	if(SSrustdream_bench?.mode == "connected_round" && is_localhost() && is_guest_key(key) && istext(TopicData))
+	if((SSrustdream_bench?.mode in list("connected_round", "viewport_tour")) && is_localhost() && is_guest_key(key) && istext(TopicData))
 		var/list/options = params2list(TopicData)
 		var/id = options["rdload"]
 		if(istext(id))

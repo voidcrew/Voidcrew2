@@ -4,10 +4,10 @@
 	var/job_path = "data/rustdream_bench_job.json"
 	if(fexists(job_path))
 		var/list/job = json_decode(file2text(job_path))
-		if(islist(job) && (job["mode"] in list("mycelial_dm", "mycelial_recipe")))
+		if(islist(job) && (job["mode"] in list("mycelial_dm", "mycelial_recipe", "viewport_tour")))
 			CONFIG_SET(number/rustdream_native_lighting, 1)
 			CONFIG_SET(flag/rustdream_checked_unload, TRUE)
-			CONFIG_SET(flag/rustdream_recipe_planets, job["mode"] == "mycelial_recipe")
+			CONFIG_SET(flag/rustdream_recipe_planets, job["mode"] != "mycelial_dm")
 	return ..()
 
 /datum/controller/subsystem/rustdream_bench
