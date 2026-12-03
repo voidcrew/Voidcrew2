@@ -615,7 +615,8 @@
 		if(strategy.can_attack(pawn, candidate, PIRATE_CREW_SIGHT_RANGE) && target_reach(controller, crew, candidate) != PIRATE_TARGET_OUT)
 			best_player = candidate
 			best_player_dist = dist
-	for(var/mob/living/candidate in hearers(PIRATE_CREW_SIGHT_RANGE, pawn_turf))
+	var/list/nearby = SSai_behaviors?.rd_level_sense ? rd_target_hearers(PIRATE_CREW_SIGHT_RANGE, pawn_turf) : hearers(PIRATE_CREW_SIGHT_RANGE, pawn_turf)
+	for(var/mob/living/candidate in nearby)
 		if(candidate == pawn || candidate.stat == DEAD)
 			continue
 		var/dist = get_dist(pawn_turf, candidate)

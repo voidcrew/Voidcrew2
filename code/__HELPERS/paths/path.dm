@@ -99,8 +99,10 @@
 
 /datum/pathfind/Destroy(force)
 	. = ..()
-	SSpathfinder.active_pathing -= src
-	SSpathfinder.currentrun -= src
+	// VOIDCREW EDIT CHANGE START: cancel every queued occurrence of a destroyed request.
+	SSpathfinder.active_pathing.RemoveAll(src)
+	SSpathfinder.currentrun.RemoveAll(src)
+	// VOIDCREW EDIT CHANGE END
 	hand_back(null)
 	avoid = null
 

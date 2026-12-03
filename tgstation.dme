@@ -33,6 +33,7 @@
 #include "code\__DEFINES\_helpers.dm"
 #include "code\__DEFINES\_protect.dm"
 #include "code\__DEFINES\_tick.dm"
+#include "voidcrew\modules\rustdream_bench\loaded_budget.dm"
 #include "voidcrew\_DEFINES\core_integration.dm" // VOIDCREW EDIT: shared hooks must precede upstream macro use.
 #include "voidcrew\_DEFINES\hyperviolence.dm" // VOIDCREW EDIT: shared hooks must precede upstream macro use (hit lines in code/datums/wounds).
 #include "voidcrew\_DEFINES\modular_hooks.dm" // VOIDCREW EDIT: shared hooks must precede upstream macro use.
@@ -7830,7 +7831,8 @@
 #include "voidcrew\modules\rustdream\hull_transfer.dm"
 #include "voidcrew\modules\rustdream\image_probe.dm"
 #include "voidcrew\modules\rustdream\images.dm"
-#include "voidcrew\modules\rustdream\level_ai.dm"
+#include "voidcrew\modules\rustdream\level_path.dm"
+#include "voidcrew\modules\rustdream\level_sense.dm"
 #include "voidcrew\modules\rustdream\lighting.dm"
 #include "voidcrew\modules\rustdream\planet_build.dm"
 #include "voidcrew\modules\rustdream\planet_cleanup.dm"

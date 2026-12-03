@@ -41,15 +41,23 @@ SUBSYSTEM_DEF(pathfinder)
 	var/list/currentrun = src.currentrun
 	while(length(currentrun))
 		var/datum/pathfind/path = currentrun[length(currentrun)]
-		if(!path.search_step()) // Something's wrong
-			path.early_exit()
+		// VOIDCREW EDIT CHANGE START: callbacks may destroy other requests in this same queue.
+		if(QDELETED(path))
 			currentrun.len--
 			continue
-		if(MC_TICK_CHECK)
+		var/stable = path.search_step()
+		if(QDELETED(path)) // Destroy removed it while a passability proc was running.
+			continue
+		if(stable && MC_TICK_CHECK)
 			return
-		path.finished()
-		// Next please
+		// Keep the current request on a pause. Otherwise consume its occurrence before
+		// finished/early_exit can run callbacks or qdel it and change the tail.
 		currentrun.len--
+		if(stable)
+			path.finished()
+		else
+			path.early_exit()
+		// VOIDCREW EDIT CHANGE END
 
 	// Go over our existing pathmaps, clear out the ones we aren't using
 	var/list/currentmaps = src.currentmaps
