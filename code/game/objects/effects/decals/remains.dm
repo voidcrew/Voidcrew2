@@ -33,8 +33,16 @@
 	. = ..()
 
 	proximity_monitor = new(src, 1)
-	var/list/blocked_reagents = subtypesof(/datum/reagent/medicine) + subtypesof(/datum/reagent/consumable) //Boooooriiiiing
-	that_shit_that_killed_saddam = get_random_reagent_id(blacklist = blocked_reagents)
+	// VOIDCREW EDIT CHANGE START: each ruin rolls from the same ordered set of reagent types.
+	var/static/list/smoke_reagents
+	if(isnull(smoke_reagents))
+		smoke_reagents = list()
+		var/list/candidates = subtypesof(/datum/reagent) - subtypesof(/datum/reagent/medicine) - subtypesof(/datum/reagent/consumable)
+		for(var/datum/reagent/candidate as anything in candidates)
+			if(initial(candidate.chemical_flags) & REAGENT_CAN_BE_SYNTHESIZED)
+				smoke_reagents += candidate
+	that_shit_that_killed_saddam = pick(smoke_reagents)
+	// VOIDCREW EDIT CHANGE END
 
 /obj/effect/decal/remains/human/smokey/HasProximity(atom/movable/tomb_raider)
 	if(!COOLDOWN_FINISHED(src, gas_cooldown))
