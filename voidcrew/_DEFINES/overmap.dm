@@ -13,7 +13,8 @@
 #define OVERMAP_LEFT_SIDE_COORD 1
 #define OVERMAP_RIGHT_SIDE_COORD (OVERMAP_LEFT_SIDE_COORD + (OVERMAP_SIZE - 1))
 
-#define OVERMAP_NORTH_SIDE_COORD (world.maxy)
+// Chart and transit geometry use the normal map extent when one planet widens the world.
+#define OVERMAP_NORTH_SIDE_COORD (SSmapping?.rd_original_maxy || world.maxy)
 #define OVERMAP_SOUTH_SIDE_COORD (OVERMAP_NORTH_SIDE_COORD - (OVERMAP_SIZE - 1))
 
 /**

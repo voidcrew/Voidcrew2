@@ -704,7 +704,7 @@ ADMIN_VERB(load_away_mission, R_FUN, "Load Away Mission", "Load a specific away 
 	// still does its own so it can pick a different ruin). Refuse here instead.
 	if(!reservation_can_ever_fit(width, height))
 		log_mapping("request_turf_block_reservation: refused an impossible [width]x[height] reservation - the ceiling is \
-			[world.maxx - (SHUTTLE_TRANSIT_BORDER * 2) - 1]x[world.maxy - (SHUTTLE_TRANSIT_BORDER * 2) - 1]. Granting it \
+			[(rd_original_maxx || world.maxx) - (SHUTTLE_TRANSIT_BORDER * 2) - 1]x[(rd_original_maxy || world.maxy) - (SHUTTLE_TRANSIT_BORDER * 2) - 1]. Granting it \
 			is impossible and attempting it leaks a reservation z-level per try.")
 		return null
 	UNTIL((!z_reservation || reservation_ready["[z_reservation]"]) && !clearing_reserved_turfs)
@@ -769,10 +769,14 @@ ADMIN_VERB(load_away_mission, R_FUN, "Load Away Mission", "Load a specific away 
 	if(!level_trait(z,ZTRAIT_RESERVED))
 		clearing_reserved_turfs = FALSE
 		CRASH("Invalid z level prepared for reservations.")
+	// VOIDCREW EDIT START: only a large planet uses the added columns and rows.
+	var/transit_maxx = rd_original_maxx || world.maxx
+	var/transit_maxy = rd_original_maxy || world.maxy
 	var/list/reserved_block = block(
 		SHUTTLE_TRANSIT_BORDER, SHUTTLE_TRANSIT_BORDER, z,
-		world.maxx - SHUTTLE_TRANSIT_BORDER, world.maxy - SHUTTLE_TRANSIT_BORDER, z
+		transit_maxx - SHUTTLE_TRANSIT_BORDER, transit_maxy - SHUTTLE_TRANSIT_BORDER, z
 	)
+	// VOIDCREW EDIT END
 	// Assoc keyed by turf, so reservations can hand turfs back with a keyed update
 	// instead of a linear scan (see the unused_turfs declaration)
 	// VOIDCREW EDIT: Use turf-keyed reservation membership so handing back large sites avoids quadratic list scans.
@@ -787,7 +791,7 @@ ADMIN_VERB(load_away_mission, R_FUN, "Load Away Mission", "Load a specific away 
 
 	// Gotta create these suckers if we've not done so already
 	if(SSatoms.initialized)
-		SSatoms.InitializeAtoms(Z_TURFS(z))
+		SSatoms.InitializeAtoms(block(1, 1, z, transit_maxx, transit_maxy, z)) // VOIDCREW EDIT: keep the expanded space margin implicit.
 
 	// VOIDCREW EDIT: Use turf-keyed reservation membership so handing back large sites avoids quadratic list scans.
 	unused_turfs["[z]"] = reservable_turfs

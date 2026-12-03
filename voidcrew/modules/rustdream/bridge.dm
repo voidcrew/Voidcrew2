@@ -2,6 +2,39 @@
 /datum/config_entry/str_list/rustdream_disable
 	lowercase = TRUE
 
+/// At startup "lava" or "ice" adds one large chart contact. Empty keeps normal world dimensions.
+/datum/config_entry/string/rustdream_big_planet
+	lowercase = TRUE
+
+/datum/config_entry/string/rustdream_big_planet/ValidateAndSet(str_val)
+	if(!(lowertext(trim(str_val)) in list("", "lava", "ice")))
+		return FALSE
+	return ..()
+
+/datum/controller/subsystem/mapping
+	/// Original extent used by reservations and the overmap after adding room for a large planet.
+	var/rd_original_maxx
+	var/rd_original_maxy
+
+/// Mapping, atom, air and lighting initialization have already visited the authored game maps.
+/// Grow once before laying out the overmap or its ships. The added substrate is basic space
+/// (inert New, no initial air or lighting object). A later planet commit installs live terrain.
+/datum/controller/subsystem/mapping/proc/rd_prepare_large_planet_world()
+	if(!CONFIG_GET(string/rustdream_big_planet) || rd_original_maxx)
+		return
+	if(world.maxx > PLANET_LARGE_SIZE || world.maxy > PLANET_LARGE_SIZE || world.turf != /turf/open/space/basic)
+		log_mapping("Large planet requires a basic-space world no larger than [PLANET_LARGE_SIZE] per axis.")
+		return
+	if(!rd_has("level", 2) || !rd_has("vars") || !rd_has("planet", 2) || !rd_has("job"))
+		log_mapping("Large planet disabled because the native planet bridge is unavailable.")
+		return
+	rd_original_maxx = world.maxx
+	rd_original_maxy = world.maxy
+	world.increase_max_x(PLANET_LARGE_SIZE)
+	world.increase_max_y(PLANET_LARGE_SIZE)
+	SEND_GLOBAL_SIGNAL(COMSIG_GLOB_EXPANDED_WORLD_BOUNDS, world.maxx > rd_original_maxx, world.maxy > rd_original_maxy)
+	log_mapping("Large planet world prepared: [world.maxx]x[world.maxy] with [rd_original_maxx]x[rd_original_maxy] transit levels.")
+
 /datum/controller/subsystem/mapping/OnConfigLoad()
 	. = ..()
 	var/api = rd_api()
