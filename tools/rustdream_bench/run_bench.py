@@ -1011,6 +1011,23 @@ def main() -> int:
             GAME_ROOT,
         )
 
+    if modes == ["busy_round"]:
+        run_id = "rustdream_busy_round"
+        rel = f"data/rustdream_bench_out/{run_id}"
+        cfg = dict(run_id=run_id, mode="busy_round", out_dir=rel, base_seed=args.base_seed,
+                   zone_band=args.zone_band, mem_req_path=f"{rel}/req.txt", mem_ack_path=f"{rel}/ack.txt")
+        rc = launch_via_heavy(run_id, "rustdream", cfg, {
+            "RUSTYOND_BRIDGE": "1", "RUSTYOND_TILES": "all", "RUSTYOND_RENDERER_OWNED_HOLDERS": "1",
+            "RUSTYOND_SERVE_TIMING": "1", "RUSTYOND_TRACE_DISPATCH": "1",
+        })
+        if rc:
+            return rc
+        summary = json.loads((raw_root / run_id / "summary.json").read_text(encoding="utf-8"))
+        if summary.get("error"):
+            print(summary["error"], flush=True)
+            return 1
+        return 0
+
     if args.background_load_ms is not None:
         if args.background_load_ms <= 0:
             ap.error("--background-load-ms must be positive")

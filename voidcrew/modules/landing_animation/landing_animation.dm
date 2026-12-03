@@ -315,7 +315,16 @@
 				continue
 			planet_turfs += from_turf
 			transit_turfs += to_turf
+#ifdef RUSTDREAM_BENCH
+	var/measure_transfer = SSrustdream_bench?.busy_marks && (descent || launch)
+	if(measure_transfer)
+		SSrustdream_bench.busy_mark(descent ? "landing_transfer" : "launch_transfer")
+#endif
 	. = ..()
+#ifdef RUSTDREAM_BENCH
+	if(measure_transfer)
+		SSrustdream_bench.busy_mark(descent ? "landing_transfer_end" : "launch_transfer_end")
+#endif
 	if(. == DOCKING_BLOCKED)
 		return
 	if(descent)
