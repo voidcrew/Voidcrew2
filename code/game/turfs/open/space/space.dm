@@ -120,16 +120,12 @@ GLOBAL_LIST_EMPTY(starlight)
 /// Updates starlight. Called when we're unsure of a turf's starlight state
 /// Returns TRUE if we succeed, FALSE otherwise
 /turf/open/space/proc/update_starlight()
-	for(var/turf/t as anything in RANGE_TURFS(1, src)) // VOIDCREW EDIT: check native receivers. RANGE_TURFS is in code\__HELPERS\game.dm
+	for(var/turf/t as anything in RANGE_TURFS(1, src))
 		// I've got a lot of cordons near spaceturfs, be good kids
 		if(isspaceturf(t) || istype(t, /turf/cordon))
 			//let's NOT update this that much pls
 			continue
-		// VOIDCREW EDIT START: the neighbor must read static light.
-		if(SSlighting?.rd_native && !t.rd_light_receiver())
-			continue
-		enable_starlight(TRUE)
-		// VOIDCREW EDIT END
+		enable_starlight(TRUE) // VOIDCREW EDIT: the geometric boundary has already been checked.
 		return TRUE
 	// VOIDCREW EDIT START: clearing an already-dark native neighbor is a no-op.
 	if(light_on || !SSlighting?.rd_native)
@@ -349,6 +345,11 @@ GLOBAL_LIST_EMPTY(starlight)
 	var/turf/below = GET_TURF_BELOW(src)
 	// Override = TRUE beacuse we could have our starlight updated many times without a failure, which'd trigger this
 	RegisterSignal(below, COMSIG_TURF_CHANGE, PROC_REF(on_below_change), override = TRUE)
+	// VOIDCREW EDIT ADDITION START: a formerly open shaft can acquire a solid floor below it.
+	if(SSlighting?.rd_native && !isspaceturf(below) && light_on)
+		GLOB.starlight -= src
+		set_light(l_on = FALSE)
+	// VOIDCREW EDIT ADDITION END
 	if(!isspaceturf(below) || light_on)
 		return
 	set_light(l_on = TRUE, l_range = GLOB.starlight_range, l_power = GLOB.starlight_power, l_color = GLOB.starlight_color)
@@ -364,6 +365,11 @@ GLOBAL_LIST_EMPTY(starlight)
 
 /turf/open/space/openspace/proc/on_below_change(turf/source, path, list/new_baseturfs, flags, list/post_change_callbacks)
 	SIGNAL_HANDLER
+	// VOIDCREW EDIT ADDITION START: consult the actual replacement after the change, including the shaft's neighbors.
+	if(SSlighting?.rd_native)
+		post_change_callbacks += CALLBACK(src, PROC_REF(update_starlight))
+		return
+	// VOIDCREW EDIT ADDITION END
 	if(isspaceturf(source) && !ispath(path, /turf/open/space))
 		GLOB.starlight += src
 		set_light(l_on = TRUE, l_range = GLOB.starlight_range, l_power = GLOB.starlight_power, l_color = GLOB.starlight_color)

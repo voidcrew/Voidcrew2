@@ -10,6 +10,11 @@
 	var/static/rd_configured = FALSE
 	/// Last tick on which the renderer consumed rows. Initialize and the MC can overlap.
 	var/static/rd_render_tick = -1
+	/// Cells with active overlay lights whose view() can change.
+	var/static/list/rd_overlay_watchers
+	var/static/list/rd_dirty_overlay_cells
+	var/static/list/rd_overlay_queue
+	var/static/rd_overlay_poll_at = 0
 #ifdef RUSTDREAM_BENCH
 	var/static/rd_render_idle_tick = -1
 #endif
@@ -23,6 +28,9 @@
 	if(!rd_native)
 		return
 	wait = 1
+	for(var/datum/component/overlay_lighting/glow)
+		if(glow.current_holder?.affected_dynamic_lights?[glow])
+			glow.rd_watch_overlay(get_turf(glow.current_holder))
 	// Compiled map constructors can emit before world.New loads the configuration.
 	// SSlighting has not fired yet. Transfer only live sources, before dropping the DM queues.
 	for(var/datum/light_source/early as anything in sources_queue.Copy())
@@ -110,6 +118,23 @@
 	for(var/atom/carried as anything in rd_carried_lights)
 		carried.rd_set_light()
 
+/// Pulling and riding change the final pixel position of the rider and its held lights.
+/mob/living/update_offsets(animate = FALSE)
+	. = ..()
+	if(. && (rd_light_registered || rd_carried_lights))
+		rd_light_offset_changed()
+
+/mob/living/update_transform(resize = RESIZE_DEFAULT_SIZE)
+	. = ..()
+	if(. && (rd_light_registered || rd_carried_lights))
+		rd_light_offset_changed()
+
+/// A newly constructed alarm is lit before its frame applies its final wall offset.
+/obj/item/wallframe/after_attach(obj/attached_to)
+	. = ..()
+	if(attached_to.rd_light_registered || attached_to.rd_carried_lights)
+		attached_to.rd_light_offset_changed()
+
 /// Individual setters also have callers outside set_light().
 /atom/proc/rd_changed_light()
 	if(SSlighting?.rd_native && !rd_setting_light && light_system == COMPLEX_LIGHT && (rd_light_registered || (light_range && light_on && light_power)))
@@ -139,6 +164,7 @@
 		if(release_legacy)
 			old.release_light_for_raw_swap()
 		return new path(old)
+	var/old_type = old.type
 	var/previous_lumcount = old.dynamic_lumcount
 	var/old_flags = old.turf_flags & (RESERVATION_TURF | UNUSED_RESERVATION_TURF)
 	if(isspaceturf(old) && old.light_on)
@@ -148,15 +174,14 @@
 	tile.dynamic_lumcount = previous_lumcount
 	tile.turf_flags |= old_flags
 	tile.rd_adopt_turf_light()
-	if(isspaceturf(tile))
-		var/turf/open/space/sky = tile
-		sky.update_starlight()
-	else
+	tile.rd_changed_sky_boundary(old_type)
+	if(!isspaceturf(tile))
 		tile.update_ambient_bleed()
 	return tile
 
 /// Rebind a holder that followed the coordinate, including nested mineral replacements.
 /turf/proc/rd_adopt_turf_light(datum/lighting_object/previous)
+	rd_dirty_overlay_cell()
 	if(previous && !QDELETED(previous))
 		if(lighting_object && lighting_object != previous)
 			underlays -= previous.current_underlay
@@ -214,9 +239,24 @@
 
 /turf/open/space/proc/rd_starlight_target_near()
 	for(var/turf/tile as anything in RANGE_TURFS(1, src))
-		if(!isspaceturf(tile) && !istype(tile, /turf/cordon) && tile.rd_light_receiver())
+		if(!isspaceturf(tile) && !istype(tile, /turf/cordon))
 			return TRUE
 	return FALSE
+
+/// A sky tile sees any adjacent solid-world turf, even one without a lighting object.
+/// A raw swap with no previous type must reconsider the entire one-tile neighborhood.
+/turf/proc/rd_changed_sky_boundary(old_type)
+	var/is_target = !isspaceturf(src) && !istype(src, /turf/cordon)
+	if(isspaceturf(src))
+		var/turf/open/space/sky = src
+		sky.update_starlight()
+	if(old_type && is_target == (!ispath(old_type, /turf/open/space) && !ispath(old_type, /turf/cordon)))
+		return
+	for(var/turf/open/space/neighbor in RANGE_TURFS(1, src))
+		if(is_target)
+			neighbor.enable_starlight(TRUE)
+		else if(neighbor != src)
+			neighbor.update_starlight()
 
 /turf/proc/rd_light_neighbors(added = FALSE)
 	if(added)
@@ -234,8 +274,6 @@
 				if(edge.ambient_lighting && !edge.static_lighting && edge.base_lighting_alpha)
 					neighbor.enable_ambient_bleed(edge)
 		return
-	for(var/turf/open/space/neighbor in RANGE_TURFS(1, src))
-		neighbor.update_starlight()
 	reconsider_ambient_bleed_neighbors()
 
 /turf/proc/rd_refresh_receiver()
@@ -257,7 +295,7 @@
 	current_underlay.icon_state = "lighting_dark"
 	tile.underlays += current_underlay
 	var/area/ground = tile.loc
-	tile.luminosity = !!ground.area_has_base_lighting
+	tile.rd_set_visible_luminosity(!!ground.area_has_base_lighting)
 	if(!planned_interior)
 		tile.rd_light_neighbors(added = TRUE)
 
@@ -292,7 +330,7 @@
 			0, 0, 0, 1)
 	tile.underlays += mask
 	var/area/ground = tile.loc
-	tile.luminosity = row[i] || ground.area_has_base_lighting
+	tile.rd_set_visible_luminosity(row[i] || ground.area_has_base_lighting)
 
 /datum/controller/subsystem/lighting/proc/rd_render()
 	if(rd_render_tick == world.time)
@@ -307,7 +345,7 @@
 			if(length(row) == 1)
 				if(tile.lighting_object)
 					qdel(tile.lighting_object, force = TRUE)
-				tile.luminosity = 1
+				tile.rd_set_visible_luminosity(1)
 			else
 				if(!tile.lighting_object)
 					new /datum/lighting_object(tile, planned_interior = TRUE, registered = TRUE)
@@ -318,6 +356,7 @@
 #endif
 		if(length(rows) < 16 || TICK_CHECK)
 			break
+	rd_refresh_overlays()
 
 /// Discover movable emitters only when an admin opens the lighting editor.
 /proc/rd_debug_lights(list/counts)
@@ -445,9 +484,78 @@
 	for(var/list/level as anything in get_zlevel_turf_lists())
 		for(var/turf/tile as anything in level)
 			if(tile.loc == src)
+				tile.rd_dirty_overlay_cell()
 				tile.rd_refresh_receiver()
 				if(ambient_lighting || tile.light_range == AMBIENT_BLEED_RANGE)
 					tile.update_ambient_bleed()
 				if(tile.lighting_object)
 					tile.reconsider_ambient_bleed_neighbors()
 			CHECK_TICK
+
+/// view() tests both opacity and ordinary BYOND luminosity, including the lit
+/// near side of an opaque face. A changed RGB value with identical luminosity
+/// cannot change that view.
+/turf/proc/rd_set_visible_luminosity(value)
+	if(luminosity == value)
+		return
+	luminosity = value
+	rd_dirty_overlay_cell()
+
+/turf/proc/rd_dirty_overlay_cell()
+	if(!SSlighting.rd_overlay_watchers)
+		return
+	var/turf/cell = locate(GRID_INDEX_TO_COORDS(GET_SPATIAL_INDEX(x)), GRID_INDEX_TO_COORDS(GET_SPATIAL_INDEX(y)), z)
+	if(SSlighting.rd_overlay_watchers[cell])
+		LAZYSET(SSlighting.rd_dirty_overlay_cells, cell, TRUE)
+
+/datum/component/overlay_lighting
+	var/tmp/turf/rd_overlay_origin
+	var/tmp/rd_overlay_reach
+	var/tmp/list/rd_watched_cells
+
+/// Index the potential footprint, including currently invisible tiles behind a
+/// closed door. Another overlay holder can illuminate a face from six tiles away.
+/datum/component/overlay_lighting/proc/rd_watch_overlay(turf/origin)
+	var/reach = max(lumcount_range + 6, directional ? cast_range : 0)
+	if(origin == rd_overlay_origin && (!origin || reach == rd_overlay_reach))
+		return
+	rd_overlay_origin?.rd_dirty_overlay_cell()
+	for(var/turf/cell as anything in rd_watched_cells)
+		LAZYREMOVEASSOC(SSlighting.rd_overlay_watchers, cell, src)
+	rd_watched_cells = null
+	rd_overlay_origin = origin
+	rd_overlay_reach = reach
+	if(!origin)
+		LAZYREMOVE(SSlighting.rd_overlay_queue, src)
+		return
+	rd_watched_cells = list()
+	for(var/cell_y in GET_SPATIAL_INDEX(max(1, origin.y - reach)) to GET_SPATIAL_INDEX(min(world.maxy, origin.y + reach)))
+		for(var/cell_x in GET_SPATIAL_INDEX(max(1, origin.x - reach)) to GET_SPATIAL_INDEX(min(world.maxx, origin.x + reach)))
+			var/turf/cell = locate(GRID_INDEX_TO_COORDS(cell_x), GRID_INDEX_TO_COORDS(cell_y), origin.z)
+			LAZYORASSOCLIST(SSlighting.rd_overlay_watchers, cell, src)
+			rd_watched_cells += cell
+	origin.rd_dirty_overlay_cell()
+
+/// Coalesce a shuttle's moves and a renderer's row updates before asking for a
+/// new view. Old memberships are removed and the directional cast is updated by
+/// the component's ordinary move path. Refreshes do not dirty their own cell.
+/datum/controller/subsystem/lighting/proc/rd_refresh_overlays()
+	// Some effects write BYOND luminosity or opacity directly. A movable can
+	// also carry more ordinary luminosity than its overlay radius. Recheck all
+	// occupied cells occasionally for changes that have no lighting signal.
+	if(rd_overlay_watchers && world.time >= rd_overlay_poll_at)
+		rd_overlay_poll_at = world.time + 5 SECONDS
+		for(var/turf/cell as anything in rd_overlay_watchers)
+			LAZYSET(rd_dirty_overlay_cells, cell, TRUE)
+	for(var/turf/cell as anything in rd_dirty_overlay_cells)
+		var/list/watchers = rd_overlay_watchers?[cell]
+		if(watchers)
+			LAZYOR(rd_overlay_queue, watchers)
+	rd_dirty_overlay_cells = null
+	for(var/i in 1 to min(16, length(rd_overlay_queue)))
+		var/datum/component/overlay_lighting/glow = rd_overlay_queue[1]
+		rd_overlay_queue.Cut(1, 2)
+		if(!QDELETED(glow) && glow.rd_overlay_origin)
+			glow.make_luminosity_update()
+		if(TICK_CHECK || !length(rd_overlay_queue))
+			break

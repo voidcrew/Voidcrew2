@@ -163,6 +163,9 @@
 				if(isspaceturf(affected_turf) || affected_turf.ambient_bleed_area())
 					affected_turf.rd_wake_ruin_edge_light(reused_lights)
 		// VOIDCREW EDIT ADDITION END
+		if(SSlighting.rd_native && isspaceturf(affected_turf)) // VOIDCREW EDIT: include nonreceiver edges and the one-tile exterior of fast template stamps.
+			var/turf/open/space/sky = affected_turf
+			sky.update_starlight()
 		affected_turf.air_update_turf(TRUE, TRUE)
 		affected_turf.levelupdate()
 
