@@ -144,6 +144,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!islist(cfg))
 		return
 	air_scenario = !!cfg["air_scenario"]
+	loaded_path = !!cfg["loaded_path"]
+	loaded_sense = !!cfg["loaded_sense"]
 	if(!isnull(cfg["loaded_profile_pulse"]))
 		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
 	background_load_ms = max(0, text2num("[cfg["background_load_ms"]]"))
