@@ -1,7 +1,15 @@
 #ifdef RUSTDREAM_BENCH
+/datum/controller/subsystem/lighting/OnConfigLoad()
+	if(!rd_configured && fexists("data/rustdream_bench_job.json"))
+		var/list/job = json_decode(file2text("data/rustdream_bench_job.json"))
+		if(job?["mode"] == "mycelial_vertical")
+			CONFIG_SET(number/rustdream_native_lighting, 1)
+			CONFIG_SET(flag/rustdream_checked_unload, TRUE)
+	return ..()
+
 /// Observe the owner-generated footprint after both docks are ready, before any edits.
 /datum/controller/subsystem/rustdream_bench/proc/run_mycelial_vertical()
-	var/list/report = list("seed" = base_seed, "level_vertical" = rd_has("level_vertical"), "subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()))
+	var/list/report = list("native_lighting" = SSlighting.rd_native, "checked_release" = CONFIG_GET(flag/rustdream_checked_unload), "seed" = base_seed, "level_vertical" = rd_has("level_vertical"), "subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()))
 	try
 		measure_mycelial_vertical(report)
 	catch(var/exception/problem)
