@@ -468,6 +468,7 @@
 	var/z_level = layer.z_value
 	var/plane_offset = GET_Z_PLANE_OFFSET(z_level)
 	var/unstacked = !plane_offset && !GET_LOWEST_STACK_OFFSET(z_level) && length(SSmapping.z_level_to_stack[z_level]) <= 1
+	var/list/wide_river_masks = unstacked && layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET ? list() : null
 	var/v3_images = rd_has("level_image", 3)
 	var/supported_plane = unstacked || rd_has("level_stack")
 	var/use_local_rows = unstacked && !v3_images
@@ -527,18 +528,32 @@
 #endif
 		else
 			var/baked_lava = unstacked && interior && tile.type == /turf/open/lava/smooth/lava_land_surface/planetary && !(tile.smoothing_flags & SMOOTH_QUEUED)
-			if(baked_lava)
-				GLOB.rd_baked_lava = tile
-			GLOB.rd_installing_mineral = tile
-			SSatoms.InitAtom(tile, FALSE, list(FALSE))
-			GLOB.rd_installing_mineral = null
+			var/wide_river = wide_river_masks && (tile.type == /turf/open/lava/smooth/lava_land_surface/planetary || tile.type == /turf/open/lava/plasma/planetary)
+			if(wide_river)
+				GLOB.rd_wide_river_tile = tile
+				GLOB.rd_wide_river_masks = wide_river_masks
+			try
+				if(baked_lava)
+					GLOB.rd_baked_lava = tile
+				GLOB.rd_installing_mineral = tile
+				SSatoms.InitAtom(tile, FALSE, list(FALSE))
+				GLOB.rd_installing_mineral = null
+				if(baked_lava)
+					if(!(tile.smoothing_flags & SMOOTH_QUEUED))
+						tile.smooth_icon()
+					GLOB.rd_baked_lava = null
+			catch(var/exception/error)
+				GLOB.rd_installing_mineral = null
+				GLOB.rd_baked_lava = null
+				GLOB.rd_wide_river_tile = null
+				GLOB.rd_wide_river_masks = null
+				throw error
 #ifdef RUSTDREAM_BENCH
 			init_calls++
 #endif
-			if(baked_lava)
-				if(!(tile.smoothing_flags & SMOOTH_QUEUED))
-					tile.smooth_icon()
-				GLOB.rd_baked_lava = null
+			if(wide_river)
+				GLOB.rd_wide_river_tile = null
+				GLOB.rd_wide_river_masks = null
 		if(isopenturf(tile) && SSair.initialized)
 			if(native_air)
 				air_tiles += tile
