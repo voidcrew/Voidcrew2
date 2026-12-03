@@ -896,6 +896,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(mode == "planet_preview")
 		run_planet_preview()
 		return
+	if(mode == "certification_ice" || mode == "certification_probe")
+		run_image_certification()
+		return
 	if(mode == "lighting" || mode == "lighting_levels")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		rd_lighting_run()

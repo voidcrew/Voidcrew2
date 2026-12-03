@@ -6,6 +6,7 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 	init_stage = INITSTAGE_MAX
 	dependencies = list(/datum/controller/subsystem/air, /datum/controller/subsystem/mapping)
 	var/ready = FALSE
+	var/list/certified_classes = list()
 	/// Exact class tables for the DM portion of a native commit receipt.
 	var/list/eager_image_classes
 	var/list/horizontal_air_classes
@@ -24,6 +25,15 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 			list(/turf/closed/mineral, "turf_type", "tile", "palette8"), \
 			list(/turf, "smoothing_junction", "tile", "u8"), \
 			list(/turf, "atmos_adjacent_turfs", "tile", "val")))
+		if(rd_has("level_certify"))
+			var/list/groups = rd_class_declarations()
+			for(var/turf/path as anything in groups)
+				var/datum/rd_certified_class/group = groups[path]
+				var/result = group.certify(path)
+				if(result == TRUE)
+					certified_classes[path] = TRUE
+				else
+					log_mapping("RustDream terrain certification refused [path]: [result]")
 		for(var/turf/path as anything in rd_reviewed_turfs())
 			rd_register_image_context(path, rd_tile_class_spec(path, null))
 		// Older engines finish additional reviewed classes on the DM side.
