@@ -255,6 +255,14 @@ def exec_single_run(spec_path: Path) -> int:
     abort_reason: str | None = None
     mem_events: list[dict[str, Any]] = []
     tour = job_config["mode"] == "viewport_tour"
+    replay = job_config["mode"] == "planet_abandon"
+    if replay:
+        from abandon_observer import AbandonObserver
+        observer_sessions = AbandonObserver(rustdream_bin, port, GAME_ROOT / "tools/load_client/idle.txt",
+                                            dest_raw_dir, run_out_dir, timeout_sec)
+        env.setdefault("RUSTYOND_JOB_LOG", str(run_out_dir / "jobs.log"))
+        env.setdefault("RUSTYOND_TICK_HIST", str(run_out_dir / "tick_hist.json"))
+        cmd.extend(["--boot-wall-limit", str(timeout_sec)])
     picture = dest_raw_dir / "picture.ndjson"
     load = None
     stop = run_out_dir / "observer.stop"
@@ -290,6 +298,10 @@ def exec_single_run(spec_path: Path) -> int:
                 now = time.monotonic()
                 elapsed = now - t_start
                 rc = proc.poll()
+                if replay and rc is None:
+                    abort_reason = observer_sessions.poll(client_files, GAME_ROOT, CREATE_NO_WINDOW)
+                    if abort_reason:
+                        break
                 if tour and rc is None:
                     if load is None and (run_out_dir / "load_ready.txt").is_file():
                         load = subprocess.Popen(
@@ -401,6 +413,8 @@ def exec_single_run(spec_path: Path) -> int:
             terminate_pid(proc)
             if load is not None:
                 terminate_pid(load)
+            if replay and observer_sessions.process is not None:
+                terminate_pid(observer_sessions.process)
 
     wall_total = time.monotonic() - t_start
     exit_code = proc.returncode
@@ -452,6 +466,9 @@ def exec_single_run(spec_path: Path) -> int:
     if job_config["mode"] in ("wide_idle", "wide_planet") and not summary_data.get("passed"):
         abort_reason = abort_reason or summary_data.get("error") or "Wide planet scenario did not finish"
 
+    if replay and (exit_code != 0 or not summary_data.get("passed")):
+        abort_reason = abort_reason or summary_data.get("error") or f"Abandonment scenario incomplete (rc={exit_code})"
+
     if tour:
         if not summary_data.get("complete"):
             abort_reason = abort_reason or f"Viewport tour incomplete: {summary_data.get('errors', [])}"
@@ -498,6 +515,8 @@ def exec_single_run(spec_path: Path) -> int:
     }
     if tour:
         runner_meta.update(observer_cmd=load_command, observer_rc=load.returncode if load else None)
+    if replay:
+        runner_meta["observer_sessions"] = observer_sessions.sessions
     runner_meta_path.write_text(json.dumps(runner_meta, indent=2), encoding="utf-8")
     print(
         f"[bench] finished {run_id}: rc={exit_code} done={runner_meta['done_seen']} "
