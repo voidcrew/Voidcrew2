@@ -3,6 +3,10 @@
 /proc/rd_probe_class(atom/atom_type, samples, datum/rd_certified_class/claim)
 	return rd_probe_class_at(atom_type, samples, /area/overmap_encounter/planetoid/beach, FALSE, claim)
 
+/// Scope the constructor's image-only shortcut to the traced substrate. A second,
+/// ordinary Initialize supplies the real appearance for independent comparison.
+GLOBAL_VAR(rd_baked_appearance_target)
+
 /// Encode only for the evidence file. The live interface keeps the original DM values.
 /proc/rd_probe_value(value)
 	if(isnull(value))
@@ -100,6 +104,7 @@
 	var/list/times = list()
 	var/list/clock_costs = list()
 	var/list/hints = list()
+	var/list/appearance_samples
 	var/completed = 0
 
 /datum/rd_probe_evidence/proc/record(atom/subject, atom/atom_type, list/report, list/domain, list/cold)
@@ -181,12 +186,15 @@
 	var/list/sites = list()
 	for(var/key in other)
 		sites += list(other[key])
-	return list("type" = "[atom_type]", "area" = "[area_type]", "mapload" = mapload,
+	var/list/result = list("type" = "[atom_type]", "area" = "[area_type]", "mapload" = mapload,
 		"requested" = samples, "completed" = completed,
 		"verdict" = length(reasons) ? "eager" : (length(variants) ? "variants" : "image"),
 		"row" = row, "variants" = variants, "observed" = observed, "written_samples" = writes,
 		"other" = sites, "reasons" = reasons, "initialize_us" = times,
 		"clock_pair_us" = clock_costs, "initialize_hints" = hints)
+	if(appearance_samples)
+		result["appearance_samples"] = appearance_samples
+	return result
 
 /proc/rd_probe_ground(turf/tile, is_turf)
 	// ChangeTurf runs the old turf's Destroy. A raw swap from a lit space turf
@@ -269,6 +277,10 @@
 		start = rustg_time_microseconds("rd_image_probe")
 		hint = created.Initialize(mapload)
 		var/elapsed = rustg_time_microseconds("rd_image_probe") - start
+		if(evidence.appearance_samples)
+			evidence.appearance_samples += list(list("icon" = created.icon, "icon_state" = created.icon_state,
+				"transform" = created.transform, "overlays" = created.overlays.Copy(),
+				"smoothing_flags" = created.smoothing_flags, "flags_1" = created.flags_1))
 		if(!isnull(hint) && (hint in list(INITIALIZE_HINT_NORMAL, INITIALIZE_HINT_LATELOAD, INITIALIZE_HINT_QDEL)) && GLOB.total_runtimes == errors_before)
 			evidence.times += elapsed
 			evidence.clock_costs += empty
@@ -336,6 +348,15 @@
 	var/area/scratch = new area_type
 	var/turf/corner = pad.bottom_left_turfs[1]
 	var/is_turf = ispath(atom_type, /turf)
+	if(is_turf && claim?.smoothed_appearance(atom_type))
+		evidence.appearance_samples = list()
+		// Installations require the same interned signatures. Populate the tables
+		// outside the write barrier, without granting an exception for global writes.
+		rd_image_smoothing_groups(atom_type, list())
+		var/turf/turf_type = atom_type
+		var/previous_baseturfs = corner.baseturfs
+		corner.assemble_baseturfs(initial(turf_type.baseturfs))
+		corner.baseturfs = previous_baseturfs
 	for(var/turf/tile as anything in pad.reserved_turfs)
 		prior_areas[tile] = tile.loc
 		tile.change_area(tile.loc, scratch)
@@ -355,6 +376,9 @@
 		var/list/previous_late
 		if(mapload)
 			previous_late = rd_probe_start_mapload("rd_probe_class")
+		var/turf/previous_target = GLOB.rd_baked_appearance_target
+		if(evidence.appearance_samples)
+			GLOB.rd_baked_appearance_target = tile
 		try
 			token = RD_CALL("rd_probe_begin")(atom_type)
 			if(token)
@@ -366,6 +390,8 @@
 				report = RD_CALL("rd_probe_end")(token)
 			catch(var/exception/end_error)
 				evidence.reasons |= "end failed: [end_error]"
+		if(evidence.appearance_samples)
+			GLOB.rd_baked_appearance_target = previous_target
 		if(mapload)
 			if(subject && subject in SSatoms.late_loaders)
 				evidence.reasons |= "requested mapload LateInitialize"

@@ -93,7 +93,7 @@
 
 /turf/open/misc/mycelial/Initialize(mapload)
 	. = ..()
-	if(smoothing_flags)
+	if(smoothing_flags && GLOB.rd_baked_appearance_target != src)
 		var/matrix/translation = new
 		translation.Translate(LARGE_TURF_SMOOTHING_X_OFFSET, LARGE_TURF_SMOOTHING_Y_OFFSET)
 		transform = translation
@@ -318,7 +318,12 @@
 // Skip /turf/closed/mineral's 40x40 GAME_PLANE overlay hack since our walls are native 32x32 WALL_PLANE.
 /turf/closed/mineral/mycelial/Initialize(mapload)
 	. = ..()
-	overlays.Cut()
+	if(GLOB.rd_baked_appearance_target != src)
+		overlays.Cut()
+
+/turf/closed/mineral/mycelial/rd_add_wall_overlay()
+	if(GLOB.rd_baked_appearance_target != src)
+		return ..()
 
 /turf/closed/mineral/mycelial/terrace
 	name = "terrace cliff rock"
