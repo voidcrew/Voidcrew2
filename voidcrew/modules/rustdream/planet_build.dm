@@ -223,6 +223,19 @@
 /// still use the synchronous API, which does not acquire the shared cursor.
 /datum/controller/master/var/rd_unclosed_band = 0
 
+#ifdef RUSTDREAM_BENCH
+/// Keep the second full lifecycle on the synchronous APIs for the local comparison.
+/obj/structure/overmap/planet/var/rd_bench_one_shot = FALSE
+#endif
+
+/datum/rd_planet_plan/proc/can_use_level_bands(datum/map_footprint/layer)
+#ifdef RUSTDREAM_BENCH
+	var/obj/structure/overmap/planet/owner = layer.owner
+	if(istype(owner) && owner.rd_bench_one_shot)
+		return FALSE
+#endif
+	return !Master.rd_unclosed_band && rd_has("level_commit_bands")
+
 /datum/rd_planet_plan/proc/commit_terrain_bands(depth, datum/map_footprint/layer, list/areas)
 	var/handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, GLOB.areas_by_type[world.area])
 	if(!handle)
@@ -231,11 +244,23 @@
 	var/turf/conflict
 	var/draining = FALSE
 	var/list/receipt
+#ifdef RUSTDREAM_BENCH
+	var/bands = 0
+	var/max_band_ms = 0
+	var/start_tick = world.time
+#endif
 	while(!receipt)
 		try
 			check_budget(2)
 			check_substrate_bounds(layer)
+#ifdef RUSTDREAM_BENCH
+			var/start = TICK_USAGE_REAL
+#endif
 			var/list/step = RD_CALL("rd_level_band")(handle, 8, 2000)
+#ifdef RUSTDREAM_BENCH
+			max_band_ms = max(max_band_ms, (TICK_USAGE_REAL - start) * world.tick_lag)
+			bands++
+#endif
 			if(!conflict && length(step["conflicts"]))
 				conflict = step["conflicts"][1]
 				throw EXCEPTION("Substrate changed during banded terrain commit")
@@ -268,6 +293,9 @@
 				return null // Re-admit after a successful cancel.
 			throw error
 	Master.rd_band_handle = 0
+#ifdef RUSTDREAM_BENCH
+	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_BANDS op=commit z=[layer.z_value] calls=[bands] max_ms=[max_band_ms] ticks=[1 + (world.time - start_tick) / world.tick_lag] conflicts=[!!conflict]")
+#endif
 	if(draining)
 		site.rd_failed_at = conflict
 		receipt["preserved_partial"] = TRUE
@@ -275,7 +303,7 @@
 
 /datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas)
 	var/list/receipt
-	if(stack_levels > 1 && layer.is_whole_level() && !Master.rd_unclosed_band && rd_has("level_commit_bands") && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+	if(stack_levels > 1 && layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
 		receipt = commit_terrain_bands(depth, layer, areas)
 		if(!receipt)
 			if(!prepare_dense_substrate(layer))
