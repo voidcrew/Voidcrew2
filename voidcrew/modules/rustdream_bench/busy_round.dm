@@ -54,7 +54,7 @@
 	var/obj/structure/overmap/ship/phalanx = SSovermap.initial_ship
 	if(!findtext(phalanx?.name, "Phalanx"))
 		phalanx = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/phalanx)
-	if(air_scenario)
+	if(air_scenario || mode == "connected_round")
 		rand_seed(base_seed) // Choose the same Goon layout regardless of round-start scheduling.
 	var/obj/structure/overmap/ship/other = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/goon)
 	report["ships"] = list(busy_ship(phalanx), busy_ship(other))
@@ -75,9 +75,19 @@
 			"managed" = tracker?.spawned_count, "awake" = live_resident_mobs(site, TRUE))
 		report["residents"] += list(resident)
 		busy_mark("resident", resident)
+	if(mode == "connected_round")
+		connected_course(report, phalanx, other, residents)
+		return
 	if(air_scenario)
 		busy_air_course(other.shuttle, report)
 		return
+	busy_flight(phalanx, other)
+	sleep(world.tick_lag)
+	report["remaining_residents"] = list()
+	for(var/obj/structure/overmap/planet/site as anything in residents)
+		report["remaining_residents"] += list(list("loaded" = site.loaded, "awake" = live_resident_mobs(site)))
+
+/datum/controller/subsystem/rustdream_bench/proc/busy_flight(obj/structure/overmap/ship/phalanx, obj/structure/overmap/ship/other)
 	var/obj/structure/overmap/planet/full = busy_contact("ice_deep_full", base_seed)
 	var/obj/structure/overmap/planet/packed = busy_contact("lava", base_seed + 4)
 	RegisterSignal(full, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(busy_ready))
@@ -89,10 +99,11 @@
 	if(get_turf(other) == get_turf(packed))
 		other.forceMove(get_turf(full))
 	rand_seed(base_seed)
-	meter_all_plans = TRUE
-	tick_monitor_active = TRUE
-	landing_subsystem_ms = list()
-	rustg_time_reset("bench_tick_wall")
+	if(mode != "connected_round")
+		meter_all_plans = TRUE
+		tick_monitor_active = TRUE
+		landing_subsystem_ms = list()
+		rustg_time_reset("bench_tick_wall")
 	busy_mark("idle", list("pipenets" = length(SSair.networks), "living" = length(GLOB.mob_living_list)))
 	sleep(20 SECONDS)
 	busy_mark("full_request")
@@ -126,11 +137,8 @@
 		busy_mark(site == full ? "full_unload" : "packed_unload")
 		if(!site.unload_level() || site.loaded || site.footprint)
 			throw EXCEPTION("Unload failed: [site.get_interior_release_blocker()]")
+		UnregisterSignal(site, COMSIG_VOIDCREW_SITE_LOAD_FINISHED)
 	busy_mark("complete")
-	sleep(world.tick_lag)
-	report["remaining_residents"] = list()
-	for(var/obj/structure/overmap/planet/site as anything in residents)
-		report["remaining_residents"] += list(list("loaded" = site.loaded, "awake" = live_resident_mobs(site)))
 
 /datum/controller/subsystem/rustdream_bench/proc/run_busy_round()
 	var/list/report = list("mode" = mode, "seed" = base_seed, "subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()),
@@ -144,12 +152,244 @@
 		busy_course(report)
 	catch(var/exception/error)
 		report["error"] = "[error.desc] ([error.file]:[error.line])"
+	connected_active = FALSE
 	tick_monitor_active = FALSE
 	landing_subsystem_ms = null
 	report["ticks"] = tick_samples
 	report["marks"] = busy_marks
 	report["runtimes"] = GLOB.total_runtimes - runtimes
 	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
+	if(mode == "connected_round")
+		rustg_file_write("finished", "[out_dir]/load_finished.txt")
+		rustg_time_reset("load_drain")
+		while(load_players && rustg_time_milliseconds("load_drain") < 5000 && !rustg_file_exists("[out_dir]/load_drained.txt"))
+			sleep(world.tick_lag)
 	rustg_file_write("done", "[out_dir]/done.txt")
 	shutdown()
+
+// Populated only on the connected-round bench. Client identity and admission
+// still belong to the server. The URL field selects a numbered bench berth.
+/client/var/rd_load_slot = 0
+/client/var/rd_load_seated = FALSE
+
+/client/New(TopicData)
+	if(SSrustdream_bench?.mode == "connected_round" && is_localhost() && is_guest_key(key) && istext(TopicData))
+		var/list/options = params2list(TopicData)
+		var/id = options["rdload"]
+		if(istext(id))
+			var/index = text2num(copytext(id, 7))
+			if(index >= 1 && index <= SSrustdream_bench.load_players && id == "rdload[add_leading("[index]", 3, "0")]")
+				rd_load_slot = index
+	return ..()
+
+/client/Topic(href, href_list, hsrc, hsrc_command)
+	if(!rd_load_seated || !href_list["rdload_action"])
+		return ..()
+	if(usr != mob || !ishuman(mob) || !SSrustdream_bench?.connected_active)
+		return
+	var/action = href_list["rdload_action"]
+	switch(action)
+		if("turn")
+			var/static/list/directions = list("north" = NORTH, "south" = SOUTH, "east" = EAST, "west" = WEST)
+			var/direction = directions[href_list["direction"]]
+			if(!direction)
+				return
+			mob.setDir(direction)
+		if("speak")
+			mob.say_verb(copytext_char(href_list["text"], 1, 161))
+		if("open")
+			GLOB.tutorial_checklist.ui_interact(mob)
+		if("close")
+			var/datum/tgui/ui = SStgui.get_open_ui(mob, GLOB.tutorial_checklist)
+			ui?.close()
+		else
+			return
+	SSrustdream_bench.load_actions[action]++
+
+/datum/controller/subsystem/rustdream_bench
+	var/load_players = 0
+	var/load_seconds = 180
+	var/load_join_timeout = 180
+	var/connected_active = FALSE
+	var/load_cycle_error
+	var/load_cycles = 0
+	var/list/load_actions
+	var/list/load_movers
+	var/list/load_tick_wall
+	var/list/load_camps
+	var/load_air_pulses = 0
+
+/datum/controller/subsystem/rustdream_bench/proc/connected_moved(mob/living/carbon/human/source)
+	SIGNAL_HANDLER
+	if(connected_active && source.client?.rd_load_seated)
+		load_actions["moves"]++
+		load_movers["[source.client.rd_load_slot]"]++
+
+/datum/controller/subsystem/rustdream_bench/proc/connected_seat(client/player, list/ships)
+	var/slot = player.rd_load_slot
+	var/site = ((slot - 1) % (length(ships) + length(load_camps))) + 1
+	var/obj/structure/overmap/ship/ship = ships[1 + ((slot - 1) % length(ships))]
+	if(site <= length(ships))
+		ship = ships[site]
+	var/mob/dead/new_player/lobby = player.mob
+	var/datum/job/job = SSjob.get_job_type(/datum/job/assistant)
+	// Reserve an extra ordinary assistant berth. All latejoin checks, outfit,
+	// mind transfer, crew manifest, Login, HUD and vision go through Voidcrew.
+	ship.job_slots[job]++
+	if(!lobby.AttemptSpawnOnShip(job, ship))
+		throw EXCEPTION("Crew slot [slot] failed latejoin on [ship]")
+	var/mob/living/carbon/human/body = player.mob
+	if(!istype(body) || body.client != player)
+		throw EXCEPTION("Crew slot [slot] did not take possession of its human")
+	var/obj/machinery/cryopod/pod = body.loc
+	if(istype(pod))
+		pod.open_machine()
+	var/location = ship.name
+	if(site > length(ships))
+		var/obj/effect/abstract/rd_loaded_site/camp = load_camps[site - length(ships)]
+		var/row = round((slot - 1) / (length(ships) + length(load_camps)))
+		body.forceMove(camp.at(2 + (row % 10), 2 + (round(row / 10) % 4)))
+		location = camp.site_name
+	player.rd_load_seated = TRUE
+	RegisterSignal(body, COMSIG_MOB_CLIENT_MOVED, PROC_REF(connected_moved))
+	busy_mark("crew", list("slot" = slot, "site" = location, "z" = body.z, "type" = "[body.type]", "hud" = !!body.hud_used))
+
+/datum/controller/subsystem/rustdream_bench/proc/connected_flights(obj/structure/overmap/ship/phalanx, obj/structure/overmap/ship/other)
+	try
+		while(connected_active)
+			busy_flight(phalanx, other)
+			load_cycles++
+	catch(var/exception/error)
+		load_cycle_error = "[error.desc] ([error.file]:[error.line])"
+
+/datum/controller/subsystem/rustdream_bench/proc/connected_site_work()
+	while(connected_active)
+		for(var/obj/effect/abstract/rd_loaded_site/camp as anything in load_camps)
+			// The fixture's separate pressure deck vents to vacuum. Replenish
+			// periodically so the canister's finite charge never ends the load.
+			var/turf/open/inlet = camp.at(2, 11)
+			inlet.atmos_spawn_air("[GAS_O2]=2;[GAS_N2]=8;[TURF_TEMPERATURE(T20C)]")
+			load_air_pulses++
+			camp.process(2)
+		sleep(2 SECONDS)
+
+/datum/controller/subsystem/rustdream_bench/proc/connected_census()
+	var/list/slots = list()
+	var/living = 0
+	var/with_hud = 0
+	for(var/client/player as anything in GLOB.clients)
+		var/mob/living/carbon/human/body = player.mob
+		if(!player.rd_load_seated || !istype(body) || body.client != player)
+			continue
+		slots["[player.rd_load_slot]"] = TRUE
+		living += body.stat != DEAD
+		with_hud += !!body.hud_used
+	return list("humans" = length(slots), "living" = living, "hud" = with_hud, "clients" = length(GLOB.clients))
+
+/datum/controller/subsystem/rustdream_bench/proc/connected_sample()
+	var/list/row = connected_census()
+	row["elapsed_ms"] = rustg_time_milliseconds("load_window")
+	row["wt"] = world.time
+	row["runtimes"] = GLOB.total_runtimes
+	row["actions"] = load_actions
+	row["players_moved"] = length(load_movers)
+	row["cycles"] = load_cycles
+	row["air_pulses"] = load_air_pulses
+	var/attacks = 0
+	for(var/obj/effect/abstract/rd_loaded_site/camp as anything in load_camps)
+		attacks += camp.attacks
+	row["attacks"] = attacks
+	var/list/queues = list()
+	for(var/list/queue as anything in SSgarbage.queues)
+		queues += length(queue)
+	row["queues"] = list("gc" = queues, "worldgen" = SSovermap.worldgen_queue_length(), "worldgen_active" = !!SSovermap.worldgen_owner,
+		"air_active" = length(SSair.active_turfs), "air_rebuild" = length(SSair.rebuild_queue), "air_expand" = length(SSair.expansion_queue))
+	row["population"] = list("mobs" = length(GLOB.mob_list), "living_mobs" = length(GLOB.alive_mob_list),
+		"humans" = length(GLOB.human_list), "machines_processing" = length(SSmachines.processing), "air_networks" = length(SSair.networks), "z_levels" = world.maxz)
+	// Raw wall times allow correct percentiles across multiple intervals.
+	row["tick_wall_ms"] = load_tick_wall
+	rustg_file_append("[json_encode(row)]\n", "[out_dir]/load_samples.ndjson")
+	load_tick_wall.Cut()
+	return row
+
+/datum/controller/subsystem/rustdream_bench/proc/connected_course(list/report, obj/structure/overmap/ship/phalanx, obj/structure/overmap/ship/other, list/residents)
+	report["complete"] = FALSE
+	report["expected_players"] = load_players
+	report["requested_seconds"] = load_seconds
+	load_actions = list()
+	load_movers = list()
+	load_camps = list()
+	loaded_awake = list()
+	for(var/obj/structure/overmap/planet/site as anything in residents)
+		var/datum/map_footprint/deck = site.footprint
+		var/turf/origin = locate(deck.low_x + 5, deck.low_y + 5, deck.z_value)
+		var/obj/effect/abstract/rd_loaded_site/camp = new(origin)
+		camp.site_name = "[site.type]"
+		camp.equip_site(FALSE)
+		load_camps += camp
+	rustg_file_write("ready", "[out_dir]/load_ready.txt")
+	busy_mark("load_ready")
+	rustg_time_reset("load_join")
+	var/list/ships = list(phalanx, other)
+	var/list/seated = list()
+	var/next_join_status = 10000
+	while(length(seated) < load_players)
+		for(var/client/player as anything in GLOB.clients.Copy())
+			if(!player.rd_load_slot || !player.fully_created || !isnewplayer(player.mob) || player.rd_load_seated)
+				continue
+			if(seated["[player.rd_load_slot]"])
+				throw EXCEPTION("Duplicate load slot [player.rd_load_slot]")
+			busy_mark("latejoin", list("slot" = player.rd_load_slot))
+			connected_seat(player, ships)
+			seated["[player.rd_load_slot]"] = TRUE
+		var/join_ms = rustg_time_milliseconds("load_join")
+		if(join_ms >= next_join_status)
+			var/list/client_state = list()
+			for(var/client/player as anything in GLOB.clients)
+				client_state += list(list("slot" = player.rd_load_slot, "initialized" = player.fully_created,
+					"mob" = "[player.mob?.type]", "seated" = player.rd_load_seated))
+			busy_mark("join_status", client_state)
+			next_join_status = join_ms + 10000
+		if(join_ms >= load_join_timeout * 1000)
+			throw EXCEPTION("Only [length(seated)]/[load_players] load players seated ([length(GLOB.clients)] clients)")
+		if(length(seated) < load_players)
+			sleep(world.tick_lag)
+	var/list/start = connected_census()
+	if(start["living"] != load_players || start["hud"] != load_players)
+		throw EXCEPTION("Incomplete crew or HUD at measurement start: [json_encode(start)]")
+	for(var/obj/effect/abstract/rd_loaded_site/camp as anything in load_camps)
+		camp.start_load()
+	current_stage = "connected"
+	load_tick_wall = list()
+	connected_active = TRUE
+	tick_samples.Cut()
+	rustg_time_reset("bench_tick_wall")
+	tick_monitor_active = TRUE
+	rustg_time_reset("load_window")
+	rustg_file_write("started", "[out_dir]/load_started.txt")
+	busy_mark("load_started", start)
+	INVOKE_ASYNC(src, PROC_REF(connected_flights), phalanx, other)
+	INVOKE_ASYNC(src, PROC_REF(connected_site_work))
+	var/next_sample_ms = 30000
+	var/limit_ms = load_seconds * 1000
+	while(TRUE)
+		sleep(world.tick_lag)
+		var/elapsed = rustg_time_milliseconds("load_window")
+		if(load_cycle_error)
+			throw EXCEPTION(load_cycle_error)
+		if(elapsed < min(next_sample_ms, limit_ms))
+			continue
+		var/list/row = connected_sample()
+		if(row["living"] != load_players || row["hud"] != load_players)
+			throw EXCEPTION("Lost crew or HUD at [elapsed]ms: [row["living"]]/[row["hud"]] of [load_players]")
+		if(elapsed >= limit_ms)
+			break
+		next_sample_ms = (round(elapsed / 30000) + 1) * 30000
+	connected_active = FALSE
+	tick_monitor_active = FALSE
+	report["complete"] = TRUE
+	report["elapsed_ms"] = rustg_time_milliseconds("load_window")
+	report["completed_flights"] = load_cycles
+	report["actions"] = load_actions
+	report["moves_by_slot"] = load_movers
 #endif

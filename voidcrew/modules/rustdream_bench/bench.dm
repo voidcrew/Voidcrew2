@@ -121,7 +121,11 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	load_job_config()
 
-	if(mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "loaded_round", "lighting", "lighting_levels", "shared_unload"))
+	if(mode == "connected_round")
+		// These isolated loopback worlds admit regular guest players without local admin powers.
+		CONFIG_SET(flag/guest_ban, FALSE)
+		CONFIG_SET(flag/enable_localhost_rank, FALSE)
+	if(mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "loaded_round", "lighting", "lighting_levels", "shared_unload"))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -144,6 +148,12 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!islist(cfg))
 		return
 	air_scenario = !!cfg["air_scenario"]
+	if(!isnull(cfg["load_players"]))
+		load_players = clamp(round(text2num("[cfg["load_players"]]")), 0, 80)
+	if(!isnull(cfg["load_seconds"]))
+		load_seconds = clamp(text2num("[cfg["load_seconds"]]"), 1, 21600)
+	if(!isnull(cfg["load_join_timeout"]))
+		load_join_timeout = clamp(text2num("[cfg["load_join_timeout"]]"), 1, 900)
 	if(!isnull(cfg["loaded_profile_pulse"]))
 		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
 	background_load_ms = max(0, text2num("[cfg["background_load_ms"]]"))
@@ -299,6 +309,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 		return
 	var/wall_ms = rustg_time_milliseconds("bench_tick_wall")
 	rustg_time_reset("bench_tick_wall")
+	if(connected_active)
+		load_tick_wall += wall_ms
+		return
 	var/tu = world.tick_usage
 	var/cpu = world.cpu
 	var/build_tu = cur_tick_build_tu
@@ -907,7 +920,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_live_landings()
 		return
-	if(mode == "busy_round")
+	if(mode == "busy_round" || mode == "connected_round")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_busy_round()
 		return
