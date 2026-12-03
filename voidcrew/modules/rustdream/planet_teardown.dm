@@ -26,13 +26,16 @@
 	if(footprint?.tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET && footprint.is_whole_level())
 		budget = new /datum/rd_planet_plan/whole_release
 	else
-		budget = new
+		budget = new /datum/rd_planet_plan/release_budget
 	budget.use_level_commit = rd_can_commit_planet() && (rd_native_ground || rd_build?.committed_areas)
 	budget.uninstalled_stack_layers = rd_build?.uninstalled_stack_layers
 	remove_mapzone(throttled = budget)
 	qdel(budget)
 
+/datum/rd_planet_plan/release_budget
+
 /datum/rd_planet_plan/whole_release
+	parent_type = /datum/rd_planet_plan/release_budget
 	use_spare_tick = TRUE
 
 #ifdef RUSTDREAM_BENCH
@@ -60,7 +63,7 @@
 
 /datum/rd_planet_plan/var/release_wait_ms = 0
 
-/datum/rd_planet_plan/whole_release/yield_budget(reserve_ms = 0, next_tick = FALSE)
+/datum/rd_planet_plan/release_budget/yield_budget(reserve_ms = 0, next_tick = FALSE)
 	var/start = rustg_time_milliseconds("bench_build")
 	. = ..()
 	release_wait_ms += rustg_time_milliseconds("bench_build") - start

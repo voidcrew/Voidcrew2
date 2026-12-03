@@ -10,6 +10,8 @@
 #define RD_CLEAN_UNKNOWN (1<<9)
 #define RD_CLEAN_CONTENTS (1<<10)
 
+/datum/config_entry/flag/rustdream_checked_unload
+
 /// The incoming registration index also covers owners on other z levels. Warm its
 /// first census and amortize changes during normal play. Each call is a bounded slice.
 SUBSYSTEM_DEF(rd_cleanup)
@@ -20,11 +22,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 	dependencies = list(/datum/controller/subsystem/rd_planet_tiles)
 
 /datum/controller/subsystem/rd_cleanup/Initialize()
-	can_fire = rd_can_commit_planet() && rd_has("level_cleanup")
+	can_fire = CONFIG_GET(flag/rustdream_checked_unload) && rd_can_commit_planet() && rd_has("level_cleanup")
 	return SS_INIT_SUCCESS
 
 /datum/controller/subsystem/rd_cleanup/fire()
-	if(!rd_can_commit_planet() || !rd_has("level_cleanup"))
+	if(!CONFIG_GET(flag/rustdream_checked_unload) || !rd_can_commit_planet() || !rd_has("level_cleanup"))
 		return
 	// At most three two-millisecond slices; stop as soon as the journal drains.
 	for(var/slice in 1 to 3)
@@ -148,115 +150,176 @@ SUBSYSTEM_DEF(rd_cleanup)
 		if(!QDELETED(ghost) && ghost.loc == holding && destination && (!map_footprint_containing_turf(destination) || retained?.contains_turf(destination)))
 			ghost.forceMove(destination)
 
+/// A coordinate reference follows replacements. Mark only the queried birth
+/// which may need its subtype Destroy. A raw or same-type ChangeTurf resets
+/// this instance field. No callback or yield separates a strip query from marking.
+/turf/var/tmp/rd_retiring_birth
+
+/datum/space_level/proc/rd_evacuate_mobs(atom/movable/member, turf/tile, turf/holding, list/observers)
+	for(var/mob/body in member.get_all_contents_type(/mob))
+		if(get_turf(body) != tile)
+			continue
+		var/mob/dead/observer
+		if(istype(body, /mob/living) && body.key)
+			observer = body.ghostize(can_reenter_corpse = FALSE)
+			body.key = null
+		else if(istype(body, /mob/dead))
+			observer = body
+		if(!observer)
+			continue
+		if(!holding)
+			throw EXCEPTION("No observer holding turf outside stack")
+		observers[observer] = tile
+		observer.forceMove(holding)
+		if(observer.loc != holding)
+			throw EXCEPTION("Observer refused evacuation")
+
+/datum/space_level/proc/rd_clear_checked_contents(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers)
+	for(var/pass in 1 to 5)
+		var/list/members = RD_CALL("rd_region_contents")(z_value, rect[1], rect[2], rect[3]-rect[1]+1, rect[4]-rect[2]+1)
+		if(!length(members))
+			return
+		if(pass == 5)
+			throw EXCEPTION("Live occupants remain after four cleanup passes on z[z_value]")
+#ifdef RUSTDREAM_BENCH
+		var/start = rustg_time_milliseconds("bench_build")
+		var/wait_start = budget.release_wait_ms
+#endif
+		for(var/atom/movable/member in members)
+			var/turf/tile = member.loc
+			if(!isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, rect[1], rect[3]) || !ISINRANGE(tile.y, rect[2], rect[4]))
+				continue
+			if(ismob(member) || length(member.contents))
+				rd_evacuate_mobs(member, tile, holding, observers)
+#ifdef RUSTDREAM_BENCH
+		var/moved = rustg_time_milliseconds("bench_build")
+#endif
+		for(var/atom/movable/member in members)
+			budget.check_budget()
+			var/turf/tile = member.loc
+			if(QDELETED(member) || !isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, rect[1], rect[3]) || !ISINRANGE(tile.y, rect[2], rect[4]))
+				continue
+			// A callback or budget yield may have put another observer in this container.
+			if(ismob(member) || length(member.contents))
+				rd_evacuate_mobs(member, tile, holding, observers)
+			if(member.loc != tile || istype(member, /mob/dead))
+				continue
+			if(istype(member, /obj/machinery/duct))
+				var/obj/machinery/duct/duct = member
+				duct.drop_on_wrench = null
+			try
+				qdel(member)
+			catch(var/exception/error)
+				// Match the ordinary release's interrupted-Destroy recovery for a
+				// partially initialized stamp. A refusal never takes this branch.
+				if(!member)
+					continue
+				if(member.gc_destroyed != GC_CURRENTLY_BEING_QDELETED || (member.loc && member.loc != tile))
+					throw error
+				for(var/atom/movable/child as anything in member.contents.Copy())
+					child.forceMove(tile)
+					if(child?.loc == member)
+						throw error
+				SSgarbage.Queue(member, GC_QUEUE_HARDDELETE)
+				if(member.loc)
+					member.moveToNullspace()
+
+#ifdef RUSTDREAM_BENCH
+		var/waits = budget.release_wait_ms - wait_start
+		WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_CONTENTS z=[z_value] pass=[pass] observers_ms=[moved-start] destroy_ms=[rustg_time_milliseconds("bench_build")-moved-waits] wait_ms=[waits]")
+#endif
+
 /datum/space_level/proc/rd_prepare_checked(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers, inspect_registrations = FALSE)
-	// Query a row at a time. Discard the unconsumed suffix after a yield or a
-	// replacement. Only the bridge knows whether a saved turf generation is current.
-	for(var/y in rect[2] to rect[4])
-		var/x = rect[1]
-		while(x <= rect[3])
-			budget.check_budget(2)
-			var/end_x = min(x + 63, rect[3])
-			var/list/page = RD_CALL("rd_region_obligations")(z_value, x, y, end_x - x + 1, 1)
-			if(!page["ready"])
-				budget.wait_cleanup_index()
-				continue
-			if(inspect_registrations && page["registration_count"])
-				var/list/targets = list()
-				// Pages count registrations, not tiles. Narrow to individual targets
-				// if the first page was truncated, including registrations 65 onward.
-				if(page["registration_count"] > length(page["registrations"]))
-					for(var/list/candidate as anything in page["rows"])
-						targets |= candidate[1]
-				else
-					for(var/list/reg as anything in page["registrations"])
-						targets |= reg[1]
-				for(var/turf/target as anything in targets)
-					budget.check_budget()
-					rd_reconcile_coordinate(target, budget, holding, observers)
-				// Requery this span after owner callbacks before touching its other rows.
-				rd_prepare_checked(list(x, y, end_x, y), budget, holding, observers)
-				x = end_x + 1
-				continue
-			var/tick = world.time
-			var/list/rows = page["rows"]
-			x = end_x + 1
-			for(var/list/row as anything in rows)
-				var/turf/tile = row[1]
-				if(world.time != tick)
-					x = tile.x
-					break
-				if(rd_clean_candidate(row, budget, holding, observers))
-					// The callbacks may have replaced this tile or one farther along.
-					if(row[2] & RD_CLEAN_CONTENTS)
-						rd_finish_occupied(tile, budget, holding, observers)
-					x = tile.x + 1
-					break
-
-/datum/space_level/proc/rd_finish_occupied(turf/tile, datum/rd_planet_plan/budget, turf/holding, list/observers)
-	for(var/pass in 1 to 4)
-		var/list/row = rd_current_cleanup_row(tile, budget)
-		if(!row)
-			return
-		rd_clean_candidate(row, budget, holding, observers)
-		if(!(row[2] & RD_CLEAN_CONTENTS) || !length(tile.contents))
-			return
-	throw EXCEPTION("Live occupant refused cleanup at [tile.x],[tile.y],[tile.z]")
-
-/datum/space_level/proc/rd_current_cleanup_row(turf/tile, datum/rd_planet_plan/budget)
+	rd_clear_checked_contents(rect, budget, holding, observers)
+	var/width = rect[3] - rect[1] + 1
+	var/strip_height = max(1, round(4096 / width))
+	var/list/by_flags = list()
+	var/list/registrations = list()
+#ifdef RUSTDREAM_BENCH
+	var/sync_ms = 0
+	var/rows_ms = 0
+	var/list/flag_ms = list()
+	var/wait_start = budget.release_wait_ms
+#endif
+	// Flush the journal once after the destructor phase. Subsequent strip reads
+	// ask for another slice only when independent world activity dirties the index.
 	while(TRUE)
-		var/list/page = RD_CALL("rd_region_obligations")(z_value, tile.x, tile.y, 1, 1)
-		if(page["ready"])
-			return length(page["rows"]) ? page["rows"][1] : null
-		budget.wait_cleanup_index()
+		budget.check_budget(2)
+#ifdef RUSTDREAM_BENCH
+		var/start = rustg_time_milliseconds("bench_build")
+#endif
+		var/ready = RD_CALL("rd_cleanup_sync")()
+#ifdef RUSTDREAM_BENCH
+		sync_ms += rustg_time_milliseconds("bench_build") - start
+#endif
+		if(ready)
+			break
+		if(world.time >= budget.cleanup_deadline)
+			throw EXCEPTION("Cleanup index did not drain before the lease deadline")
+	for(var/y = rect[2]; y <= rect[4]; y += strip_height)
+		var/height = min(strip_height, rect[4] - y + 1)
+		var/offset = 0
+		var/list/strip_regs = list()
+		budget.check_budget(2)
+		while(TRUE)
+#ifdef RUSTDREAM_BENCH
+			var/start = rustg_time_milliseconds("bench_build")
+#endif
+			var/list/page = RD_CALL("rd_region_obligations")(z_value, rect[1], y, width, height, offset)
+			if(!page["ready"])
+#ifdef RUSTDREAM_BENCH
+				sync_ms += rustg_time_milliseconds("bench_build") - start
+#endif
+				budget.wait_cleanup_index()
+				offset = 0
+				strip_regs.Cut()
+				continue
+			if(inspect_registrations)
+				strip_regs += page["registrations"]
+				offset += length(page["registrations"])
+				if(offset < page["registration_count"])
+#ifdef RUSTDREAM_BENCH
+					rows_ms += rustg_time_milliseconds("bench_build") - start
+#endif
+					continue
+				registrations += strip_regs
+			for(var/list/row as anything in page["rows"])
+				var/flags = row[2]
+				if(flags & (RD_CLEAN_UNKNOWN | RD_CLEAN_SHAFT))
+					var/turf/tile = row[1]
+					tile.rd_retiring_birth = row[3]
+				var/key = "[flags]"
+				var/list/bucket = by_flags[key]
+				if(!bucket)
+					by_flags[key] = bucket = list()
+				bucket += list(row)
+#ifdef RUSTDREAM_BENCH
+			rows_ms += rustg_time_milliseconds("bench_build") - start
+#endif
+			break
+	for(var/list/reg as anything in registrations)
+		rd_unregister_coordinate(reg[1], reg[2], reg[3])
+	for(var/key in by_flags)
+		var/list/bucket = by_flags[key]
+#ifdef RUSTDREAM_BENCH
+		var/start = rustg_time_milliseconds("bench_build")
+		var/before_wait = budget.release_wait_ms
+#endif
+		var/count = 0
+		for(var/list/row as anything in bucket)
+			if(!(count++ % 32))
+				budget.check_budget()
+			rd_clean_candidate(row, budget)
+#ifdef RUSTDREAM_BENCH
+		flag_ms[key] = rustg_time_milliseconds("bench_build") - start - (budget.release_wait_ms - before_wait)
+#endif
+#ifdef RUSTDREAM_BENCH
+	WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_PHASE z=[z_value] rect=[json_encode(rect)] index_ms=[sync_ms] rows_ms=[rows_ms] flags_ms=[json_encode(flag_ms)] wait_ms=[budget.release_wait_ms-wait_start]")
+#endif
 
-/datum/space_level/proc/rd_clean_candidate(list/row, datum/rd_planet_plan/budget, turf/holding, list/observers)
+/datum/space_level/proc/rd_clean_candidate(list/row, datum/rd_planet_plan/budget)
 	var/turf/tile = row[1]
 	var/flags = row[2]
-	if(flags != RD_CLEAN_HOLDER)
-		row = rd_current_cleanup_row(tile, budget)
-		if(!row)
-			return FALSE
-		flags = row[2]
-	if(flags & RD_CLEAN_CONTENTS)
-		for(var/atom/movable/member as anything in row[4])
-			if(member?.loc != tile)
-				continue
-			for(var/mob/body in member.get_all_contents_type(/mob))
-				if(get_turf(body) != tile)
-					continue
-				if(istype(body, /mob/living) && body.key)
-					body.ghostize(can_reenter_corpse = FALSE)
-					body.key = null
-				if(istype(body, /mob/dead))
-					if(!holding)
-						throw EXCEPTION("No observer holding turf outside stack")
-					observers[body] = tile
-					body.forceMove(holding)
-					if(body.loc != holding)
-						throw EXCEPTION("Observer refused evacuation")
-			if(member?.loc == tile && !QDELETED(member) && !istype(member, /mob/dead))
-				if(istype(member, /obj/machinery/duct))
-					var/obj/machinery/duct/duct = member
-					duct.drop_on_wrench = null
-				try
-					qdel(member)
-				catch(var/exception/error)
-					// Match the ordinary release's interrupted-Destroy recovery for a
-					// partially initialized stamp. A refusal never takes this branch.
-					if(!member)
-						continue
-					if(member.gc_destroyed != GC_CURRENTLY_BEING_QDELETED || (member.loc && member.loc != tile))
-						throw error
-					for(var/atom/movable/child as anything in member.contents.Copy())
-						child.forceMove(tile)
-						if(child?.loc == member)
-							throw error
-					SSgarbage.Queue(member, GC_QUEUE_HARDDELETE)
-					if(member.loc)
-						member.moveToNullspace()
-		// A destruction can release salvage, ghostize a body, or replace this turf.
-		// The caller gets a fresh row for the remaining work before admission.
-		return TRUE
 	var/datum/lighting_object/holder = (flags & RD_CLEAN_HOLDER) ? tile.lighting_object : null
 	if((flags & RD_CLEAN_HOLDER) && holder)
 		if(SSlighting.rd_native && istype(budget, /datum/rd_planet_plan/whole_release))
@@ -293,18 +356,16 @@ SUBSYSTEM_DEF(rd_cleanup)
 			return FALSE
 		// The holder, component and light destructors above can replace a turf,
 		// even with the same prototype in the same tick. Require its exact birth.
-		var/list/live = rd_current_cleanup_row(tile, budget)
-		if(!live || live[3] != row[3] || !(live[2] & (RD_CLEAN_UNKNOWN|RD_CLEAN_SHAFT)) || length(live[4]))
-			return TRUE
+		if(tile.rd_retiring_birth != row[3])
+			return
 		tile.changing_turf = TRUE
 		qdel(tile)
+		if(tile.rd_retiring_birth != row[3])
+			return
 		if(!QDELETED(tile))
 			tile.changing_turf = FALSE
 			throw EXCEPTION("Turf refused deletion at [tile.x],[tile.y],[z_value]")
-		live = rd_current_cleanup_row(tile, budget)
-		if(!live || live[3] != row[3])
-			return TRUE
-		if(length(live[4]))
+		if(length(tile.contents))
 			throw EXCEPTION("Occupant arrived during turf Destroy at [tile.x],[tile.y],[z_value]")
 		tile.rd_replace_retired_turf()
 		return TRUE
@@ -350,39 +411,8 @@ SUBSYSTEM_DEF(rd_cleanup)
 			throw EXCEPTION("Unresolved release on z[z_value]: [cert["exception_count"]] exceptions, [cert["registration_count"]] registrations, plane_links=[cert["plane_links"]]")
 		// Samples cap at 64. Conflicts and writes behind cover the entire handle.
 		// A replacement-only exception still needs another complete checked receipt.
-		var/list/dirty = list()
-		dirty |= cert["conflicts"]
-		dirty |= cert["written_behind"]
-		for(var/list/row as anything in cert["exceptions"])
-			dirty |= row[1]
-		if(length(dirty) > 64 || cert["exception_count"] > length(dirty))
-			rd_prepare_checked(rect, budget, holding, observers, inspect_registrations = TRUE)
-		else
-			for(var/turf/tile as anything in dirty)
-				budget.check_budget()
-				rd_reconcile_coordinate(tile, budget, holding, observers)
+		rd_prepare_checked(rect, budget, holding, observers, inspect_registrations = TRUE)
 		rd_scrub_release_air(rect)
-
-/datum/space_level/proc/rd_reconcile_coordinate(turf/tile, datum/rd_planet_plan/budget, turf/holding, list/observers)
-	var/offset = 0
-	var/list/registrations = list()
-	while(TRUE)
-		var/list/page = RD_CALL("rd_region_obligations")(z_value, tile.x, tile.y, 1, 1, offset)
-		if(!page["ready"])
-			// Registration order can change during a yield. Restart this one cell.
-			budget.wait_cleanup_index()
-			offset = 0
-			registrations.Cut()
-			continue
-		registrations += page["registrations"]
-		offset += length(page["registrations"])
-		if(offset < page["registration_count"])
-			continue
-		for(var/list/reg as anything in registrations)
-			rd_unregister_coordinate(tile, reg[2], reg[3])
-		break
-	// Detach callbacks can replace the tile. Re-read flags and live occupants.
-	rd_prepare_checked(list(tile.x, tile.y, tile.x, tile.y), budget, holding, observers)
 
 /datum/space_level/proc/rd_unregister_coordinate(turf/tile, datum/owner, field)
 	if(field == "starlight")
@@ -492,7 +522,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/list/fields = list()
 		for(var/list/registration as anything in cert["registrations"])
 			var/datum/owner = registration[2]
-			fields |= "[owner?.type].[registration[3]] qdeling=[owner ? QDELING(owner) : "n/a"]"
+			fields |= "[owner?.type].[registration[3]] qdeling=[owner ? !!QDELING(owner) : "n/a"]"
 		WRITE_LOG(GLOB.worldgen_log, "RD_CERTIFICATE_EXCEPTION at=[tile.x],[tile.y],[tile.z] type=[tile.type] flags=[example[2]] generation=[example[3]] registrations=[json_encode(fields)]")
 #endif
 	return cert
