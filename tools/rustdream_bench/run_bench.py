@@ -22,6 +22,7 @@ import statistics
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -234,6 +235,12 @@ def exec_single_run(spec_path: Path) -> int:
     for k, v in extra_env.items():
         env[str(k)] = str(v)
 
+    connected = None
+    if job_config["mode"] == "connected_round" and engine == "rustdream":
+        from connected import ConnectedRound
+        connected = ConnectedRound(job_config, run_out_dir, dest_raw_dir, rustdream_bin, port)
+        if connected.censuses:
+            env.update(RUSTYOND_MEM_REQUEST=str(connected.request), RUSTYOND_MEM_ALLOCATOR="1")
     stdout_path = dest_raw_dir / "stdout.log"
     stderr_path = dest_raw_dir / "stderr.log"
     mem_events_path = dest_raw_dir / "memory_events.ndjson"
@@ -256,6 +263,7 @@ def exec_single_run(spec_path: Path) -> int:
         stderr_path.open("w", encoding="utf-8", errors="replace") as errf,
         mem_events_path.open("w", encoding="utf-8") as mef,
         mem_timeline_path.open("w", encoding="utf-8") as mtf,
+        connected if connected is not None else nullcontext(),
     ):
         proc = subprocess.Popen(
             cmd,
@@ -312,6 +320,8 @@ def exec_single_run(spec_path: Path) -> int:
                 if now - last_timeline >= 0.25:
                     last_timeline = now
                     mem = query_process_memory(proc.pid)
+                    if connected is not None:
+                        connected.poll(elapsed, mem)
                     if mem:
                         rss = mem["rss_bytes"]
                         priv = mem["private_bytes"]
@@ -399,6 +409,10 @@ def exec_single_run(spec_path: Path) -> int:
             src_log = gld / log_name
             if src_log.is_file():
                 shutil.copy2(src_log, dest_raw_dir / f"game_{log_name}")
+
+    if connected is not None and (summary_data.get("error") or not summary_data.get("complete")
+                                  or not connected.finished and not (run_out_dir / "load_finished.txt").is_file()):
+        abort_reason = abort_reason or str(summary_data.get("error") or "connected round did not finish")
 
     if job_config["mode"] == "live_round":
         for fixture, baseline in (("fresh", "idle_before_fresh"), ("neighbor", "idle_before_neighbor"), ("reload", "idle_before_reload")):
