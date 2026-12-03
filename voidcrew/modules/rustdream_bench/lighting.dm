@@ -276,11 +276,13 @@ GLOBAL_VAR(rd_lighting_boot_start)
 	report["ship_port"] = rd_light_coords(get_turf(port))
 	rustg_file_write(json_encode(report), "[out_dir]/scene.json")
 	var/start = world.time
+	var/start_overlay_poll = SSlighting.rd_overlay_poll_at
 	var/quiet = 0
 	while(quiet < 2 && world.time < start + 2 MINUTES)
 		sleep(world.tick_lag)
 		if(SSlighting.rd_native)
-			quiet = SSlighting.rd_render_idle_tick >= start && !length(SSlighting.rd_overlay_queue) && !length(SSlighting.rd_dirty_overlay_cells) && !RD_CALL("rd_light_pending")() ? quiet + 1 : 0
+			var/polled = !SSlighting.rd_overlay_watchers || SSlighting.rd_overlay_poll_at != start_overlay_poll
+			quiet = polled && SSlighting.rd_render_idle_tick >= start && !length(SSlighting.rd_overlay_queue) && !length(SSlighting.rd_dirty_overlay_cells) && !RD_CALL("rd_light_pending")() ? quiet + 1 : 0
 		else
 			quiet = !length(SSlighting.current_sources) && !length(SSlighting.sources_queue) && !length(SSlighting.corners_queue) && !length(SSlighting.objects_queue) ? quiet + 1 : 0
 		if(rd_census_smoothing_pending())

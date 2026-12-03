@@ -923,6 +923,8 @@
 	SSexplosions.wipe_turf(target)
 	if(rotation)
 		target.shuttleRotate(rotation)
+		if(target.rd_light_registered)
+			target.rd_light_offset_changed()
 	SEND_SIGNAL(target, COMSIG_TURF_AFTER_SHUTTLE_MOVE, source)
 	target.lateShuttleMove(source)
 	if(bay_air && isopenturf(target))

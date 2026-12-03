@@ -136,8 +136,8 @@ GLOBAL_LIST_EMPTY(starlight)
 
 /// Turns on the stars, if they aren't already
 // VOIDCREW EDIT START: direct callers also check the native boundary.
-/turf/open/space/proc/enable_starlight(known_receiver = FALSE)
-	if(SSlighting?.rd_native && !known_receiver && !rd_starlight_target_near())
+/turf/open/space/proc/enable_starlight(known_boundary = FALSE)
+	if(SSlighting?.rd_native && !known_boundary && !rd_starlight_target_near())
 		return
 	// VOIDCREW EDIT END
 	if(!light_on)
@@ -338,8 +338,8 @@ GLOBAL_LIST_EMPTY(starlight)
 	return FALSE
 
 // VOIDCREW EDIT START: direct callers also check the native boundary.
-/turf/open/space/openspace/enable_starlight(known_receiver = FALSE)
-	if(SSlighting?.rd_native && !known_receiver && !rd_starlight_target_near())
+/turf/open/space/openspace/enable_starlight(known_boundary = FALSE)
+	if(SSlighting?.rd_native && !known_boundary && !rd_starlight_target_near())
 		return
 	// VOIDCREW EDIT END
 	var/turf/below = GET_TURF_BELOW(src)
@@ -361,7 +361,8 @@ GLOBAL_LIST_EMPTY(starlight)
 		return
 	// If we're here, the starlight is not to be
 	var/turf/below = GET_TURF_BELOW(src)
-	UnregisterSignal(below, COMSIG_TURF_CHANGE)
+	if(below) // VOIDCREW EDIT: a shaft can lose its lower level when a reservation is released.
+		UnregisterSignal(below, COMSIG_TURF_CHANGE)
 
 /turf/open/space/openspace/proc/on_below_change(turf/source, path, list/new_baseturfs, flags, list/post_change_callbacks)
 	SIGNAL_HANDLER
