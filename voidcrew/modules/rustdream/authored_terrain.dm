@@ -70,6 +70,19 @@
 					if(!receipt || receipt["tiles"] != size * size)
 						throw EXCEPTION("Incomplete authored terrain commit on z[layer.z_value]")
 					committed = TRUE
+#ifdef RUSTDREAM_BENCH
+					if(SSrustdream_bench?.mode == "mycelial_appearance_native")
+						var/list/by_type = list()
+						for(var/y in 1 to size)
+							for(var/x in 1 to size)
+								var/key = "[padded[1 + x + y * (size + 2)]]"
+								if(!by_type[key])
+									by_type[key] = list(0, 0)
+								by_type[key][1]++
+						for(var/turf/eager as anything in receipt["eager_tiles"])
+							by_type["[eager.type]"][2]++
+						WRITE_LOG(GLOB.worldgen_log, "RD_MYCELIAL_CLASSES depth=[layer.stack_index] planned_eager=[json_encode(by_type)]")
+#endif
 					install.publish_committed_areas(receipt, layer.z_value)
 					install.initialize_committed_turfs(receipt, layer, region, region)
 #ifdef RUSTDREAM_BENCH

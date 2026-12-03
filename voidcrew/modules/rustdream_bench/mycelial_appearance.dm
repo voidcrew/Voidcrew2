@@ -15,6 +15,18 @@
 	var/list/mycelial_palette_ids
 	var/list/mycelial_init_by_z
 
+/// json_encode uses six significant digits. Keep every f32 distinguishable,
+/// including fractional layers. Integral fields inside this range encode exactly.
+/proc/rd_bench_exact(list/items)
+	var/list/result = items.Copy()
+	for(var/i in 1 to length(items))
+		var/value = items[i]
+		if(islist(value))
+			result[i] = rd_bench_exact(value)
+		else if(isnum(value) && (value != round(value) || abs(value) > 999999))
+			result[i] = list("number" = num2text(value, 20))
+	return result
+
 /proc/rd_bench_matrix(matrix/value)
 	if(isnull(value))
 		return null
@@ -46,6 +58,7 @@
 	var/list/row = list("[tile.type]", rd_bench_icon(tile.icon), tile.icon_state, tile.smoothing_junction,
 		rd_bench_matrix(tile.transform), rd_bench_overlay_rows(tile.overlays), tile.layer, tile.plane,
 		tile.pixel_x, tile.pixel_y, tile.smoothing_flags)
+	row = rd_bench_exact(row)
 	var/key = json_encode(row)
 	var/id = mycelial_palette_ids[key]
 	if(!id)
@@ -160,6 +173,17 @@
 	var/list/report = list("mode" = mode, "seed" = 1042, "native_lighting" = SSlighting.rd_native,
 		"log_directory" = GLOB.log_directory, "subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()),
 		"boot_runtimes" = GLOB.total_runtimes)
+	var/list/classes = list()
+	var/list/declarations = rd_class_declarations()
+	for(var/turf/path as anything in declarations)
+		if(!ispath(path, /turf/open/misc/mycelial) && !ispath(path, /turf/closed/mineral/mycelial))
+			continue
+		var/datum/rd_certified_class/declaration = declarations[path]
+		var/list/look = declaration.smoothed_appearance(path)
+		classes["[path]"] = list("certified" = !!SSrd_planet_tiles.certified_classes[path],
+			"evidence" = declaration.evidence, "icon" = rd_bench_icon(look?["icon"]),
+			"transform" = rd_bench_matrix(look?["transform"]), "no_rock_mask" = look?["no_rock_mask"])
+	report["classes"] = classes
 	try
 		mycelial_lifecycle(report)
 	catch(var/exception/problem)
