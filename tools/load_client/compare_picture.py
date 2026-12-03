@@ -29,6 +29,7 @@ def label(atom):
 
 def compare(truth, wire, emit):
     counts = Counter()
+    eye_proxies = 0
     marker = truth["marker"]
     definitions = wire["appearances"]
     visual_records = {(item["kind"], item["ref"]): item for item in wire.get("vis_records", [])}
@@ -111,7 +112,8 @@ def compare(truth, wire, emit):
         if "vis_contents" in atom:
             children(atom["vis_contents"], entry["vis_contents"], [where, atom["ref"]])
 
-    def members(expected, received, where, kind):
+    def members(expected, received, where, kind, turf_id=None):
+        nonlocal eye_proxies
         by_label = defaultdict(list)
         for entry in received:
             body = look(entry)
@@ -145,6 +147,15 @@ def compare(truth, wire, emit):
                       where, dm=atom)
         for options in by_label.values():
             for entry, body in options:
+                # The protocol places its private player binding at a remote
+                # eye. A turf eye can carry exactly that turf's look there.
+                if (kind == "movable" and wire.get("explicit_eye") is True
+                        and wire.get("self_ref") is not None and entry["kind"] == 3
+                        and entry["ref"] == wire["self_ref"] and turf_id is not None
+                        and entry["appearance"] == turf_id
+                        and list(where) == truth["eye"] == wire["eye"]):
+                    eye_proxies += 1
+                    continue
                 issue(kind + "_unmatched_wire", where, wire=entry, label=label(body))
 
     if wire.get("decode_errors"):
@@ -184,12 +195,14 @@ def compare(truth, wire, emit):
                     issue("mimic_missing" if below is None else "mimic_undefined_body",
                           pos, dm_below=cell["below"]["coord"])
         children(cell["vis_contents"], shown["vis_contents"], pos)
-        members(cell["movables"], shown["movables"], pos, "movable")
+        matching_turf = shown["appearance"] if body and not differences(cell["appearance"], body) else None
+        members(cell["movables"], shown["movables"], pos, "movable", turf_id=matching_turf)
     for pos in cells:
         issue("wire_only_coordinate", pos)
     members(truth["screen"], wire["screen"], "screen", "screen")
     return dict(marker=marker, cells=expected_cells, wire_missing=wire["missing_cells"],
-                screens=len(truth["screen"]), wire_screens=len(wire["screen"]), differences=dict(counts))
+                screens=len(truth["screen"]), wire_screens=len(wire["screen"]),
+                eye_control_records=eye_proxies, differences=dict(counts))
 
 
 def main():
