@@ -1200,13 +1200,18 @@
 	)
 
 /// Helper to place a turf cleanly while rebuilding baseturfs (never leaves space beneath planet ground!).
-/datum/worldgen_v2/mycelial_abyss/proc/place_planned_turf(turf/target, turf_path)
+/datum/worldgen_v2/mycelial_abyss/proc/place_planned_turf(turf/target, turf_path, depth)
 	// The recipe already placed this coordinate. Normal ChangeTurf queues
 	// AfterChange's air rebuild here, bottom-up in the author's y/x order.
 	// LINDA later activates neighbours in the order these reciprocal links form.
-	if(rd_terrain_installed)
-		if(target.type == turf_path && !SSair.adjacent_rebuild[target])
-			CALCULATE_ADJACENT_TURFS(target, NORMAL_TURF)
+	if(rd_terrain_job)
+		if(target.type == turf_path)
+			// New normally publishes a shaft's downward edge after its gas exists
+			// and before AfterChange queues the horizontal rebuild.
+			if(turf_path == /turf/open/openspace/mycelial)
+				RD_CALL("rd_planet_eager_vertical")(rd_terrain_job, depth, target)
+			if(!SSair.adjacent_rebuild[target])
+				CALCULATE_ADJACENT_TURFS(target, NORMAL_TURF)
 		// A live replacement owns its own air and may have queued an activation.
 		return target
 	var/turf/placed = target.ChangeTurf(turf_path, flags = CHANGETURF_IGNORE_AIR)
@@ -1284,7 +1289,7 @@
 					turf_path = /turf/open/misc/mycelial/sanctum_floor
 				if(WG2_Z1_WATER)
 					turf_path = /turf/open/water/mycelial
-			var/turf/placed = place_planned_turf(tile, turf_path)
+			var/turf/placed = place_planned_turf(tile, turf_path, 3)
 			if(cell == WG2_Z1_SANCTUM)
 				placed.change_area(get_area(placed), sanctum_area)
 			if(z1_vein[idx])
@@ -1332,7 +1337,7 @@
 					turf_path = /turf/open/misc/mycelial/root_bridge/water
 				if(WG2_Z2_BRIDGE_OPEN)
 					turf_path = /turf/open/misc/mycelial/root_bridge/chasm
-			var/turf/placed = place_planned_turf(tile, turf_path)
+			var/turf/placed = place_planned_turf(tile, turf_path, 2)
 			if(cell == WG2_OPEN && !wf_z2_kind[idx])
 				place_chasm_cliff_edges(placed, z2_grid, lx, ly, size, "z2", WG2_Z2_WATER)
 			if(wf_z2_kind[idx])
@@ -1362,7 +1367,7 @@
 					turf_path = /turf/open/misc/mycelial/canopy_stone
 				if(WG2_Z3_WATER)
 					turf_path = /turf/open/water/mycelial
-			var/turf/placed = place_planned_turf(tile, turf_path)
+			var/turf/placed = place_planned_turf(tile, turf_path, 1)
 			if(cell == WG2_OPEN && !wf_z3_kind[idx])
 				place_chasm_cliff_edges(placed, z3_grid, lx, ly, size, "z3", WG2_Z3_WATER)
 			if(wf_z3_kind[idx])
