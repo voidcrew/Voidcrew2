@@ -172,7 +172,8 @@ GLOBAL_LIST_EMPTY(pillars_by_z)
 	if(!length(sources))
 		return
 	// VOIDCREW EDIT ADDITION START - project the deep cave wash through shafts.
-	if(istype(orphan.loc, /area/overmap_encounter/planetoid/cave/stack_deep))
+	var/area/overmap_encounter/planetoid/region = orphan.loc
+	if(istype(region) && region.project_shaft_wash)
 		update_stack_wash(orphan)
 	// VOIDCREW EDIT ADDITION END
 

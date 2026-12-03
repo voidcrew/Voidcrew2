@@ -86,6 +86,11 @@
 	static_lighting = TRUE
 	base_lighting_alpha = 48
 	base_lighting_color = "#84B9CF"
+	project_shaft_wash = TRUE
+
+/area/overmap_encounter/planetoid
+	/// Share this area's base light with shafts overlooking it.
+	var/project_shaft_wash = FALSE
 	/// A shaft displays the turf through vis_contents, which does not include its area.
 	/// Project the same appearance on the upper z only at coordinates visible through a shaft.
 	var/obj/effect/abstract/projected_wash
@@ -96,13 +101,13 @@
 	base_lighting_plane_offset = plane_offset || 0
 	return ..()
 
-/area/overmap_encounter/planetoid/cave/stack_deep/proc/shaft_wash()
+/area/overmap_encounter/planetoid/proc/shaft_wash()
 	if(!projected_wash)
 		projected_wash = new(null)
 		refresh_projected_wash()
 	return projected_wash
 
-/area/overmap_encounter/planetoid/cave/stack_deep/proc/refresh_projected_wash()
+/area/overmap_encounter/planetoid/proc/refresh_projected_wash()
 	if(!projected_wash)
 		return
 	if(length(lighting_effects))
@@ -111,30 +116,26 @@
 	else
 		projected_wash.alpha = 0
 
-/area/overmap_encounter/planetoid/cave/stack_deep/add_base_lighting()
+/area/overmap_encounter/planetoid/add_base_lighting()
 	. = ..()
 	refresh_projected_wash()
 
-/area/overmap_encounter/planetoid/cave/stack_deep/remove_base_lighting()
+/area/overmap_encounter/planetoid/remove_base_lighting()
 	. = ..()
 	refresh_projected_wash()
 
-/area/overmap_encounter/planetoid/cave/stack_deep/starlight_changed(datum/source, old_star, new_star)
+/area/overmap_encounter/planetoid/starlight_changed(datum/source, old_star, new_star)
 	. = ..()
 	refresh_projected_wash()
-
-/area/overmap_encounter/planetoid/cave/stack_deep/Destroy()
-	QDEL_NULL(projected_wash)
-	return ..()
 
 /datum/z_pillar/proc/update_stack_wash(turf/below, area/old_area)
 	SIGNAL_HANDLER
 	var/turf/above = GET_TURF_ABOVE(below)
-	var/area/overmap_encounter/planetoid/cave/stack_deep/previous = old_area
+	var/area/overmap_encounter/planetoid/previous = old_area
 	if(istype(previous) && previous.projected_wash)
 		above?.vis_contents -= previous.projected_wash
-	var/area/overmap_encounter/planetoid/cave/stack_deep/current = below.loc
-	if(above && turf_sources[below] && istype(current))
+	var/area/overmap_encounter/planetoid/current = below.loc
+	if(above && turf_sources[below] && istype(current) && current.project_shaft_wash)
 		above.vis_contents |= current.shaft_wash()
 
 /// Planetary-atmosphere open space placed above stone-ledge stairs in stacked planets.

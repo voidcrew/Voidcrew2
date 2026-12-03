@@ -298,13 +298,13 @@ SUBSYSTEM_DEF(overmap)
 	var/low_y = wait_footprint.low_y
 	var/high_x = wait_footprint.high_x
 	var/high_y = wait_footprint.high_y
-	var/z_value = wait_footprint.z_value
+	var/list/levels = wait_footprint.get_stack_z_values()
 	var/backlog = 0
 
 	for(var/list/source_list as anything in list(SSlighting.sources_queue, SSlighting.current_sources))
 		for(var/datum/light_source/source as anything in source_list)
 			var/turf/source_turf = source.source_turf
-			if(!isturf(source_turf) || source_turf.z != z_value)
+			if(!isturf(source_turf) || !(source_turf.z in levels))
 				continue
 			if(source_turf.x < low_x || source_turf.x > high_x || source_turf.y < low_y || source_turf.y > high_y)
 				continue
@@ -315,7 +315,7 @@ SUBSYSTEM_DEF(overmap)
 	// high edges. Compared loosely rather than exactly - one tile of slop on the boundary
 	// costs nothing and getting it wrong strands the wait.
 	for(var/datum/lighting_corner/corner as anything in SSlighting.corners_queue)
-		if(corner.z != z_value)
+		if(!(corner.z in levels))
 			continue
 		if(corner.x < low_x - 1 || corner.x > high_x + 1 || corner.y < low_y - 1 || corner.y > high_y + 1)
 			continue
@@ -323,7 +323,7 @@ SUBSYSTEM_DEF(overmap)
 
 	for(var/datum/lighting_object/lighting_object as anything in SSlighting.objects_queue)
 		var/turf/affected_turf = lighting_object.affected_turf
-		if(!isturf(affected_turf) || affected_turf.z != z_value)
+		if(!isturf(affected_turf) || !(affected_turf.z in levels))
 			continue
 		if(affected_turf.x < low_x || affected_turf.x > high_x || affected_turf.y < low_y || affected_turf.y > high_y)
 			continue
@@ -338,9 +338,7 @@ SUBSYSTEM_DEF(overmap)
 /datum/controller/subsystem/overmap/proc/footprint_holds_turf(datum/map_footprint/wait_footprint, turf/checked)
 	if(isnull(wait_footprint) || !wait_footprint.z_value || isnull(wait_footprint.low_x))
 		return TRUE
-	if(!isturf(checked) || checked.z != wait_footprint.z_value)
-		return FALSE
-	return checked.x >= wait_footprint.low_x && checked.x <= wait_footprint.high_x && checked.y >= wait_footprint.low_y && checked.y <= wait_footprint.high_y
+	return wait_footprint.contains_turf(checked)
 
 /**
  * Names what is still sitting in the lighting queues for `wait_footprint`, as a one-line
@@ -368,7 +366,7 @@ SUBSYSTEM_DEF(overmap)
 
 	for(var/datum/lighting_corner/corner as anything in SSlighting.corners_queue)
 		if(!isnull(wait_footprint) && wait_footprint.z_value)
-			if(corner.z != wait_footprint.z_value)
+			if(!wait_footprint.footprint_for_z(corner.z))
 				continue
 			if(corner.x < wait_footprint.low_x - 1 || corner.x > wait_footprint.high_x + 1 || corner.y < wait_footprint.low_y - 1 || corner.y > wait_footprint.high_y + 1)
 				continue

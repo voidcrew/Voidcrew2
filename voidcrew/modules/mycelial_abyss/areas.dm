@@ -17,6 +17,7 @@
 	ambientsounds = PLANET_MYCELIAL_TERRACES_AMBIENCE
 	planet_type = /datum/planet/multiz/mycelial_abyss
 	outdoors = FALSE
+	project_shaft_wash = TRUE
 	static_lighting = TRUE
 	ambient_lighting = FALSE
 	base_lighting_color = "#426270"
@@ -29,6 +30,7 @@
 	ambientsounds = PLANET_MYCELIAL_ABYSS_AMBIENCE
 	planet_type = /datum/planet/multiz/mycelial_abyss
 	outdoors = FALSE
+	project_shaft_wash = TRUE
 	static_lighting = TRUE
 	ambient_lighting = FALSE
 	base_lighting_color = "#3A2C54"
@@ -42,6 +44,7 @@
 	ambientsounds = PLANET_MYCELIAL_ABYSS_AMBIENCE
 	planet_type = /datum/planet/multiz/mycelial_abyss
 	outdoors = FALSE
+	project_shaft_wash = TRUE
 	static_lighting = TRUE
 	ambient_lighting = FALSE
 	base_lighting_color = "#4A3660"

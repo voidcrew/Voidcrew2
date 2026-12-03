@@ -70,5 +70,6 @@
 /datum/unit_test/rd_release_lifecycle/Run()
 	var/list/result = list()
 	rd_release_lifecycle_probe(result)
-	TEST_ASSERT(result["ok"], "Turf release failed its live air or component checks: [json_encode(result)]")
+	if(!result["ok"])
+		Fail("Turf release failed its live air or component checks: [json_encode(result)]", __FILE__, __LINE__)
 #endif

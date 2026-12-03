@@ -195,6 +195,7 @@
 	return null
 
 /area/overmap_encounter/planetoid/Destroy()
+	QDEL_NULL(projected_wash)
 	QDEL_NULL(planet_environment)
 	// Surface and mountain caves can share their definition and generator.
 	// Clearing our references lets their remaining owner finish normally.
