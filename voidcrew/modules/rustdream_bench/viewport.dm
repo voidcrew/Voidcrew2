@@ -106,8 +106,9 @@
 
 /// Select an actual shaft and an adjacent solid tile on the same footprint.
 /// Selection does not depend on the lower turf already being in vis_contents.
-/datum/controller/subsystem/rustdream_bench/proc/viewport_shaft(obj/structure/overmap/planet/contact)
+/datum/controller/subsystem/rustdream_bench/proc/viewport_shaft(obj/structure/overmap/planet/contact, list/report, label)
 	var/shaft_type = istype(contact, /obj/structure/overmap/planet/mycelial_abyss) ? /turf/open/openspace/mycelial : /turf/open/openspace/planet_stack
+	var/list/updraft_route
 	for(var/datum/map_footprint/deck as anything in contact.footprint.get_stack_footprints())
 		for(var/turf/tile as anything in deck.get_block())
 			if(!istype(tile, shaft_type) || !deck.contains_turf(tile))
@@ -117,9 +118,17 @@
 				continue
 			for(var/dir in GLOB.cardinals)
 				var/turf/edge = get_step(tile, dir)
-				if(deck.contains_turf(edge) && isopenturf(edge) && !isopenspaceturf(edge) && !istype(edge.loc, /area/shuttle) && !edge.is_blocked_turf())
-					return list(edge, tile, below)
-	return null
+				if(!deck.contains_turf(edge) || !isopenturf(edge) || isopenspaceturf(edge) || istype(edge.loc, /area/shuttle) || edge.is_blocked_turf())
+					continue
+				if(locate(/obj/structure/mycelial_updraft_chimney) in below)
+					// This is an up-route. Entering the lower tile immediately
+					// carries the rider to an upper rim, before the next tick.
+					if(!updraft_route)
+						updraft_route = list(edge, tile, below)
+						report["[label]_first_updraft"] = list(below.x, below.y, below.z)
+					break
+				return list(edge, tile, below)
+	return updraft_route
 
 /datum/controller/subsystem/rustdream_bench/proc/viewport_planet(client/player, obj/structure/overmap/ship/ship, atom/home_anchor, label, list/report)
 	var/obj/structure/overmap/planet/contact
@@ -157,12 +166,13 @@
 		viewport_move(player, get_turf(contact.reserve_dock))
 	sleep(2 * world.tick_lag)
 	viewport_snapshot(player, "[label]_landing")
-	var/list/site = viewport_shaft(contact)
+	var/list/site = viewport_shaft(contact, report, label)
 	var/mob/living/body = player.mob
 	if(site)
 		var/turf/edge = site[1]
 		var/turf/shaft = site[2]
 		var/turf/below = site[3]
+		report["[label]_used_updraft"] = !!(locate(/obj/structure/mycelial_updraft_chimney) in below)
 		viewport_move(player, edge)
 		sleep(4 * world.tick_lag)
 		viewport_snapshot(player, "[label]_edge")
