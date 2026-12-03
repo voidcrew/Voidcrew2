@@ -121,7 +121,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	load_job_config()
 
-	if(mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "loaded_round", "lighting", "lighting_levels", "shared_unload"))
+	if(mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "loaded_round", "lighting", "lighting_levels", "shared_unload", "wide_idle", "wide_planet"))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -144,6 +144,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!islist(cfg))
 		return
 	air_scenario = !!cfg["air_scenario"]
+	wide_residents = !!cfg["wide_residents"]
 	if(!isnull(cfg["loaded_profile_pulse"]))
 		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
 	background_load_ms = max(0, text2num("[cfg["background_load_ms"]]"))
@@ -895,6 +896,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 	SSticker.roundend_check_paused = TRUE
 	if(mode == "planet_preview")
 		run_planet_preview()
+		return
+	if(mode == "wide_idle" || mode == "wide_planet")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wide_planet()
 		return
 	if(mode == "lighting" || mode == "lighting_levels")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
