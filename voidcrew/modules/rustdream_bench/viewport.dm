@@ -169,9 +169,14 @@
 		if(viewport_eye_only)
 			viewport_move(player, below)
 		else
-			body.forceMove(shaft) // Ordinary openspace.Entered invokes zFall.
-			if(get_turf(body) == shaft)
-				shaft.zFall(body)
+			try
+				body.forceMove(shaft) // Ordinary openspace.Entered invokes zFall.
+				if(get_turf(body) == shaft)
+					shaft.zFall(body)
+			catch(var/exception/error)
+				// An Entered callback can throw after doMove sets loc.
+				// Capture this landing even if a signal diagnosed an error.
+				report["[label]_fall_warning"] = "[error.file]:[error.line]"
 		var/fall_tick = GLOB.rustdream_bench_ticks
 		sleep(world.tick_lag)
 		viewport_snapshot(player, "[label]_down_1")
@@ -185,7 +190,18 @@
 		if(!viewport_eye_only && body.z != below.z)
 			// Record the failed natural fall separately, then actually put
 			// the same player on this site's lower deck to exercise delivery.
-			body.forceMove(below)
+			// If a fall entered the new area then put the body back at the
+			// edge, its synthetic player's mood may still listen to the
+			// destination. Normally exit_area removes this exact listener.
+			var/datum/mood/mood = body.mob_mood
+			var/area/lower_area = below.loc
+			if(get_area(body) != lower_area && mood?._signal_procs?[lower_area]?[COMSIG_AREA_BEAUTY_UPDATED] == TYPE_PROC_REF(/datum/mood, update_beauty))
+				mood.UnregisterSignal(lower_area, COMSIG_AREA_BEAUTY_UPDATED)
+				report["[label]_repaired_stale_mood_signal"] = TRUE
+			try
+				body.forceMove(below)
+			catch(var/exception/error)
+				report["[label]_direct_warning"] = "[error.file]:[error.line]"
 			var/direct_tick = GLOB.rustdream_bench_ticks
 			sleep(world.tick_lag)
 			viewport_snapshot(player, "[label]_direct_down_1")
