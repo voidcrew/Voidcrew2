@@ -137,6 +137,7 @@
 		FD.CalculateAffectingAreas()
 
 	target_shuttle.shuttle_areas[newA] = TRUE
+	SSshuttle.invalidate_port_areas()
 
 	// (mapload, port, dock) - passing the port first handed the mobile port to the
 	// mapload arg and a stationary dock (or null) to the port arg, which corrupted
@@ -201,4 +202,5 @@
 			height = new_width
 			dwidth = offset_y - 1
 			dheight = new_width - offset_x
+	SSshuttle.shared_area_positions = null
 

@@ -574,6 +574,7 @@
 			var/area/shuttle/custom/new_area = new()
 			new_area.name = area_name
 			shuttle.shuttle_areas[new_area] = TRUE
+			SSshuttle.invalidate_port_areas() // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
 			set_turfs_to_area(turfs, new_area)
 			new_area.reg_in_areas_in_z()
 			new_area.create_area_lighting_objects()
@@ -604,6 +605,7 @@
 			for(var/obj/machinery/door/firedoor/firelock as anything in default_area.firedoors)
 				firelock.CalculateAffectingAreas()
 			shuttle.shuttle_areas -= current_area
+			SSshuttle.invalidate_port_areas() // VOIDCREW EDIT: invalidate the spatial lookup before observers can run.
 			qdel(current_area)
 			return TRUE
 		if("mergeIntoArea")

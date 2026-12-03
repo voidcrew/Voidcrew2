@@ -35,7 +35,8 @@
 	var/area/origin_area = origin?.loc
 	var/ready = FALSE
 	while(TRUE)
-		plan.check_budget()
+		// Construction, species setup, death and equipping publish together after anatomy is ready.
+		plan.check_budget((ready && plan.recipe_headroom) ? plan.mob_reserve_ms : 0)
 		if(QDELETED(src) || QDELETED(plan) || rd_spawn_budget != plan || QDELETED(site) || site != plan.site)
 			return FALSE
 		if(!istype(planet) || QDELETED(planet) || site.owner != planet || planet.footprint != site || planet.rd_ruin_budget != plan)

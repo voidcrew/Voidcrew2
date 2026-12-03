@@ -33,7 +33,7 @@
 	field_turfs = list()
 
 //Call every time the field moves (done automatically if you use update_center) or a setup specification is changed.
-/datum/proximity_monitor/advanced/proc/recalculate_field(full_recalc = FALSE)
+/datum/proximity_monitor/advanced/proc/recalculate_field(full_recalc = FALSE, skip_setup_callbacks = FALSE) // VOIDCREW EDIT: initial AI target scans have already visited the field.
 	var/list/new_turfs = update_new_turfs()
 
 	var/list/old_field_turfs = field_turfs
@@ -58,6 +58,9 @@
 		old_edge_turfs = list()
 		field_turfs = new_turfs[FIELD_TURFS_KEY]
 		edge_turfs = new_turfs[EDGE_TURFS_KEY]
+
+	if(skip_setup_callbacks) // VOIDCREW EDIT: field membership and cleanup above still run.
+		return
 
 	for(var/turf/new_turf as anything in field_turfs - old_field_turfs)
 		if(QDELETED(src))

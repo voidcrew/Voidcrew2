@@ -223,6 +223,12 @@
 		rd_last_ruin_ms = null
 #endif
 		rd_build = rd_acquire_plan()
+		var/datum/planet/requested_recipe = initial(planet.planet_template)
+		if(initial(requested_recipe.planet_size) == PLANET_LARGE_SIZE && !rd_build)
+			loading = FALSE
+			worldgen_end(load_probe, "no-large-plan")
+			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
+			return "The wide-area planetary survey is unavailable."
 		if(!rd_build && get_planet_levels() > 1 && !ispath(initial(planet.planet_template), /datum/planet/multiz))
 			loading = FALSE
 			worldgen_end(load_probe, "no-stack-plan")
@@ -334,12 +340,14 @@
 			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
 			return "Dock site failed to initialize, try again."
 		mapzone = dynamic_encounter_values[1]
+		SSovermap_zones?.interior_positions = null
 		reserve_dock = dynamic_encounter_values[2]
 		reserve_dock_secondary = dynamic_encounter_values[3]
 		// The slot this encounter was dealt. Everything that used to ask "is this on my
 		// z-level" asks this instead - on a packed level the z is shared with up to three
 		// other encounters.
 		footprint = LAZYACCESS(dynamic_encounter_values, 4)
+		SSovermap_zones?.interior_positions = null
 	worldgen_end(load_probe)
 	loaded = TRUE
 	loading = FALSE
@@ -375,6 +383,7 @@
 	site.add_planetary_faction_to_existing_mobs()
 	mapzone = site.zone
 	footprint = site
+	SSovermap_zones?.interior_positions = null
 	loaded = TRUE
 
 /**
@@ -443,12 +452,19 @@
 		authored = new planet_type
 	var/stack_levels = authored?.planet_levels || rd_build?.stack_levels || 1
 	var/stacked = stack_levels > 1
-	if(stacked)
+	if(planet_size == PLANET_LARGE_SIZE)
+		if(!rd_build?.use_level_commit || type != rd_large_planet_marker() || stacked || world.maxx != planet_size || world.maxy != planet_size)
+			worldgen_end(build_probe, "large-planet-unavailable")
+			return FALSE
+		footprint = SSovermap.claim_free_slot(MAP_TENANT_CLASS_LARGE_PLANET, src, zone_name = "Greater Planet")
+	else if(stacked)
 		var/stack_class = initial(planet_type.whole_level) ? MAP_TENANT_CLASS_WHOLE_PLANET : MAP_TENANT_CLASS_PLANET_STACK
 		footprint = SSovermap.claim_free_stack(stack_levels, stack_class, src)
+		SSovermap_zones?.interior_positions = null
 	else
 		var/slot_class = initial(planet_type.whole_level) ? MAP_TENANT_CLASS_WHOLE_PLANET : MAP_TENANT_CLASS_PLANET
 		footprint = SSovermap.claim_free_slot(slot_class, src, zone_name = "Planet")
+		SSovermap_zones?.interior_positions = null
 	if(isnull(footprint))
 		log_mapping("SSovermap: planet '[display_name || name]' could not claim a map slot - build aborted")
 		worldgen_end(build_probe, "no-slot")
@@ -466,6 +482,7 @@
 		footprint.baseturf = ground_baseturf
 	var/datum/map_zone/zone = footprint.zone
 	mapzone = zone
+	SSovermap_zones?.interior_positions = null
 	// Whether WE are the tenant that publishes this level's traits, decided here rather than
 	// inside apply_planet_level_traits(). claim_free_slot() is atomic and does not sleep, so
 	// right now "the zone holds one tenant" is exactly "that tenant is me". Derived after the
@@ -480,7 +497,7 @@
 	if(length(zone.z_levels))
 		// A recycled zone, still carrying the previous occupant's traits
 		surface_level = zone.z_levels[1]
-	else if(stacked)
+	else if(stacked || planet_size == PLANET_LARGE_SIZE)
 		zone.rd_minting = TRUE
 		var/list/minted = SSmapping.add_new_zlevel_stack(list("Planet surface", "Planet caverns", "Planet deep caverns"), surface_traits, stack_levels, mint_reason = "stacked planet '[name]'", native_planet = rd_build?.use_level_commit || (authored && rd_can_commit_planet()))
 		zone.rd_minting = FALSE
@@ -494,6 +511,7 @@
 		var/datum/map_footprint/unlevelled_footprint = footprint
 		footprint = null
 		mapzone = null
+		SSovermap_zones?.interior_positions = null
 		zone.release_slot(unlevelled_footprint)
 		worldgen_end(build_probe, "z-ceiling")
 		return FALSE
@@ -513,6 +531,7 @@
 		var/datum/map_footprint/rejected_footprint = footprint
 		footprint = null
 		mapzone = null
+		SSovermap_zones?.interior_positions = null
 		zone.release_slot(rejected_footprint)
 		worldgen_end(build_probe, "no-level")
 		return FALSE
@@ -1055,6 +1074,9 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
  *   it. Omitted, it is derived here, which costs one extra ~15k-turf walk.
  */
 /obj/structure/overmap/planet/proc/seed_planet_ruins(datum/space_level/surface_level, planet_type, area/surface_area_type, list/owned_areas)
+	// Zero placements is a complete native result. Keep the worker's budget and coordinates.
+	if(footprint?.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && !rd_build.info["ruins"])
+		return TRUE
 	// A bridge-off build already holds the queue. Give its templates the same
 	// footprint-local budget without fabricating a worker job.
 	var/datum/rd_planet_plan/load
@@ -1354,6 +1376,10 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	reserve_dock_secondary.width = RESERVE_DOCK_MAX_SIZE_LONG
 	reserve_dock_secondary.dheight = 0
 	reserve_dock_secondary.dwidth = 0
+
+	if(footprint?.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET)
+		reserve_dock.mark_reserve_home()
+		reserve_dock_secondary.mark_reserve_home()
 
 /obj/structure/overmap/planet/attack_ghost(mob/user)
 	if(reserve_dock)
@@ -1678,6 +1704,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 			departing_zone.release_slot(departing_footprint)
 		mapzone = null
 		footprint = null
+		SSovermap_zones?.interior_positions = null
 
 // ---- Planet lifecycle: release the interior once everybody has left ----
 

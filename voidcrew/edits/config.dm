@@ -1,3 +1,9 @@
+/// Spatial queries use 0 for original walks, 1 for indexed answers, 2 for checked answers.
+GLOBAL_VAR_INIT(position_lookup_mode, 1)
+GLOBAL_VAR_INIT(position_lookup_checks, 0)
+GLOBAL_VAR_INIT(position_lookup_mismatches, 0)
+GLOBAL_VAR_INIT(optimize_signal_updates, TRUE)
+
 /datum/config_entry/flag/no_default_techweb_link
 	default = TRUE
 

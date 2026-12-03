@@ -6,17 +6,28 @@
 
 /obj/structure/overmap/planet/var/datum/rd_planet_plan/rd_ruin_budget
 
+/// Repeated templates on a wide planet share their parsed definitions until the last stamp completes.
+/datum/rd_planet_plan/var/list/repeated_ruin_maps
+
 /// A retained template caches the immutable map definition. Each stamp gets fresh
 /// bounds, blacklist, area instances and reader state, even when two use the same DMM.
 /datum/map_template/proc/rd_reader_for_load(datum/rd_planet_plan/budget)
+	var/datum/map_template/ruin/ruin = src
+	var/repeat_on_site = !keep_cached_map && budget?.recipe_headroom && istype(ruin) && ruin.allow_duplicates
 	var/datum/parsed_map/definition = cached_map
+	if(repeat_on_site && !definition)
+		definition = budget.repeated_ruin_maps?[src]
 	if(!definition)
 		definition = new(file(mappath), rd_parse_budget = budget)
-	if(!keep_cached_map)
+	if(keep_cached_map)
+		cached_map = definition
+	else
 		cached_map = null
-		return definition
-	cached_map = definition
+		if(!repeat_on_site)
+			return definition
+		LAZYSET(budget.repeated_ruin_maps, src, definition)
 	var/datum/parsed_map/reader = new
+	reader.rd_cache_source = definition
 	reader.original_path = definition.original_path
 	reader.map_format = definition.map_format
 	reader.key_len = definition.key_len
@@ -31,6 +42,7 @@
 /// Swap all three fields as a unit. While active these slots hold the ambient
 /// values to restore. While asleep they hold only this reader's pending edit.
 /datum/parsed_map
+	var/datum/parsed_map/rd_cache_source
 	var/rd_use_preloader = FALSE
 	var/list/rd_preloader_attributes
 	var/rd_preloader_path
@@ -422,7 +434,7 @@
 	var/strip_top = owner.get_dock_strip_top_y(site.level)
 	// Keep one mineral allocation pool across both sides of dock readiness.
 	ruin_minerals = expand_weights(GLOB.ore_vent_minerals_lavaland)
-	var/defer = isnull(owner.rd_defer_ruins) ? site.is_whole_level() : owner.rd_defer_ruins
+	var/defer = isnull(owner.rd_defer_ruins) ? (site.is_whole_level() || site.is_exclusive_planet()) : owner.rd_defer_ruins
 	if(defer && !isnull(ruin_turfs))
 		pending_ruins = list()
 	while(consumed < count)

@@ -53,12 +53,16 @@ SUBSYSTEM_DEF(instance_census)
 	var/list/type_counts = list()
 	var/list/movables_by_z = list()
 	var/atoms_total = 0
-	for(var/atom/thing in world)
-		atoms_total++
-		type_counts[thing.type]++
-		if(ismovable(thing))
-			movables_by_z["[thing.z]"]++ // z 0 = contained in something, or in nullspace
-		CHECK_TICK
+	var/paged = world.maxx > PLANET_FULL_SIZE && rd_has("census", 2) && rd_has("level")
+	if(paged)
+		atoms_total = count_instance_pages(type_counts, movables_by_z)
+	else
+		for(var/atom/thing in world)
+			atoms_total++
+			type_counts[thing.type]++
+			if(ismovable(thing))
+				movables_by_z["[thing.z]"]++ // z 0 = contained in something, or in nullspace
+			CHECK_TICK
 
 	var/list/entry = list(
 		"census" = census_number,
@@ -76,18 +80,42 @@ SUBSYSTEM_DEF(instance_census)
 
 	if(include_datums)
 		var/datum_walk_start = REALTIMEOFDAY
-		// Reuses the admin verb's helper. Unlike the world iteration above, the
-		// bare all-datums iterator's tolerance of create/delete while yielded is
-		// unknown, so this pass runs without CHECK_TICK and blocks; that is why
-		// it is opt-in rather than part of every snapshot.
-		var/list/datum_counts = count_datums()
-		entry["datums_total"] = counts_total(datum_counts)
+		var/list/datum_counts
+		if(paged)
+			datum_counts = list()
+			entry["datums_total"] = count_instance_pages(datum_counts, null, /datum)
+		else
+			datum_counts = count_datums()
+			entry["datums_total"] = counts_total(datum_counts)
 		entry["datum_walk_seconds"] = (REALTIMEOFDAY - datum_walk_start) * 0.1
 		entry["datum_types"] = datum_counts
 
 	rustg_file_append(json_encode(entry) + "\n", "[GLOB.log_directory]/instance_census.ndjson")
 	log_world("Instance census #[census_number]: [atoms_total] atoms across [length(type_counts)] types, maxz [world.maxz], [length(SSovermap.map_zones)] map zones, walk took [(REALTIMEOFDAY - start_realtime) * 0.1]s")
 	walk_in_progress = FALSE
+
+/// Sample live slots in short pages on extended worlds. Each pass fixes its
+/// coordinate bounds up front and counts an instance as it reaches that slot.
+/datum/controller/subsystem/instance_census/proc/count_instance_pages(list/types, list/levels, filter)
+	var/arena_size = RD_CALL("rd_instance_census_extent")()
+	var/width = world.maxx
+	var/area_size = width * world.maxy
+	var/last_z = world.maxz
+	var/total = 0
+	for(var/z_index in 0 to last_z)
+		var/extent = z_index ? area_size : arena_size
+		for(var/offset = 0; offset < extent; offset += 2048)
+			var/list/page = RD_CALL("rd_instance_census_page")(z_index, width, offset, min(2048, extent - offset), filter)
+			total += page[1]
+			var/list/type_rows = page[2]
+			for(var/key in type_rows)
+				types[key] += type_rows[key]
+			var/list/z_rows = page[3]
+			for(var/key in z_rows)
+				levels[key] += z_rows[key]
+			if(TICK_USAGE > 25)
+				sleep(world.tick_lag)
+	return total
 
 /datum/controller/subsystem/instance_census/proc/counts_total(list/counts)
 	. = 0

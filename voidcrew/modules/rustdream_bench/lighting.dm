@@ -1,14 +1,31 @@
 #ifdef RUSTDREAM_BENCH
 /// The lead's paired worlds use the same DMB and seed, changing only the lighting capability.
 GLOBAL_VAR(rd_lighting_boot_start)
+GLOBAL_VAR_INIT(rd_bench_round_helpers, FALSE)
+/// Loaded worlds may verify every setup query, then time just the selected lookup mode.
+GLOBAL_VAR(rd_bench_loaded_query_mode)
+
+/datum/controller/configuration/Load(_directory)
+	. = ..()
+	if(GLOB.rd_bench_round_helpers)
+		CONFIG_SET(flag/enable_stacked_planets, TRUE)
 
 /world/New()
 	GLOB.rd_lighting_boot_start = world.realtime
 	var/job_path = "data/rustdream_bench_job.json"
 	if(fexists(job_path))
 		var/list/job = json_decode(file2text(job_path))
-		if(islist(job) && (job["mode"] in list("lighting", "lighting_levels", "busy_round", "loaded_round")) && job["base_seed"])
-			if(job["mode"] == "lighting_levels")
+		if(islist(job) && (job["mode"] in list("lighting", "lighting_levels", "busy_round", "loaded_round", "wide_idle", "wide_planet")) && job["base_seed"])
+			if(job["mode"] == "loaded_round")
+				GLOB.rd_loaded_round = TRUE
+			if(job["profile_round_helpers"])
+				GLOB.rd_bench_round_helpers = TRUE
+				GLOB.position_lookup_mode = job["position_lookup_mode"]
+				if(job["mode"] == "loaded_round" && job["check_loaded_setup"])
+					GLOB.rd_bench_loaded_query_mode = GLOB.position_lookup_mode
+					GLOB.position_lookup_mode = 2
+				GLOB.optimize_signal_updates = !!job["optimize_signal_updates"]
+			if(job["mode"] in list("lighting_levels", "loaded_round"))
 				GLOB.rd_census_seed = job["base_seed"]
 			rand_seed(job["base_seed"])
 			if(Master)
@@ -527,7 +544,7 @@ GLOBAL_VAR(rd_census_seed)
 
 /// Anomalies run through SSobj independently of the mob/AI movement subsystems.
 /obj/effect/anomaly/process(seconds_per_tick)
-	if(GLOB.rd_census_seed)
+	if(GLOB.rd_census_seed && !GLOB.rd_loaded_round)
 		return
 	return ..()
 
@@ -536,7 +553,7 @@ GLOBAL_VAR(rd_census_seed)
 
 /datum/component/overlay_lighting/get_new_turfs()
 	. = ..()
-	if(GLOB.rd_census_seed && istype(current_holder, /obj/effect/dummy/lighting_obj) && lumcount_range == 4)
+	if(GLOB.rd_census_seed && !GLOB.rd_loaded_round && istype(current_holder, /obj/effect/dummy/lighting_obj) && lumcount_range == 4)
 		rd_census_last_geometry = rd_census_neighborhood(get_turf(current_holder))
 
 /proc/rd_census_neighborhood(turf/origin)
@@ -549,7 +566,7 @@ GLOBAL_VAR(rd_census_seed)
 GLOBAL_LIST_EMPTY(rd_census_tendrils)
 
 /obj/structure/spawner/planetary/Initialize(mapload)
-	if(!GLOB.rd_census_seed || !isturf(loc))
+	if(!GLOB.rd_census_seed || GLOB.rd_loaded_round || !isturf(loc))
 		return ..()
 	var/turf/origin = get_turf(src)
 	var/list/before = rd_census_neighborhood(origin)

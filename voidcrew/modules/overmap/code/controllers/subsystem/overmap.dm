@@ -626,7 +626,7 @@ SUBSYSTEM_DEF(overmap)
 	// Far top-right corner of the centcom z: empty space in CentCom.dmm, and nothing
 	// is ever runtime-spawned there (ships, hangars and planets all load into
 	// reserved z-levels; the overmap block is the only thing built onto this z).
-	var/turf/safe_lobby_turf = locate(max(world.maxx - 16, OVERMAP_RIGHT_SIDE_COORD + 10), world.maxy - 16, OVERMAP_Z_LEVEL)
+	var/turf/safe_lobby_turf = locate(max((SSmapping.rd_original_maxx || world.maxx) - 16, OVERMAP_RIGHT_SIDE_COORD + 10), OVERMAP_NORTH_SIDE_COORD - 16, OVERMAP_Z_LEVEL)
 	if(isnull(safe_lobby_turf) || is_turf_in_overmap_block(safe_lobby_turf))
 		stack_trace("relocate_lobby() could not find a turf outside the overmap block - lobby players can see the live overmap!")
 		return
@@ -887,6 +887,12 @@ SUBSYSTEM_DEF(overmap)
 	if(CONFIG_GET(flag/enable_stacked_planets))
 		spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep, 1, ZONE_GREEN, layout)
 
+	var/large_marker = rd_large_planet_marker()
+	if(large_marker && SSmapping.rd_enable_large_planet())
+		spawn_dynamic_planet(large_marker, 1, ZONE_GREEN, layout)
+		if(CONFIG_GET(string/rustdream_big_planet) in list("ice_pair", "lava_pair"))
+			spawn_dynamic_planet(large_marker, 2, ZONE_GREEN, layout)
+
 	qdel(layout)
 
 /**
@@ -917,7 +923,7 @@ SUBSYSTEM_DEF(overmap)
 	// Several planets of a type in one round would otherwise be several identical
 	// contacts on the chart, with no way to say which one a mission or a helm order
 	// meant. Set before the identity copy, which is what stamps it onto the name.
-	if(dynamic_planets_per_type > 1)
+	if(dynamic_planets_per_type > 1 || pass > 1)
 		planet_to_spawn.designation = planet_designation(pass)
 
 	// Copy the planet datum's identity onto the marker now, rather than waiting on
@@ -1594,8 +1600,9 @@ SUBSYSTEM_DEF(overmap)
 /datum/controller/subsystem/overmap/proc/ruin_fits_in_level(datum/map_template/ruin/ruin_type)
 	if(!ruin_type)
 		return TRUE
-	return ruin_type.width <= (world.maxx - (MAP_SLOT_RUIN_MARGIN * 2)) \
-		&& ruin_type.height <= (world.maxy - MAP_SLOT_RUIN_MARGIN - MAP_SLOT_RUIN_MIN_Y_OFFSET)
+	var/list/rect = map_slot_rect(MAP_TENANT_CLASS_SOLO, 1)
+	return ruin_type.width <= (rect[3] - rect[1] + 1 - (MAP_SLOT_RUIN_MARGIN * 2)) \
+		&& ruin_type.height <= (rect[4] - rect[2] + 1 - MAP_SLOT_RUIN_MARGIN - MAP_SLOT_RUIN_MIN_Y_OFFSET)
 
 
 /datum/controller/subsystem/overmap/proc/create_map_zone(new_name)
@@ -1735,6 +1742,8 @@ SUBSYSTEM_DEF(overmap)
  * this path sleeps.
  */
 /datum/controller/subsystem/overmap/proc/claim_free_slot(tenant_class, atom/new_owner, create_zone = TRUE, zone_name = "Dynamic Overmap Encounter")
+	if(tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT)
+		return null
 	var/list/found = find_free_slot(tenant_class)
 	var/datum/map_zone/mapzone = length(found) ? found[1] : null
 	if(isnull(mapzone))

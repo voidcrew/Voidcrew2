@@ -93,7 +93,11 @@
 #define MAP_TENANT_CLASS_PLANET_STACK "planet_stack"
 /// Exclusive from the claim through the final release, including during a multi-depth build.
 #define MAP_TENANT_CLASS_WHOLE_PLANET "whole_planet"
+/// The one opt-in classic planet that occupies an entire expanded plane.
+#define MAP_TENANT_CLASS_LARGE_PLANET "large_planet"
 #define PLANET_FULL_SIZE 255
+#define PLANET_LARGE_SIZE 510
+#define PLANET_LARGE_LEASE_LIMIT 2
 /// Default number of consecutive z-levels claimed by a stacked terrain planet.
 #define PLANET_STACK_DEPTH 3
 

@@ -8,10 +8,27 @@
 
 #define LOADED_PULSES 12
 
+GLOBAL_VAR(rd_loaded_round)
+
+/// The host and local runners consume the same headless workload configuration.
+/datum/controller/master/OnConfigLoad()
+	if(GLOB.rd_loaded_round)
+		// A headless round has no listeners. An HTTP connection attempt at
+		// SS initialization would put every later subsystem on a wall-clock deadline.
+		CONFIG_SET(string/tts_http_url, "")
+		CONFIG_SET(flag/enable_stacked_planets, TRUE)
+		CONFIG_SET(number/rustdream_native_lighting, 1)
+		CONFIG_SET(number/rustdream_level_path, 0)
+		CONFIG_SET(number/rustdream_level_sense, 0)
+	return ..()
+
 /datum/controller/subsystem/rustdream_bench
 	var/list/loaded_awake
 	var/list/loaded_sites
 	var/list/loaded_levels
+	var/list/loaded_completions
+	var/loaded_path = FALSE
+	var/loaded_sense = FALSE
 	var/loaded_profile_pulse = 1
 
 // Mirror the game's human NPC spike harness. Only actors enrolled in this run see a player.
@@ -148,7 +165,11 @@
 	SIGNAL_HANDLER
 	attacks++
 
-/obj/effect/abstract/rd_loaded_site/proc/path_returned(list/path)
+/obj/effect/abstract/rd_loaded_site/proc/path_returned(request_pulse, list/path)
+	var/list/steps = list()
+	for(var/turf/tile in path)
+		steps += list(list(tile.x - x, tile.y - y, tile.z - z))
+	SSrustdream_bench.loaded_completions += list(list(site_name, z, request_pulse, steps))
 	if(length(path))
 		paths++
 		path_steps += length(path)
@@ -171,7 +192,7 @@
 			vein.gets_drilled(null)
 			var/turf/open/opened = locate(miner_x, miner_y, z)
 			mined += istype(opened)
-	SSpathfinder.pathfind(sparring_target, at(1, 1 + (pulse % 6)), max_distance = 30, mintargetdist = 1, on_finish = list(CALLBACK(src, PROC_REF(path_returned))))
+	SSpathfinder.pathfind(sparring_target, at(1, 1 + (pulse % 6)), max_distance = 30, mintargetdist = 1, on_finish = list(CALLBACK(src, PROC_REF(path_returned), pulse)))
 	if(assailant.Adjacent(sparring_target) && assailant.stat == CONSCIOUS)
 		assailant.melee_attack(sparring_target)
 
@@ -260,6 +281,7 @@
 	return TRUE
 
 /datum/controller/subsystem/rustdream_bench/proc/loaded_ship(index)
+	rand_seed(base_seed + 750 + index)
 	var/obj/structure/overmap/ship/ship = index == 1 ? SSovermap.initial_ship : SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/goon)
 	var/obj/docking_port/mobile/port = ship?.shuttle
 	if(!port)
@@ -304,12 +326,29 @@
 	site.crew = pirate_crew_of(ship, FALSE)
 	return crew == 6 && site.crew
 
+/datum/controller/subsystem/rustdream_bench/proc/loaded_ship_identity(obj/structure/overmap/ship/hull)
+	var/list/modules = list()
+	for(var/slot in hull.upgrade_selections)
+		var/datum/ship_upgrade_module/selected = hull.upgrade_selections[slot]
+		modules[slot] = selected.id
+	return list("template" = "[hull.source_template.type]", "theme" = hull.theme, "modules" = modules)
+
+/datum/controller/subsystem/rustdream_bench/proc/loaded_population()
+	var/list/population = list()
+	for(var/mob/living/actor in GLOB.mob_living_list)
+		var/turf/location = get_turf(actor)
+		population["[actor.type]|z[location?.z]|stat[actor.stat]"]++
+	return population
+
 /datum/controller/subsystem/rustdream_bench/proc/run_loaded_round()
 	var/list/report = list("mode" = mode, "seed" = base_seed, "clients" = length(GLOB.clients), "tick_lag" = world.tick_lag,
 		"log_directory" = GLOB.log_directory, "boot_runtimes" = GLOB.total_runtimes, "subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()))
 	loaded_sites = list()
 	loaded_awake = list()
 	loaded_levels = list()
+	loaded_completions = list()
+	report["roundstart_ship"] = loaded_ship_identity(SSovermap.initial_ship)
+	report["native_lighting"] = SSlighting.rd_native
 	busy_seeds = list()
 	var/problem
 	for(var/key in list("beach", "ice_deep"))
@@ -330,6 +369,7 @@
 		report["error"] = problem
 	report["runtimes_total"] = GLOB.total_runtimes
 	report["occupied_levels"] = length(loaded_levels)
+	add_round_helper_counters(report)
 	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
 	rustg_file_write("done", "[out_dir]/done.txt")
 	shutdown()
@@ -339,39 +379,57 @@
 	var/runtime_start = GLOB.total_runtimes
 	report["setup_runtimes"] = runtime_start - report["boot_runtimes"]
 	report["world_living_before"] = length(GLOB.mob_living_list)
+	report["population_before"] = loaded_population()
+	var/list/site_inputs = list()
+	for(var/obj/effect/abstract/rd_loaded_site/site in loaded_sites)
+		site_inputs += list(site.census())
+	report["sites_before"] = site_inputs
+#ifdef RUSTDREAM_LOADED_REPLAY
+	report["budget_reads_per_tick"] = 8192
+#endif
+	// Restore ordinary gameplay RNG after the fixture's per-position setup rolls.
+	GLOB.rd_census_seed = null
 	rand_seed(base_seed)
 	var/list/fire_counts = list(SSair.times_fired, SSmobs.times_fired, SSmachines.times_fired, SSpathfinder.times_fired)
 	for(var/obj/effect/abstract/rd_loaded_site/site in loaded_sites)
 		site.start_load()
+	// Identical startup for the paired runs. Admit kernels only for the measured load.
+	SSpathfinder.rd_level_path = loaded_path && rd_has("level_path")
+	SSai_behaviors.rd_level_sense = loaded_sense && rd_has("level_sense")
+	report["path_enabled"] = SSpathfinder.rd_level_path
+	report["sense_enabled"] = SSai_behaviors.rd_level_sense
+	if(SSpathfinder.rd_level_path)
+		report["path_before"] = RD_CALL("rd_path_stats")()
+	if(SSai_behaviors.rd_level_sense)
+		report["sense_before"] = RD_CALL("rd_ai_sense_stats")()
 	current_stage = "loaded"
 	tick_samples.Cut()
 	rustg_time_reset("bench_tick_wall")
 	tick_monitor_active = TRUE
 	var/trace_runtime_start
-	report["level_ai_enabled"] = SSai_behaviors.rd_level_ai
-	if(SSai_behaviors.rd_level_ai)
-		report["ai_before"] = RD_CALL("rd_ai_waiting_stats")()
 	for(var/n in 1 to LOADED_PULSES)
 		if(n == loaded_profile_pulse)
 			report["profile_after_ticks"] = length(tick_samples)
 			report["loaded_profile_pulse"] = n
 			trace_runtime_start = GLOB.total_runtimes
+			if(!isnull(GLOB.rd_bench_loaded_query_mode))
+				report["setup_position_checks"] = GLOB.position_lookup_checks
+				GLOB.position_lookup_mode = GLOB.rd_bench_loaded_query_mode
 			rdprof_begin_sample()
 		for(var/obj/effect/abstract/rd_loaded_site/site in loaded_sites)
 			site.process(2)
 		sleep(2 SECONDS)
 	rdprof_end_sample()
-	if(SSai_behaviors.rd_level_ai)
-		report["ai_after"] = RD_CALL("rd_ai_waiting_stats")()
 	tick_monitor_active = FALSE
+	if(SSpathfinder.rd_level_path)
+		report["path_after"] = RD_CALL("rd_path_stats")()
+	if(SSai_behaviors.rd_level_sense)
+		report["sense_after"] = RD_CALL("rd_ai_sense_stats")()
 	report["runtimes"] = GLOB.total_runtimes - runtime_start
 	report["profile_runtimes"] = GLOB.total_runtimes - trace_runtime_start
 	report["world_living_after"] = length(GLOB.mob_living_list)
-	var/list/world_population = list()
-	for(var/mob/living/actor in GLOB.mob_living_list)
-		var/turf/location = get_turf(actor)
-		world_population["[actor.type]|z[location?.z]|stat[actor.stat]"]++
-	report["world_population_by_type_level_state"] = world_population
+	report["world_population_by_type_level_state"] = loaded_population()
+	report["ordered_path_completions"] = loaded_completions
 	report["fires_air_mobs_machines_pathfinder"] = list(SSair.times_fired - fire_counts[1], SSmobs.times_fired - fire_counts[2], SSmachines.times_fired - fire_counts[3], SSpathfinder.times_fired - fire_counts[4])
 	report["ticks"] = tick_samples
 	report["tick_summary"] = summarize_ticks(tick_samples)

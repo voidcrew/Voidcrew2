@@ -50,9 +50,21 @@
 		if(LAZYLEN(managed_vis_overlays))
 			SSvis_overlays.remove_vis_overlay(src, managed_vis_overlays)
 
-		var/list/new_overlays = update_overlays(updates)
+		// VOIDCREW EDIT CHANGE START - reuse the normalized masks of an identical wide river turf.
+		var/list/rd_mask_rows
+		var/rd_mask_key
+		var/list/rd_masks
+		if(GLOB.rd_wide_river_tile == src && (type == /turf/open/lava/smooth/lava_land_surface/planetary || type == /turf/open/lava/plasma/planetary))
+			var/turf/open/lava/river = src
+			rd_mask_key = river.rd_initial_mask_key()
+			if(!isnull(rd_mask_key))
+				rd_mask_rows = GLOB.rd_wide_river_masks
+				rd_masks = rd_mask_rows[rd_mask_key]
+		var/list/new_overlays = rd_masks ? rd_masks.Copy() : update_overlays(updates)
 		var/nulls = 0
-		for(var/i in 1 to length(new_overlays))
+		var/normalize_count = rd_masks ? 0 : length(new_overlays)
+		for(var/i in 1 to normalize_count)
+		// VOIDCREW EDIT CHANGE END
 			var/atom/maybe_not_an_atom = new_overlays[i]
 			if(isnull(maybe_not_an_atom))
 				nulls++
@@ -63,6 +75,8 @@
 		if(nulls)
 			for(var/i in 1 to nulls)
 				new_overlays -= null
+		if(rd_mask_rows && !rd_masks && length(new_overlays) == 3) // VOIDCREW EDIT ADDITION - store immutable appearance values, never the turf's list.
+			rd_mask_rows[rd_mask_key] = new_overlays.Copy()
 
 		var/identical = FALSE
 		var/new_length = length(new_overlays)

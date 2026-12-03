@@ -820,6 +820,7 @@
 		GLOB.space_ruin_signals = saved_ruins
 	if(saved_outposts)
 		GLOB.trader_outposts = saved_outposts
+	SSovermap_zones.interior_positions = null
 
 /datum/unit_test/voidcrew_zone_missions/strict_targets/Run()
 	saved_planets = GLOB.overmap_planets
@@ -828,6 +829,7 @@
 	GLOB.overmap_planets = list()
 	GLOB.space_ruin_signals = list()
 	GLOB.trader_outposts = list()
+	SSovermap_zones.interior_positions = null
 	green_type = run_loc_floor_bottom_left.type
 	red_type = run_loc_floor_top_right.type
 	green = run_loc_floor_bottom_left.ChangeTurf(/turf/open/overmap)

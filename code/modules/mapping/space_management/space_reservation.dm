@@ -90,6 +90,8 @@
 	// VOIDCREW EDIT END
 
 	bottom_left_turfs.Cut()
+	if(indexed_concourse) // VOIDCREW EDIT: a trader's published bounds just disappeared.
+		SSovermap_zones.interior_positions = null
 	top_right_turfs.Cut()
 	// VOIDCREW EDIT REMOVAL: Keep reservation claims atomic and release large site footprints across ticks (voidcrew/edits/modules/mapping/space_management/space_reservation.dm).
 	reserved_turfs = list()
@@ -227,6 +229,8 @@
 /datum/turf_reservation/proc/_reserve_area(width, height, zlevel)
 	src.width = width
 	src.height = height
+	if(indexed_concourse) // VOIDCREW EDIT: a trader's published bounds changed.
+		SSovermap_zones.interior_positions = null
 	if(width > world.maxx || height > world.maxy || width < 1 || height < 1)
 		return FALSE
 	var/list/avail = SSmapping.unused_turfs["[zlevel]"]
@@ -298,6 +302,8 @@
 	// read the corner lists. Publishing them after a pass that yields left a window
 	// where a turf claimed by us had no bounds to look up.
 	bottom_left_turfs += BL
+	if(indexed_concourse) // VOIDCREW EDIT: the concourse now has a physical rectangle.
+		SSovermap_zones.interior_positions = null
 	top_right_turfs += TR
 
 	// The actual turf conversion is by far the expensive part (a full ChangeTurf per

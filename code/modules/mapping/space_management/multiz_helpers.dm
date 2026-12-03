@@ -1,4 +1,7 @@
 /proc/get_step_multiz(ref, dir)
+	// VOIDCREW EDIT: horizontal steps already resolve ref in get_step().
+	if(!(dir & (UP|DOWN)) && GLOB.position_lookup_mode)
+		return get_step(ref, dir)
 	var/turf/us = get_turf(ref)
 	if(dir & UP)
 		dir &= ~UP

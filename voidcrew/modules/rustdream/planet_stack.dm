@@ -30,13 +30,16 @@
 	plane = /turf/cordon::plane
 	return ..()
 
+/datum/space_level/proc/rd_cordon_plane_type()
+	var/static/list/planes = list(/turf/cordon/planet_stack, /turf/cordon/planet_stack/middle, /turf/cordon/planet_stack/deep)
+	return LAZYACCESS(planes, 1 + GET_Z_PLANE_OFFSET(z_value))
+
 /// The default area retains its membership. A reused level with a hull, live air,
 /// lights or other DM state takes the ordinary guarded paint and edge-repair path.
 /datum/space_level/proc/rd_place_stack_cordon(list/strips)
 	var/area/space_area = GLOB.areas_by_type[world.area]
-	var/static/list/planes = list(/turf/cordon/planet_stack, /turf/cordon/planet_stack/middle, /turf/cordon/planet_stack/deep)
-	var/index = 1 + GET_Z_PLANE_OFFSET(z_value)
-	if(index < 1 || index > length(planes) || SSatoms.initialized != INITIALIZATION_INNEW_REGULAR || GLOB.use_preloader)
+	var/cordon = rd_cordon_plane_type()
+	if(!cordon || SSatoms.initialized != INITIALIZATION_INNEW_REGULAR || GLOB.use_preloader)
 		return FALSE
 	try
 		if(!space_area?.area_has_base_lighting || space_area._listen_lookup?[COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON] || SSdcs._listen_lookup?[COMSIG_GLOB_ATOM_AFTER_POST_INIT])
@@ -52,7 +55,7 @@
 					return FALSE
 		// No yields between checking the substrate and replacing all nine empty strips.
 		for(var/list/strip as anything in strips)
-			if(!RD_CALL("rd_level_release")(z_value, strip[1], strip[2], strip[3] - strip[1] + 1, strip[4] - strip[2] + 1, planes[index], space_area))
+			if(!RD_CALL("rd_level_release")(z_value, strip[1], strip[2], strip[3] - strip[1] + 1, strip[4] - strip[2] + 1, cordon, space_area))
 				return FALSE
 	catch(var/exception/error)
 		log_mapping("Native stack cordon on z[z_value] fell back to guarded paint: [error]")
@@ -169,6 +172,10 @@
 		var/area/space_area = GLOB.areas_by_type[world.area]
 		var/w = layer.get_width()
 		var/h = layer.get_height()
+		if(layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && rd_has("level_pristine"))
+			if(RD_CALL("rd_region_pristine")(z, layer.low_x, layer.low_y, w, h, /turf/open/space/basic, space_area))
+				return TRUE
+			return can_replace_substrate(layer)
 		if(RD_CALL("rd_area_turf_count")(space_area, z) == world.maxx * world.maxy && !length(RD_CALL("rd_region_touched")(z, layer.low_x, layer.low_y, w, h)) && !length(RD_CALL("rd_region_contents")(z, layer.low_x, layer.low_y, w, h)))
 			for(var/turf/tile as anything in layer.get_block())
 				if(tile.type != /turf/open/space/basic)
@@ -234,6 +241,8 @@
 				site.rd_failed_at = refused_at
 				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
 			var/reserve_ms = layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS
+			if(recipe_headroom && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+				reserve_ms = 2
 			claim_stack_commit_tick(reserve_ms)
 			if(!can_replace_stack_layer(layer))
 				site.rd_failed_at = refused_at

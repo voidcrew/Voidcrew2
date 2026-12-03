@@ -78,9 +78,11 @@ GLOBAL_LIST_EMPTY(meteor_fields)
 	. = ..()
 	icon_state = "meteor[rand(1, 4)]"
 	GLOB.meteor_fields += src
+	SSovermap_zones?.interior_positions = null
 
 /obj/structure/overmap/event/meteor/Destroy()
 	GLOB.meteor_fields -= src
+	SSovermap_zones?.interior_positions = null
 	open_chart_tile(get_turf(src))
 	field_bottom_left = null
 	field_area = null
@@ -95,6 +97,7 @@ GLOBAL_LIST_EMPTY(meteor_fields)
 		log_mapping("SSovermap: asteroid field '[name]' was deleted while still holding [departing_footprint ? departing_footprint.describe() : "a map zone with no footprint"] - releasing the slot without a teardown sweep")
 		footprint = null
 		mapzone = null
+		SSovermap_zones?.interior_positions = null
 		departing_zone?.release_slot(departing_footprint)
 	return ..()
 
@@ -215,9 +218,11 @@ GLOBAL_LIST_EMPTY(meteor_fields)
 		SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
 		return
 	mapzone = encounter_values[1]
+	SSovermap_zones?.interior_positions = null
 	reserve_dock = encounter_values[2]
 	reserve_dock_secondary = encounter_values[3]
 	footprint = encounter_values[4]
+	SSovermap_zones?.interior_positions = null
 
 	// The slot minus its two berths and their clearance collar - the same region a ruin
 	// template is stamped into, and computed from the berth geometry rather than restated,
@@ -620,6 +625,7 @@ GLOBAL_LIST_EMPTY(meteor_fields)
 		departing_zone.release_slot(departing_footprint)
 		mapzone = null
 		footprint = null
+		SSovermap_zones?.interior_positions = null
 	// The sweep above reparents our rock to space and reap_emptied_areas() collects the
 	// emptied shell, so this is only dropping our reference to it.
 	field_area = null

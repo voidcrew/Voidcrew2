@@ -23,8 +23,12 @@
 /// The zone owns its slot until cleanup, including all budget yields, finishes.
 /obj/structure/overmap/planet/proc/rd_teardown()
 	var/datum/rd_planet_plan/budget
-	if(footprint?.tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET && footprint.is_whole_level())
+	if(footprint?.is_exclusive_planet() && footprint.is_whole_level())
 		budget = new /datum/rd_planet_plan/whole_release
+		if(footprint.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET)
+			budget.recipe_headroom = TRUE
+			if(SSovermap.worldgen_owner == src)
+				budget.recipe_ticket = SSovermap.worldgen_active_ticket
 	else
 		budget = new /datum/rd_planet_plan/release_budget
 	var/checked_dm_stack = ispath(initial(planet.planet_template), /datum/planet/multiz) && CONFIG_GET(flag/rustdream_checked_unload) && rd_has("level_cleanup")
@@ -84,7 +88,7 @@
 	site.rd_first_vent_tile?.rd_trace_vent_signal("release_start")
 #endif
 	budget.release_bands = FALSE
-	if(site.tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET && site.is_whole_level())
+	if(site.is_exclusive_planet() && site.is_whole_level())
 		// A whole-plane cursor expires native topology and avoids waking neighboring legacy strips.
 		budget.release_bands = budget.can_use_level_bands(site)
 		if(!budget.release_bands)
@@ -122,7 +126,7 @@
 		region.rd_refresh_turfs(z_value)
 	reap_emptied_areas(vacated - reset_area)
 	if(whole_level)
-		if(site.tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET && !rd_check_released_plane(reset_area, budget))
+		if(site.is_exclusive_planet() && site.is_whole_level() && !rd_check_released_plane(reset_area, budget))
 			return FALSE
 		cordon_placed = FALSE
 		cordon_breached = FALSE
