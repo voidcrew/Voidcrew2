@@ -238,11 +238,11 @@
 #endif
 	return !Master.rd_unclosed_band && rd_has("level_commit_bands")
 
-/datum/rd_planet_plan/proc/commit_terrain_bands(depth, datum/map_footprint/layer, list/areas, list/perimeter)
+/datum/rd_planet_plan/proc/commit_terrain_bands(depth, datum/map_footprint/layer, list/areas, list/options)
 	var/area/basic_area = GLOB.areas_by_type[world.area]
 	var/handle
-	if(perimeter)
-		handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, perimeter)
+	if(options)
+		handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, options)
 	else
 		handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area)
 	if(!handle)
@@ -439,7 +439,9 @@
 	var/v3_images = rd_has("level_image", 3)
 	var/supported_plane = unstacked || rd_has("level_stack")
 	var/use_local_rows = unstacked && !v3_images
-	var/native_air = supported_plane && rd_has("level_air") && islist(receipt["air_boundary"])
+	// An authored generator queues its own air rebuilds in placement order.
+	var/ordinary_air = receipt["ordinary_air"]
+	var/native_air = !ordinary_air && supported_plane && rd_has("level_air") && islist(receipt["air_boundary"])
 	var/list/air_tiles = native_air ? list() : null
 	var/list/area_tiles = receipt["area_tiles"]
 	var/ambient_surface = layer_surface?.ambient_lighting && !layer_surface.static_lighting && layer_surface.base_lighting_alpha
@@ -507,7 +509,7 @@
 				if(!(tile.smoothing_flags & SMOOTH_QUEUED))
 					tile.smooth_icon()
 				GLOB.rd_baked_lava = null
-		if(isopenturf(tile) && SSair.initialized)
+		if(!ordinary_air && isopenturf(tile) && SSair.initialized)
 			if(native_air)
 				air_tiles += tile
 			else if(!unstacked || !interior || !rd_connect_planet_air(tile, simple_air))
@@ -558,7 +560,7 @@
 	var/light_end = rustg_time_milliseconds("bench_build")
 #endif
 	var/rejected_count = 0
-	if(SSair.initialized)
+	if(!ordinary_air && SSair.initialized)
 		for(var/list/candidates as anything in list(air_tiles, receipt["air_boundary"]))
 			rejected_count += finish_terrain_air(candidates, layer, depth, native_air)
 	receipt["air_rejected"] = rejected_count

@@ -4,6 +4,8 @@
 /datum/worldgen_v2/var/rd_terrain_installed = FALSE
 /// Indexed by depth on a committed recipe. Live eager initializers still request smoothing.
 /datum/worldgen_v2/var/list/rd_baked_depths
+/// The authored realization queues ordinary AfterChange air rebuilds at each placement.
+/datum/planet_recipe/var/queues_terrain_air = FALSE
 
 /// The generator retains the rest of its plan for ordinary DM realization.
 /datum/planet_recipe/proc/export_inputs(datum/worldgen_v2/generator, list/document, datum/rd_planet_plan/plan)
@@ -219,7 +221,10 @@
 				site.rd_failed_at = refused_at || locate(layer.low_x, layer.low_y, layer.z_value)
 				throw EXCEPTION("Recipe band requires empty substrate at depth [depth]")
 			var/list/perimeter = recipe_perimeter(layer, areas)
-			var/list/receipt = commit_terrain_bands(depth, layer, areas, perimeter)
+			var/list/options = perimeter
+			if(definition.queues_terrain_air)
+				LAZYSET(options, "ordinary_air", TRUE)
+			var/list/receipt = commit_terrain_bands(depth, layer, areas, options)
 			if(!receipt)
 				// Cancellation restored our bands. Keep any foreign state that caused it under the old lease.
 				if(!can_replace_stack_layer(layer))

@@ -2,6 +2,7 @@
 	recipe_type = /datum/planet_recipe/mycelial_abyss
 
 /datum/planet_recipe/mycelial_abyss
+	queues_terrain_air = TRUE
 	file = "_maps/voidcrew/planets/recipes/mycelial_abyss.recipe.json"
 	levels = list(
 		"canopy" = /datum/planet_layer/mycelial_canopy,

@@ -1188,8 +1188,13 @@
 
 /// Helper to place a turf cleanly while rebuilding baseturfs (never leaves space beneath planet ground!).
 /datum/worldgen_v2/mycelial_abyss/proc/place_planned_turf(turf/target, turf_path)
-	// VOIDCREW EDIT: the recipe already committed and initialized this turf.
-	if(rd_terrain_installed && target.type == turf_path)
+	// The recipe already placed this coordinate. Normal ChangeTurf queues
+	// AfterChange's air rebuild here, bottom-up in the author's y/x order.
+	// LINDA later activates neighbours in the order these reciprocal links form.
+	if(rd_terrain_installed)
+		if(target.type == turf_path && !SSair.adjacent_rebuild[target])
+			CALCULATE_ADJACENT_TURFS(target, NORMAL_TURF)
+		// A live replacement owns its own air and may have queued an activation.
 		return target
 	var/turf/placed = target.ChangeTurf(turf_path, flags = CHANGETURF_IGNORE_AIR)
 	placed.assemble_baseturfs(initial(placed.baseturfs) || placed.type)
