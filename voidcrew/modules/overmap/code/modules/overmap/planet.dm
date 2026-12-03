@@ -1626,7 +1626,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		var/datum/map_zone/departing_zone = mapzone
 		var/datum/map_footprint/departing_footprint = footprint
 		departing_zone.clear_reservation(throttled, departing_footprint)
-		if(departing_footprint?.rd_failed_at)
+		if(departing_footprint?.rd_failed_at || departing_footprint?.rd_cleanup_pending)
 			departing_footprint.set_owner(null)
 		else
 			departing_zone.release_slot(departing_footprint)
