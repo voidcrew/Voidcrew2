@@ -1,7 +1,10 @@
-/proc/request(turf/source, turf/target, near = 0, turf/avoid, diagonal = DIAGONAL_REMOVE_CLUNKY)
+/proc/request(turf/source, turf/target, near = 0, turf/avoid, diagonal = DIAGONAL_REMOVE_CLUNKY, label)
 	var/datum/pathfind/jps/job = new
 	var/mob/requester = new(source)
-	job.setup(requester,list(),30,TRUE,avoid,null,target,near,TRUE,diagonal)
+	var/datum/callback/receipt = new
+	receipt.job = job
+	receipt.label = label
+	job.setup(requester,list(),30,TRUE,avoid,list(receipt),target,near,TRUE,diagonal)
 	if(!job.start())
 		CRASH("invalid fixture request")
 	return job
@@ -44,6 +47,33 @@
 		log_rows += jointext(walk, "/")
 	return log_rows
 
+/// Exercise the real subsystem, finish, early_exit, callbacks and Destroy.
+/proc/check_queue(native)
+	queue_events.Cut()
+	SSpathfinder.rd_level_path = native
+	var/list/jobs = list()
+	for(var/label in list("oldest","deleted","error","duplicate","trigger","new"))
+		jobs += request(locate(3,3,2),locate(10,3,2),label = label)
+	var/datum/pathfind/jps/bad = jobs[3]
+	qdel(bad.requester) // search_step returns FALSE at its original dispatch point.
+	var/datum/pathfind/jps/trigger = jobs[5]
+	var/datum/callback/action = trigger.on_finish[1]
+	action.cancel = jobs[2]
+	action.enqueue = jobs[6]
+	SSpathfinder.active_pathing = list(jobs[1],jobs[2],bad,jobs[4],trigger,jobs[4])
+	pause_next = TRUE
+	SSpathfinder.fire(FALSE)
+	if(length(queue_events) || length(SSpathfinder.currentrun) != 6)
+		CRASH("a paused search was popped before its completion")
+	SSpathfinder.fire(TRUE)
+	var/expected = "duplicate-ok,trigger-ok,deleted-cancel,error-cancel,oldest-ok"
+	if(jointext(queue_events,",") != expected || length(SSpathfinder.currentrun) || length(SSpathfinder.active_pathing) != 1)
+		CRASH("unexpected callback order or remaining queue: [json_encode(queue_events)]")
+	SSpathfinder.fire(FALSE)
+	if(jointext(queue_events,",") != "[expected],new-ok" || length(SSpathfinder.active_pathing))
+		CRASH("callback's new request was lost")
+	return jointext(queue_events,",")
+
 /world/New()
 	..()
 	var/list/requests = list()
@@ -65,6 +95,11 @@
 	var/list/final = RD_CALL("rd_path_stats")()
 	if(final["accepted"] != post["accepted"])
 		CRASH("dynamic passability was bypassed")
+	var/serial_order = check_queue(FALSE)
+	var/worker_order = check_queue(TRUE)
+	if(isnull(serial_order) || serial_order != worker_order)
+		CRASH("native and serial callback order differs")
+	world.log << "PATH_QUEUE PASS [worker_order]"
 	world.log << "PATH_PROBE ORDER [json_encode(walks)]"
 	world.log << "PATH_PROBE PASS [json_encode(final)]"
 	shutdown()

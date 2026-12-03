@@ -25,11 +25,14 @@ def main(output):
     for source in ("code/__DEFINES/path.dm", "code/__HELPERS/heap.dm", "code/__HELPERS/paths/jps.dm"):
         parts.append((GAME / source).read_text(encoding="utf-8-sig"))
     for source, names in (
-        ("code/__HELPERS/paths/path.dm", ["/turf/proc/LinkBlockedWithAccess", "/proc/remove_diagonals", "/proc/remove_clunky_diagonals"]),
+        ("code/__HELPERS/paths/path.dm", ["/turf/proc/LinkBlockedWithAccess", "/proc/remove_diagonals", "/proc/remove_clunky_diagonals",
+                                        "/datum/pathfind/Destroy", "/datum/pathfind/proc/hand_back",
+                                        "/datum/pathfind/proc/early_exit", "/datum/pathfind/proc/finished"]),
+        ("code/controllers/subsystem/pathfinder.dm", ["/datum/controller/subsystem/pathfinder/fire"]),
         ("code/__HELPERS/spatial_info.dm", ["/proc/get_dist_euclidean", "/proc/diagonally_blocked"]),
         ("code/game/turfs/turf.dm", ["/turf/proc/is_blocked_turf"]),
         ("code/game/atom/_atom.dm", ["/atom/proc/CanAStarPass"]),
-        ("voidcrew/modules/rustdream/level_path.dm", ["/datum/pathfind/jps/proc/rd_take_path"]),
+        ("voidcrew/modules/rustdream/level_path.dm", ["/datum/controller/subsystem/pathfinder/fire", "/datum/pathfind/jps/proc/rd_take_path"]),
     ):
         parts.extend(definition(source, name) for name in names)
     parts.append((HERE / "cases.dm").read_text(encoding="utf-8"))
