@@ -315,8 +315,8 @@
 /datum/controller/subsystem/mapping/proc/reservation_can_ever_fit(width, height)
 	if(width < 1 || height < 1)
 		return FALSE
-	var/max_width = world.maxx - (SHUTTLE_TRANSIT_BORDER * 2) - 1
-	var/max_height = world.maxy - (SHUTTLE_TRANSIT_BORDER * 2) - 1
+	var/max_width = (rd_original_maxx || world.maxx) - (SHUTTLE_TRANSIT_BORDER * 2) - 1
+	var/max_height = (rd_original_maxy || world.maxy) - (SHUTTLE_TRANSIT_BORDER * 2) - 1
 	return width <= max_width && height <= max_height
 
 /datum/turf_reservation

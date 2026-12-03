@@ -125,6 +125,9 @@
 	if(!index)
 		return null
 
+	// A refused native admission can be retried after its blocking coordinate clears.
+	if(slots[index])
+		qdel(slots[index])
 	var/datum/map_footprint/footprint = new(src, tenant_class, index, new_owner)
 	slots[index] = footprint
 	taken = TRUE
@@ -247,7 +250,7 @@
 	// find out that the biggest job in the system is a teardown.
 	var/datum/worldgen_probe/probe = worldgen_begin("teardown", "[name] ([whole_level ? "whole level" : "slot"])")
 	var/datum/rd_planet_plan/budget = istype(throttled, /datum/rd_planet_plan) ? throttled : null
-	if(budget?.use_level_commit && root && CONFIG_GET(flag/rustdream_checked_unload) && rd_has("level_cleanup"))
+	if(budget?.use_level_commit && root && (CONFIG_GET(flag/rustdream_checked_unload) || root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && rd_has("level_cleanup"))
 		// Set before the first callback. A partial reset cannot enter the ordinary
 		// sweep or the allocator's single-turf failed-install retry.
 		root.rd_cleanup_pending = TRUE
@@ -661,8 +664,18 @@
 			row_keys[row_key] = TRUE
 			rows += list(list(rect[2], rect[4]))
 
-	var/list/column_gaps = map_interval_complement(columns, 1, world.maxx)
-	var/list/row_gaps = map_interval_complement(rows, 1, world.maxy)
+	// On a wide world the original playfield still has its original perimeter.
+	// One outside row/column closes a 255-square site on its newly exposed edges.
+	var/paint_maxx = world.maxx
+	var/paint_maxy = world.maxy
+	if(map_zone && map_zone.tenant_class != MAP_TENANT_CLASS_LARGE_PLANET && SSmapping.rd_original_maxx)
+		paint_maxx = SSmapping.rd_original_maxx
+		paint_maxy = SSmapping.rd_original_maxy
+		for(var/list/rect as anything in rects)
+			paint_maxx = max(paint_maxx, min(world.maxx, rect[3] + 1))
+			paint_maxy = max(paint_maxy, min(world.maxy, rect[4] + 1))
+	var/list/column_gaps = map_interval_complement(columns, 1, paint_maxx)
+	var/list/row_gaps = map_interval_complement(rows, 1, paint_maxy)
 	if(!length(column_gaps) && !length(row_gaps))
 		// The lattice covers the level - a whole-level tenant. Nothing to wall off.
 		return
@@ -672,7 +685,7 @@
 	var/list/strips = list()
 	// Full-width bands above, below and between the slot rows
 	for(var/list/gap as anything in row_gaps)
-		strips += list(list(1, gap[1], world.maxx, gap[2]))
+		strips += list(list(1, gap[1], paint_maxx, gap[2]))
 	// Within each slot row, the columns nobody occupies
 	for(var/list/row as anything in rows)
 		for(var/list/gap as anything in column_gaps)

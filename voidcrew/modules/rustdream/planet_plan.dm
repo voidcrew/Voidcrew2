@@ -137,7 +137,10 @@ GLOBAL_VAR(rd_parent_mineral)
 		return
 	var/size = initial(recipe.planet_size)
 	if(initial(recipe.whole_level))
-		if(size != world.maxx || size != world.maxy)
+		if(size == PLANET_LARGE_SIZE && (type != rd_large_planet_marker() || !rd_can_commit_planet() || !rd_has("level_cleanup") || SSovermap.has_large_planet_lease()))
+			return
+		var/list/rect = map_slot_rect(size == PLANET_LARGE_SIZE ? MAP_TENANT_CLASS_LARGE_PLANET : MAP_TENANT_CLASS_WHOLE_PLANET)
+		if(size != rect[3] || size != rect[4])
 			return
 	else
 		size = min(size, MAP_SLOT_SIDE)
@@ -431,7 +434,7 @@ GLOBAL_VAR(rd_parent_mineral)
 /// Claim the empty terrain rectangle using the strongest available bridge.
 /datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)
 	site = footprint
-	use_spare_tick = site.tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET && site.is_whole_level()
+	use_spare_tick = site.is_exclusive_planet()
 	surface = ground
 	if(site.get_width() != size || site.get_height() != size)
 		throw EXCEPTION("Planet plan dimensions differ from the claimed slot")
@@ -440,7 +443,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		generator = new generator
 		surface.map_generator = generator
 	if(use_level_commit)
-		if(stack_levels > 1)
+		if(stack_levels > 1 || site.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET)
 			install_stack_terrain()
 			return
 		var/eligible = rd_can_commit_planet() && prepare_dense_substrate(site)

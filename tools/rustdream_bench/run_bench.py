@@ -400,6 +400,9 @@ def exec_single_run(spec_path: Path) -> int:
             if src_log.is_file():
                 shutil.copy2(src_log, dest_raw_dir / f"game_{log_name}")
 
+    if job_config["mode"] in ("wide_idle", "wide_planet") and not summary_data.get("passed"):
+        abort_reason = abort_reason or summary_data.get("error") or "Wide planet scenario did not finish"
+
     if job_config["mode"] == "live_round":
         for fixture, baseline in (("fresh", "idle_before_fresh"), ("neighbor", "idle_before_neighbor"), ("reload", "idle_before_reload")):
             landing = summary_data.get(fixture) or {}

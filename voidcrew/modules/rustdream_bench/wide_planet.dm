@@ -1,0 +1,333 @@
+#ifdef RUSTDREAM_BENCH
+// Apply the paired run's real configuration after disk settings load and before
+// any subsystem (in particular lighting) caches its backend.
+/datum/controller/master/OnConfigLoad()
+	var/path = "data/rustdream_bench_job.json"
+	if(fexists(path))
+		var/list/job = json_decode(file2text(path))
+		if(islist(job) && (job["mode"] in list("wide_idle", "wide_planet")))
+			CONFIG_SET(string/rustdream_big_planet, job["rustdream_big_planet"] || "")
+			CONFIG_SET(number/rustdream_native_lighting, !!job["native_lighting"])
+			CONFIG_SET(flag/rustdream_checked_unload, TRUE)
+	return ..()
+
+/datum/controller/subsystem/rustdream_bench
+	var/wide_residents = FALSE
+	var/list/wide_cert
+	var/wide_release_z
+	var/wide_ready_ms
+	var/wide_load_success
+
+// Capture the same final atomic certificate production uses before publishing
+// this z for reuse. Never re-run a mutating release operation for measurement.
+/datum/space_level/rd_checked_bands(list/rect, datum/rd_planet_plan/budget, area/reset, list/vacated, atomic = FALSE)
+	. = ..()
+	if(atomic && z_value == SSrustdream_bench?.wide_release_z && islist(.))
+		var/list/cert = .
+		SSrustdream_bench.wide_cert = list("z" = z_value, "rect" = rect.Copy(), "checked" = cert["checked"],
+			"clean" = cert["clean"], "exceptions" = cert["exception_count"], "registrations" = cert["registration_count"],
+			"conflicts" = length(cert["conflicts"]), "written_behind" = length(cert["written_behind"]),
+			"plane_links" = cert["plane_links"], "resized" = cert["resized"])
+
+/datum/controller/subsystem/rustdream_bench/proc/wide_begin(phase)
+	begin_measurement(phase)
+	// Drop the leading partial world-tick interval, then reset the independent
+	// active-work histogram. Its stderr record includes exact maximum and count.
+	var/start_tick = GLOB.rustdream_bench_ticks
+	while(GLOB.rustdream_bench_ticks == start_tick)
+		sleep(world.tick_lag)
+	tick_samples.Cut()
+	RD_CALL("rd_test_level_sample")("wp140_[phase]_start")
+	rustg_time_reset("wide_operation")
+
+/datum/controller/subsystem/rustdream_bench/proc/wide_end(phase)
+	var/elapsed = rustg_time_milliseconds("wide_operation")
+	// Include the full tick that enclosed the final synchronous work.
+	var/end_tick = GLOB.rustdream_bench_ticks
+	while(GLOB.rustdream_bench_ticks == end_tick)
+		sleep(world.tick_lag)
+	RD_CALL("rd_test_level_sample")("wp140_[phase]_end")
+	end_measurement()
+	var/list/metrics = summarize_ticks(tick_samples)
+	var/slow = 0
+	for(var/list/sample as anything in tick_samples)
+		if(sample["wall_ms"] > 50)
+			slow++
+	metrics["wall_over_50_ms"] = slow
+	metrics["elapsed_ms"] = elapsed
+	return metrics
+
+/datum/controller/subsystem/rustdream_bench/proc/wide_save(list/report, milestone)
+	report["milestone"] = milestone
+	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
+	log_world("Wide planet benchmark: [milestone]")
+
+/datum/controller/subsystem/rustdream_bench/proc/run_wide_planet()
+	var/list/init_times = collect_subsystem_init_times()
+	var/list/report = list("mode" = mode, "requested" = CONFIG_GET(string/rustdream_big_planet),
+		"native_lighting" = !!SSlighting.rd_native, "checked_unload" = !!SSrd_cleanup.can_fire,
+		"seed" = base_seed, "world" = list(world.maxx, world.maxy, world.maxz),
+		"clients" = length(GLOB.clients), "log_directory" = GLOB.log_directory,
+		"subsystem_init_total_ms" = subsystem_init_total_ms(init_times), "subsystem_init_ms" = init_times,
+		"boot_runtimes" = GLOB.total_runtimes, "residents" = list())
+	wide_save(report, "playing")
+	var/start_runtimes = GLOB.total_runtimes
+	try
+		var/expected_side = report["requested"] ? 510 : 255
+		if(world.maxx != expected_side || world.maxy != expected_side || length(GLOB.clients))
+			throw EXCEPTION("Expected a headless [expected_side] square world")
+		if(!!SSlighting.rd_native != !!CONFIG_GET(number/rustdream_native_lighting))
+			throw EXCEPTION("Requested lighting backend unavailable")
+		report["pre_expansion_xy"] = list(SSmapping.rd_original_maxx, SSmapping.rd_original_maxy)
+		if((report["requested"] && (SSmapping.rd_original_maxx != 255 || SSmapping.rd_original_maxy != 255)) || SSmapping.reservation_can_ever_fit(231, 1) || !SSspatial_grid.get_cell_of(locate(expected_side, expected_side, 1)))
+			throw EXCEPTION("Transit capacity or far corner spatial grid disagrees with expected bounds")
+		report["quiet_wait_seconds"] = wait_for_post_init_quiet()
+		request_memory_sample("post_init")
+		wide_begin("idle")
+		sleep(10 SECONDS)
+		report["idle"] = wide_end("idle")
+		wide_save(report, "idle measured")
+		if(mode == "wide_planet")
+			wide_course(report)
+	catch(var/exception/error)
+		report["error"] = "[error.desc] ([error.file]:[error.line])"
+		tick_monitor_active = FALSE
+		GLOB.rustdream_bench_counting = FALSE
+		measuring_active = FALSE
+	report["scenario_runtimes"] = GLOB.total_runtimes - start_runtimes
+	report["passed"] = !report["error"] && (mode == "wide_idle" || report["completed"])
+	wide_save(report, "finished")
+	rustg_file_write("done", "[out_dir]/done.txt")
+	shutdown()
+
+/datum/controller/subsystem/rustdream_bench/proc/wide_survey_finished(obj/structure/overmap/planet/site, success)
+	SIGNAL_HANDLER
+	wide_ready_ms = rustg_time_milliseconds("wide_operation")
+	wide_load_success = success
+	UnregisterSignal(site, COMSIG_VOIDCREW_SITE_LOAD_FINISHED)
+
+/datum/controller/subsystem/rustdream_bench/proc/wide_course(list/report)
+	var/biome = report["requested"]
+	if(!(biome in list("lava", "ice")) || !rd_can_commit_planet() || !SSrd_cleanup.can_fire)
+		throw EXCEPTION("Missing configured wide planet or tile/checked-unload capability")
+	var/wanted = biome == "lava" ? /obj/structure/overmap/planet/lava/big : /obj/structure/overmap/planet/ice/big
+	var/obj/structure/overmap/planet/target
+	for(var/obj/structure/overmap/planet/site as anything in GLOB.overmap_planets)
+		if(!QDELETED(site) && site.type == wanted)
+			if(target)
+				throw EXCEPTION("More than one wide contact on the chart")
+			target = site
+	if(!target || target.loaded || target.mapzone)
+		throw EXCEPTION("Expected one cold [wanted] on the chart")
+	target.rd_drop_prewarm()
+	target.zone_band = zone_band
+	target.preserve_level = TRUE
+	busy_seeds = list()
+	busy_seeds[target] = base_seed
+	var/list/resident_sites = list()
+	if(wide_residents)
+		for(var/key in list("beach", "jungle", "wasteland"))
+			var/obj/structure/overmap/planet/site = find_or_spawn_planet(key)
+			if(!site)
+				throw EXCEPTION("No [key] resident")
+			site.rd_drop_prewarm()
+			site.zone_band = zone_band
+			site.preserve_level = TRUE
+			var/seed = base_seed + length(resident_sites) + 1
+			busy_seeds[site] = seed
+			rand_seed(seed)
+			if(site.load_level() || !site.loaded || !site.rd_native_ground || site.footprint?.get_width() != PLANET_MIN_SIZE)
+				throw EXCEPTION("Could not load ordinary [key] resident")
+			resident_sites += site
+			report["residents"] += list(list("biome" = key, "seed" = seed, "width" = site.footprint.get_width(),
+				"z" = site.footprint.z_value, "slot" = site.footprint.slot_index))
+			wide_save(report, "[key] resident")
+
+	rand_seed(base_seed)
+	var/obj/structure/overmap/ship/ship = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/goon)
+	if(!ship?.shuttle)
+		throw EXCEPTION("Could not create survey hull")
+	// Survey while away, so the normal ready signal and berth geometry can be
+	// checked before moving the hull on top of a port.
+	if(get_turf(ship) == get_turf(target))
+		ship.forceMove(SSovermap.get_unused_overmap_square())
+	ship.full_stop()
+	RegisterSignal(target, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(wide_survey_finished))
+	request_memory_sample("before_load", biome)
+	wide_save(report, "survey requested")
+	rand_seed(base_seed)
+	wide_begin("load")
+	ship.request_site_load(target, null)
+	while(isnull(wide_ready_ms))
+		sleep(world.tick_lag)
+	report["load"] = wide_end("load")
+	report["load"]["finished_signal_ms"] = wide_ready_ms
+	report["load"]["stages"] = stage_records
+	var/datum/map_footprint/site = target.footprint
+	if(!wide_load_success || !target.loaded || !target.rd_native_ground || !site?.is_whole_level() || site.get_width() != 510 || site.get_height() != 510 || length(site.get_stack_z_values()) != 1)
+		throw EXCEPTION("Survey failed to publish a native 510-square single level")
+	var/z = site.z_value
+	report["footprint"] = list(site.low_x, site.low_y, site.high_x, site.high_y, z)
+	var/list/docks = list(target.reserve_dock, target.reserve_dock_secondary)
+	var/list/berths = list()
+	report["berths"] = berths
+	for(var/obj/docking_port/stationary/berth as anything in docks)
+		if(!berth || berth.get_docked() || !site.contains_turf(berth.loc))
+			throw EXCEPTION("Missing or occupied berth")
+		adjust_reserve_dock_to_shuttle(berth, ship.shuttle)
+		var/list/bounds = berth.return_coords()
+		var/can_dock = ship.shuttle.canDock(berth)
+		berths += list(list("bounds" = bounds, "can_dock" = can_dock))
+		reset_reserve_dock_to_home(berth)
+		if(can_dock != SHUTTLE_CAN_DOCK || !site.contains_coords(bounds[1], bounds[2], z) || !site.contains_coords(bounds[3], bounds[4], z))
+			throw EXCEPTION("Hull rejected by berth [length(berths)]")
+	report["both_dockable_ms"] = wide_ready_ms
+	request_memory_sample("loaded", biome)
+	wide_save(report, "both berths dockable")
+
+	// Run the walk before docking, so the ship does not change the measured terrain.
+	var/list/walk = wide_walk(site)
+	report["walk"] = walk
+	wide_save(report, "walk measured")
+	ship.forceMove(get_turf(target))
+	ship.full_stop()
+	for(var/index in 1 to length(docks))
+		var/obj/docking_port/stationary/berth = docks[index]
+		if(index == 1)
+			target.ship_act(null, ship)
+		else
+			adjust_reserve_dock_to_shuttle(berth, ship.shuttle)
+			ship.dock(target, berth)
+		var/deadline = world.time + 2 MINUTES
+		while((ship.loc != target || berth.get_docked() != ship.shuttle || ship.state != OVERMAP_SHIP_IDLE) && world.time < deadline)
+			sleep(world.tick_lag)
+		berths[index]["landed"] = (ship.loc == target && berth.get_docked() == ship.shuttle)
+		if(!berths[index]["landed"])
+			break
+		COOLDOWN_RESET(ship, undock_cooldown)
+		var/refusal = ship.undock()
+		deadline = world.time + 2 MINUTES
+		while(!refusal && (ship.loc == target || ship.state != OVERMAP_SHIP_FLYING || !ship.shuttle_is_in_transit()) && world.time < deadline)
+			sleep(world.tick_lag)
+		berths[index]["launched"] = (!refusal && ship.loc != target && ship.shuttle_is_in_transit())
+		if(!berths[index]["launched"])
+			break
+	wide_save(report, "hull visits measured")
+
+	target.preserve_level = FALSE
+	target.cancel_despawn_timer()
+	target.rd_approach_release_at = world.time
+	wide_release_z = z
+	request_memory_sample("before_unload", biome)
+	wide_begin("unload")
+	var/released = target.unload_level()
+	report["unload"] = wide_end("unload")
+	wide_release_z = null
+	report["release_certificate"] = wide_cert
+	report["released"] = !!(released && !target.loaded && !target.footprint)
+	report["pool_pristine"] = RD_CALL("rd_region_pristine")(z, 1, 1, 510, 510, /turf/open/space/basic, GLOB.areas_by_type[world.area])
+	request_memory_sample("after_unload", biome)
+	var/still_loaded = 0
+	for(var/obj/structure/overmap/planet/resident as anything in resident_sites)
+		still_loaded += !!(resident.loaded && resident.footprint && resident.footprint.z_value != z)
+	report["remaining_residents"] = still_loaded
+	if(!report["released"] || !report["pool_pristine"] || !wide_cert?["clean"] || wide_cert["checked"] != 510 * 510)
+		throw EXCEPTION("Unload did not certify and return the entire plane")
+	if(!walk["arrived"] || !berths[1]["launched"] || !berths[2]["launched"] || still_loaded != length(resident_sites))
+		throw EXCEPTION("Walk, hull round trips or resident survival incomplete")
+	report["completed"] = TRUE
+
+// A scripted surveyor walks one cardinal Move at a time. Search runs outside
+// the timed window. A naturally open route gets first choice; a disconnected
+// cave may need ordinary mineable rock drilled. Record every such tile.
+/datum/controller/subsystem/rustdream_bench/proc/wide_corner(datum/map_footprint/site, far_side)
+	var/x = far_side ? site.high_x : site.low_x
+	var/y = far_side ? site.high_y : site.low_y
+	var/sign = far_side ? -1 : 1
+	for(var/radius in 0 to 20)
+		for(var/delta in 0 to radius)
+			for(var/turf/tile as anything in list(locate(x + sign*radius, y + sign*delta, site.z_value), locate(x + sign*delta, y + sign*radius, site.z_value)))
+				if(isopenturf(tile) && !isspaceturf(tile) && !isopenspaceturf(tile) && !tile.is_blocked_turf())
+					return tile
+
+/datum/controller/subsystem/rustdream_bench/proc/wide_route(datum/map_footprint/site, turf/start, turf/goal, allow_mining)
+	// Best-first bins are indexed by remaining cardinal distance. Retain a
+	// predecessor per visited coordinate, so unreachable pockets terminate.
+	var/list/bins = new /list(site.get_width() + site.get_height() + 10)
+	var/best = abs(goal.x - start.x) + abs(goal.y - start.y) + 1
+	bins[best] = list(start)
+	var/list/parent = list()
+	parent[start] = start
+	var/expanded = 0
+	while(best <= length(bins))
+		var/list/bin = bins[best]
+		if(!length(bin))
+			best++
+			continue
+		var/turf/here = bin[length(bin)]
+		bin.len--
+		if(here == goal)
+			var/list/path = list()
+			while(here != start)
+				path += here
+				here = parent[here]
+			return reverseList(path)
+		// Keep the purely open search bounded. The second pass includes all
+		// walkable ground too, and can exhaust the whole finite footprint.
+		if(++expanded > 8192 && !allow_mining)
+			return null
+		for(var/direction as anything in GLOB.cardinals)
+			var/turf/next = get_step(here, direction)
+			if(!site.contains_turf(next) || parent[next])
+				continue
+			var/drillable = allow_mining && istype(next, /turf/closed/mineral) && !istype(next, /turf/closed/mineral/strong) && !istype(next, /turf/closed/mineral/gibtonite)
+			if(!drillable && (!isopenturf(next) || isspaceturf(next) || isopenspaceturf(next) || next.is_blocked_turf()))
+				continue
+			parent[next] = here
+			var/priority = 1 + abs(goal.x - next.x) + abs(goal.y - next.y) + (drillable ? 8 : 0)
+			if(!bins[priority])
+				bins[priority] = list()
+			bins[priority] += next
+			best = min(best, priority)
+		CHECK_TICK
+
+/datum/controller/subsystem/rustdream_bench/proc/wide_walk(datum/map_footprint/site)
+	var/list/result = list("steps" = 0, "rocks_drilled" = 0, "arrived" = FALSE)
+	var/turf/start = wide_corner(site, FALSE)
+	var/turf/goal = wide_corner(site, TRUE)
+	if(!start || !goal)
+		result["error"] = "Missing open turf within 20 tiles of a corner"
+		return result
+	result["from"] = list(start.x, start.y, start.z)
+	result["to"] = list(goal.x, goal.y, goal.z)
+	var/list/route = wide_route(site, start, goal, FALSE)
+	if(!route)
+		route = wide_route(site, start, goal, TRUE)
+	if(!route)
+		result["error"] = "No connected route through open or mineable terrain"
+		return result
+	result["planned_steps"] = length(route)
+	var/mob/living/basic/surveyor = new(start)
+	ADD_TRAIT(surveyor, TRAIT_GODMODE, "wide_planet_bench")
+	wide_begin("walk")
+	for(var/turf/next as anything in route)
+		if(!site.contains_turf(next) || surveyor.z != next.z || abs(surveyor.x - next.x) + abs(surveyor.y - next.y) != 1)
+			result["error"] = "Route lost adjacency"
+			break
+		if(istype(next, /turf/closed/mineral))
+			var/turf/closed/mineral/rock = next
+			rock.gets_drilled(null)
+			result["rocks_drilled"]++
+		surveyor.Move(next, get_dir(surveyor, next))
+		if(surveyor.loc != next)
+			result["error"] = "Movement blocked at ([next.x],[next.y]) [next.type]"
+			break
+		result["steps"]++
+		sleep(world.tick_lag)
+	result["timing"] = wide_end("walk")
+	result["arrived"] = surveyor.loc == goal
+	result["last"] = list(surveyor.x, surveyor.y, surveyor.z)
+	qdel(surveyor)
+	return result
+#endif
+
