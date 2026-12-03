@@ -213,6 +213,7 @@
 		tiles = bordered_tiles(old_turfs) | bordered_tiles(new_turfs)
 
 	var/list/sources = list()
+	var/list/reached_corners = list()
 	for(var/atom/movable/carrier as anything in moved_atoms)
 		if(QDELETED(carrier))
 			continue
@@ -224,14 +225,25 @@
 		// Transferring deck areas also changes turf emitters, starlight and ambient bleed at the edge.
 		if(tile.light?.needs_update)
 			sources[tile.light] = TRUE
+		// An emitter outside the border can already reach a corner on the deck. A change
+		// in the hull's opacity queues it for a new view even though its own turf never moved.
+		for(var/datum/lighting_corner/corner in list(tile.lighting_corner_SW, tile.lighting_corner_SE, tile.lighting_corner_NW, tile.lighting_corner_NE))
+			if(corner.affecting)
+				reached_corners[corner] = TRUE
+	for(var/datum/lighting_corner/corner as anything in reached_corners)
+		for(var/datum/light_source/lamp as anything in corner.affecting)
+			if(lamp.needs_update)
+				sources[lamp] = TRUE
 	if(length(sources))
+		var/list/ordered = (SSlighting.current_sources & sources) + (SSlighting.sources_queue & sources)
 		SSlighting.current_sources -= sources
 		SSlighting.sources_queue -= sources
-		for(var/datum/light_source/lamp as anything in sources)
+		for(var/datum/light_source/lamp as anything in ordered)
 			lamp.update_corners()
 			if(!QDELETED(lamp))
 				lamp.needs_update = LIGHTING_NO_UPDATE
 
+	// A source can create fresh destination corners while updating its view.
 	var/list/corners = list()
 	for(var/turf/tile as anything in tiles)
 		if(tile.lighting_corner_SW?.needs_update)
