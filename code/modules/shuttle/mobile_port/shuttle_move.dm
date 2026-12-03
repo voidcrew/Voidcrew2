@@ -101,7 +101,10 @@
 	// Moving to the new location will trample the ripples there at the exact
 	// same time any mobs there are trampled, to avoid any discrepancy where
 	// the ripples go away before it is safe.
-	takeoff(old_turfs, new_turfs, moved_atoms, rotation, movement_direction, old_dock, fallback_area)
+	// VOIDCREW EDIT START: a partial native transfer cannot proceed to runway cleanup.
+	if(takeoff(old_turfs, new_turfs, moved_atoms, rotation, movement_direction, old_dock, fallback_area) == DOCKING_BLOCKED)
+		return DOCKING_BLOCKED
+	// VOIDCREW EDIT END
 
 	// VOIDCREW EDIT ADDITION: the landing-zone crush leaks (see evict_landing_stowaways()).
 	// Deliberately before the CHECK_TICK below and outside cleanup_runway(): the hull turfs
@@ -177,6 +180,10 @@
 		old_turfs[oldT] = move_mode
 
 /obj/docking_port/mobile/proc/takeoff(list/old_turfs, list/new_turfs, list/moved_atoms, rotation, movement_direction, old_dock, area/fallback_area)
+	// VOIDCREW EDIT START: use the physical hull transfer when the runtime provides it.
+	if(rd_has("hull_transfer"))
+		return rd_transfer_hull(old_turfs, new_turfs, moved_atoms, movement_direction, old_dock, fallback_area)
+	// VOIDCREW EDIT END
 	for(var/i in 1 to old_turfs.len)
 		var/turf/oldT = old_turfs[i]
 		var/turf/newT = new_turfs[i]

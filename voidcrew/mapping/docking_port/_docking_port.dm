@@ -516,6 +516,8 @@ GLOBAL_LIST_EMPTY(ship_site_occupancy)
  */
 /obj/docking_port/mobile/voidcrew/takeoff(list/old_turfs, list/new_turfs, list/moved_atoms, rotation, movement_direction, old_dock, area/fallback_area)
 	. = ..()
+	if(. == DOCKING_BLOCKED)
+		return
 	carried_hull_types = list()
 	for(var/i in 1 to length(old_turfs))
 		if(!(old_turfs[old_turfs[i]] & MOVE_TURF))
