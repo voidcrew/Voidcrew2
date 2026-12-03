@@ -147,6 +147,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
 	air_scenario = !!cfg["air_scenario"]
 	wide_residents = !!cfg["wide_residents"]
+	mycelial_after_wide = !!cfg["mycelial_after_wide"]
 	loaded_path = !!cfg["loaded_path"]
 	loaded_sense = !!cfg["loaded_sense"]
 	if(!isnull(cfg["loaded_profile_pulse"]))

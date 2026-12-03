@@ -115,6 +115,8 @@
 	var/list/errors = list()
 	report["errors"] = errors
 	try
+		if(!report["native_lighting"] || !report["checked_unload"] || (report["recipe_enabled"] != (mode == "mycelial_recipe")))
+			throw EXCEPTION("Benchmark configuration did not take effect")
 		if(!mycelial_course)
 			mycelial_lifecycle(report, errors)
 		else
@@ -211,8 +213,6 @@
 	return there.z > here.z ? UP : DOWN
 
 /datum/controller/subsystem/rustdream_bench/proc/mycelial_lifecycle(list/report, list/errors)
-	if(!report["native_lighting"] || !report["checked_unload"] || (report["recipe_enabled"] != (mode == "mycelial_recipe")))
-		throw EXCEPTION("Benchmark configuration did not take effect")
 	var/obj/structure/overmap/planet/contact = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/mycelial_abyss, 1, ZONE_RED, strict_band = TRUE)
 	if(!contact || contact.loaded || length(GLOB.clients))
 		throw EXCEPTION("Expected a new headless red-band contact")
@@ -246,7 +246,7 @@
 	contact.cancel_despawn_timer()
 	report["recipe_metrics"] = contact.rd_stack_last_metrics
 	report["rd_native_ground"] = !!contact.rd_native_ground
-	if(islist(contact.rd_stack_last_metrics) != (mode == "mycelial_recipe"))
+	if(islist(contact.rd_stack_last_metrics) != !!report["recipe_enabled"] || !!contact.rd_authored_recipe_ground != !!report["recipe_enabled"])
 		errors += "Build path did not match requested mode"
 
 	var/datum/map_footprint/root = contact.footprint
