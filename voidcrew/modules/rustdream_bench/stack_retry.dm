@@ -1,30 +1,52 @@
 #ifdef RUSTDREAM_BENCH
-/// Bench-only full-size three-level stack whose surface caves are dense enough that
-/// the 40x40 asteroid ruin isolates cave pockets (triggering [RD_E_RUINS_ISOLATE] on
-/// both routes) while the 3x6 phonebooth ruin fits cleanly on the retry seed.
-/datum/map_generator/planet_generator/snow/bench_retry
-	mountain_height = -1
-	initial_closed_chance = 85
-	smoothing_iterations = 0
+/// Bench-only overrides applied strictly while `mode == "stack_retry"` runs, with zero new
+/// DM types so compiled DMB class IDs (and canonical classic_parity hashes) never shift.
+/// Making snow/deep/full surface caves dense ensures the 40x40 asteroid ruin isolates cave
+/// pockets (triggering [RD_E_RUINS_ISOLATE] on both routes) while the 3x6 phonebooth fits
+/// cleanly on the retry seed.
+/datum/map_generator/planet_generator/snow/New()
+	..()
+	if(SSrustdream_bench?.stack_retry_active)
+		mountain_height = -1
+		initial_closed_chance = 85
+		smoothing_iterations = 0
 
-/datum/planet_ruins/snow/full/bench_retry
-	budget_multiplier = 0.2
-	mineral_budget = 0
-	templates = list(
-		/datum/map_template/ruin/icemoon/asteroid,
-		/datum/map_template/ruin/icemoon/frozen_phonebooth,
-	)
+/datum/planet_ruins/snow/full/New()
+	..()
+	if(SSrustdream_bench?.stack_retry_active)
+		budget_multiplier = 0.2
+		mineral_budget = 0
+		templates = list(
+			/datum/map_template/ruin/icemoon/asteroid,
+			/datum/map_template/ruin/icemoon/frozen_phonebooth,
+		)
 
-/datum/planet/snow/deep/full/bench_retry
-	terrain_generator = /datum/map_generator/planet_generator/snow/bench_retry
-	ruin_settings = /datum/planet_ruins/snow/full/bench_retry
+/datum/planet/snow/deep/full/rd_type_handle(version = 1)
+	if(!SSrustdream_bench?.stack_retry_active)
+		return ..()
+	if(!(version in list(1, 2)) || !rd_has("planet", version))
+		return 0
+	var/use_images = version == 2 && rd_can_commit_planet()
+	var/list/spec = rd_spec(version)
+	if(isnull(spec))
+		return 0
+	if(use_images)
+		var/list/classes = spec["tile_classes"]
+		for(var/turf/open/path as anything in rd_reviewed_turfs())
+			if(classes[path])
+				rd_register_image_context(path, classes[path])
+	return RD_CALL("rd_planet_define")(spec)
 
-/datum/overmap/planet/ice/deep/full/bench_retry
-	name = "Retry Test Deep Frozen Planet"
-	planet_template = /datum/planet/snow/deep/full/bench_retry
-
-/obj/structure/overmap/planet/ice/deep/full/bench_retry
-	planet = /datum/overmap/planet/ice/deep/full/bench_retry
+/datum/planet/snow/deep/full/rd_classic_recipe_handle()
+	if(!SSrustdream_bench?.stack_retry_active)
+		return ..()
+	if(!rd_has("recipe"))
+		return 0
+	var/list/spec_args = rd_classic_recipe_spec(FALSE, rd_can_commit_planet())
+	if(isnull(spec_args))
+		return 0
+	var/result = RD_CALL("rd_recipe_define")(spec_args[1], spec_args[2], spec_args[3], spec_args[4])
+	return isnum(result) && result > 0 ? result : 0
 
 /datum/controller/subsystem/rustdream_bench/proc/run_stack_retry_arm(use_classic, seed, list/errors)
 	var/label = use_classic ? "classic_recipe" : "old_v2"
@@ -33,11 +55,12 @@
 	if(!spot)
 		errors += "[label]: no unused overmap square"
 		return list("route" = label, "error" = "no unused overmap square")
-	var/obj/structure/overmap/planet/ice/deep/full/bench_retry/target = new(spot)
+	var/obj/structure/overmap/planet/ice/deep/full/target = new(spot)
 	target.zone_band = zone_band
 	target.preserve_level = FALSE
 	target.apply_planet_identity()
 	LAZYSET(busy_seeds, target, seed)
+	stack_retry_active = TRUE
 
 	var/start_runtimes = GLOB.total_runtimes
 	rustg_time_reset("stack_retry_arm")
@@ -50,6 +73,7 @@
 		sleep(world.tick_lag)
 	var/settled_ms = round(rustg_time_milliseconds("stack_retry_arm"), 0.01)
 	var/build_runtimes = GLOB.total_runtimes - start_runtimes
+	stack_retry_active = FALSE
 
 	var/list/metrics = islist(target.rd_stack_last_metrics) ? target.rd_stack_last_metrics.Copy() : null
 	var/fp_width = target.footprint?.get_width()

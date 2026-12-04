@@ -56,6 +56,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/list/shared_errors
 	var/shared_start_runtimes
 	var/shared_native_tiles = 0
+	var/stack_retry_active = FALSE
 
 	/// Memory handshake monotonic counter
 	var/mem_req_seq = 0
