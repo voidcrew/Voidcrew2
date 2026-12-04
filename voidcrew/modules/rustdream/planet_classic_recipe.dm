@@ -6,7 +6,8 @@
 	return ispath(planet_type, /datum/planet/lava) \
 		|| ispath(planet_type, /datum/planet/snow) \
 		|| ispath(planet_type, /datum/planet/beach) \
-		|| ispath(planet_type, /datum/planet/jungle)
+		|| ispath(planet_type, /datum/planet/jungle) \
+		|| ispath(planet_type, /datum/planet/wasteland)
 
 /datum/planet/proc/rd_classic_recipe_supported()
 	return rd_planet_classic_recipe_supported(type)
