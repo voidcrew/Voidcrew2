@@ -8096,6 +8096,7 @@
 #endif
 #if defined(UNIT_TESTS) || defined(SPACEMAN_DMM)
 #include "voidcrew\modules\unit_tests\rustdream_bridge.dm"
+#include "voidcrew\modules\unit_tests\rustdream_map_warning.dm"
 #include "voidcrew\modules\unit_tests\rustdream_planet_export.dm"
 #include "voidcrew\modules\unit_tests\rustdream_planet_invariants.dm"
 #include "voidcrew\modules\unit_tests\voidcrew_planet_recipes.dm"
