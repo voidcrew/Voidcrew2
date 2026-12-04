@@ -200,7 +200,8 @@
 		var/obj/docking_port/stationary/berth = phalanx.shuttle.get_docked()
 		if(!berth || (berth != full.reserve_dock && berth != full.reserve_dock_secondary))
 			return "Hull did not reach the ice berth"
-		if(!full.rd_built || !full.reserve_dock || !full.reserve_dock_secondary)
+		// Stock builds the small survey with the DM generator, so there is no worker build to require.
+		if((!stock_connected && !full.rd_built) || !full.reserve_dock || !full.reserve_dock_secondary)
 			return "Incomplete worker installation or berths on [full.type]"
 	if(small_landing || mode == "connected_round")
 		if(packed.footprint.get_width() != MAP_SLOT_SIDE || packed.footprint.get_height() != MAP_SLOT_SIDE || length(packed.footprint.get_stack_z_values()) != 1)
