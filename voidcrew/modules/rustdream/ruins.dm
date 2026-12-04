@@ -141,8 +141,30 @@
 	if(isnull(ruin_smoothing))
 		return
 	ruin_smoothing -= load
+	if(!build_owner_valid())
+		drop_stamp_smoothers(load)
+		return
 	if(SSicon_smooth.deferred_by_source[load])
 		SSicon_smooth.free_deferred(load)
+
+/// A cancelled stamp stops initializing part way (CreateAtoms returns when its yield is refused),
+/// so some of its atoms keep their unparsed smoothing groups. Nothing may smooth against them:
+/// forget every queued smoother on the stamp or beside it instead of releasing it.
+/datum/rd_planet_plan/proc/drop_stamp_smoothers(datum/rd_template_load/load)
+	for(var/atom/held as anything in SSicon_smooth.deferred_by_source[load])
+		held.smoothing_flags &= ~SMOOTH_QUEUED
+	SSicon_smooth.deferred_by_source -= load
+	var/list/bounds = load.bounds
+	if(!bounds)
+		return
+	var/turf/low = locate(max(1, bounds[MAP_MINX] - 1), max(1, bounds[MAP_MINY] - 1), bounds[MAP_MINZ])
+	var/turf/high = locate(min(world.maxx, bounds[MAP_MAXX] + 1), min(world.maxy, bounds[MAP_MAXY] + 1), bounds[MAP_MAXZ])
+	for(var/turf/tile as anything in block(low, high))
+		if(tile.smoothing_flags & SMOOTH_QUEUED)
+			SSicon_smooth.remove_from_queues(tile)
+		for(var/atom/movable/thing as anything in tile)
+			if(thing.smoothing_flags & SMOOTH_QUEUED)
+				SSicon_smooth.remove_from_queues(thing)
 
 /datum/rd_template_load/proc/begin_deferred(datum/rd_planet_plan/plan, list/template_bounds)
 	budget = plan

@@ -116,8 +116,6 @@
 		rd_route_decline("terrain image for [path] declined: [error]")
 		return 0
 
-GLOBAL_VAR(rd_materializing_ground)
-
 /datum/rd_local_turf_image
 	var/baseturfs
 	var/list/groups
@@ -160,11 +158,8 @@ GLOBAL_VAR(rd_materializing_ground)
 		ground.planetary_atmos = TRUE
 		ground.air = air
 		// Execute the actual leaf's name/icon/light rolls in their original order.
-		// The prepared row satisfies its open/turf ancestors. Only this turf may
-		// consume the guard, before any signals or nested Initialize can run.
-		GLOB.rd_materializing_ground = ground
-		ground.Initialize(FALSE)
-		GLOB.rd_materializing_ground = null
+		// The prepared row satisfies its open/turf ancestors.
+		rd_install_turf(ground, RD_INSTALL_PREPARED_ROW, prepared = TRUE)
 	rd_signal_initialized_turf(tile)
 
 /proc/rd_signal_initialized_turf(turf/tile)
@@ -205,12 +200,6 @@ GLOBAL_VAR(rd_materializing_ground)
 		LAZYSET(neighbor.atmos_adjacent_turfs, ground, TRUE)
 	return TRUE
 
-GLOBAL_VAR(rd_baked_lava)
-
-/// Set only during one wide river turf's synchronous initialization and smoothing.
-GLOBAL_VAR(rd_wide_river_tile)
-GLOBAL_VAR(rd_wide_river_masks)
-
 /// The two exact river types contribute only three masks when neither the open
 /// turf's damage overlay nor an overlay signal handler contributes a drawable.
 /// All rows belong to one unstacked z. The initial icon, colors, plane and
@@ -221,13 +210,6 @@ GLOBAL_VAR(rd_wide_river_masks)
 	if(mask_icon != initial(mask_icon) || light_color != initial(light_color) || plane != initial(plane) || layer != initial(layer))
 		return null
 	return "[type]|[mask_state]"
-
-/// Keep ordinary lava's mask, emissive overlays, signals and appearance update.
-/// Only the already-computed neighborhood query can be elided.
-/turf/open/lava/smooth/bitmask_smooth()
-	if(GLOB.rd_baked_lava == src)
-		return set_smoothed_icon_state(smoothing_junction)
-	return ..()
 
 #if defined(UNIT_TESTS) && defined(PLANETARY_ATMOS_SHARED_MIX)
 /datum/unit_test/rustdream_planet_v3_image_handles/Run()

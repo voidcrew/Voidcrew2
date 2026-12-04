@@ -58,8 +58,7 @@
 
 /turf/open/Initialize(mapload)
 	// VOIDCREW EDIT ADDITION START - a reviewed planet row has already installed the open/turf base fields.
-	if(GLOB.rd_materializing_ground == src)
-		GLOB.rd_materializing_ground = null
+	if(rd_install & RD_INSTALL_PREPARED_ROW)
 		return INITIALIZE_HINT_NORMAL
 	// VOIDCREW EDIT ADDITION END
 	// VOIDCREW EDIT: Prepare planetary atmospheres and materialize private gas before every mutation (voidcrew/edits/planetary_shared_air.dm).

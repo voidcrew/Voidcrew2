@@ -20,7 +20,7 @@
 		var/failure = ice.load_level()
 		ice.cancel_despawn_timer()
 		var/list/row = list("cycle" = cycle, "error" = failure ? "[failure]" : null, "loaded" = !!ice.loaded,
-			"native" = !!ice.rd_native_ground, "build_runtimes" = GLOB.total_runtimes - before, "repairs" = load_ice_repairs)
+			"native" = !!ice.rd_native_ground, "build_runtimes" = GLOB.total_runtimes - before)
 		if(ice.footprint)
 			row["rect"] = list(ice.footprint.z_value, ice.footprint.low_x, ice.footprint.low_y, ice.footprint.get_width(), ice.footprint.get_height())
 		cycles += list(row)

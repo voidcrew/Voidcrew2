@@ -74,6 +74,8 @@
 	// A full row already contains more than the queue's per-turf progress floor.
 	// Mid-round, check the slice budget after each row.
 	var/batch_rows = istype(throttled, /datum/rd_planet_plan) || (throttled && SSovermap.worldgen_throttled) ? 1 : RD_TERRAIN_ROWS
+	// The v2 eager plan supplies special veins itself.
+	var/veins = istype(throttled, /datum/rd_planet_plan) ? RD_INSTALL_WORKER_VEINS : NONE
 #ifdef RUSTDREAM_BENCH
 	var/apply_ms = 0
 	var/finalise_ms = 0
@@ -124,11 +126,7 @@
 			tile.adopt_lighting_from_raw_swap(state[1], state[2], state[3], state[4], state[5])
 		for(var/turf/tile as anything in stripe)
 			var/list/state = saved[tile]
-			if(istype(throttled, /datum/rd_planet_plan))
-				GLOB.rd_parent_mineral = tile
-			var/completed = rd_finalise_terrain_tile(tile, original_types[tile], state[6], state[7], cave)
-			GLOB.rd_parent_mineral = null
-			if(!completed)
+			if(!rd_finalise_terrain_tile(tile, original_types[tile], state[6], state[7], cave, veins))
 				failed = TRUE
 				break
 		if(failed)
@@ -139,7 +137,6 @@
 		if(row + count < height)
 			SSovermap.worldgen_yield(throttled, 1)
 	if(failed)
-		GLOB.rd_parent_mineral = null
 		// Apply may throw after it changes classes. Put the claimed space back in
 		// its surface area before the caller regenerates the original list in DM.
 		var/list/published = list()
@@ -172,13 +169,13 @@
 #endif
 	return TRUE
 
-/area/overmap_encounter/planetoid/proc/rd_finalise_terrain_tile(turf/tile, old_type, flags, datum/lighting_object/old_object, area/cave)
+/area/overmap_encounter/planetoid/proc/rd_finalise_terrain_tile(turf/tile, old_type, flags, datum/lighting_object/old_object, area/cave, hints = NONE)
 	// Random mineral walls can ChangeTurf inside Initialize, clearing the binding
 	// the engine just installed. The DM generator assigns the biome after placement.
 	var/datum/biome/biome = tile.generating_biome
 	var/is_cave = cave && tile.loc == cave
 	var/slow_path = is_cave || initial(tile.light_range) || static_lighting || !ambient_lighting || !base_lighting_alpha
-	SSatoms.InitAtom(tile, FALSE, list(FALSE))
+	rd_install_turf(tile, hints)
 	tile.generating_biome = biome
 	tile.turf_flags |= flags & (is_cave ? (RESERVATION_TURF | UNUSED_RESERVATION_TURF | NO_RUINS) : (RESERVATION_TURF | UNUSED_RESERVATION_TURF))
 	tile.assemble_baseturfs(initial(tile.baseturfs) || tile.type)
@@ -557,7 +554,7 @@
 	var/z_level = layer.z_value
 	var/plane_offset = GET_Z_PLANE_OFFSET(z_level)
 	var/unstacked = !plane_offset && !GET_LOWEST_STACK_OFFSET(z_level) && length(SSmapping.z_level_to_stack[z_level]) <= 1
-	var/list/wide_river_masks = unstacked && layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET ? list() : null
+	var/wide_rivers = unstacked && layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
 	var/v3_images = rd_has("level_image", 3)
 	var/supported_plane = unstacked || rd_has("level_stack")
 	var/use_local_rows = unstacked && !v3_images
@@ -622,26 +619,15 @@
 			local_images++
 #endif
 		else
-			var/baked_lava = unstacked && interior && tile.type == /turf/open/lava/smooth/lava_land_surface/planetary && !(tile.smoothing_flags & SMOOTH_QUEUED)
-			var/wide_river = wide_river_masks && (tile.type == /turf/open/lava/smooth/lava_land_surface/planetary || tile.type == /turf/open/lava/plasma/planetary)
-			if(wide_river)
-				GLOB.rd_wide_river_tile = tile
-				GLOB.rd_wide_river_masks = wide_river_masks
-			if(baked_lava)
-				GLOB.rd_baked_lava = tile
-			GLOB.rd_installing_mineral = tile
-			SSatoms.InitAtom(tile, FALSE, list(FALSE))
-			GLOB.rd_installing_mineral = null
-			if(baked_lava)
-				if(!(tile.smoothing_flags & SMOOTH_QUEUED))
-					tile.smooth_icon()
-				GLOB.rd_baked_lava = null
+			var/hints = RD_INSTALL_WORKER_ORE | RD_INSTALL_REGION_LIGHT
+			if(unstacked && interior && tile.type == /turf/open/lava/smooth/lava_land_surface/planetary && !(tile.smoothing_flags & SMOOTH_QUEUED))
+				hints |= RD_INSTALL_BAKED_JUNCTION
+			if(wide_rivers && (tile.type == /turf/open/lava/smooth/lava_land_surface/planetary || tile.type == /turf/open/lava/plasma/planetary))
+				hints |= RD_INSTALL_WIDE_RIVER
+			rd_install_turf(tile, hints)
 #ifdef RUSTDREAM_BENCH
 			init_calls++
 #endif
-			if(wide_river)
-				GLOB.rd_wide_river_tile = null
-				GLOB.rd_wide_river_masks = null
 		if(!ordinary_air && isopenturf(tile) && SSair.initialized)
 			if(native_air)
 				air_tiles += tile
@@ -907,7 +893,7 @@
 	var/expire_job
 	var/interrupt_finalise = FALSE
 
-/area/overmap_encounter/planetoid/beach/rd_terrain_test/rd_finalise_terrain_tile(turf/tile, old_type, flags, datum/lighting_object/old_object, area/cave)
+/area/overmap_encounter/planetoid/beach/rd_terrain_test/rd_finalise_terrain_tile(turf/tile, old_type, flags, datum/lighting_object/old_object, area/cave, hints = NONE)
 	if(interrupt_finalise)
 		interrupt_finalise = FALSE
 		return FALSE // Simulate an incomplete native area publication.
