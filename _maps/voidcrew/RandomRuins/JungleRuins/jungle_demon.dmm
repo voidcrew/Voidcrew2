@@ -50,7 +50,7 @@
 /mob/living/basic/demon/feral{
 	health = 120;
 	name = "Demonic Foreman";
-	resize = 1.25
+	initial_size = 1.25
 	},
 /turf/open/misc/dirt/jungle/dark,
 /area/ruin/unpowered)
@@ -377,7 +377,7 @@
 /mob/living/basic/demon/slaughter/feral{
 	health = 250;
 	name = "The Boss";
-	resize = 1.5
+	initial_size = 1.5
 	},
 /turf/open/floor/iron/dark,
 /area/ruin/powered)

@@ -392,7 +392,7 @@
 	castaway.layer = FLY_LAYER
 	castaway.pixel_z = OVERBOARD_FALL_HEIGHT
 	animate(castaway, pixel_z = castaway.base_pixel_z, time = OVERBOARD_FALL_TIME, easing = QUAD_EASING|EASE_IN)
-	addtimer(CALLBACK(GLOBAL_PROC_REF(overboard_planetfall_impact), castaway, impact, old_layer), OVERBOARD_FALL_TIME)
+	addtimer(CALLBACK(GLOBAL_PROC, GLOBAL_PROC_REF(overboard_planetfall_impact), castaway, impact, old_layer), OVERBOARD_FALL_TIME)
 
 /// The landing itself, once the sprite has actually reached the ground.
 /proc/overboard_planetfall_impact(mob/living/castaway, turf/impact, old_layer)

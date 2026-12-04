@@ -186,7 +186,7 @@
 		sleep(world.tick_lag)
 	if(phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || phalanx.shuttle_is_in_transit() || !full.loaded || !packed.loaded || !packed.footprint?.slot_index || full.rd_build || packed.rd_build)
 		return "Incomplete landing or packed survey: [json_encode(flight_state(phalanx, full, packed))]"
-	if(!small_landing && !full.rd_native_ground)
+	if(!stock_connected && !small_landing && !full.rd_native_ground)
 		return "Full-size landing requires native ground"
 	if(!small_landing && mode != "connected_round" && !packed.rd_native_ground)
 		return "Native terrain required for this packed survey"
@@ -205,7 +205,7 @@
 	if(small_landing || mode == "connected_round")
 		if(packed.footprint.get_width() != MAP_SLOT_SIDE || packed.footprint.get_height() != MAP_SLOT_SIDE || length(packed.footprint.get_stack_z_values()) != 1)
 			return "Unexpected lava survey footprint"
-		if(!packed.rd_built || !packed.reserve_dock || !packed.reserve_dock_secondary)
+		if((!stock_connected && !packed.rd_built) || !packed.reserve_dock || !packed.reserve_dock_secondary)
 			return "Incomplete worker installation or berths on packed survey"
 	if(mode == "connected_round")
 		for(var/obj/structure/overmap/planet/site as anything in list(full, packed))
@@ -316,6 +316,8 @@
 
 /datum/controller/subsystem/rustdream_bench
 	var/load_planet = "ice_deep_full"
+	/// Stock uses DM terrain installation for the same ship and survey footprints.
+	var/stock_connected = FALSE
 	var/load_players = 0
 	var/load_seconds = 180
 	var/load_join_timeout = 180
