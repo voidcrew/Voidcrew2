@@ -178,6 +178,8 @@
 /datum/unit_test/voidcrew_position_lookup/Run()
 	var/list/result = check_position_lookup_lifecycle(run_loc_floor_bottom_left)
 	TEST_ASSERT_NULL(result["error"], "Fixture setup or cleanup failed")
-	TEST_ASSERT_EQUAL(result["runtimes"], 0, "Lifecycle fixture raised a runtime")
-	TEST_ASSERT_EQUAL(result["failures"], 0, "Unexpected position lookup: [json_encode(result["steps"])]")
+	if(result["runtimes"])
+		return TEST_FAIL("Lifecycle fixture raised a runtime")
+	if(result["failures"])
+		return TEST_FAIL("Unexpected position lookup: [json_encode(result["steps"])]")
 #endif
