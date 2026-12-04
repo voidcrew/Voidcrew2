@@ -7,13 +7,13 @@
 	for(var/turf/tile as anything in turfs)
 		region[tile] = TRUE
 		for(var/atom/movable/member as anything in tile.contents.Copy())
-			if(member != tile.lighting_object && !isobserver(member))
+			if(member != tile.lighting_object && !rd_is_nonphysical_occupant(member))
 				members += member
 			budget.check_budget()
 		budget.check_budget()
 	ghostize_teardown_mobs(turfs)
 	for(var/atom/movable/member as anything in members)
-		if(!QDELETED(member) && region[member.loc] && !istype(member, /mob/dead))
+		if(!QDELETED(member) && region[member.loc] && !rd_is_nonphysical_occupant(member))
 			if(istype(member, /obj/machinery/duct))
 				var/obj/machinery/duct/duct = member
 				duct.drop_on_wrench = null
@@ -187,7 +187,7 @@
 				var/turf/tile = member?.loc
 				if(!isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, x1, rect[3]) || !ISINRANGE(tile.y, y1, rect[4]))
 					continue
-				if(istype(member, /mob/dead) || QDELETED(member))
+				if(rd_is_nonphysical_occupant(member) || QDELETED(member))
 					continue
 				if(istype(member, /obj/machinery/duct))
 					var/obj/machinery/duct/duct = member
@@ -225,7 +225,7 @@
 			members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
 			var/live = FALSE
 			for(var/atom/movable/member as anything in members)
-				if(!istype(member, /mob/dead))
+				if(!rd_is_nonphysical_occupant(member))
 					live = TRUE
 					break
 			if(!live)
@@ -293,17 +293,17 @@
 			budget.check_budget(RD_PLANET_NATIVE_RESERVE_MS)
 		members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
 		for(var/atom/movable/member as anything in members)
-			if(!istype(member, /mob/dead))
+			if(!rd_is_nonphysical_occupant(member))
 				return budget.decline_release("[member.type] arrived before publication at ([member.x],[member.y],[z_value])")
-		for(var/mob/dead/ghost as anything in members)
+		for(var/atom/movable/occupant as anything in members)
 			// Movement callbacks (including client z registration) need a real
 			// destination. Park on the same level when the rectangle permits.
 			if(!holding_turf)
 				holding_turf = rd_release_holding_turf(rect)
 				if(!holding_turf)
 					return budget.decline_release("no holding turf for observers")
-			observers[ghost] = ghost.loc
-			ghost.forceMove(holding_turf)
+			observers[occupant] = occupant.loc
+			rd_move_nonphysical_occupant(occupant, holding_turf, restoring = FALSE)
 		rd_scrub_release_air(rect)
 #ifdef RUSTDREAM_BENCH
 		touched_end_ms = rustg_time_milliseconds("bench_build")
@@ -319,9 +319,7 @@
 	if(receipt || banded)
 		// Even a cancelled release can already have reset the rows containing a shaft.
 		rd_unlink_released_shafts(shafts)
-	for(var/mob/dead/ghost as anything in observers)
-		if(!QDELETED(ghost) && ghost.loc == holding_turf)
-			ghost.forceMove(observers[ghost])
+	rd_restore_nonphysical_occupants(observers, holding_turf)
 	if(!receipt)
 		return budget.decline_release("native release returned no receipt at ([x1],[y1],[z_value])")
 	vacated |= receipt["previous_areas"]
@@ -412,7 +410,7 @@
 			if(tile.type != /turf/open/space/basic || (check_areas && tile.loc != reset_area))
 				changed += tile
 		for(var/atom/movable/member as anything in RD_CALL("rd_region_contents")(z_value, 1, 1, world.maxx, world.maxy))
-			if(!istype(member, /mob/dead))
+			if(!rd_is_nonphysical_occupant(member))
 				changed += member.loc
 		if(!length(changed))
 			return check_areas ? budget.decline_release("reset area count disagrees with empty census") : TRUE

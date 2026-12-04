@@ -214,10 +214,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 		addtimer(CALLBACK(GLOBAL_PROC, GLOBAL_PROC_REF(rd_return_observers), observers, holding), 0)
 
 /proc/rd_return_observers(list/observers, turf/holding, datum/map_footprint/retained)
-	for(var/mob/dead/ghost as anything in observers)
-		var/turf/destination = observers[ghost]
-		if(!QDELETED(ghost) && ghost.loc == holding && destination && (!map_footprint_containing_turf(destination) || retained?.contains_turf(destination)))
-			ghost.forceMove(destination)
+	for(var/atom/movable/occupant as anything in observers)
+		var/turf/destination = observers[occupant]
+		if(!QDELETED(occupant) && occupant.loc == holding && destination && (!map_footprint_containing_turf(destination) || retained?.contains_turf(destination)))
+			rd_move_nonphysical_occupant(occupant, destination, restoring = TRUE)
 
 /datum/space_level/proc/rd_seal_wide_region(list/rect, area/reset)
 	return RD_CALL("rd_region_released")(z_value, rect[1], rect[2], rect[3] - rect[1] + 1, rect[4] - rect[2] + 1, /turf/open/space/basic, reset, 4000)
@@ -233,19 +233,18 @@ SUBSYSTEM_DEF(rd_cleanup)
 	for(var/mob/body in member.get_all_contents())
 		if(get_turf(body) != tile)
 			continue
-		var/mob/dead/observer
+		var/atom/movable/evacuated
 		if(istype(body, /mob/living) && body.key)
-			observer = body.ghostize(can_reenter_corpse = FALSE)
+			evacuated = body.ghostize(can_reenter_corpse = FALSE)
 			body.key = null
-		else if(istype(body, /mob/dead))
-			observer = body
-		if(!observer)
+		else if(rd_is_nonphysical_occupant(body))
+			evacuated = body
+		if(!evacuated)
 			continue
 		if(!holding)
 			throw EXCEPTION("No observer holding turf outside stack")
-		observers[observer] = tile
-		observer.forceMove(holding)
-		if(observer.loc != holding)
+		observers[evacuated] = tile
+		if(!rd_move_nonphysical_occupant(evacuated, holding, restoring = FALSE))
 			throw EXCEPTION("Observer refused evacuation")
 
 /datum/space_level/proc/rd_clear_checked_contents(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers)
@@ -293,7 +292,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			// A callback or budget yield may have put another observer in this container.
 			if(ismob(member) || length(member.contents))
 				rd_evacuate_mobs(member, tile, holding, observers)
-			if(member.loc != tile || istype(member, /mob/dead))
+			if(member.loc != tile || rd_is_nonphysical_occupant(member))
 				continue
 			if(istype(member, /obj/machinery/duct))
 				var/obj/machinery/duct/duct = member

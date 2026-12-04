@@ -117,6 +117,15 @@ GLOBAL_VAR(rd_parent_mineral)
 		job = null
 	template_loads = null
 	committed_areas = null
+	stack_population_areas = null
+	uninstalled_stack_layers = null
+	stack_placed_links = null
+	stack_commit_ms = null
+	stack_convert_ms = null
+	stack_eager_counts = null
+	stack_eager_wall_ms = null
+	info = null
+	refused_at = null
 	substrate_corners = null
 	substrate_watches = null
 	ruin_turfs = null
@@ -130,6 +139,7 @@ GLOBAL_VAR(rd_parent_mineral)
 /obj/structure/overmap/planet
 	var/datum/rd_planet_plan/rd_prewarm
 	var/datum/rd_planet_plan/rd_build
+	var/rd_last_refusal_detail
 	var/rd_expiry
 	var/rd_approach_poll
 	/// Ship refs survive transfer of the worker job and publication of the surface.

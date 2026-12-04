@@ -69,6 +69,12 @@ GLOBAL_LIST_INIT(voidcrew_planet_anomalies, list(
 	if(site_bound && . != INITIALIZE_HINT_QDEL)
 		AddComponent(/datum/component/anomaly_site_leash)
 
+// Chains onto the upstream Destroy: drop the area reference so a destroyed anomaly
+// cannot keep a torn-down planet area alive.
+/obj/effect/anomaly/Destroy()
+	impact_area = null
+	return ..()
+
 /obj/effect/anomaly/flux/planetary
 	immortal = TRUE
 	site_bound = TRUE
