@@ -122,10 +122,6 @@
 		return .
 	if(QDELETED(requester))
 		return FALSE
-	// VOIDCREW EDIT ADDITION START: publish frozen level_path searches in SSpathfinder's order.
-	if(SSpathfinder.rd_level_path && rd_take_path())
-		return TRUE
-	// VOIDCREW EDIT ADDITION END
 
 	// These were inline list() literals, which meant two list allocations for every single node
 	// popped off the open heap. Statics: same contents, allocated once for the whole round.
