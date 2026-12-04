@@ -58,17 +58,11 @@
 	// VOIDCREW EDIT ADDITION START: each live stamp releases its own pipe holds even if an initializer fails.
 	if(!rd_budget || !SSatoms.initialized)
 		return initialize_template_contents(bounds, rd_budget, rd_receipt, atmos_machines)
-	var/exception/failure
-	try
-		initialize_template_contents(bounds, rd_budget, rd_receipt, atmos_machines)
-	catch(var/exception/error)
-		failure = error
+	initialize_template_contents(bounds, rd_budget, rd_receipt, atmos_machines)
 	for(var/obj/machinery/atmospherics/machine as anything in atmos_machines)
 		if(!QDELETED(machine))
 			machine.rd_template_atmos_pending--
 		CHECK_TICK
-	if(failure)
-		throw failure
 
 /datum/map_template/proc/initialize_template_contents(list/bounds, datum/rd_planet_plan/rd_budget, datum/rd_template_load/rd_receipt, list/atmos_machines)
 	// VOIDCREW EDIT ADDITION END

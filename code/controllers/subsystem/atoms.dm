@@ -57,20 +57,14 @@ SUBSYSTEM_DEF(atoms)
 	// This may look a bit odd, but if the actual atom creation runtimes for some reason, we absolutely need to set initialized BACK
 	if(!rd_receipt && rd_budget)
 		rd_receipt = new(atoms_to_return)
-	var/exception/failure
 	if(rd_receipt)
 		rd_init_batches[source] = rd_receipt
-		try
-			CreateAtoms(atoms, null, source, rd_budget)
-		catch(var/exception/error)
-			failure = error
+		CreateAtoms(atoms, null, source, rd_budget)
 		rd_init_batches -= source
 	else
 		CreateAtoms(atoms, atoms_to_return, source)
 	clear_tracked_initalize(source)
 	SSicon_smooth.free_deferred(source)
-	if(failure)
-		throw failure
 
 	// VOIDCREW EDIT START: Give nested live template loads separate late-initialization queues.
 	while(length(rd_receipt ? rd_receipt.late : late_loaders))

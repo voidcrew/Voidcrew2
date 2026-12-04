@@ -316,20 +316,12 @@
 	if(!budget)
 		Master.StartLoadingMap()
 	rd_budget = budget
-	var/exception/failure
-	try
-		. = _load_impl(x_offset, y_offset, z_offset, crop_map, no_changeturf, x_lower, x_upper, y_lower, y_upper, z_lower, z_upper, place_on_top, new_z)
-	catch(var/exception/error)
-		failure = error
+	. = _load_impl(x_offset, y_offset, z_offset, crop_map, no_changeturf, x_lower, x_upper, y_lower, y_upper, z_lower, z_upper, place_on_top, new_z)
 	if(loading)
 		rd_end_slice()
 	rd_budget = null
 	if(!budget)
 		Master.StopLoadingMap()
-	if(failure)
-		if(rd_receipt)
-			budget?.release_stamp_smoothing(rd_receipt)
-		throw failure
 	// VOIDCREW EDIT END
 
 // VOIDCREW EDIT START: return the preloader and atom source before sleeping.
