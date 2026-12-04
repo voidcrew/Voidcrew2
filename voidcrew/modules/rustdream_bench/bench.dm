@@ -56,6 +56,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/list/shared_errors
 	var/shared_start_runtimes
 	var/shared_native_tiles = 0
+	var/stack_retry_active = FALSE
 
 	/// Memory handshake monotonic counter
 	var/mem_req_seq = 0
@@ -126,7 +127,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		// These isolated loopback worlds admit regular guest players without local admin powers.
 		CONFIG_SET(flag/guest_ban, FALSE)
 		CONFIG_SET(flag/enable_localhost_rank, FALSE)
-	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical")))
+	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical")))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -728,6 +729,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	profiling_this_build = profile_this
 
 	rand_seed(seed)
+	LAZYSET(busy_seeds, target, seed)
 	var/warm_ready = FALSE
 	if(prewarm_plan)
 		var/datum/rd_planet_plan/plan = target.rd_prepare_plan()
@@ -739,12 +741,25 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	profiling_this_build = FALSE
 	if(profile_procs_done)
+		LAZYREMOVE(busy_seeds, target)
 		return list("planet" = planet_key, "rep" = rep, "profile_procs_done" = TRUE)
 
+	var/settle_deadline = world.time + 2 MINUTES
+	while(target.rd_build && world.time < settle_deadline)
+		sleep(world.tick_lag)
+	var/settled_build_ms = round(rustg_time_milliseconds("bench_build"), 0.01)
+
 	var/used_plan = target.rd_built
+	var/planned_ruins = target.rd_planned_ruins
+	var/stamped_ruins = target.rd_stamped_ruins
 	var/post_maxz = world.maxz
 	var/build_runtimes = GLOB.total_runtimes - pre_runtimes
 	var/list/build_stages = stage_records.Copy()
+	var/planet_build_ms = null
+	for(var/list/st as anything in build_stages)
+		if(st["type"] == "planet-build")
+			planet_build_ms = st["dur_ms"]
+			break
 	var/list/build_ticks = tick_samples.Copy()
 	var/list/build_slices = slice_samples.Copy()
 	var/build_atoms = GLOB.rustdream_bench_atoms_created
@@ -772,6 +787,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/list/td_ticks = tick_samples.Copy()
 	var/td_changeturfs = GLOB.rustdream_bench_changeturfs
 	var/td_atoms = GLOB.rustdream_bench_atoms_created
+	LAZYREMOVE(busy_seeds, target)
 
 	request_memory_sample("[tag_prefix]_post_teardown", planet_key, rep)
 	// Allow SSgarbage a sweep to process queued deletions before the post-GC sample.
@@ -785,6 +801,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"rep" = rep,
 		"warmup" = is_warmup,
 		"seed" = seed,
+		"worker_seed" = seed,
 		"zone_band" = zone_band,
 		"height_seed" = h_seed,
 		"humidity_seed" = hum_seed,
@@ -794,10 +811,14 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"load_result" = load_result,
 		"loaded_ok" = !load_result && !isnull(audit["tile_count"]),
 		"plan_built" = used_plan,
+		"planned_ruins" = planned_ruins,
+		"stamped_ruins" = stamped_ruins,
 		"classic_recipes" = !!CONFIG_GET(flag/rustdream_classic_recipes),
 		"used_classic_recipe" = !!target.rd_last_classic_recipe,
 		"prewarmed" = warm_ready,
 		"total_load_ms" = round(total_load_ms, 0.01),
+		"planet_build_ms" = planet_build_ms,
+		"settled_build_ms" = settled_build_ms,
 		"lighting_settle_ms" = round(settle_ms, 0.01),
 		"lighting_settle_ok" = settle_ok,
 		"build_atoms_created" = build_atoms,
@@ -974,6 +995,11 @@ SUBSYSTEM_DEF(rustdream_bench)
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		sleep(5 SECONDS)
 		run_shared_unload()
+		return
+	if(mode == "stack_retry")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		sleep(5 SECONDS)
+		run_stack_retry()
 		return
 	if(mode == "ice_reuse")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
@@ -1285,10 +1311,13 @@ SUBSYSTEM_DEF(rustdream_bench)
 		if(p_size == MAP_SLOT_SIDE && !islist(cfg["parity_sizes"]))
 			sizes = list(MAP_SLOT_SIDE, PLANET_FULL_SIZE)
 		var/list/v2_spec = definition.rd_spec(2, TRUE)
-		var/list/spec_args = definition.rd_classic_recipe_spec(TRUE, rd_can_commit_planet())
+		var/list/spec_args = definition.rd_classic_recipe_spec(TRUE, FALSE)
 		if(spec_args)
 			var/safe = replacetext(replacetext(type_text, "/datum/planet/", ""), "/", "_")
 			rustg_file_write(rd_preview_json(spec_args[1]), "[out_dir]/recipe_[safe].json")
+			var/list/sidecar = definition.rd_classic_recipe_sidecar(spec_args)
+			if(sidecar)
+				rustg_file_write(rd_preview_json(sidecar), "[out_dir]/sidecar_[safe].json")
 			if(v2_spec)
 				rustg_file_write(rd_preview_json(v2_spec), "[out_dir]/spec_[safe].json")
 		var/h_classic = definition.rd_type_handle(2)
