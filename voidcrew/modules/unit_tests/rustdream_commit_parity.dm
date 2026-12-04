@@ -7,12 +7,6 @@
 	var/repeats = 4
 
 /datum/unit_test/rustdream_commit_parity/Run()
-	// Open findings (wp209): the centre cave wall's lighting differs between routes (the DM tile keeps a
-	// lighting object with needs_update set and a transparent underlay), the centre lit-sand tile does so
-	// in about one pair in four, and settled air adjacency lists differ on unlit sand. Until those are
-	// settled this test only runs when asked for.
-	if(world.GetConfig("env", "RUSTDREAM_COMMIT_PARITY") != "1")
-		return
 	if(!rd_has("planet", 2) || !rd_has("job") || !rd_can_commit_planet())
 		if(world.GetConfig("env", "RUSTDREAM_TEST_PLANET") == "1")
 			TEST_FAIL("The commit parity run requires native planet level commit.")
@@ -119,6 +113,7 @@
 
 	var/list/engine_tiles = block(engine_x, low_y, z, engine_x + 2, low_y + 2, z)
 	var/list/twin_tiles = block(twin_x, low_y, z, twin_x + 2, low_y + 2, z)
+	settle_lighting(engine_tiles + twin_tiles)
 	wait_for_settle(engine_tiles + twin_tiles)
 	var/list/mismatches = list()
 	var/list/known_seen = list()
@@ -136,7 +131,7 @@
 			fields++
 			if(!(key in native.vars))
 				mismatches += "([index]) [key] only on the DM tile"
-			else if(!equal_value(twin.vars[key], native.vars[key], twin, native))
+			else if(key == "atmos_adjacent_turfs" ? !same_neighbours(twin, native) : !equal_value(twin.vars[key], native.vars[key], twin, native))
 				var/known = known_difference(key, twin, native)
 				if(known)
 					known_seen[known] = TRUE
@@ -167,15 +162,56 @@
 		return "switched-off ambient bleed light settings left on DM cave tiles"
 	return null
 
-/// Smoothing, air adjacency and lighting run on their subsystems. Compare the settled state of both patches.
+/// Air adjacency is a set: gas flows along each pair whatever its position in the list. The commit
+/// publishes edges in turf order and SSair in the order its rebuild queue ran (wp210).
+/datum/unit_test/rustdream_commit_parity/proc/same_neighbours(turf/twin, turf/native)
+	return relative_neighbours(twin) ~= relative_neighbours(native)
+
+/datum/unit_test/rustdream_commit_parity/proc/relative_neighbours(turf/tile)
+	var/list/out = list()
+	for(var/turf/other as anything in tile.atmos_adjacent_turfs)
+		out += "[other.x - tile.x],[other.y - tile.y],[other.z - tile.z]=[tile.atmos_adjacent_turfs[other]]"
+	return sortTim(out, GLOBAL_PROC_REF(cmp_text_asc))
+
+/// A fresh test world's SSlighting is still on its first fire through the roundstart backlog
+/// (wp210 measured about 98,000 queued sources and 22,000 queued holders here), so a holder queued
+/// by place_biome_turf can sit on its fullbright placeholder for a minute. Run the subsystem's own
+/// three steps (SSlighting fire(): sources, corners, holders) now for the patches' own entries, and
+/// take them out of its queues as a deleted source does, so nothing is processed twice.
+/datum/unit_test/rustdream_commit_parity/proc/settle_lighting(list/tiles)
+	if(SSlighting.rd_native)
+		return
+	for(var/turf/tile as anything in tiles)
+		var/datum/light_source/source = tile.light
+		if(source?.needs_update)
+			SSlighting.sources_queue -= source
+			SSlighting.current_sources -= source
+			source.update_corners()
+			if(!QDELETED(source))
+				source.needs_update = LIGHTING_NO_UPDATE
+	for(var/turf/tile as anything in tiles)
+		for(var/datum/lighting_corner/corner as anything in list(tile.lighting_corner_NE, tile.lighting_corner_SE, tile.lighting_corner_SW, tile.lighting_corner_NW))
+			if(corner?.needs_update)
+				SSlighting.corners_queue -= corner
+				corner.needs_update = FALSE
+				corner.update_objects()
+	for(var/turf/tile as anything in tiles)
+		var/datum/lighting_object/holder = tile.lighting_object
+		if(holder?.needs_update)
+			SSlighting.objects_queue -= holder
+			holder.update()
+			holder.needs_update = FALSE
+
+/// Smoothing and air adjacency run on their subsystems, which can also be behind on a fresh world.
+/// Compare the settled state of both patches.
 /datum/unit_test/rustdream_commit_parity/proc/wait_for_settle(list/tiles)
 	var/reason
-	for(var/tick in 1 to 200)
+	for(var/tick in 1 to 2400)
 		reason = busy_reason(tiles)
 		if(!reason)
 			return
 		sleep(world.tick_lag)
-	TEST_NOTICE(src, "Still unsettled after 200 ticks: [reason]")
+	TEST_NOTICE(src, "Still unsettled after 2400 ticks: [reason]")
 
 /datum/unit_test/rustdream_commit_parity/proc/busy_reason(list/tiles)
 	for(var/turf/tile as anything in tiles)
@@ -184,6 +220,8 @@
 			return "smoothing queued at [where]"
 		if(SSair.adjacent_rebuild[tile])
 			return "air adjacency queued at [where]"
+		if(tile.light?.needs_update)
+			return "light source queued at [where]"
 		if(tile.lighting_object?.needs_update)
 			return "lighting object queued at [where]"
 		for(var/datum/lighting_corner/corner as anything in list(tile.lighting_corner_NE, tile.lighting_corner_SE, tile.lighting_corner_SW, tile.lighting_corner_NW))
