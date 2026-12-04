@@ -7,6 +7,13 @@
 #define RD_JOB_FAILED 3
 #define RD_JOB_CANCELLED 4
 
+// Stable engine error codes (RustDream src/engine/error_codes.rs). Test them with rd_error_code(),
+// never by matching the wording of the message after them.
+/// A checked rectangle still holds a movable. Retry the admission after it leaves.
+#define RD_ERR_RECT_MOVABLE "RD_E_RECT_MOVABLE"
+/// Ruin reservations isolated open space from every level link. Retry the layout with a new seed.
+#define RD_ERR_RUINS_ISOLATE "RD_E_RUINS_ISOLATE"
+
 /// Combined build/unload service reserved inside the master controller's allowance, in milliseconds.
 #define RD_PLANET_GUARANTEE_MS 10
 /// After this many ticks waiting, give the continuation first claim on a fresh tick.
