@@ -106,6 +106,12 @@ GLOBAL_LIST_INIT(tutorial_categories, list(
  * Overrides must keep the parent's result.
  */
 /datum/vc_tutorial_step/proc/excused(mob/user)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.tutorial_lookup_unset_routes)
+		return route_excused(tutorial_viewer_ckey(user))
+#endif
+	if(!route)
+		return FALSE
 	return route_excused(tutorial_viewer_ckey(user))
 
 /**

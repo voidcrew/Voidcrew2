@@ -187,6 +187,8 @@
 	tutorial_credit(player, "vc/route_test/a2")
 	TEST_ASSERT(b1.excused(player), "Finishing route A did not excuse route B")
 	TEST_ASSERT(b1.route_excused(TUTORIAL_TEST_CKEY), "Finishing route A did not excuse route B by ckey")
+	var/datum/vc_tutorial_step/shared = step_instances[1]
+	TEST_ASSERT_EQUAL(shared.excused(player), FALSE, "A shared step was excused by a completed route")
 	TEST_ASSERT(!a1.excused(player), "The finished route excused itself")
 	TEST_ASSERT(SSvc_tutorials.item_complete(test_item, TUTORIAL_TEST_CKEY, null), "Finishing route A did not complete the item")
 	TEST_ASSERT(done("vc/route_test"), "Finishing route A did not save the item key")
