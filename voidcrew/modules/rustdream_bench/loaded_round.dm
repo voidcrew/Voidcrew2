@@ -18,7 +18,6 @@ GLOBAL_VAR(rd_loaded_round)
 		CONFIG_SET(string/tts_http_url, "")
 		CONFIG_SET(flag/enable_stacked_planets, TRUE)
 		CONFIG_SET(number/rustdream_native_lighting, 1)
-		CONFIG_SET(number/rustdream_level_sense, 0)
 	return ..()
 
 /datum/controller/subsystem/rustdream_bench
@@ -26,7 +25,6 @@ GLOBAL_VAR(rd_loaded_round)
 	var/list/loaded_sites
 	var/list/loaded_levels
 	var/list/loaded_completions
-	var/loaded_sense = FALSE
 	var/loaded_profile_pulse = 1
 
 // Mirror the game's human NPC spike harness. Only actors enrolled in this run see a player.
@@ -392,10 +390,6 @@ GLOBAL_VAR(rd_loaded_round)
 	for(var/obj/effect/abstract/rd_loaded_site/site in loaded_sites)
 		site.start_load()
 	// Identical startup for the paired runs. Admit kernels only for the measured load.
-	SSai_behaviors.rd_level_sense = loaded_sense && rd_has("level_sense")
-	report["sense_enabled"] = SSai_behaviors.rd_level_sense
-	if(SSai_behaviors.rd_level_sense)
-		report["sense_before"] = RD_CALL("rd_ai_sense_stats")()
 	current_stage = "loaded"
 	tick_samples.Cut()
 	rustg_time_reset("bench_tick_wall")
@@ -415,8 +409,6 @@ GLOBAL_VAR(rd_loaded_round)
 		sleep(2 SECONDS)
 	rdprof_end_sample()
 	tick_monitor_active = FALSE
-	if(SSai_behaviors.rd_level_sense)
-		report["sense_after"] = RD_CALL("rd_ai_sense_stats")()
 	report["runtimes"] = GLOB.total_runtimes - runtime_start
 	report["profile_runtimes"] = GLOB.total_runtimes - trace_runtime_start
 	report["world_living_after"] = length(GLOB.mob_living_list)

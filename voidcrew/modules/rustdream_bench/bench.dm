@@ -165,7 +165,6 @@ SUBSYSTEM_DEF(rustdream_bench)
 	wide_residents = !!cfg["wide_residents"]
 	mycelial_after_wide = !!cfg["mycelial_after_wide"]
 	wide_after_idle = cfg["wide_after_idle"]
-	loaded_sense = !!cfg["loaded_sense"]
 	if(!isnull(cfg["loaded_profile_pulse"]))
 		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
 	background_load_ms = max(0, text2num("[cfg["background_load_ms"]]"))
