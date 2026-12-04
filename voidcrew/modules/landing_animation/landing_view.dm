@@ -110,6 +110,11 @@
 	 * one scaled appearance; every part is scaled and moved on its own to the same effect. Null until it is ready.
 	 */
 	var/list/parts
+	/// The handout whose part transforms are kept in matrix_cache. A part moves the same way for every viewer
+	/// of one handout, so its transforms are worked out once and shared.
+	var/list/matrix_frames
+	/// part -> its transform at each frame of matrix_frames
+	var/list/matrix_cache
 	/// World picture: TRUE while viewers hold it
 	var/shown = FALSE
 	/// World picture: TRUE once its taking back is booked, and once its handing over is
@@ -131,6 +136,8 @@
 /datum/landing_view_piece/Destroy(force)
 	QDEL_NULL(sky)
 	parts = null
+	matrix_frames = null
+	matrix_cache = null
 	return ..()
 
 /datum/landing_view_piece/proc/end_time()
@@ -195,20 +202,24 @@
 		last = moment
 
 /// Apply the piece's motion to this image, with the part's own offset and opacity.
-/datum/landing_view_piece/proc/play_on(target, off_w = 0, off_z = 0, opacity = 1, list/frames = list())
+/// * matrices - optional: the part's transform at each of [frames], filled here when empty and reused after
+/datum/landing_view_piece/proc/play_on(target, off_w = 0, off_z = 0, opacity = 1, list/frames = list(), list/matrices)
 	if(!length(frames))
 		sample_motion(frames)
+	if(matrices && !length(matrices))
+		for(var/list/frame as anything in frames)
+			matrices += matrix_of(frame[3], off_w, off_z)
 	var/list/state = frames[1][3]
 	var/atom/movable/moving = target // an image animates the same way
-	moving.transform = matrix_of(state, off_w, off_z)
+	moving.transform = matrices ? matrices[1] : matrix_of(state, off_w, off_z)
 	moving.alpha = state[2] * opacity
-	animate(moving, transform = matrix_of(state, off_w, off_z), alpha = state[2] * opacity, time = 0, flags = ANIMATION_LINEAR_TRANSFORM)
+	animate(moving, transform = matrices ? matrices[1] : matrix_of(state, off_w, off_z), alpha = state[2] * opacity, time = 0, flags = ANIMATION_LINEAR_TRANSFORM)
 	for(var/i in 2 to length(frames))
 		var/list/frame = frames[i]
 		if(frame[1])
 			animate(time = frame[1])
 		state = frame[3]
-		animate(transform = matrix_of(state, off_w, off_z), alpha = state[2] * opacity, time = frame[2], flags = ANIMATION_LINEAR_TRANSFORM)
+		animate(transform = matrices ? matrices[i] : matrix_of(state, off_w, off_z), alpha = state[2] * opacity, time = frame[2], flags = ANIMATION_LINEAR_TRANSFORM)
 
 /// One person watching: the images of the world pictures made for them, standing on the turf under their eye
 /datum/landing_view_viewer
@@ -753,7 +764,15 @@
 		animate(part_image, alpha = 0, time = 0)
 		part_image.alpha = 0
 		return
-	piece.play_on(part_image, part[2], part[3], part[4], frames)
+	// every viewer of this handout gets the same motion for the part, so its transforms are worked out once
+	if(piece.matrix_frames != frames)
+		piece.matrix_frames = frames
+		piece.matrix_cache = list()
+	var/list/matrices = piece.matrix_cache[part]
+	if(!matrices)
+		matrices = list()
+		piece.matrix_cache[part] = matrices
+	piece.play_on(part_image, part[2], part[3], part[4], frames, matrices)
 
 /**
  * The part of [piece] that [viewer]'s screen shows from now until a little later, in the picture's own pixels
