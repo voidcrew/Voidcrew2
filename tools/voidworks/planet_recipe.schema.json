@@ -226,7 +226,7 @@
               "type": "object",
               "properties": {
                 "levels": {"$ref": "#/$defs/names"},
-                "values": {"oneOf": [{"$ref": "#/$defs/names"}, {"const": "biomes"}]},
+                "values": {"$ref": "#/$defs/names"},
                 "note": {"type": "string"}
               },
               "required": ["levels", "values"],
@@ -565,45 +565,6 @@
       "required": ["stage", "out", "type", "stream", "octaves"],
       "additionalProperties": false
     },
-    "classic_climateStage": {
-      "type": "object",
-      "properties": {
-        "stage": {"const": "classic_climate"},
-        "level": {"$ref": "#/$defs/id"},
-        "zoom": {"type": "number"},
-        "out": {
-          "type": "object",
-          "properties": {
-            "heat": {"$ref": "#/$defs/id"},
-            "humidity": {"$ref": "#/$defs/id"},
-            "height": {"$ref": "#/$defs/id"},
-            "note": {"type": "string"}
-          },
-          "required": ["heat", "humidity", "height"],
-          "additionalProperties": false
-        },
-        "when": {"$ref": "#/$defs/expression"},
-        "note": {"type": "string"}
-      },
-      "required": ["stage", "zoom", "out"],
-      "additionalProperties": false
-    },
-    "automatonStage": {
-      "type": "object",
-      "properties": {
-        "stage": {"const": "automaton"},
-        "level": {"$ref": "#/$defs/id"},
-        "out": {"$ref": "#/$defs/id"},
-        "fill": {"type": "number"},
-        "iterations": {"type": "integer", "minimum": 0},
-        "birth": {"type": "integer", "minimum": 0},
-        "death": {"type": "integer", "minimum": 0},
-        "when": {"$ref": "#/$defs/expression"},
-        "note": {"type": "string"}
-      },
-      "required": ["stage", "out", "fill", "iterations", "birth", "death"],
-      "additionalProperties": false
-    },
     "fieldsStage": {
       "type": "object",
       "properties": {
@@ -634,47 +595,6 @@
       "oneOf": [{"required": ["on", "off", "passes"]}, {"required": ["grow"]}, {"required": ["shrink"]}],
       "dependentRequired": {"on": ["off", "passes"], "off": ["on", "passes"]}
     },
-    "bandsStage": {
-      "type": "object",
-      "properties": {
-        "stage": {"const": "bands"},
-        "level": {"$ref": "#/$defs/id"},
-        "out": {"$ref": "#/$defs/id"},
-        "field": {"$ref": "#/$defs/id"},
-        "shares": {"type": "array", "items": {"type": "number"}},
-        "when": {"$ref": "#/$defs/expression"},
-        "note": {"type": "string"}
-      },
-      "required": ["stage", "out", "field", "shares"],
-      "additionalProperties": false
-    },
-    "biomeStage": {
-      "type": "object",
-      "properties": {
-        "stage": {"const": "biome"},
-        "out": {"$ref": "#/$defs/id"},
-        "level": {"$ref": "#/$defs/id"},
-        "rules": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "when": {"$ref": "#/$defs/expression"},
-              "rows": {"$ref": "#/$defs/id"},
-              "cols": {"$ref": "#/$defs/id"},
-              "table": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/id"}}},
-              "note": {"type": "string"}
-            },
-            "required": ["rows", "cols", "table"],
-            "additionalProperties": false
-          }
-        },
-        "when": {"$ref": "#/$defs/expression"},
-        "note": {"type": "string"}
-      },
-      "required": ["stage", "out", "level", "rules"],
-      "additionalProperties": false
-    },
     "inputStage": {
       "type": "object",
       "properties": {
@@ -704,13 +624,49 @@
       "properties": {
         "stage": {"const": "terrain"},
         "level": {"$ref": "#/$defs/id"},
-        "biome": {"$ref": "#/$defs/id"},
-        "closed": {"$ref": "#/$defs/id"},
-        "cave": {"$ref": "#/$defs/id"},
+        "zoom": {"type": "number", "exclusiveMinimum": 0},
+        "mountain_height": {"$ref": "#/$defs/expression"},
+        "heat_shares": {"type": "array", "items": {"type": "number"}, "minItems": 6, "maxItems": 6},
+        "cave_heat_shares": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
+        "humidity_shares": {"type": "array", "items": {"type": "number"}, "minItems": 5, "maxItems": 5},
+        "ca": {
+          "type": "object",
+          "properties": {
+            "fill": {"type": "integer", "minimum": 0, "maximum": 100},
+            "iterations": {"type": "integer", "minimum": 0, "maximum": 255},
+            "birth": {"type": "integer", "minimum": 0, "maximum": 255},
+            "death": {"type": "integer", "minimum": 0, "maximum": 255},
+            "note": {"type": "string"}
+          },
+          "required": ["fill", "iterations", "birth", "death"],
+          "additionalProperties": false
+        },
+        "overworld": {
+          "type": "array",
+          "items": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 5, "maxItems": 5},
+          "minItems": 6,
+          "maxItems": 6
+        },
+        "caves": {
+          "type": "array",
+          "items": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 5, "maxItems": 5},
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "cave_only": {"type": ["boolean", "integer"]},
         "when": {"$ref": "#/$defs/expression"},
         "note": {"type": "string"}
       },
-      "required": ["stage", "level", "biome", "closed", "cave"],
+      "required": [
+        "stage",
+        "level",
+        "zoom",
+        "mountain_height",
+        "heat_shares",
+        "cave_heat_shares",
+        "humidity_shares",
+        "ca"
+      ],
       "additionalProperties": false
     },
     "pointStage": {
@@ -920,7 +876,6 @@
         "level": {"$ref": "#/$defs/id"},
         "budget": {"$ref": "#/$defs/expression"},
         "mineral_budget": {"$ref": "#/$defs/expression"},
-        "repair": {"type": ["boolean", "integer"]},
         "templates": {
           "type": "array",
           "items": {
@@ -1374,11 +1329,7 @@
     },
     "stage": {
       "oneOf": [
-        {"$ref": "#/$defs/automatonStage"},
-        {"$ref": "#/$defs/bandsStage"},
-        {"$ref": "#/$defs/biomeStage"},
         {"$ref": "#/$defs/checkStage"},
-        {"$ref": "#/$defs/classic_climateStage"},
         {"$ref": "#/$defs/decorateStage"},
         {"$ref": "#/$defs/dock_stripStage"},
         {"$ref": "#/$defs/faunaStage"},

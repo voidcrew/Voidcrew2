@@ -291,49 +291,28 @@
 		var/lv = level_ids[d]
 		var/cave_only = !!dcfg["cave_only"]
 
-		stages += list(list(
-			"stage" = "classic_climate",
+		var/list/terrain_stage = list(
+			"stage" = "terrain",
 			"level" = lv,
 			"zoom" = spec["perlin_zoom"],
-			"out" = list("heat" = "heat", "humidity" = "humidity", "height" = "height"),
-		))
-		if(cave_table)
-			stages += list(list(
-				"stage" = "automaton",
-				"level" = lv,
-				"out" = "closed",
+			"mountain_height" = "mountain_height",
+			"heat_shares" = spec["heat_shares"].Copy(),
+			"cave_heat_shares" = spec["cave_heat_shares"].Copy(),
+			"humidity_shares" = spec["humidity_shares"].Copy(),
+			"ca" = list(
 				"fill" = dcfg["initial_closed_chance"],
 				"iterations" = ca[2],
 				"birth" = ca[3],
 				"death" = ca[4],
-			))
-		var/cave_expr = cave_only ? 1 : (cave_table ? "height > mountain_height" : 0)
-		stages += list(list(
-			"stage" = "fields",
-			"level" = lv,
-			"set" = list(list("cave", cave_expr)),
-		))
-		stages += list(list("stage" = "bands", "level" = lv, "out" = "heat_band", "field" = "heat", "shares" = spec["heat_shares"].Copy()))
-		stages += list(list("stage" = "bands", "level" = lv, "out" = "cave_band", "field" = "heat", "shares" = spec["cave_heat_shares"].Copy()))
-		stages += list(list("stage" = "bands", "level" = lv, "out" = "humid_band", "field" = "humidity", "shares" = spec["humidity_shares"].Copy()))
-
-		var/list/biome_rules = list()
+			),
+		)
+		if(overworld_table && !(cave_only && cave_table))
+			terrain_stage["overworld"] = overworld_table
 		if(cave_table)
-			if(cave_only || !overworld_table)
-				biome_rules += list(list("rows" = "cave_band", "cols" = "humid_band", "table" = cave_table))
-			else
-				biome_rules += list(list("when" = "cave", "rows" = "cave_band", "cols" = "humid_band", "table" = cave_table))
-		if(!cave_only && overworld_table)
-			biome_rules += list(list("rows" = "heat_band", "cols" = "humid_band", "table" = overworld_table))
-		stages += list(list("stage" = "biome", "level" = lv, "out" = "biome", "rules" = biome_rules))
-
-		stages += list(list(
-			"stage" = "terrain",
-			"level" = lv,
-			"biome" = "biome",
-			"closed" = "closed",
-			"cave" = "cave",
-		))
+			terrain_stage["caves"] = cave_table
+		if(cave_only)
+			terrain_stage["cave_only"] = TRUE
+		stages += list(terrain_stage)
 		if(ore_stage_base)
 			var/list/ore_stage = ore_stage_base.Copy()
 			ore_stage["level"] = lv
@@ -360,8 +339,6 @@
 				"mineral_budget" = ruin_mineral_budget,
 				"templates" = ruin_templates_doc,
 			)
-			if(length(level_ids) > 1)
-				ruins_stage["repair"] = TRUE
 			stages += list(ruins_stage)
 
 		if(dcfg["rivers"] && rivers_stage_base)
@@ -419,16 +396,6 @@
 		"levels" = level_ids,
 		"params" = params,
 		"kinds" = kinds,
-		"layers" = list(
-			"fields" = list("heat", "humidity", "height"),
-			"masks" = list("cave", "closed"),
-			"tags" = list(
-				"heat_band" = list("levels" = level_ids.Copy(), "values" = list("coldest", "cold", "warm", "temperate", "hot", "hottest")),
-				"cave_band" = list("levels" = level_ids.Copy(), "values" = list("coldest_cave", "cold_cave", "warm_cave", "hot_cave")),
-				"humid_band" = list("levels" = level_ids.Copy(), "values" = list("lowest", "low", "medium", "high", "highest")),
-				"biome" = list("levels" = level_ids.Copy(), "values" = "biomes"),
-			),
-		),
 		"areas" = areas,
 		"biomes" = biomes_doc,
 		"stages" = stages,
