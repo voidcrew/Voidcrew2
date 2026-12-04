@@ -83,6 +83,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	/// Per-tick and per-slice accounting for active build/teardown
 	var/list/tick_samples = list()
 	var/tutorial_lookup_unset_routes = FALSE
+	/// Restores the contains() call for every client in rd_ruin_blocks_move (before/after measurement).
+	var/ruin_move_contains_every_client = FALSE
 	var/measure_connected_subsystems = FALSE
 	var/list/slice_samples = list()
 	/// Key by simulation time independently of where world.Tick falls in the turn.
@@ -175,6 +177,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["loaded_profile_pulse"]))
 		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
 	tutorial_lookup_unset_routes = !!cfg["tutorial_lookup_unset_routes"]
+	ruin_move_contains_every_client = !!cfg["ruin_move_contains_every_client"]
 	background_load_ms = max(0, text2num("[cfg["background_load_ms"]]"))
 	measure_landing_unloads = !!cfg["measure_landing_unloads"]
 	if(cfg["run_id"])

@@ -152,11 +152,18 @@ GLOBAL_VAR_INIT(rd_guard_disagreements, 0)
 	var/list/held = GLOB.rd_ruin_holds_by_z["[target.z]"]
 	if(!length(held))
 		return FALSE
+	// contains() walks loc upward. From an atom standing on a turf that walk only meets
+	// the turf and its area, so a movable mover cannot contain it: skip the call then.
+	var/movable_mover = ismovable(mover)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.ruin_move_contains_every_client)
+		movable_mover = FALSE
+#endif
 	for(var/client/viewer as anything in GLOB.clients)
 		var/mob/body = viewer.mob
 		var/atom/eye = viewer.eye || body
-		var/moves_body = mover == body || mover.contains(body)
-		var/moves_eye = mover == eye || mover.contains(eye)
+		var/moves_body = mover == body || ((!movable_mover || !isturf(body?.loc)) && mover.contains(body))
+		var/moves_eye = mover == eye || ((!movable_mover || !isturf(eye?.loc)) && mover.contains(eye))
 		if(!moves_body && !moves_eye)
 			continue
 		var/turf/old_eye = get_turf(eye)

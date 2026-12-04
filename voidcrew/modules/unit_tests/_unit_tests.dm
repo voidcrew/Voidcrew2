@@ -300,6 +300,7 @@
 #include "voidcrew_round_metrics.dm"
 #include "voidcrew_ruin_bounds.dm"
 #include "voidcrew_ruin_cleanup.dm"
+#include "voidcrew_ruin_move_contains.dm"
 #include "voidcrew_ruin_reservation.dm"
 #include "voidcrew_ruin_turrets.dm"
 #include "voidcrew_science_program.dm"
