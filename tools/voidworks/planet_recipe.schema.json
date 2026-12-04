@@ -569,6 +569,7 @@
       "type": "object",
       "properties": {
         "stage": {"const": "classic_climate"},
+        "level": {"$ref": "#/$defs/id"},
         "zoom": {"type": "number"},
         "out": {
           "type": "object",
@@ -591,6 +592,7 @@
       "type": "object",
       "properties": {
         "stage": {"const": "automaton"},
+        "level": {"$ref": "#/$defs/id"},
         "out": {"$ref": "#/$defs/id"},
         "fill": {"type": "number"},
         "iterations": {"type": "integer", "minimum": 0},
@@ -636,6 +638,7 @@
       "type": "object",
       "properties": {
         "stage": {"const": "bands"},
+        "level": {"$ref": "#/$defs/id"},
         "out": {"$ref": "#/$defs/id"},
         "field": {"$ref": "#/$defs/id"},
         "shares": {"type": "array", "items": {"type": "number"}},
@@ -851,6 +854,12 @@
           "patternProperties": {"^(?!note$)(?:[A-Za-z_][A-Za-z0-9_]*|(?:/[A-Za-z_][A-Za-z0-9_]*)+)$": {"type": "number"}},
           "additionalProperties": false
         },
+        "scan_state": {
+          "type": "object",
+          "properties": {"note": {"type": "string"}},
+          "patternProperties": {"^(?!note$)(?:[A-Za-z_][A-Za-z0-9_]*|(?:/[A-Za-z_][A-Za-z0-9_]*)+)$": {"type": "string"}},
+          "additionalProperties": false
+        },
         "amount": {
           "type": "array",
           "prefixItems": [{"type": "integer"}, {"type": "integer"}],
@@ -863,7 +872,21 @@
           "patternProperties": {
             "^(?!note$)(?:[A-Za-z_][A-Za-z0-9_]*|(?:/[A-Za-z_][A-Za-z0-9_]*)+)$": {
               "type": "object",
-              "properties": {"specials": {"$ref": "#/$defs/weightedTypes"}, "note": {"type": "string"}},
+              "properties": {
+                "specials": {"$ref": "#/$defs/weightedTypes"},
+                "order": {"type": "array", "items": {"$ref": "#/$defs/classicType"}},
+                "choices": {
+                  "type": "array",
+                  "prefixItems": [
+                    {"$ref": "#/$defs/weightedTypes"},
+                    {"$ref": "#/$defs/weightedTypes"},
+                    {"$ref": "#/$defs/weightedTypes"}
+                  ],
+                  "items": false,
+                  "minItems": 3
+                },
+                "note": {"type": "string"}
+              },
               "required": ["specials"],
               "additionalProperties": false
             }
@@ -882,6 +905,22 @@
         "stage": {"const": "dock_strip"},
         "level": {"$ref": "#/$defs/id"},
         "rows": {"type": "integer", "minimum": 0},
+        "berths": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string"},
+              "x": {"type": "integer", "minimum": 0},
+              "y": {"type": "integer", "minimum": 0},
+              "width": {"type": "integer", "minimum": 1},
+              "height": {"type": "integer", "minimum": 1},
+              "note": {"type": "string"}
+            },
+            "required": ["x", "y", "width", "height"],
+            "additionalProperties": false
+          }
+        },
         "when": {"$ref": "#/$defs/expression"},
         "note": {"type": "string"}
       },
@@ -898,10 +937,73 @@
         "mineral_budget": {"$ref": "#/$defs/expression"},
         "tries": {"type": "integer", "minimum": 0},
         "margin": {"type": "integer", "minimum": 0},
+        "repair": {"type": ["boolean", "integer"]},
+        "templates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {"$ref": "#/$defs/classicType"},
+              "id": {"type": "string"},
+              "width": {"type": "integer", "minimum": 1},
+              "height": {"type": "integer", "minimum": 1},
+              "cost": {"type": "number", "minimum": 0},
+              "mineral_cost": {"type": "number", "minimum": 0},
+              "weight": {"type": "number", "minimum": 0},
+              "duplicates": {"type": ["boolean", "integer"]},
+              "forced": {"type": ["boolean", "integer"]},
+              "unpickable": {"type": ["boolean", "integer"]},
+              "exclude": {"type": "array", "items": {"$ref": "#/$defs/classicType"}},
+              "linked": {"type": "array", "items": {"$ref": "#/$defs/classicType"}}
+            },
+            "required": [
+              "type",
+              "id",
+              "width",
+              "height",
+              "cost",
+              "mineral_cost",
+              "weight",
+              "duplicates",
+              "forced",
+              "unpickable",
+              "exclude",
+              "linked"
+            ],
+            "additionalProperties": false
+          }
+        },
         "when": {"$ref": "#/$defs/expression"},
         "note": {"type": "string"}
       },
       "required": ["stage", "level", "theme", "budget", "mineral_budget", "tries", "margin"],
+      "additionalProperties": false
+    },
+    "level_linksStage": {
+      "type": "object",
+      "properties": {
+        "stage": {"const": "level_links"},
+        "levels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "level": {"$ref": "#/$defs/id"},
+              "links_down": {"type": "integer", "minimum": 1},
+              "link_spacing": {"type": "integer", "minimum": 1},
+              "link_type": {"oneOf": [{"$ref": "#/$defs/classicType"}, {"type": "null"}]},
+              "landing_turf": {"oneOf": [{"$ref": "#/$defs/classicType"}, {"type": "null"}]},
+              "note": {"type": "string"}
+            },
+            "required": ["level"],
+            "additionalProperties": false
+          },
+          "minItems": 2
+        },
+        "when": {"$ref": "#/$defs/expression"},
+        "note": {"type": "string"}
+      },
+      "required": ["stage", "levels"],
       "additionalProperties": false
     },
     "reachStage": {
@@ -1341,6 +1443,7 @@
         {"$ref": "#/$defs/fieldsStage"},
         {"$ref": "#/$defs/inputStage"},
         {"$ref": "#/$defs/landmarksStage"},
+        {"$ref": "#/$defs/level_linksStage"},
         {"$ref": "#/$defs/networkStage"},
         {"$ref": "#/$defs/noiseStage"},
         {"$ref": "#/$defs/oreStage"},

@@ -61,6 +61,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/mob_reserve_ms = RD_PLANET_MOB_RESERVE_MS
 	var/job
 	var/recipe_handle
+	var/use_classic_recipe = FALSE
 	/// The authored planner may still be yielding before it submits a job.
 	var/preparing_recipe = FALSE
 	var/worker_attempts = 0
@@ -150,6 +151,9 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/rd_native_ground = FALSE
 	/// Retain the installed carrier through play and config reloads until unload.
 	var/rd_authored_recipe_ground = FALSE
+#ifdef RUSTDREAM_BENCH
+	var/rd_last_classic_recipe = FALSE
+#endif
 
 /obj/structure/overmap/planet/proc/rd_prepare_plan(worker_seed)
 	if(!is_terrain_planet() || !rd_has("planet", 2) || !rd_has("job"))
@@ -179,16 +183,22 @@ GLOBAL_VAR(rd_parent_mineral)
 	else
 		size = min(size, MAP_SLOT_SIDE)
 	var/band = clamp(get_effective_zone_band() - ZONE_GREEN, 0, 2)
-	if(rd_prewarm && rd_prewarm.recipe == recipe && rd_prewarm.size == size && rd_prewarm.band == band && (isnull(worker_seed) || rd_prewarm.seed == worker_seed))
+	var/want_classic = CONFIG_GET(flag/rustdream_classic_recipes) && rd_has("recipe") && rd_planet_classic_recipe_supported(recipe)
+	if(rd_prewarm && rd_prewarm.recipe == recipe && rd_prewarm.size == size && rd_prewarm.band == band && rd_prewarm.use_classic_recipe == want_classic && (isnull(worker_seed) || rd_prewarm.seed == worker_seed))
 		return rd_prewarm
 	rd_drop_prewarm()
 	var/datum/planet/definition = new recipe
-	var/handle = definition.rd_type_handle(2)
+	var/use_classic = want_classic && definition.rd_classic_recipe_supported()
+	var/handle = use_classic ? definition.rd_classic_recipe_handle() : 0
+	if(!handle)
+		use_classic = FALSE
+		handle = definition.rd_type_handle(2)
 	qdel(definition)
 	if(!handle)
 		return
 	var/datum/rd_planet_plan/plan = new
 	plan.recipe_handle = handle
+	plan.use_classic_recipe = use_classic
 	plan.use_level_commit = rd_can_commit_planet()
 	plan.stack_levels = levels
 	plan.recipe = recipe
@@ -203,13 +213,22 @@ GLOBAL_VAR(rd_parent_mineral)
 		return
 	rd_prewarm = plan
 	rd_set_prewarm_expiry(TRUE)
+#ifdef RUSTDREAM_BENCH
+	rd_last_classic_recipe = plan.use_classic_recipe
+#endif
 	return plan
 
 /datum/rd_planet_plan/proc/submit_worker()
 	var/list/request = list("width" = size, "height" = size, "band" = band, "seed" = seed, "deadline" = null)
-	if(stack_levels > 1)
-		request["levels"] = stack_levels
-	job = RD_CALL("rd_planet_submit")(recipe_handle, request)
+	if(use_classic_recipe)
+		var/result = RD_CALL("rd_recipe_submit")(recipe_handle, request)
+		job = isnum(result) && result > 0 ? result : 0
+		if(!job && istext(result))
+			log_mapping("Classic recipe submission declined for [recipe]: [result]")
+	else
+		if(stack_levels > 1)
+			request["levels"] = stack_levels
+		job = RD_CALL("rd_planet_submit")(recipe_handle, request)
 	worker_attempts++
 	return job
 

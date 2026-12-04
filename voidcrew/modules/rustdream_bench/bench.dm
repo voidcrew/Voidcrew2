@@ -209,6 +209,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 		run_microbench = !!cfg["run_microbench"]
 	if(!isnull(cfg["client_wait_sec"]))
 		client_wait_sec = text2num("[cfg["client_wait_sec"]]")
+	if(!isnull(cfg["rustdream_classic_recipes"]))
+		CONFIG_SET(flag/rustdream_classic_recipes, !!cfg["rustdream_classic_recipes"])
 
 /// Waits for a real client and puts it in the round as an observer over a ship or
 /// outpost floor, so the measured build runs with map updates going to a player.
@@ -794,6 +796,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"load_result" = load_result,
 		"loaded_ok" = !load_result && !isnull(audit["tile_count"]),
 		"plan_built" = used_plan,
+		"classic_recipes" = !!CONFIG_GET(flag/rustdream_classic_recipes),
+		"used_classic_recipe" = !!target.rd_last_classic_recipe,
 		"prewarmed" = warm_ready,
 		"total_load_ms" = round(total_load_ms, 0.01),
 		"lighting_settle_ms" = round(settle_ms, 0.01),
@@ -981,6 +985,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(mode != "throttled")
 		SSticker.timeLeft = -1
 
+	if(mode == "classic_parity")
+		run_classic_parity()
+		return
 	if(mode == "compare_dm" || mode == "compare_plan")
 		run_planet_distributions()
 		return
@@ -1255,6 +1262,94 @@ SUBSYSTEM_DEF(rustdream_bench)
 		shared_end_release(shared_resident)
 	summary["final_runtimes"] = GLOB.total_runtimes
 	summary["passed"] = !length(shared_errors)
+	rustg_file_write(json_encode(summary), "[out_dir]/summary.json")
+	rustg_file_write("done", "[out_dir]/done.txt")
+	shutdown()
+
+/datum/controller/subsystem/rustdream_bench/proc/run_classic_parity()
+	var/list/cfg = json_decode(rustg_file_read("data/rustdream_bench_job.json"))
+	var/list/type_names = islist(cfg["parity_types"]) ? cfg["parity_types"] : list("/datum/planet/lava", "/datum/planet/lava/big")
+	var/list/seeds = islist(cfg["parity_seeds"]) ? cfg["parity_seeds"] : list(1042, 2718, 7919, 10007, 13337, 20011, 31415, 42000, 43000, 50021, 61803, 73331, 84521, 91237, 104729, 250007, 500009, 777777, 1234567, 16777215)
+	var/list/errors = list()
+	var/list/results = list()
+	var/total_checks = 0
+	var/passed_checks = 0
+	for(var/type_text in type_names)
+		var/planet_type = text2path(type_text)
+		if(!ispath(planet_type, /datum/planet))
+			errors += "unknown planet type [type_text]"
+			continue
+		var/datum/planet/definition = new planet_type
+		var/levels = max(1, definition.planet_levels || 1)
+		var/p_size = definition.planet_size
+		var/list/sizes = islist(cfg["parity_sizes"]) ? cfg["parity_sizes"] : list(p_size)
+		if(p_size == MAP_SLOT_SIDE && !islist(cfg["parity_sizes"]))
+			sizes = list(MAP_SLOT_SIDE, PLANET_FULL_SIZE)
+		var/list/spec_args = definition.rd_classic_recipe_spec(FALSE, rd_can_commit_planet())
+		if(spec_args)
+			var/safe = replacetext(replacetext(type_text, "/datum/planet/", ""), "/", "_")
+			rustg_file_write(json_encode(spec_args[1]), "[out_dir]/recipe_[safe].json")
+		var/h_classic = definition.rd_type_handle(2)
+		var/h_recipe = definition.rd_classic_recipe_handle()
+		qdel(definition)
+		if(!h_classic || !h_recipe)
+			errors += "[type_text]: handles classic=[h_classic] recipe=[h_recipe]"
+			continue
+		var/type_pass = 0
+		var/type_fail = 0
+		var/list/sample_hashes = list()
+		for(var/sz in sizes)
+			for(var/band in 0 to 2)
+				for(var/seed in seeds)
+					total_checks++
+					var/list/req_c = list("width" = sz, "height" = sz, "band" = band, "seed" = seed, "deadline" = null)
+					if(levels > 1)
+						req_c["levels"] = levels
+					var/list/req_r = list("width" = sz, "height" = sz, "band" = band, "seed" = seed, "deadline" = null)
+					var/jc = RD_CALL("rd_planet_submit")(h_classic, req_c)
+					var/jr = RD_CALL("rd_recipe_submit")(h_recipe, req_r)
+					var/sc = jc ? rd_job_wait(jc) : -1
+					var/sr = isnum(jr) && jr > 0 ? rd_job_wait(jr) : -1
+					if(sc != sr)
+						type_fail++
+						errors += "[type_text] sz=[sz] band=[band] seed=[seed]: status classic=[sc] recipe=[sr]"
+					else if(sc == RD_JOB_DONE)
+						var/list/ic = RD_CALL("rd_planet_info")(jc)
+						var/list/ir = RD_CALL("rd_planet_info")(jr)
+						var/dc = RD_CALL("rd_planet_dump")(jc)
+						var/dr = RD_CALL("rd_planet_dump")(jr)
+						if(ic["hash"] != ir["hash"] || dc != dr)
+							type_fail++
+							errors += "[type_text] sz=[sz] band=[band] seed=[seed]: mismatch classic=[ic["hash"]] recipe=[ir["hash"]] dump_eq=[dc == dr]"
+						else
+							type_pass++
+							passed_checks++
+							if(length(sample_hashes) < 6)
+								sample_hashes += list(list("size" = sz, "band" = band, "seed" = seed, "hash" = ic["hash"], "classic_ms" = ic["gen_ms"], "recipe_ms" = ir["gen_ms"]))
+					else
+						var/ec = jc ? RD_CALL("rd_job_error")(jc) : "no job"
+						var/er = isnum(jr) && jr > 0 ? RD_CALL("rd_job_error")(jr) : "[jr]"
+						if(ec != er)
+							type_fail++
+							errors += "[type_text] sz=[sz] band=[band] seed=[seed]: error mismatch classic=[ec] recipe=[er]"
+						else
+							type_pass++
+							passed_checks++
+					if(jc)
+						RD_CALL("rd_job_free")(jc)
+					if(isnum(jr) && jr > 0)
+						RD_CALL("rd_job_free")(jr)
+					CHECK_TICK
+		results += list(list("type" = type_text, "levels" = levels, "sizes" = sizes, "passed" = type_pass, "failed" = type_fail, "samples" = sample_hashes))
+	var/list/summary = list(
+		"mode" = "classic_parity",
+		"subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()),
+		"total_checks" = total_checks,
+		"passed_checks" = passed_checks,
+		"results" = results,
+		"errors" = errors,
+		"passed" = !length(errors) && total_checks > 0 && passed_checks == total_checks,
+	)
 	rustg_file_write(json_encode(summary), "[out_dir]/summary.json")
 	rustg_file_write("done", "[out_dir]/done.txt")
 	shutdown()
