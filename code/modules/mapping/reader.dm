@@ -325,8 +325,9 @@
 	// VOIDCREW EDIT END
 
 // VOIDCREW EDIT START: return the preloader and atom source before sleeping.
+// A cancelled planet reader has lost its slice: every enclosing loop stops at its next check.
 #define MAPLOADING_CHECK_TICK \
-	if(rd_budget ? rd_budget.budget_due() : TICK_CHECK) { if(!rd_yield_slice()) { return null; } }
+	if(rd_budget ? (!loading || rd_budget.budget_due()) : TICK_CHECK) { if((rd_budget && !loading) || !rd_yield_slice()) { return null; } }
 // VOIDCREW EDIT END
 
 // Do not call except via load() above.
@@ -366,7 +367,8 @@
 		)
 		for(var/turf/T as anything in turfs)
 			//we do this after we load everything in. if we don't, we'll have weird atmos bugs regarding atmos adjacent turfs
-			rd_budget?.check_budget() // VOIDCREW EDIT: charge deferred turf changes to this ruin.
+			if(rd_budget && !rd_budget.check_budget()) // VOIDCREW EDIT: charge deferred turf changes to this ruin; stop if it was cancelled.
+				return FALSE
 			T.AfterChange(CHANGETURF_IGNORE_AIR)
 
 	if(expanded_x || expanded_y)
@@ -386,6 +388,8 @@
 /datum/parsed_map/proc/_tgm_load(x_offset, y_offset, z_offset, crop_map, no_changeturf, x_lower, x_upper, y_lower, y_upper, z_lower, z_upper, place_on_top, new_z)
 	// setup
 	var/list/modelCache = build_cache(no_changeturf)
+	if(!modelCache) // VOIDCREW EDIT: a cancelled planet reader stopped before its cache was complete.
+		return FALSE
 	var/space_key = modelCache[SPACE_KEY]
 	var/list/bounds
 	src.bounds = bounds = list(1.#INF, 1.#INF, 1.#INF, -1.#INF, -1.#INF, -1.#INF)
@@ -538,6 +542,8 @@
 /datum/parsed_map/proc/_dmm_load(x_offset, y_offset, z_offset, crop_map, no_changeturf, x_lower, x_upper, y_lower, y_upper, z_lower, z_upper, place_on_top, new_z)
 	// setup
 	var/list/modelCache = build_cache(no_changeturf)
+	if(!modelCache) // VOIDCREW EDIT: a cancelled planet reader stopped before its cache was complete.
+		return FALSE
 	var/space_key = modelCache[SPACE_KEY]
 	var/list/bounds
 	var/key_len = src.key_len
