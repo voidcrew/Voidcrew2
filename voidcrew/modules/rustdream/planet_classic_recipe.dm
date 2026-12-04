@@ -1,5 +1,6 @@
-/// Opt in to generating proved classic planets through the recipe pipeline instead of rd_planet_define.
+/// Proved classic planets generate through the recipe pipeline. Turn off to fall back to rd_planet_define.
 /datum/config_entry/flag/rustdream_classic_recipes
+	default = TRUE
 
 /// Classic planet types proved byte-equal to rd_planet_define through the recipe route.
 /proc/rd_planet_classic_recipe_supported(planet_type)
