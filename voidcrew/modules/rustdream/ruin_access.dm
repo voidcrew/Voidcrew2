@@ -102,6 +102,19 @@ GLOBAL_VAR_INIT(rd_guard_disagreements, 0)
 	return FALSE
 
 /datum/rd_ruin_site/proc/display_blocked()
+	if(rd_has("screen_objects"))
+		// A display shared by several clients has one set of projected turfs.
+		var/list/displays = RD_CALL("rd_screen_objects")(GLOB.clients, /atom/movable/screen/map_view, /atom/movable/screen/movable/pic_in_pic)
+		if(islist(displays))
+			for(var/atom/movable/display as anything in displays)
+				if(istype(display, /atom/movable/screen/map_view))
+					if(shows_tiles(display.vis_contents))
+						return TRUE
+				else
+					var/atom/movable/screen/movable/pic_in_pic/picture = display
+					if(shows_tiles(picture.viewing_turfs))
+						return TRUE
+			return FALSE
 	for(var/client/viewer as anything in GLOB.clients)
 		// These displays stream live map turfs independently of the main eye.
 		for(var/atom/movable/screen/map_view/display in viewer.screen)

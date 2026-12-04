@@ -79,6 +79,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	/// Per-tick and per-slice accounting for active build/teardown
 	var/list/tick_samples = list()
+	var/measure_connected_subsystems = FALSE
 	var/list/slice_samples = list()
 	/// Key by simulation time independently of where world.Tick falls in the turn.
 	var/list/build_turns
@@ -150,6 +151,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["loaded_profile_pulse"]))
 		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
 	air_scenario = !!cfg["air_scenario"]
+	measure_connected_subsystems = !!cfg["measure_connected_subsystems"]
 	viewport_ghost_levels = !!cfg["ghost_levels"]
 	if(!isnull(cfg["load_planet"]))
 		load_planet = cfg["load_planet"]

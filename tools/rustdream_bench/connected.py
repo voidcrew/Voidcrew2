@@ -17,6 +17,9 @@ class ConnectedRound:
             raise ValueError("load_players must be an integer from 0 to 80")
         if type(self.seconds) is not int or not 1 <= self.seconds <= 10800:
             raise ValueError("load_seconds must be an integer from 1 to 10800")
+        self.ramp = config.get("load_ramp", max(1, self.players // 2))
+        if type(self.ramp) is not int or not max(1, (self.players + 1) // 3) <= self.ramp <= 120:
+            raise ValueError("load_ramp must allow at most three joins per second and be at most 120 seconds")
         self.censuses = set(config.get("census_flights", []))
         self.request = dest / "store-request.json"
         self.stop = dest / "client.stop"
@@ -48,7 +51,7 @@ class ConnectedRound:
             walk.write_text("".join(f"walk {d}\nidle 0.6\n" for d in ("east", "north", "west", "south")))
             self.client = subprocess.Popen(
                 [str(self.engine), "load-client", "--connect", f"127.0.0.1:{self.port}",
-                 "--clients", str(self.players), "--ramp", str(max(1, self.players // 2)),
+                 "--clients", str(self.players), "--ramp", str(self.ramp),
                  "--duration", str(self.seconds + 225), "--script", str(walk), "--stop-file", str(self.stop)],
                 stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
                 stdout=self.files.enter_context((self.dest / "client.ndjson").open("wb")),
