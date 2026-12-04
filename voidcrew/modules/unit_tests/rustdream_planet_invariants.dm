@@ -103,7 +103,7 @@
 		TEST_NOTICE(src, "Skipped [planet_key] (RUSTDREAM_INVARIANT_PLANETS=[filter]).")
 		return
 
-	var/using_engine = rd_has("planet") && rd_has("job")
+	var/using_engine = rd_has("planet", 2) && rd_has("job")
 	var/path_label = using_engine ? "engine" : "dm"
 	var/expected_path = world.GetConfig("env", "RUSTDREAM_INVARIANT_EXPECT_PATH")
 	if(expected_path && expected_path != path_label)

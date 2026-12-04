@@ -78,7 +78,7 @@ SUBSYSTEM_DEF(rd_dist_probe)
 	var/expect_path = cfg["path"]
 	var/list/tasks = cfg["tasks"]
 
-	var/using_engine = rd_has("planet") && rd_has("job")
+	var/using_engine = rd_has("planet", 2) && rd_has("job")
 	var/actual_path = using_engine ? "engine" : "dm"
 	if(expect_path && actual_path != expect_path)
 		log_world("rd_dist_probe: PATH MISMATCH expected=[expect_path] actual=[actual_path]")
@@ -126,7 +126,6 @@ SUBSYSTEM_DEF(rd_dist_probe)
 
 		var/datum/overmap/planet/pinfo = new contact.planet
 		var/surface_area_type = pinfo.surface_area
-		var/planet_template = pinfo.planet_template
 		fp.baseturf = pinfo.baseturf
 		qdel(pinfo)
 
@@ -146,18 +145,13 @@ SUBSYSTEM_DEF(rd_dist_probe)
 				qdel(old_a)
 		prev_areas = list(surface_area)
 
-		// Ensure we start at the top of a fresh tick so rand_seed(seed) determines the
-		// exact 24-bit engine seed used inside rd_build_planet_terrain().
+		// Ensure we start at the top of a fresh tick so rand_seed(seed) is deterministic.
 		stoplag()
 		var/engine_seed = null
-		if(using_engine)
-			rand_seed(seed)
-			engine_seed = rand(1, 16777215)
-
 		var/t0 = REALTIMEOFDAY
 		rand_seed(seed)
 		var/datum/rd_planet_plan/plan
-		if(using_engine && rd_has("planet", 2))
+		if(using_engine)
 			plan = contact.rd_acquire_plan()
 			if(!plan)
 				rustg_file_write("missing v2 plan for [planet_key]", done_file)
@@ -177,13 +171,7 @@ SUBSYSTEM_DEF(rd_dist_probe)
 		var/list/rd_dump_counts = list()
 		var/rd_dump_closed = 0
 		if(using_engine)
-			var/job = plan?.job
-			if(!job)
-				var/datum/planet/pdef = new planet_template
-				var/handle = pdef.rd_type_handle()
-				qdel(pdef)
-				job = RD_CALL("rd_planet_submit")(handle, list("seed" = engine_seed,
-					"width" = fp.get_width(), "height" = fp.get_height(), "band" = 1, "deadline" = null))
+			var/job = plan.job
 			if(job && rd_job_wait(job) == RD_JOB_DONE)
 				var/list/info = call_ext("rustdream", "byond:rd_planet_info")(job)
 				rd_info_cave = info["cave_tiles"]
@@ -195,19 +183,15 @@ SUBSYSTEM_DEF(rd_dist_probe)
 					if(!length(line))
 						continue
 					var/list/parts = splittext(line, "\t")
-					if(plan)
-						if(parts[1] != "turf")
-							continue
-						parts.Cut(1,2)
+					if(parts[1] != "turf")
+						continue
+					parts.Cut(1,2)
 					if(length(parts) == 2)
 						var/cnt = text2num(parts[2])
 						rd_dump_counts[parts[1]] = cnt
 						if(findtext(parts[1], "/turf/closed/") == 1)
 							rd_dump_closed += cnt
-			if(plan)
-				qdel(plan)
-			else if(job)
-				call_ext("rustdream", "byond:rd_job_free")(job)
+			qdel(plan)
 
 		var/list/turf_counts = list()
 		var/list/biome_counts = list()

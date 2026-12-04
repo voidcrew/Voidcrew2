@@ -17,7 +17,7 @@
 	// A broken climate table says which matrix failed, and a good export clears the reason.
 	var/datum/planet/incomplete = allocate(/datum/planet/beach)
 	incomplete.cave_biomes = list("missing bands")
-	if(!isnull(incomplete.rd_spec()))
+	if(!isnull(incomplete.rd_spec(2)))
 		return TEST_FAIL("An incomplete climate table must decline export.")
 	if(findtext(GLOB.rd_export_reason, "cave biomes:") != 1)
 		TEST_FAIL("An incomplete cave table must be reported as such, got: [GLOB.rd_export_reason]")

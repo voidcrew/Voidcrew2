@@ -74,9 +74,11 @@
 		total += share
 	return total > 0
 
-/datum/planet/proc/rd_spec(version = 1, offline = FALSE)
+/datum/planet/proc/rd_spec(version = 2, offline = FALSE)
 	GLOB.rd_export_reason = null
-	if(!(version in list(1, 2)) || definition_version != 1 || !ispath(terrain_generator, /datum/map_generator/planet_generator) || !length(SSmapping?.biomes))
+	if(version != 2)
+		return rd_export_fail("unsupported planet spec version [version]")
+	if(definition_version != 1 || !ispath(terrain_generator, /datum/map_generator/planet_generator) || !length(SSmapping?.biomes))
 		return rd_export_fail("not a version 1 biome planet with a planet generator")
 	var/list/biomes_by_type = list()
 	var/list/overworld = rd_biome_rows(overworld_biomes, GLOB.planet_heat_bands, biomes_by_type, FALSE)
@@ -110,24 +112,23 @@
 	qdel(gen)
 	if(!spec)
 		return rd_export_fail("generator height, zoom or band shares are not usable")
-	if(version == 2)
-		if(!rd_add_stage_two(spec, offline))
-			return rd_export_fail("[GLOB.rd_export_reason || "stage two export failed"]")
-		if(planet_levels > 1)
-			spec["level_specs"] = rd_level_specs()
+	if(!rd_add_stage_two(spec, offline))
+		return rd_export_fail("[GLOB.rd_export_reason || "stage two export failed"]")
+	if(planet_levels > 1)
+		spec["level_specs"] = rd_level_specs()
 	GLOB.rd_export_reason = null
 	return spec
 
-/datum/planet/proc/rd_type_handle(version = 1)
-	if(!(version in list(1, 2)) || !rd_has("planet", version))
+/datum/planet/proc/rd_type_handle(version = 2)
+	if(version != 2 || !rd_has("planet", 2))
 		return 0
-	var/static/list/handles_by_version = list(list(), list())
+	var/static/list/handles_by_type = list()
 	var/static/list/image_handles = list()
-	var/use_images = version == 2 && rd_can_commit_planet()
-	var/list/handles = use_images ? image_handles : handles_by_version[version]
+	var/use_images = rd_can_commit_planet()
+	var/list/handles = use_images ? image_handles : handles_by_type
 	if(handles[type])
 		return handles[type]
-	var/list/spec = rd_spec(version)
+	var/list/spec = rd_spec(2)
 	if(isnull(spec))
 		rd_route_decline("planet [type] cannot be exported to the engine: [GLOB.rd_export_reason || "unknown reason"]")
 		return 0

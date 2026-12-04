@@ -21,13 +21,13 @@
 			/datum/map_template/ruin/icemoon/frozen_phonebooth,
 		)
 
-/datum/planet/snow/deep/full/rd_type_handle(version = 1)
+/datum/planet/snow/deep/full/rd_type_handle(version = 2)
 	if(!SSrustdream_bench?.stack_retry_active)
 		return ..()
-	if(!(version in list(1, 2)) || !rd_has("planet", version))
+	if(version != 2 || !rd_has("planet", 2))
 		return 0
-	var/use_images = version == 2 && rd_can_commit_planet()
-	var/list/spec = rd_spec(version)
+	var/use_images = rd_can_commit_planet()
+	var/list/spec = rd_spec(2)
 	if(isnull(spec))
 		return 0
 	if(use_images)

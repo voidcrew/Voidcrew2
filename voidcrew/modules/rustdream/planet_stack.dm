@@ -361,6 +361,8 @@
 	return TRUE
 
 /datum/rd_planet_plan/proc/decline_build(reason)
+	if(!refused_reason)
+		refused_reason = reason
 	log_mapping("Planet terrain install declined: [reason]")
 	return FALSE
 

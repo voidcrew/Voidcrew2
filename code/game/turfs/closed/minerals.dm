@@ -334,8 +334,6 @@
 		var/list/spawn_chance_list = ore_spawn_choices()
 		// VOIDCREW EDIT ADDITION END
 		var/path = pick(spawn_chance_list)
-		if((rd_install & RD_INSTALL_WORKER_VEINS) && ispath(path, /turf)) // VOIDCREW EDIT: the v2 eager plan supplies special veins.
-			return
 		if(ispath(path, /turf))
 			var/stored_flags = 0
 			if(turf_flags & NO_RUINS)

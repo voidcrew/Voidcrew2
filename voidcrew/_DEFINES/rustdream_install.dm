@@ -4,8 +4,6 @@
 
 /// The worker already chose this mineral wall's ore: skip the random ore roll.
 #define RD_INSTALL_WORKER_ORE (1<<0)
-/// The worker supplies special veins: a random mineral wall must not turn into another turf.
-#define RD_INSTALL_WORKER_VEINS (1<<1)
 /// A reviewed terrain row already installed the open turf and turf base fields.
 #define RD_INSTALL_PREPARED_ROW (1<<2)
 /// Lava may test its eight live neighbours for lava with one engine call.
