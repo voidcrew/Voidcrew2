@@ -3,7 +3,10 @@
 
 /// Classic planet types proved byte-equal to rd_planet_define through the recipe route.
 /proc/rd_planet_classic_recipe_supported(planet_type)
-	return ispath(planet_type, /datum/planet/lava) || ispath(planet_type, /datum/planet/snow) || ispath(planet_type, /datum/planet/beach)
+	return ispath(planet_type, /datum/planet/lava) \
+		|| ispath(planet_type, /datum/planet/snow) \
+		|| ispath(planet_type, /datum/planet/beach) \
+		|| ispath(planet_type, /datum/planet/jungle)
 
 /datum/planet/proc/rd_classic_recipe_supported()
 	return rd_planet_classic_recipe_supported(type)
