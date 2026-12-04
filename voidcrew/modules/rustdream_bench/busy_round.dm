@@ -57,6 +57,8 @@
 	if(air_scenario || mode == "connected_round")
 		rand_seed(base_seed) // Choose the same Goon layout regardless of round-start scheduling.
 	var/obj/structure/overmap/ship/other = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/goon)
+	if(mode == "connected_round")
+		schedule_ships = list(phalanx, other)
 	report["ships"] = list(busy_ship(phalanx), busy_ship(other))
 	var/list/residents = list()
 	report["residents"] = list()
@@ -96,7 +98,57 @@
 	for(var/obj/structure/overmap/planet/site as anything in residents)
 		report["remaining_residents"] += list(list("loaded" = site.loaded, "awake" = live_resident_mobs(site)))
 
+/// The landing ship and its two survey sites, for a failed flight's message.
+/datum/controller/subsystem/rustdream_bench/proc/flight_state(obj/structure/overmap/ship/phalanx, obj/structure/overmap/planet/full, obj/structure/overmap/planet/packed)
+	var/list/sites = list()
+	for(var/obj/structure/overmap/planet/site as anything in list(full, packed))
+		sites += list(list("type" = "[site.type]", "x" = site.x, "y" = site.y, "loc" = "[site.loc]", "loaded" = site.loaded, "loading" = site.loading,
+			"rd_build" = !!site.rd_build, "concerned" = site.concerned, "unloading" = site.unloading, "slot" = site.footprint?.slot_index,
+			"dock1" = !!site.reserve_dock?.get_docked(), "dock2" = !!site.reserve_dock_secondary?.get_docked(),
+			"taken1" = site.first_dock_taken, "taken2" = site.second_dock_taken))
+	return list("ship_loc" = "[phalanx.loc]", "ship_x" = phalanx.x, "ship_y" = phalanx.y, "state" = phalanx.state, "speed" = phalanx.speed,
+		"interdicted" = phalanx.is_interdicted, "awaiting" = "[phalanx.awaiting_load_site?.resolve()]", "in_transit" = phalanx.shuttle_is_in_transit(),
+		"docked" = "[phalanx.shuttle?.get_docked()]", "mode" = phalanx.shuttle?.mode, "sites" = sites)
+
+/// The two crewed hulls the connected round flies on a fixed schedule. A pirate whose
+/// territory covers a survey contact would otherwise engage and interdict the Phalanx,
+/// and an interdicted ship correctly may not dock, so the flight would wait out its deadline.
+/datum/controller/subsystem/rustdream_bench/var/list/schedule_ships
+
+/datum/ai_controller/npc_ship/has_tribute_immunity(obj/structure/overmap/ship/target)
+	if(target in SSrustdream_bench?.schedule_ships)
+		return TRUE
+	return ..()
+
+/// Test case for the scheduled hulls: a pirate from the contact's own zone parked on the
+/// survey contact before the first flight, given the time a hail and interdiction take.
+/datum/controller/subsystem/rustdream_bench/var/pirate_at_contact = FALSE
+
+/datum/controller/subsystem/rustdream_bench/proc/park_pirate_at(obj/structure/overmap/planet/site, obj/structure/overmap/ship/lander)
+	var/datum/overmap_zone/zone = SSovermap_zones.get_zone(get_turf(site))
+	var/obj/structure/overmap/ship/npc/pirate
+	for(var/obj/structure/overmap/ship/npc/candidate as anything in SSnpc_ships.active_ships)
+		if(!QDELETED(candidate) && isturf(candidate.loc) && SSovermap_zones.get_zone(get_turf(candidate)) == zone)
+			pirate = candidate
+			break
+	if(!pirate)
+		throw EXCEPTION("No pirate in the survey contact's zone")
+	pirate.forceMove(get_turf(site))
+	var/deadline = world.time + 90 SECONDS
+	while(!lander.is_interdicted && world.time < deadline)
+		sleep(world.tick_lag)
+	busy_mark("pirate_at_contact", list("pirate" = pirate.name, "interdicted" = lander.is_interdicted))
+
+/// Docking notices to the landing ship, kept as marks so a refused approach leaves its reason behind.
+/datum/controller/subsystem/rustdream_bench/var/obj/structure/overmap/ship/flight_ship
+
+/obj/structure/overmap/ship/ship_notify(message, category = "ALERT", alert_level = SHIP_NOTIFY_NOTICE, sound_file = null, volume = 100, anywhere = FALSE)
+	if(SSrustdream_bench?.flight_ship == src)
+		SSrustdream_bench.busy_mark("ship_notice", list("category" = category, "message" = message, "state" = state, "speed" = speed, "x" = x, "y" = y))
+	return ..()
+
 /datum/controller/subsystem/rustdream_bench/proc/busy_flight(obj/structure/overmap/ship/phalanx, obj/structure/overmap/ship/other)
+	flight_ship = phalanx
 	var/small_landing = mode == "connected_round" && load_planet == "ice"
 	var/obj/structure/overmap/planet/full = busy_contact(small_landing ? "ice" : "ice_deep_full", base_seed)
 	var/obj/structure/overmap/planet/packed = busy_contact("lava", base_seed + 4)
@@ -117,6 +169,8 @@
 		landing_subsystem_ms = list()
 		rustg_time_reset("bench_tick_wall")
 	busy_mark("idle", list("pipenets" = length(SSair.networks), "living" = length(GLOB.mob_living_list)))
+	if(pirate_at_contact && !load_cycles)
+		park_pirate_at(full, phalanx)
 	sleep(20 SECONDS)
 	busy_mark("full_request")
 	phalanx.overmap_object_act(null, full)
@@ -131,7 +185,7 @@
 	while((phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || !packed.loaded || packed.rd_build || full.rd_build) && world.time < deadline)
 		sleep(world.tick_lag)
 	if(phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || phalanx.shuttle_is_in_transit() || !full.loaded || !packed.loaded || !packed.footprint?.slot_index || full.rd_build || packed.rd_build)
-		return "Incomplete landing or packed survey"
+		return "Incomplete landing or packed survey: [json_encode(flight_state(phalanx, full, packed))]"
 	if(!small_landing && !full.rd_native_ground)
 		return "Full-size landing requires native ground"
 	if(!small_landing && mode != "connected_round" && !packed.rd_native_ground)
