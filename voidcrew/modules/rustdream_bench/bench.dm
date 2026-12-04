@@ -1110,11 +1110,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/source = REF(src)
 	var/obj/machinery/jukebox/partial
 	SSatoms.map_loader_begin(source)
-	try
-		partial = new(locate(footprint.low_x, footprint.low_y, footprint.z_value))
-	catch(var/exception/error)
-		SSatoms.map_loader_stop(source)
-		throw error
+	partial = new(locate(footprint.low_x, footprint.low_y, footprint.z_value))
 	SSatoms.map_loader_stop(source)
 	SSrustdream_bench.shared_record["partial_jukebox"] = !!partial && !partial.music_player
 	if(!SSrustdream_bench.shared_record["partial_jukebox"])

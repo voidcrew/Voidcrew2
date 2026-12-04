@@ -181,7 +181,8 @@
 /// Reused planes and live registrations still go through the shared substrate handler.
 /datum/rd_planet_plan/proc/can_replace_stack_layer(datum/map_footprint/layer)
 	if(rd_has("level_image", 3))
-		check_substrate_bounds(layer)
+		if(!check_substrate_bounds(layer))
+			return FALSE
 		var/z = layer.z_value
 		var/area/space_area = GLOB.areas_by_type[world.area]
 		var/w = layer.get_width()
@@ -217,9 +218,12 @@
 /// must fit together, since a new arrival can invalidate admission across any sleep.
 /datum/rd_planet_plan/proc/claim_stack_commit_tick(reserve_ms)
 	check_budget(reserve_ms)
-	while(Master.rd_stack_commit_tick == world.time || Master.rd_band_handle)
+	while(build_owner_valid() && (Master.rd_stack_commit_tick == world.time || Master.rd_band_handle))
 		yield_budget(reserve_ms, next_tick = TRUE)
+	if(!build_owner_valid())
+		return FALSE
 	Master.rd_stack_commit_tick = world.time
+	return TRUE
 
 /// Hold smoothers from the first replacement until the last depth has initialized.
 /datum/rd_planet_plan/proc/install_stack_terrain()
@@ -250,56 +254,9 @@
 	var/turf/holding = rd_pick_nonphysical_holding_turf(site.z_value, site.low_x, site.low_y, site.high_x, site.high_y, site.get_stack_z_values())
 	uninstalled_stack_layers = layers.Copy()
 	GLOB.rd_initializing_planets += src
-	try
-		for(var/depth in 1 to stack_levels)
-			var/datum/map_footprint/layer = layers[depth]
-			if(!prepare_dense_substrate(layer))
-				site.rd_failed_at = refused_at
-				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
-			var/reserve_ms = layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS
-			if(recipe_headroom && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
-				reserve_ms = 2
-			claim_stack_commit_tick(reserve_ms)
-			if(!can_replace_stack_layer(layer))
-				site.rd_failed_at = refused_at
-				throw EXCEPTION("Occupied stack substrate on z[layer.z_value]")
-			// Prepare the empty deep area's wash before the first band can publish a turf in it.
-			// A live replacement during a band then sees the correct policy on its first update.
-			var/area/overmap_encounter/planetoid/cave/stack_deep/deep = areas_by_depth[depth][2]
-			var/prepared_wash = SSlighting.rd_renderer_owned && recipe == /datum/planet/snow/deep/full && layer.is_whole_level() && \
-				deep.type == /area/overmap_encounter/planetoid/cave/stack_deep
-			if(prepared_wash)
-				prepared_wash = deep.static_lighting && !deep.ambient_lighting && !deep.base_lighting_alpha && !deep.area_has_base_lighting && \
-					deep.base_lighting_color == initial(deep.base_lighting_color) && !deep.get_highest_zlevel() && \
-					!RD_CALL("rd_area_turf_count")(deep, layer.z_value)
-			if(prepared_wash)
-				deep.base_lighting_alpha = initial(deep.base_lighting_alpha)
-				deep.update_base_lighting()
-			var/list/receipt = commit_terrain_level(depth, layer, areas_by_depth[depth], parked, holding)
-			if(!islist(receipt))
-				throw EXCEPTION("Missing terrain receipt for depth [depth]")
-			receipts += list(receipt)
-			if(!receipt["preserved_partial"])
-				uninstalled_stack_layers -= layer
-			Master.rd_stack_commit_tick = world.time
-			committed_areas = receipts[1]["area_tiles"]
-			// Enable the wash before publishing membership so it stays on the area.
-			check_budget()
-			if(istype(deep) && receipt["area_tiles"][deep])
-				var/plane_tiles = world.maxx * world.maxy
-				// The full cave's eager and image-lighting cursors cover its whole area.
-				// A partial install, different area, or policy edit still needs a live-area refresh.
-				if(!prepared_wash || receipt["preserved_partial"] || receipt["area_tiles"][deep] != plane_tiles || \
-					length(receipt["lighting_tiles"]) + length(receipt["eager_tiles"]) != plane_tiles || \
-					RD_CALL("rd_area_turf_count")(deep, layer.z_value) != plane_tiles || !deep.area_has_base_lighting || \
-					deep.base_lighting_alpha != initial(deep.base_lighting_alpha) || deep.base_lighting_color != initial(deep.base_lighting_color) || \
-					!deep.static_lighting || deep.ambient_lighting)
-					deep.set_base_lighting(new_alpha = initial(deep.base_lighting_alpha))
-			publish_committed_areas(receipt, layer.z_value)
-			if(receipt["preserved_partial"])
-				throw EXCEPTION("Occupied partial terrain on z[layer.z_value] retained for recovery")
-	catch(var/exception/error)
-		rd_restore_nonphysical_occupants(parked, holding)
+	var/installed = install_stack_depths(layers, areas_by_depth, receipts, parked, holding)
+	rd_restore_nonphysical_occupants(parked, holding)
+	if(!installed)
 		// load_level rolls back committed depths. It must never clear the substrate
 		// on a later depth where admission detected someone else's live state.
 		for(var/depth in 1 to stack_levels)
@@ -312,8 +269,7 @@
 					region.reg_in_areas_in_z()
 				else if(!used?[region])
 					qdel(region)
-		throw error
-	rd_restore_nonphysical_occupants(parked, holding)
+		return FALSE
 
 	uninstalled_stack_layers = null
 	ruin_turfs = list()
@@ -323,6 +279,8 @@
 	stack_eager_counts = list()
 	stack_eager_wall_ms = list()
 	info = RD_CALL("rd_planet_info")(job)
+	if(!islist(info))
+		return FALSE
 	for(var/depth in 1 to stack_levels)
 		var/list/receipt = receipts[depth]
 		var/list/area_tiles = receipt["area_tiles"]
@@ -342,9 +300,69 @@
 		stack_eager_counts += length(receipt["eager_tiles"])
 		var/timer = "rd_eager_[layer.z_value]_[layer.slot_index]"
 		rustg_time_reset(timer)
-		initialize_committed_turfs(receipt, layer, areas_by_depth[depth][1], areas_by_depth[depth][2], depth)
+		if(!initialize_committed_turfs(receipt, layer, areas_by_depth[depth][1], areas_by_depth[depth][2], depth))
+			return FALSE
 		stack_eager_wall_ms += rustg_time_milliseconds(timer)
 	finish_terrain_smoothing()
+	return TRUE
+
+/datum/rd_planet_plan/proc/install_stack_depths(list/layers, list/areas_by_depth, list/receipts, list/parked, turf/holding)
+	for(var/depth in 1 to stack_levels)
+		var/datum/map_footprint/layer = layers[depth]
+		if(!prepare_dense_substrate(layer))
+			site.rd_failed_at = refused_at
+			return decline_build("Occupied stack substrate on z[layer.z_value]")
+		var/reserve_ms = layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS
+		if(recipe_headroom && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+			reserve_ms = 2
+		if(!claim_stack_commit_tick(reserve_ms))
+			return FALSE
+		if(!can_replace_stack_layer(layer))
+			site.rd_failed_at = refused_at
+			return decline_build("Occupied stack substrate on z[layer.z_value]")
+		// Prepare the empty deep area's wash before the first band can publish a turf in it.
+		// A live replacement during a band then sees the correct policy on its first update.
+		var/area/overmap_encounter/planetoid/cave/stack_deep/deep = areas_by_depth[depth][2]
+		var/prepared_wash = SSlighting.rd_renderer_owned && recipe == /datum/planet/snow/deep/full && layer.is_whole_level() && \
+			deep.type == /area/overmap_encounter/planetoid/cave/stack_deep
+		if(prepared_wash)
+			prepared_wash = deep.static_lighting && !deep.ambient_lighting && !deep.base_lighting_alpha && !deep.area_has_base_lighting && \
+				deep.base_lighting_color == initial(deep.base_lighting_color) && !deep.get_highest_zlevel() && \
+				!RD_CALL("rd_area_turf_count")(deep, layer.z_value)
+		if(prepared_wash)
+			deep.base_lighting_alpha = initial(deep.base_lighting_alpha)
+			deep.update_base_lighting()
+		var/list/receipt = commit_terrain_level(depth, layer, areas_by_depth[depth], parked, holding)
+		if(!islist(receipt))
+			return decline_build("Missing terrain receipt for depth [depth]")
+		receipts += list(receipt)
+		if(!receipt["preserved_partial"])
+			uninstalled_stack_layers -= layer
+		Master.rd_stack_commit_tick = world.time
+		committed_areas = receipts[1]["area_tiles"]
+		// Enable the wash before publishing membership so it stays on the area.
+		check_budget()
+		if(!build_owner_valid())
+			return FALSE
+		if(istype(deep) && receipt["area_tiles"][deep])
+			var/plane_tiles = world.maxx * world.maxy
+			// The full cave's eager and image-lighting cursors cover its whole area.
+			// A partial install, different area, or policy edit still needs a live-area refresh.
+			if(!prepared_wash || receipt["preserved_partial"] || receipt["area_tiles"][deep] != plane_tiles || \
+				length(receipt["lighting_tiles"]) + length(receipt["eager_tiles"]) != plane_tiles || \
+				RD_CALL("rd_area_turf_count")(deep, layer.z_value) != plane_tiles || !deep.area_has_base_lighting || \
+				deep.base_lighting_alpha != initial(deep.base_lighting_alpha) || deep.base_lighting_color != initial(deep.base_lighting_color) || \
+				!deep.static_lighting || deep.ambient_lighting)
+				deep.set_base_lighting(new_alpha = initial(deep.base_lighting_alpha))
+		if(!publish_committed_areas(receipt, layer.z_value))
+			return FALSE
+		if(receipt["preserved_partial"])
+			return decline_build("Occupied partial terrain on z[layer.z_value] retained for recovery")
+	return TRUE
+
+/datum/rd_planet_plan/proc/decline_build(reason)
+	log_mapping("Planet terrain install declined: [reason]")
+	return FALSE
 
 /// Checks whether `candidate` is an unobstructed walkable floor inside `layer_fp` suitable
 /// for stepping off or onto a stone-ledge stair.

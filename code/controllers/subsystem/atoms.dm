@@ -78,7 +78,8 @@ SUBSYSTEM_DEF(atoms)
 		for(var/atom/A as anything in current_late_loaders)
 	// VOIDCREW EDIT END
 			//I hate that we need this
-			rd_budget?.check_budget() // VOIDCREW EDIT: check liveness after yielding.
+			if(rd_budget && !rd_budget.check_budget()) // VOIDCREW EDIT: release cancelled late callbacks.
+				break
 			if(QDELETED(A))
 				continue
 #ifdef RUSTDREAM_BENCH
@@ -136,7 +137,8 @@ SUBSYSTEM_DEF(atoms)
 			var/reserve_ms = rd_budget && isliving(A) && !(A.flags_1 & INITIALIZED_1) ? rd_budget.mob_reserve_ms : 0 // VOIDCREW EDIT: leave room for cold mob initializers.
 			if(rd_budget && rd_budget.budget_due(reserve_ms))
 				clear_tracked_initalize(mapload_source)
-				rd_budget.yield_budget(reserve_ms) // VOIDCREW EDIT: restore the source after the shared budget yields.
+				if(!rd_budget.yield_budget(reserve_ms)) // VOIDCREW EDIT: the caller releases the receipt on cancellation.
+					return
 				set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
 				A = atoms[I]
 			if((!rd_budget || !QDELETED(A)) && !(A.flags_1 & INITIALIZED_1))

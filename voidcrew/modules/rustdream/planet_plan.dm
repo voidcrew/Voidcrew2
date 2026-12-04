@@ -254,24 +254,25 @@ GLOBAL_VAR(rd_parent_mineral)
 	QDEL_NULL(rd_prewarm)
 
 /obj/structure/overmap/planet/proc/rd_acquire_plan()
-	var/datum/rd_planet_plan/plan
+	var/datum/rd_planet_plan/plan = rd_prepare_plan()
+	if(!plan)
+		return
+	rd_prewarm = null
+	rd_drop_prewarm()
+	if(plan.size == PLANET_LARGE_SIZE && !SSmapping.rd_grow_large_planet_world(plan))
+		qdel(plan)
+		return
+	if(!plan.await_worker())
+		qdel(plan)
+		return
 	try
-		plan = rd_prepare_plan()
-		if(!plan)
-			return
-		rd_prewarm = null
-		rd_drop_prewarm()
-		if(plan.size == PLANET_LARGE_SIZE && !SSmapping.rd_grow_large_planet_world(plan))
-			qdel(plan)
-			return
-		if(!plan.await_worker())
-			qdel(plan)
-			return
 		plan.info = RD_CALL("rd_planet_info")(plan.job)
-		if(!islist(plan.info) || plan.info["width"] != plan.size || plan.info["height"] != plan.size || plan.info["levels"] != plan.stack_levels || plan.info["tiles"] != plan.size * plan.size * plan.stack_levels)
-			throw EXCEPTION("Worker returned inconsistent planet dimensions")
 	catch(var/exception/error)
-		log_mapping("Planet [name] could not acquire a worker plan: [error]")
+		log_mapping("Could not read worker plan for [name]: [error]")
+		qdel(plan)
+		return
+	if(!islist(plan.info) || plan.info["width"] != plan.size || plan.info["height"] != plan.size || plan.info["levels"] != plan.stack_levels || plan.info["tiles"] != plan.size * plan.size * plan.stack_levels)
+		log_mapping("Worker returned inconsistent planet dimensions for [name].")
 		qdel(plan)
 		return
 	return plan
@@ -283,19 +284,16 @@ GLOBAL_VAR(rd_parent_mineral)
 /obj/structure/overmap/planet/proc/rd_add_course(datum/requester)
 	if(unloading || !is_terrain_planet() || !rd_has("planet", 2) || !rd_has("job"))
 		return
-	try
-		LAZYSET(rd_courses, REF(requester), TRUE)
-		if(!loaded && !loading && !mapzone)
-			rd_prepare_plan()
-		if(!isnull(rd_approach_release_at))
-			rd_approach_release_at = 0
-			cancel_despawn_timer()
-		if(rd_prewarm && rd_expiry)
-			rd_set_prewarm_expiry(FALSE)
-		if(rd_prewarm && !rd_approach_poll)
-			rd_schedule_approach_poll()
-	catch(var/exception/error)
-		log_mapping("Prewarm declined for [name]: [error]")
+	LAZYSET(rd_courses, REF(requester), TRUE)
+	if(!loaded && !loading && !mapzone)
+		rd_prepare_plan()
+	if(!isnull(rd_approach_release_at))
+		rd_approach_release_at = 0
+		cancel_despawn_timer()
+	if(rd_prewarm && rd_expiry)
+		rd_set_prewarm_expiry(FALSE)
+	if(rd_prewarm && !rd_approach_poll)
+		rd_schedule_approach_poll()
 
 /obj/structure/overmap/planet/proc/rd_schedule_approach_poll()
 	rd_approach_poll = addtimer(CALLBACK(src, PROC_REF(rd_build_on_approach)), world.tick_lag, TIMER_STOPPABLE | TIMER_DELETE_ME)
@@ -412,10 +410,10 @@ GLOBAL_VAR(rd_parent_mineral)
 	while(TRUE)
 		if(RUNNING_BEFORE_MASTER)
 			sleep(0)
-		if(!build_owner_valid() || (recipe_ticket && SSovermap.worldgen_active_ticket != recipe_ticket))
-			throw EXCEPTION("Lost the planet claim")
-		if(active_ruin)
-			check_ruin_turn()
+		if(!build_owner_valid())
+			return FALSE
+		if(active_ruin && !check_ruin_turn())
+			return FALSE
 		open_recipe_tick()
 		if(!recipe_due(reserve_ms))
 			break
@@ -424,6 +422,7 @@ GLOBAL_VAR(rd_parent_mineral)
 	SSrustdream_bench?.landing_budget_sample(src, TICK_USAGE_REAL * world.tick_lag)
 	SSrustdream_bench?.on_worldgen_slice_start()
 #endif
+	return TRUE
 
 /datum/rd_planet_plan/proc/budget_due(reserve_ms = 0)
 	if(active_ruin && (cancel_ruins || ruin_guard_tick != world.time))
@@ -468,7 +467,8 @@ GLOBAL_VAR(rd_parent_mineral)
 
 /datum/rd_planet_plan/proc/check_budget(reserve_ms = 0)
 	if(budget_due(reserve_ms) || (legacy_ruin_budget && Master.map_loading))
-		yield_budget(reserve_ms)
+		return yield_budget(reserve_ms)
+	return TRUE
 
 /// Parsed readers and atom initializers have returned their globals before entering.
 /// sleep(0) puts this continuation behind the VM's other due tasks in the same tick.
@@ -482,9 +482,9 @@ GLOBAL_VAR(rd_parent_mineral)
 		do
 			sleep(world.tick_lag)
 			if(!build_owner_valid())
-				throw EXCEPTION("Planet footprint released during build")
+				return FALSE
 		while(Master.map_loading || Master.rd_map_reader)
-		return
+		return TRUE
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 	if(Master.rd_service_owner == src)
 		Master.rd_end_service()
@@ -503,12 +503,13 @@ GLOBAL_VAR(rd_parent_mineral)
 	// A large atomic operation may exceed the soft target on a fresh turn,
 	// but its full reserve must still fit under the hard wall ceiling.
 	while(TRUE)
-		if(!build_owner_valid() || (recipe_ticket && SSovermap.worldgen_active_ticket != recipe_ticket))
+		if(!build_owner_valid())
 			Master.rd_budget_waiters -= src
-			throw EXCEPTION("Planet footprint released during build")
+			return FALSE
 		if(active_ruin)
 			Master.rd_budget_waiters -= src
-			check_ruin_turn()
+			if(!check_ruin_turn())
+				return FALSE
 			Master.rd_budget_waiters |= src
 		now_ms = TICK_USAGE_REAL * world.tick_lag
 		open_budget_tick(now_ms)
@@ -532,9 +533,10 @@ GLOBAL_VAR(rd_parent_mineral)
 	SSrustdream_bench?.landing_budget_sample(src, now_ms)
 	SSrustdream_bench?.on_worldgen_slice_start()
 #endif
+	return TRUE
 
 /datum/rd_planet_plan/proc/build_owner_valid()
-	return !cancel_ruins && !QDELETED(src) && (!site || (!QDELETED(site) && site.owner))
+	return !cancel_ruins && !QDELETED(src) && (!recipe_ticket || recipe_ticket == SSovermap.worldgen_active_ticket) && (!site || (!QDELETED(site) && site.owner))
 
 /// Claim the empty terrain rectangle using the strongest available bridge.
 /datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)
@@ -544,15 +546,16 @@ GLOBAL_VAR(rd_parent_mineral)
 	use_spare_tick = site.is_exclusive_planet() && site.tenant_class != MAP_TENANT_CLASS_LARGE_PLANET
 	surface = ground
 	if(site.get_width() != size || site.get_height() != size)
-		throw EXCEPTION("Planet plan dimensions differ from the claimed slot")
+		return decline_build("Planet plan dimensions differ from the claimed slot")
+	if(!check_substrate_bounds(site))
+		return FALSE
 	var/datum/map_generator/planet_generator/generator = surface.map_generator
 	if(ispath(generator))
 		generator = new generator
 		surface.map_generator = generator
 	if(use_level_commit)
 		if(stack_levels > 1 || site.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET)
-			install_stack_terrain()
-			return
+			return install_stack_terrain()
 		var/eligible = rd_can_commit_planet() && prepare_dense_substrate(site)
 		if(eligible)
 			cave = new
@@ -563,25 +566,24 @@ GLOBAL_VAR(rd_parent_mineral)
 		if(!eligible || !can_replace_substrate())
 			QDEL_NULL(cave)
 			use_level_commit = FALSE
+			if(!check_substrate_bounds(site))
+				return FALSE
 			if(!info["terrain"])
 				// The old parent bridge has no callback-preserving terrain rows.
-				throw EXCEPTION("Parent terrain plan cannot replace this substrate")
+				return decline_build("Parent terrain plan cannot replace this substrate")
 	if(use_level_commit)
-		install_committed_terrain()
+		if(!install_committed_terrain())
+			return FALSE
 	else if(!info["terrain"])
 		var/datum/planet/definition = surface.planet_type
 		var/handle = definition.rd_type_handle(1)
 		var/base_job = RD_CALL("rd_planet_submit")(handle, list("seed" = seed, "width" = size, "height" = size, "band" = band, "deadline" = null))
 		if(!base_job)
-			throw EXCEPTION("Planet terrain worker is busy")
-		try
-			if(rd_job_wait(base_job) != RD_JOB_DONE || !surface.rd_install_terrain(base_job, site, src))
-				throw EXCEPTION("Parent terrain install failed")
-		catch(var/exception/error)
-			RD_CALL("rd_job_free")(base_job)
-			throw error
+			return decline_build("Planet terrain worker is busy")
+		var/installed = rd_job_wait(base_job) == RD_JOB_DONE && surface.rd_install_terrain(base_job, site, src)
 		RD_CALL("rd_job_free")(base_job)
-		install_parent_geology()
+		if(!installed || !install_parent_geology())
+			return FALSE
 	else
 		if(info["cave_tiles"])
 			cave = new
@@ -592,9 +594,11 @@ GLOBAL_VAR(rd_parent_mineral)
 		while(installed < info["terrain"])
 			var/list/rows = RD_CALL("rd_planet_take")(job, "terrain", 32)
 			if(!length(rows))
-				throw EXCEPTION("Incomplete worker terrain")
+				return decline_build("Incomplete worker terrain")
 			for(var/list/row as anything in rows)
 				check_budget()
+				if(!build_owner_valid())
+					return FALSE
 				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
 				var/area/destination = row[6] ? cave : surface
 				tile.change_area(tile.loc, destination)
@@ -620,6 +624,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		SSrustdream_bench.distribution_installs++
 		SSrustdream_bench.distribution_terrain_seed = seed
 #endif
+	return TRUE
 
 /// Parent v2 exports every final turf class as an eager row. Both shipped river
 /// types occur only as rivers; the other painted cells are rock opened to its
@@ -632,11 +637,11 @@ GLOBAL_VAR(rd_parent_mineral)
 	qdel(rivers)
 	var/remaining = info["eager"]
 	if(remaining != size * size)
-		throw EXCEPTION("Parent materialization requires an all-eager recipe")
+		return decline_build("Parent materialization requires an all-eager recipe")
 	while(remaining)
 		var/list/rows = RD_CALL("rd_planet_take")(job, "eager", min(32, remaining))
 		if(!length(rows))
-			throw EXCEPTION("Incomplete eager terrain")
+			return decline_build("Incomplete eager terrain")
 		remaining -= length(rows)
 		for(var/list/row as anything in rows)
 			check_budget()
@@ -652,6 +657,7 @@ GLOBAL_VAR(rd_parent_mineral)
 				rock.generating_biome = biome
 				rock.turf_type = mined_floor
 				rock.assemble_baseturfs(initial(rock.baseturfs) || rock.type)
+	return TRUE
 
 /datum/rd_planet_plan/proc/populate(obj/structure/overmap/planet/owner, list/areas)
 	var/list/candidates = list()

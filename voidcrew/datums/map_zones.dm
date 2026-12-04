@@ -254,12 +254,12 @@
 		// Set before the first callback. A partial reset cannot enter the ordinary
 		// sweep or the allocator's single-turf failed-install retry.
 		root.rd_cleanup_pending = TRUE
-		try
-			budget.release_checked_stack(src, root, whole_level)
+		if(budget.release_checked_stack(src, root, whole_level))
 			root.rd_cleanup_pending = FALSE
-		catch(var/exception/error)
-			log_mapping("Retained uncertified planet slot [root.describe()]: [error.desc] ([error.file]:[error.line])")
-			WRITE_LOG(GLOB.worldgen_log, "RD_RELEASE_RETAINED [root.describe()] reason=[error.desc]")
+		else
+			var/reason = budget.release_fallback_reason || "missing release certificate"
+			log_mapping("Retained uncertified planet slot [root.describe()]: [reason]")
+			WRITE_LOG(GLOB.worldgen_log, "RD_RELEASE_RETAINED [root.describe()] reason=[reason]")
 		rd_clearing_last_slot = whole_level && root.rd_cleanup_pending
 		worldgen_end(probe, root.rd_cleanup_pending ? "retained" : "certified")
 		return

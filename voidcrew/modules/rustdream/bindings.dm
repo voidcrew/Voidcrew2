@@ -26,28 +26,30 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 			list(/turf/closed/mineral, "turf_type", "tile", "palette8"), \
 			list(/turf, "smoothing_junction", "tile", "u8"), \
 			list(/turf, "atmos_adjacent_turfs", "tile", "val")))
-		if(rd_has("level_vertical"))
-			register_vertical_classes()
-		if(rd_has("level_certify"))
-			var/list/groups = rd_class_declarations()
-			for(var/turf/path as anything in groups)
-				var/datum/rd_certified_class/group = groups[path]
-				var/result = group.certify(path)
-				if(result == TRUE)
-					certified_classes[path] = TRUE
-				else
-					log_mapping("RustDream terrain certification refused [path]: [result]")
-		for(var/turf/path as anything in rd_reviewed_turfs())
-			rd_register_image_context(path, rd_tile_class_spec(path, null))
-		// Older engines finish additional reviewed classes on the DM side.
-		eager_image_classes = rd_local_image_classes()
-		horizontal_air_classes = rd_simple_air_classes()
-		region_all_type = rd_has("region_all_type")
-		if(CONFIG_GET(flag/enable_stacked_planets))
-			SSmapping.ensure_gas_plane_overlays(PLANET_STACK_DEPTH - 1)
-		ready = TRUE
 	catch(var/exception/error)
 		log_mapping("RustDream planet tile registration declined: [error]")
+		return SS_INIT_SUCCESS
+	if(rd_has("level_vertical"))
+		if(!register_vertical_classes())
+			return SS_INIT_SUCCESS
+	if(rd_has("level_certify"))
+		var/list/groups = rd_class_declarations()
+		for(var/turf/path as anything in groups)
+			var/datum/rd_certified_class/group = groups[path]
+			var/result = group.certify(path)
+			if(result == TRUE)
+				certified_classes[path] = TRUE
+			else
+				log_mapping("RustDream terrain certification refused [path]: [result]")
+	for(var/turf/path as anything in rd_reviewed_turfs())
+		rd_register_image_context(path, rd_tile_class_spec(path, null))
+	// Older engines finish additional reviewed classes on the DM side.
+	eager_image_classes = rd_local_image_classes()
+	horizontal_air_classes = rd_simple_air_classes()
+	region_all_type = rd_has("region_all_type")
+	if(CONFIG_GET(flag/enable_stacked_planets))
+		SSmapping.ensure_gas_plane_overlays(PLANET_STACK_DEPTH - 1)
+	ready = TRUE
 	return SS_INIT_SUCCESS
 
 /proc/rd_can_commit_planet()

@@ -33,3 +33,4 @@
 	for(var/path in rows)
 		RD_CALL("rd_class_vertical")(path, rows[path])
 	vertical_classes = rows
+	return TRUE

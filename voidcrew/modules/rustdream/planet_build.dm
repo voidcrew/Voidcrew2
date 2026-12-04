@@ -8,47 +8,44 @@
 /area/overmap_encounter/planetoid/proc/rd_build_planet_terrain(list/turfs)
 	var/job
 	var/installed = FALSE
-	try
-		if(!rd_has("planet") || !rd_has("job") || SSatoms.initialized != INITIALIZATION_INNEW_REGULAR || !length(turfs))
+	if(!rd_has("planet") || !rd_has("job") || SSatoms.initialized != INITIALIZATION_INNEW_REGULAR || !length(turfs))
+		return FALSE
+	var/datum/planet/definition = planet_type
+	var/datum/map_generator/planet_generator/generator = map_generator
+	if(!istype(definition) || !istype(generator) || generator.type != definition.terrain_generator)
+		return FALSE
+	if(length(definition.cave_biomes) && !(area_flags & CAVES_ALLOWED))
+		return FALSE
+	var/datum/map_footprint/site = map_footprint_containing_turf(turfs[1])
+	var/obj/structure/overmap/planet/owner = site?.owner
+	if(!istype(owner) || owner.footprint != site || length(turfs) != site.get_width() * site.get_height())
+		return FALSE
+	// A mapped area may span levels or have holes. The native API takes a solid rectangle.
+	for(var/turf/tile as anything in turfs)
+		if(!site.contains_turf(tile) || !isspaceturf(tile))
 			return FALSE
-		var/datum/planet/definition = planet_type
-		var/datum/map_generator/planet_generator/generator = map_generator
-		if(!istype(definition) || !istype(generator) || generator.type != definition.terrain_generator)
-			return FALSE
-		if(length(definition.cave_biomes) && !(area_flags & CAVES_ALLOWED))
-			return FALSE
-		var/datum/map_footprint/site = map_footprint_containing_turf(turfs[1])
-		var/obj/structure/overmap/planet/owner = site?.owner
-		if(!istype(owner) || owner.footprint != site || length(turfs) != site.get_width() * site.get_height())
-			return FALSE
-		// A mapped area may span levels or have holes. The native API takes a solid rectangle.
-		for(var/turf/tile as anything in turfs)
-			if(!site.contains_turf(tile) || !isspaceturf(tile))
-				return FALSE
-			SSovermap.worldgen_yield(generator.throttled)
-		var/handle = definition.rd_type_handle()
-		if(!handle)
-			return FALSE
-		var/list/params = list("seed" = rand(1, 16777215), "width" = site.get_width(), "height" = site.get_height(),
-			"band" = clamp(owner.get_effective_zone_band() - ZONE_GREEN, 0, 2), "deadline" = null)
+		SSovermap.worldgen_yield(generator.throttled)
+	var/handle = definition.rd_type_handle()
+	if(!handle)
+		return FALSE
+	var/list/params = list("seed" = rand(1, 16777215), "width" = site.get_width(), "height" = site.get_height(),
+		"band" = clamp(owner.get_effective_zone_band() - ZONE_GREEN, 0, 2), "deadline" = null)
 #ifdef RUSTDREAM_BENCH
-		var/wait_start = rustg_time_milliseconds("bench_build")
+	var/wait_start = rustg_time_milliseconds("bench_build")
 #endif
-		job = RD_CALL("rd_planet_submit")(handle, params)
-		if(job && rd_job_wait(job) == RD_JOB_DONE)
+	job = RD_CALL("rd_planet_submit")(handle, params)
+	if(job && rd_job_wait(job) == RD_JOB_DONE)
 #ifdef RUSTDREAM_BENCH
-			var/wait_ms = rustg_time_milliseconds("bench_build") - wait_start
+		var/wait_ms = rustg_time_milliseconds("bench_build") - wait_start
 #endif
-			installed = rd_install_terrain(job, site, generator.throttled)
+		installed = rd_install_terrain(job, site, generator.throttled)
 #ifdef RUSTDREAM_BENCH
-			if(installed)
-				if(SSrustdream_bench?.mode == "compare_dm")
-					SSrustdream_bench.distribution_installs++
-					SSrustdream_bench.distribution_terrain_seed = params["seed"]
-				WRITE_LOG(GLOB.worldgen_log, "RD_TERRAIN_WAIT ms=[wait_ms] seed=[params["seed"]]")
+		if(installed)
+			if(SSrustdream_bench?.mode == "compare_dm")
+				SSrustdream_bench.distribution_installs++
+				SSrustdream_bench.distribution_terrain_seed = params["seed"]
+			WRITE_LOG(GLOB.worldgen_log, "RD_TERRAIN_WAIT ms=[wait_ms] seed=[params["seed"]]")
 #endif
-	catch(var/exception/error)
-		log_mapping("RustDream terrain on [type] fell back to DM: [error]")
 	if(job)
 		try
 			RD_CALL("rd_job_free")(job)
@@ -61,6 +58,8 @@
 	var/list/original_types = list()
 	var/list/original_flags = list()
 	var/list/info = RD_CALL("rd_planet_info")(job)
+	if(!islist(info))
+		return FALSE
 	var/list/bindings = list()
 	for(var/key in info["biomes"])
 		bindings[key] = SSmapping.biomes[key]
@@ -82,53 +81,64 @@
 #endif
 	var/list/stripe
 	var/list/saved
-	try
-		for(var/row = 0; row < height; row += batch_rows)
-			var/count = min(batch_rows, height - row)
+	var/failed = FALSE
+	for(var/row = 0; row < height; row += batch_rows)
+		var/count = min(batch_rows, height - row)
 #ifdef RUSTDREAM_BENCH
-			var/start = rustg_time_milliseconds("bench_build")
+		var/start = rustg_time_milliseconds("bench_build")
 #endif
-			stripe = block(locate(site.low_x, site.low_y + row, site.z_value), locate(site.high_x, site.low_y + row + count - 1, site.z_value))
-			saved = list()
-			for(var/turf/tile as anything in stripe)
-				original_types[tile] = tile.type
-				var/datum/lighting_object/old_object = tile.lighting_object
-				if(isspaceturf(tile) && tile.light_on)
-					GLOB.starlight -= tile
-				if(SSlighting.initialized)
-					tile.release_light_for_raw_swap()
-				var/flags = tile.turf_flags & (RESERVATION_TURF | UNUSED_RESERVATION_TURF | NO_RUINS)
-				if(flags)
-					original_flags[tile] = flags
-				saved[tile] = list(tile.lighting_corner_NE, tile.lighting_corner_SE, tile.lighting_corner_SW, tile.lighting_corner_NW,
-					tile.dynamic_lumcount, flags, old_object)
+		stripe = block(locate(site.low_x, site.low_y + row, site.z_value), locate(site.high_x, site.low_y + row + count - 1, site.z_value))
+		saved = list()
+		for(var/turf/tile as anything in stripe)
+			original_types[tile] = tile.type
+			var/datum/lighting_object/old_object = tile.lighting_object
+			if(isspaceturf(tile) && tile.light_on)
+				GLOB.starlight -= tile
+			if(SSlighting.initialized)
+				tile.release_light_for_raw_swap()
+			var/flags = tile.turf_flags & (RESERVATION_TURF | UNUSED_RESERVATION_TURF | NO_RUINS)
+			if(flags)
+				original_flags[tile] = flags
+			saved[tile] = list(tile.lighting_corner_NE, tile.lighting_corner_SE, tile.lighting_corner_SW, tile.lighting_corner_NW,
+				tile.dynamic_lumcount, flags, old_object)
 #ifdef RUSTDREAM_BENCH
-			var/prepared = rustg_time_milliseconds("bench_build")
-			prepare_ms += prepared - start
+		var/prepared = rustg_time_milliseconds("bench_build")
+		prepare_ms += prepared - start
 #endif
-			if(RD_CALL("rd_planet_apply")(job, site.z_value, site.low_x, site.low_y, options, row, count) != width * count)
-				throw EXCEPTION("Incomplete native terrain stripe at row [row]")
+		var/applied_tiles
+		try
+			applied_tiles = RD_CALL("rd_planet_apply")(job, site.z_value, site.low_x, site.low_y, options, row, count)
+		catch(var/exception/error)
+			log_mapping("Native terrain stripe at row [row] declined: [error]")
+		if(applied_tiles != width * count)
+			failed = TRUE
+			break
 #ifdef RUSTDREAM_BENCH
-			var/applied = rustg_time_milliseconds("bench_build")
-			apply_ms += applied - prepared
+		var/applied = rustg_time_milliseconds("bench_build")
+		apply_ms += applied - prepared
 #endif
-			// Relink the whole stripe before an ore initializer or a new lighting object
-			// can mint corners on a neighbour whose fields were cleared in the same call.
-			for(var/turf/tile as anything in stripe)
-				var/list/state = saved[tile]
-				tile.adopt_lighting_from_raw_swap(state[1], state[2], state[3], state[4], state[5])
-			for(var/turf/tile as anything in stripe)
-				var/list/state = saved[tile]
-				if(istype(throttled, /datum/rd_planet_plan))
-					GLOB.rd_parent_mineral = tile
-				rd_finalise_terrain_tile(tile, original_types[tile], state[6], state[7], cave)
-				GLOB.rd_parent_mineral = null
+		// Relink the whole stripe before an ore initializer or a new lighting object
+		// can mint corners on a neighbour whose fields were cleared in the same call.
+		for(var/turf/tile as anything in stripe)
+			var/list/state = saved[tile]
+			tile.adopt_lighting_from_raw_swap(state[1], state[2], state[3], state[4], state[5])
+		for(var/turf/tile as anything in stripe)
+			var/list/state = saved[tile]
+			if(istype(throttled, /datum/rd_planet_plan))
+				GLOB.rd_parent_mineral = tile
+			var/completed = rd_finalise_terrain_tile(tile, original_types[tile], state[6], state[7], cave)
+			GLOB.rd_parent_mineral = null
+			if(!completed)
+				failed = TRUE
+				break
+		if(failed)
+			break
 #ifdef RUSTDREAM_BENCH
-			finalise_ms += rustg_time_milliseconds("bench_build") - applied
+		finalise_ms += rustg_time_milliseconds("bench_build") - applied
 #endif
-			if(row + count < height)
-				SSovermap.worldgen_yield(throttled, 1)
-	catch(var/exception/error)
+		if(row + count < height)
+			SSovermap.worldgen_yield(throttled, 1)
+	if(failed)
 		GLOB.rd_parent_mineral = null
 		// Apply may throw after it changes classes. Put the claimed space back in
 		// its surface area before the caller regenerates the original list in DM.
@@ -155,7 +165,7 @@
 			SSovermap.worldgen_yield(throttled)
 		if(cave)
 			qdel(cave)
-		throw error
+		return FALSE
 	cave?.reg_in_areas_in_z()
 #ifdef RUSTDREAM_BENCH
 	WRITE_LOG(GLOB.worldgen_log, "RD_TERRAIN_INSTALL tiles=[length(original_types)] prepare_ms=[prepare_ms] apply_ms=[apply_ms] finalise_ms=[finalise_ms]")
@@ -199,10 +209,15 @@
 		if(!tile.space_lit && !tile.lighting_object && (ground.static_lighting || (ground.ambient_lighting && !tile.skips_lighting_object())))
 			tile.lighting_build_overlay()
 		tile.update_ambient_bleed_after_change(old_type, old_object)
+	return TRUE
 
 /// Replace the per-z view and discard queued removals which describe the old view.
 /area/proc/rd_refresh_turfs(z_level)
-	rd_set_z_turfs(z_level, RD_CALL("rd_area_turfs")(src, z_level))
+	var/list/members = RD_CALL("rd_area_turfs")(src, z_level)
+	if(!islist(members))
+		return FALSE
+	rd_set_z_turfs(z_level, members)
+	return TRUE
 
 /area/proc/rd_set_z_turfs(z_level, list/members)
 	LISTASSERTLEN(turfs_by_zlevel, z_level, list())
@@ -250,7 +265,7 @@
 		if(own_parked)
 			rd_restore_nonphysical_occupants(parked, holding)
 		substrate_refused(layer, locate(layer.low_x, layer.low_y, layer.z_value), "non-physical occupant could not be parked")
-		throw EXCEPTION("Could not park non-physical occupant before banded terrain on z[layer.z_value]")
+		return FALSE
 	var/area/basic_area = GLOB.areas_by_type[world.area]
 	var/handle
 	try
@@ -261,13 +276,11 @@
 		else
 			handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area)
 	catch(var/exception/begin_error)
-		if(own_parked)
-			rd_restore_nonphysical_occupants(parked, holding)
-		throw begin_error
+		log_mapping("Could not begin terrain band on z[layer.z_value]: [begin_error]")
 	if(!handle)
 		if(own_parked)
 			rd_restore_nonphysical_occupants(parked, holding)
-		throw EXCEPTION("Could not begin banded terrain on z[layer.z_value]")
+		return FALSE
 	Master.rd_band_handle = handle
 	var/turf/conflict
 	var/draining = FALSE
@@ -280,7 +293,8 @@
 	while(!receipt)
 		try
 			check_budget(2)
-			check_substrate_bounds(layer)
+			if(!build_owner_valid() || !check_substrate_bounds(layer))
+				throw EXCEPTION("Lost claimed terrain during band commit")
 #ifdef RUSTDREAM_BENCH
 			var/start = TICK_USAGE_REAL
 #endif
@@ -307,7 +321,7 @@
 				log_mapping("Unclosed terrain band [handle] on z[layer.z_value]: [error.desc]")
 				if(own_parked)
 					rd_restore_nonphysical_occupants(parked, holding)
-				throw error
+				return FALSE
 			// Park any non-physical occupant that entered mid-band so cancellation can reset cleanly.
 			rd_park_nonphysical_occupants(layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), parked, holding)
 			try
@@ -327,7 +341,8 @@
 				return null // Re-admit after a successful cancel.
 			if(own_parked)
 				rd_restore_nonphysical_occupants(parked, holding)
-			throw error
+			log_mapping("Terrain band on z[layer.z_value] declined: [error]")
+			return FALSE
 	Master.rd_band_handle = 0
 	if(islist(receipt["area_lists"]))
 		publish_banded_areas(receipt, layer.z_value)
@@ -349,36 +364,11 @@
 	if(own_parked)
 		parked = list()
 		holding = rd_pick_nonphysical_holding_turf(layer.z_value, layer.low_x, layer.low_y, layer.high_x, layer.high_y, site?.get_stack_z_values())
-	var/list/receipt
-	try
-		if((stack_levels > 1 || layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
-			receipt = commit_terrain_bands(depth, layer, areas, null, parked, holding)
-			if(!receipt)
-				if(!prepare_dense_substrate(layer))
-					site.rd_failed_at = refused_at
-					throw EXCEPTION("Changed substrate after band cancellation on z[layer.z_value]")
-				claim_stack_commit_tick(RD_PLANET_FULL_INSTALL_RESERVE_MS)
-				if(!can_replace_stack_layer(layer))
-					site.rd_failed_at = refused_at
-					throw EXCEPTION("Changed substrate after band cancellation on z[layer.z_value]")
-		if(!receipt)
-			if(!rd_park_nonphysical_occupants(layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), parked, holding))
-				substrate_refused(layer, locate(layer.low_x, layer.low_y, layer.z_value), "non-physical occupant could not be parked")
-				throw EXCEPTION("Could not park non-physical occupant before terrain commit on z[layer.z_value]")
-			var/list/watches = substrate_watches?[layer]
-			rd_set_substrate_watches(watches, TRUE)
-			try
-				receipt = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
-			catch(var/exception/commit_error)
-				rd_set_substrate_watches(watches, FALSE)
-				throw commit_error
-			rd_set_substrate_watches(watches, FALSE)
-	catch(var/exception/level_error)
-		if(own_parked)
-			rd_restore_nonphysical_occupants(parked, holding)
-		throw level_error
+	var/list/receipt = commit_claimed_terrain(depth, layer, areas, parked, holding)
 	if(own_parked)
 		rd_restore_nonphysical_occupants(parked, holding)
+	if(!islist(receipt))
+		return null
 	LAZYREMOVE(substrate_watches, layer)
 	rd_restore_substrate_corners(substrate_corners?[layer])
 	LAZYREMOVE(substrate_corners, layer)
@@ -408,6 +398,34 @@
 	if(receipt)
 		receipt["source_ms"] = rustg_time_milliseconds("bench_build") - start
 #endif
+	return receipt
+
+/datum/rd_planet_plan/proc/commit_claimed_terrain(depth, datum/map_footprint/layer, list/areas, list/parked, turf/holding)
+	var/list/receipt
+	if((stack_levels > 1 || layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+		receipt = commit_terrain_bands(depth, layer, areas, null, parked, holding)
+		if(!islist(receipt) && !isnull(receipt))
+			return null
+		if(!receipt)
+			if(!prepare_dense_substrate(layer))
+				site.rd_failed_at = refused_at
+				return null
+			if(!claim_stack_commit_tick(RD_PLANET_FULL_INSTALL_RESERVE_MS))
+				return null
+			if(!can_replace_stack_layer(layer))
+				site.rd_failed_at = refused_at
+				return null
+	if(!receipt)
+		if(!rd_park_nonphysical_occupants(layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), parked, holding))
+			substrate_refused(layer, locate(layer.low_x, layer.low_y, layer.z_value), "non-physical occupant could not be parked")
+			return null
+		var/list/watches = substrate_watches?[layer]
+		rd_set_substrate_watches(watches, TRUE)
+		try
+			receipt = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
+		catch(var/exception/commit_error)
+			log_mapping("Terrain commit on z[layer.z_value] declined: [commit_error]")
+		rd_set_substrate_watches(watches, FALSE)
 	return receipt
 
 /// On a new single-level planet, the gutter is virgin space in the same area
@@ -449,40 +467,48 @@
 	var/list/receipt
 	var/list/parked = list()
 	var/turf/holding = rd_pick_nonphysical_holding_turf(z_level, site.low_x, site.low_y, site.high_x, site.high_y, site.get_stack_z_values())
-	try
-		receipt = commit_terrain_level(1, site, list(surface, cave), parked, holding)
-	catch(var/exception/error)
+	receipt = commit_terrain_level(1, site, list(surface, cave), parked, holding)
+	if(!islist(receipt))
 		rd_restore_nonphysical_occupants(parked, holding)
-		qdel(cave)
-		qdel(surface)
-		throw error
+		for(var/area/region as anything in list(cave, surface))
+			if(region && !RD_CALL("rd_area_turf_count")(region, z_level))
+				qdel(region)
+		return FALSE
 	committed_areas = receipt["area_tiles"]
 	ruin_turfs = list()
-	try
-		publish_committed_areas(receipt, z_level)
-	catch(var/exception/publish_error)
-		rd_restore_nonphysical_occupants(parked, holding)
-		throw publish_error
+	var/published = publish_committed_areas(receipt, z_level)
 	rd_restore_nonphysical_occupants(parked, holding)
+	if(!published)
+		return FALSE
 	if(!committed_areas[cave])
 		QDEL_NULL(cave)
 	info = RD_CALL("rd_planet_info")(job)
+	if(!islist(info))
+		return FALSE
 	GLOB.rd_initializing_planets += src
-	initialize_committed_turfs(receipt, site, surface, cave)
+	var/initialized = initialize_committed_turfs(receipt, site, surface, cave)
 	finish_terrain_smoothing()
+	return initialized
 
 /datum/rd_planet_plan/proc/publish_committed_areas(list/receipt, z_level)
 	if(receipt["areas_published"])
-		return
+		return TRUE
 	for(var/area/previous as anything in receipt["previous_areas"])
 		if(stack_levels > 1 || size == PLANET_LARGE_SIZE)
 			check_budget()
-		previous.rd_refresh_turfs(z_level)
+			if(!build_owner_valid())
+				return FALSE
+		if(!previous.rd_refresh_turfs(z_level))
+			return FALSE
 	for(var/area/region as anything in receipt["area_tiles"])
 		if(stack_levels > 1 || size == PLANET_LARGE_SIZE)
 			check_budget()
-		region.rd_refresh_turfs(z_level)
+			if(!build_owner_valid())
+				return FALSE
+		if(!region.rd_refresh_turfs(z_level))
+			return FALSE
 		region.reg_in_areas_in_z()
+	return TRUE
 
 /// The watch spans the full physical plane. Finish omits these lists if a
 /// coordinate changed between bands. Publish all pointers before callbacks or
@@ -563,6 +589,8 @@
 			if((tile.flags_1 & INITIALIZED_1) && layer.contains_turf(tile) && tile.loc == region)
 				rd_signal_initialized_turf(tile)
 			check_budget()
+			if(!build_owner_valid())
+				return FALSE
 #ifdef RUSTDREAM_BENCH
 	var/slice_start = rustg_time_milliseconds("bench_build")
 #endif
@@ -576,6 +604,8 @@
 		// ChangeTurf owns initialization, air and lighting of its replacement.
 		if((tile.flags_1 & INITIALIZED_1) || !area_tiles[tile.loc])
 			check_budget()
+			if(!build_owner_valid())
+				return FALSE
 			continue
 		var/interior = tile.x > layer.low_x && tile.x < layer.high_x && tile.y > layer.low_y && tile.y < layer.high_y
 		var/datum/rd_local_turf_image/row
@@ -597,22 +627,15 @@
 			if(wide_river)
 				GLOB.rd_wide_river_tile = tile
 				GLOB.rd_wide_river_masks = wide_river_masks
-			try
-				if(baked_lava)
-					GLOB.rd_baked_lava = tile
-				GLOB.rd_installing_mineral = tile
-				SSatoms.InitAtom(tile, FALSE, list(FALSE))
-				GLOB.rd_installing_mineral = null
-				if(baked_lava)
-					if(!(tile.smoothing_flags & SMOOTH_QUEUED))
-						tile.smooth_icon()
-					GLOB.rd_baked_lava = null
-			catch(var/exception/error)
-				GLOB.rd_installing_mineral = null
+			if(baked_lava)
+				GLOB.rd_baked_lava = tile
+			GLOB.rd_installing_mineral = tile
+			SSatoms.InitAtom(tile, FALSE, list(FALSE))
+			GLOB.rd_installing_mineral = null
+			if(baked_lava)
+				if(!(tile.smoothing_flags & SMOOTH_QUEUED))
+					tile.smooth_icon()
 				GLOB.rd_baked_lava = null
-				GLOB.rd_wide_river_tile = null
-				GLOB.rd_wide_river_masks = null
-				throw error
 #ifdef RUSTDREAM_BENCH
 			init_calls++
 #endif
@@ -643,6 +666,8 @@
 			active_ms += rustg_time_milliseconds("bench_build") - slice_start
 #endif
 			yield_budget()
+			if(!build_owner_valid())
+				return FALSE
 #ifdef RUSTDREAM_BENCH
 			slice_start = rustg_time_milliseconds("bench_build")
 	var/eager_end = rustg_time_milliseconds("bench_build")
@@ -654,17 +679,24 @@
 	var/receiver_batch = SSlighting.rd_terrain_lighting_v2 ? RD_NATIVE_RECEIVER_BATCH : RD_TERRAIN_BATCH
 	for(var/offset = 1; offset <= length(eager_receivers); offset += receiver_batch)
 		check_receiver_budget()
+		if(!build_owner_valid())
+			return FALSE
 		var/batch_end = min(offset + receiver_batch, length(eager_receivers) + 1)
 		rd_publish_terrain_receivers(eager_receivers.Copy(offset, batch_end), layer, area_tiles)
 	var/list/lighting = receipt["lighting_tiles"]
 	receipt["lighting_built"] = install_image_lighting(lighting, layer, area_tiles, planned_light)
+	if(isnull(receipt["lighting_built"]))
+		return FALSE
 #ifdef RUSTDREAM_BENCH
 	var/light_end = rustg_time_milliseconds("bench_build")
 #endif
 	var/rejected_count = 0
 	if(!ordinary_air && SSair.initialized)
 		for(var/list/candidates as anything in list(air_tiles, receipt["air_boundary"]))
-			rejected_count += finish_terrain_air(candidates, layer, depth, native_air)
+			var/rejected = finish_terrain_air(candidates, layer, depth, native_air)
+			if(isnull(rejected))
+				return FALSE
+			rejected_count += rejected
 	receipt["air_rejected"] = rejected_count
 	receipt["air_finished"] = native_air && SSair.initialized ? length(air_tiles) + length(receipt["air_boundary"]) - rejected_count : 0
 #ifdef RUSTDREAM_BENCH
@@ -672,8 +704,8 @@
 #endif
 	if(planned_light && ambient_surface && area_tiles[layer_surface] && SSlighting.initialized)
 		needs_terrain_bleed = TRUE
-	if(depth == stack_levels && needs_terrain_bleed)
-		install_terrain_bleed()
+	if(depth == stack_levels && needs_terrain_bleed && !install_terrain_bleed())
+		return FALSE
 #ifdef RUSTDREAM_BENCH
 	var/end = rustg_time_milliseconds("bench_build")
 	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_COMMIT tiles=[receipt["tiles"]] eager=[length(eager)] local_images=[local_images] init_atom=[init_calls] direct_air=[direct_air]" + \
@@ -682,6 +714,7 @@
 		" native_air=[receipt["air_finished"]] air_rejected=[rejected_count] source_ms=[receipt["source_ms"]] lighting_wall_ms=[light_end-eager_end] lighting_active_ms=[light_end-eager_end-receiver_wait_ms] lighting_wait_ms=[receiver_wait_ms] air_wall_ms=[air_end-light_end] bleed_wall_ms=[end-air_end]")
 	WRITE_LOG(GLOB.worldgen_log, "RD_LIGHT_PHASES depth=[depth] terrain_holders=[SSlighting.rd_terrain_holders] holder_ms=[SSlighting.rd_terrain_holder_ms] region_plans=[SSrustdream_bench.terrain_receiver_runs] legacy_masks=[legacy_masks_installed] region_ms=[SSlighting.rd_receiver_run_ms] drain_rows=[SSlighting.rd_render_rows] render_ms=[SSlighting.rd_render_ms]")
 #endif
+	return TRUE
 
 /// Only actual waits need a timestamp.
 /datum/rd_planet_plan/proc/check_receiver_budget()
@@ -710,6 +743,8 @@
 	var/batch_size = bulk_receivers ? 96 : (unregistered ? RD_NATIVE_RECEIVER_BATCH : RD_TERRAIN_BATCH)
 	for(var/offset = 1; offset <= length(lighting); offset += batch_size)
 		check_receiver_budget()
+		if(!build_owner_valid())
+			return null
 		var/count = min(batch_size, length(lighting) - offset + 1)
 		var/list/batch = use_terrain_light_cursor ? RD_CALL("rd_planet_take")(job, unregistered ? "lighting_unregistered" : "lighting", count) : lighting.Copy(offset, offset + count)
 		if(bulk_receivers && length(batch))
@@ -805,6 +840,8 @@
 	var/batch_size = native_air ? 128 : RD_TERRAIN_BATCH
 	for(var/offset = 1; offset <= length(candidates); offset += batch_size)
 		check_budget(2)
+		if(!build_owner_valid())
+			return null
 		var/list/batch = candidates.Copy(offset, min(offset + batch_size, length(candidates) + 1))
 		var/list/rejected = native_air ? RD_CALL("rd_level_finish_air")(job, depth, layer.z_value, layer.low_x, layer.low_y, batch) : batch
 		for(var/turf/tile as anything in rejected)
@@ -843,7 +880,7 @@
 	while(remaining > 0)
 		var/list/rows = RD_CALL("rd_planet_take")(job, "bleed", min(64, remaining))
 		if(!length(rows) || length(rows) > remaining)
-			throw EXCEPTION("Incomplete worker ambient lighting boundary")
+			return decline_build("Incomplete worker ambient lighting boundary")
 		remaining -= length(rows)
 		var/list/source_rows = SSlighting.rd_native ? list() : null
 		for(var/list/row as anything in rows)
@@ -853,12 +890,15 @@
 					rd_publish_terrain_sources(source_rows)
 					source_rows.Cut()
 				yield_budget()
+				if(!build_owner_valid())
+					return FALSE
 			var/datum/map_footprint/layer = layers[row[3]]
 			var/turf/tile = locate(layer.low_x + row[1], layer.low_y + row[2], layer.z_value)
 			tile.update_ambient_bleed(rd_source_rows = source_rows)
 		if(length(source_rows))
 			rd_publish_terrain_sources(source_rows)
 	info["bleed"] = 0
+	return TRUE
 
 #ifdef UNIT_TESTS
 // Expire a real handle between stripes. This exercises the bridge exception and
@@ -870,7 +910,7 @@
 /area/overmap_encounter/planetoid/beach/rd_terrain_test/rd_finalise_terrain_tile(turf/tile, old_type, flags, datum/lighting_object/old_object, area/cave)
 	if(interrupt_finalise)
 		interrupt_finalise = FALSE
-		throw EXCEPTION("Interrupt finalisation after native area membership changed")
+		return FALSE // Simulate an incomplete native area publication.
 	. = ..()
 	if(expire_job)
 		RD_CALL("rd_job_free")(expire_job)
@@ -974,11 +1014,7 @@
 			surface.expire_job = job
 		else
 			surface.interrupt_finalise = TRUE
-		var/rejected = FALSE
-		try
-			surface.rd_install_terrain(job, site, FALSE)
-		catch(var/exception/error)
-			rejected = !isnull(error)
+		var/rejected = !surface.rd_install_terrain(job, site, FALSE)
 		if(!expire_handle || surface.expire_job)
 			RD_CALL("rd_job_free")(job)
 			surface.expire_job = null

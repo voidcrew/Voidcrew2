@@ -80,7 +80,8 @@
 	var/list/turfs_to_scan = turfs
 	if(rd_budget?.job && rd_has("level", 2) && SSatoms.initialized && bounds[MAP_MINZ] == bounds[MAP_MAXZ])
 		rd_init_atoms = rd_budget.collect_template_atoms(bounds, turfs, areas, cables, atmos_machines)
-		turfs_to_scan = null
+		if(islist(rd_init_atoms))
+			turfs_to_scan = null
 	// VOIDCREW EDIT ADDITION END
 	for(var/turf/current_turf as anything in turfs_to_scan) // VOIDCREW EDIT: legacy discovery.
 		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
@@ -270,6 +271,9 @@
 	// VOIDCREW EDIT ADDITION END
 	initTemplateBounds(bounds, rd_budget, receipt) // VOIDCREW EDIT: one receipt for this invocation.
 	rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
+	if(rd_budget && !rd_budget.build_owner_valid()) // VOIDCREW EDIT: the owner cancelled while an initializer slept.
+		worldgen_end(probe, "cancelled")
+		return
 
 	if(has_ceiling)
 		var/affected_turfs = get_affected_turfs(T, FALSE)

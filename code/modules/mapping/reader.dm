@@ -326,7 +326,7 @@
 
 // VOIDCREW EDIT START: return the preloader and atom source before sleeping.
 #define MAPLOADING_CHECK_TICK \
-	if(rd_budget ? rd_budget.budget_due() : TICK_CHECK) { rd_yield_slice(); }
+	if(rd_budget ? rd_budget.budget_due() : TICK_CHECK) { if(!rd_yield_slice()) { return null; } }
 // VOIDCREW EDIT END
 
 // Do not call except via load() above.
@@ -334,7 +334,8 @@
 	PRIVATE_PROC(TRUE)
 	// Tell ss atoms that we're doing maploading
 	// We'll have to account for this in the following tick_checks so it doesn't overflow
-	rd_begin_slice() // VOIDCREW EDIT: install this reader's preloader and atom source together.
+	if(!rd_begin_slice()) // VOIDCREW EDIT: a cancelled reader never owns the preloader.
+		return FALSE
 
 	// Loading used to be done in this proc
 	// We make the assumption that if the inner procs runtime, we WANT to do cleanup on them, but we should stil tell our parents we failed
@@ -347,7 +348,12 @@
 			sucessful = _dmm_load(x_offset, y_offset, z_offset, crop_map, no_changeturf, x_lower, x_upper, y_lower, y_upper, z_lower, z_upper, place_on_top, new_z)
 
 	// And we are done lads, call it off
-	rd_end_slice() // VOIDCREW EDIT: AfterChange runs with ambient atom state.
+	// VOIDCREW EDIT START: after a cancelled slice, the reader has already returned its globals.
+	if(loading)
+		rd_end_slice()
+	if(rd_budget && !rd_budget.build_owner_valid())
+		return FALSE
+	// VOIDCREW EDIT END
 
 	if(new_z)
 		for(var/z_index in bounds[MAP_MINZ] to bounds[MAP_MAXZ])

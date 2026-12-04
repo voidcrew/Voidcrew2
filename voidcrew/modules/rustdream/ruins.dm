@@ -61,8 +61,9 @@
 
 /datum/parsed_map/proc/rd_begin_slice()
 	if(rd_budget && !rd_budget.build_owner_valid())
-		throw EXCEPTION("Planet footprint released before reader slice")
-	rd_budget?.check_ruin_turn()
+		return FALSE
+	if(rd_budget && !rd_budget.check_ruin_turn())
+		return FALSE
 	while(Master.rd_map_reader || (rd_budget?.legacy_ruin_budget && Master.map_loading))
 		if(rd_budget && Master.rd_service_owner == rd_budget)
 			Master.rd_end_service()
@@ -72,15 +73,15 @@
 		sleep(0)
 		while(Master.rd_map_reader || (rd_budget?.legacy_ruin_budget && Master.map_loading))
 			if(rd_budget && !rd_budget.build_owner_valid())
-				throw EXCEPTION("Planet footprint released before reader slice")
+				return FALSE
 			sleep(world.tick_lag)
 		if(rd_budget && !rd_budget.build_owner_valid())
-			throw EXCEPTION("Planet footprint released before reader slice")
+			return FALSE
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_wait(rd_budget, null)
 #endif
-		rd_budget?.check_budget()
-		rd_budget?.check_ruin_turn()
+		if(rd_budget && (!rd_budget.check_budget() || !rd_budget.check_ruin_turn()))
+			return FALSE
 		// check_budget can yield. Recheck ownership before installing the preloader.
 	Master.rd_map_reader = src
 	rd_swap_preloader()
@@ -88,6 +89,7 @@
 	if(rd_receipt)
 		SSatoms.rd_init_batches[REF(src)] = rd_receipt
 	loading = TRUE
+	return TRUE
 
 /datum/parsed_map/proc/rd_end_slice()
 	if(rd_receipt)
@@ -108,11 +110,13 @@
 	if(resume_read)
 		rd_end_slice()
 	if(rd_budget)
-		rd_budget.yield_budget()
+		if(!rd_budget.yield_budget())
+			return FALSE
 	else
 		stoplag()
 	if(resume_read)
-		rd_begin_slice()
+		return rd_begin_slice()
+	return !rd_budget || rd_budget.build_owner_valid()
 
 /// The same receipt follows immediate initializers in New, ordinary initializers
 /// and the late pass. Nested loads and two calls on one template have distinct receipts.
@@ -173,17 +177,13 @@
 		SSatoms.InitializeAtoms(atoms, returns_created_atoms ? created_atoms : null, rd_receipt = receipt)
 		return
 	receipt.begin_deferred(budget, bounds)
-	try
-		SSatoms.InitializeAtoms(atoms, rd_budget = budget, rd_receipt = receipt)
-		var/list/markers = receipt.corpses
-		receipt.corpses = null
-		budget.create_template_corpses(markers)
-		var/list/requests = receipt.appearances
-		receipt.appearances = null
-		budget.finish_template_appearances(requests)
-	catch(var/exception/error)
-		receipt.end_deferred()
-		throw error
+	SSatoms.InitializeAtoms(atoms, rd_budget = budget, rd_receipt = receipt)
+	var/list/markers = receipt.corpses
+	receipt.corpses = null
+	budget.create_template_corpses(markers)
+	var/list/requests = receipt.appearances
+	receipt.appearances = null
+	budget.finish_template_appearances(requests)
 	receipt.end_deferred()
 
 /// Only a footprint currently stamping ruins lends its budget to template work.
@@ -339,7 +339,8 @@
 		/obj/structure/flora
 	))
 	for(var/turf/T as anything in affected_turfs)
-		rd_budget?.check_budget() // VOIDCREW EDIT: budget the clear before stamping.
+		if(rd_budget && !rd_budget.check_budget())
+			return
 		for(var/atom/thing as anything in T)
 			if(clear_below_typecache[thing.type])
 				qdel(thing)
@@ -353,12 +354,8 @@
 	var/generator_type = ispath(prototype) ? prototype : prototype.type
 	var/datum/map_generator/generator = new generator_type
 	generator.rd_ruin_budget = src
-	try
-		generator.generate_terrain(tiles, region)
-	catch(var/exception/error)
-		generator.rd_ruin_budget = null
-		qdel(generator)
-		throw error
+	generator.generate_terrain(tiles, region)
+
 	generator.rd_ruin_budget = null
 	qdel(generator)
 
@@ -454,7 +451,8 @@
 			var/turf/corner = locate(origin.x + row[1], origin.y + row[2], origin.z)
 			var/datum/rd_ruin_site/placement = new(ruin, corner, row, consumed)
 			if(isnull(pending_ruins))
-				stamp_worker_ruin(owner, placement)
+				if(!stamp_worker_ruin(owner, placement))
+					return FALSE
 			else
 				placement.berth_distance = placement.distance_from_berths(site)
 				pending_ruins += placement
@@ -467,7 +465,8 @@
 		var/datum/rd_ruin_site/nearest = pending_ruins[1]
 		if(nearest.berth_distance > RD_RUIN_READY_RADIUS)
 			break
-		stamp_guarded_ruin(nearest)
+		if(!stamp_guarded_ruin(nearest))
+			return FALSE
 	return TRUE
 
 /// Keep the original reader, native index, object initialization and stamp receipt for both policies.
@@ -475,24 +474,15 @@
 	var/datum/map_template/ruin/ruin = placement.ruin
 	var/turf/corner = placement.corner
 	var/list/bounds
-	try
-		ruin.clear_ruin_footprint(ruin.get_affected_turfs(corner), src)
-		if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
-			bounds = ruin.rd_load_planned(job, placement.worker_index, locate(site.low_x, site.low_y, site.z_value), placement.row)
-		else
-			bounds = ruin.load(corner)
-	catch(var/exception/error)
-		if(!build_owner_valid() || site.owner != owner)
-			throw error
-		log_mapping("Skipping [ruin.mappath] at ([corner.x],[corner.y],[corner.z]) on [owner]: [error] ([error.file]:[error.line]).")
-		if(!isnull(ruin_turfs))
-			record_ruin_bounds(list(corner.x, corner.y, corner.z, corner.x + ruin.width - 1, corner.y + ruin.height - 1, corner.z))
-		if(!isnull(pending_ruins))
-			throw error
-		for(var/datum/rd_template_load/hold as anything in ruin_smoothing?.Copy())
-			release_stamp_smoothing(hold)
+	ruin.clear_ruin_footprint(ruin.get_affected_turfs(corner), src)
+	if(!build_owner_valid())
 		return FALSE
-	if(!bounds)
+	if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
+		bounds = ruin.rd_load_planned(job, placement.worker_index, locate(site.low_x, site.low_y, site.z_value), placement.row)
+	else
+		bounds = ruin.load(corner)
+
+	if(!bounds || !build_owner_valid() || site.owner != owner)
 		log_mapping("Failed planned ruin [ruin.mappath] at ([corner.x],[corner.y],[corner.z]).")
 		return FALSE
 	ruin.loaded++
@@ -517,33 +507,35 @@
 	var/list/previous_turfs = ruin_turfs
 	active_ruin = placement
 	ruin_turfs = list()
-	try
-		check_ruin_turn()
-		var/obj/structure/overmap/planet/owner = site.owner
-		if(!stamp_worker_ruin(owner, placement))
-			throw EXCEPTION("No stamp receipt for [placement.ruin.name] at [AREACOORD(placement.corner)]")
-		owner.generate_ruin_terrain(site.level)
-		owner.light_ruin_terrain(site.level, surface)
-		if(!SSlighting.rd_native)
-			for(var/turf/tile as anything in ruin_turfs)
-				check_budget()
-				if(tile.lighting_object?.needs_update)
-					tile.lighting_object.update()
-		placement.release()
-		pending_ruins -= placement
-	catch(var/exception/error)
-		active_ruin = interrupted
-		ruin_turfs = previous_turfs
-		throw error
+	. = finish_guarded_stamp(placement)
 	active_ruin = interrupted
 	ruin_turfs = previous_turfs
+
+/datum/rd_planet_plan/proc/finish_guarded_stamp(datum/rd_ruin_site/placement)
+	if(!check_ruin_turn())
+		return FALSE
+	var/obj/structure/overmap/planet/owner = site.owner
+	if(!stamp_worker_ruin(owner, placement))
+		return FALSE
+	owner.generate_ruin_terrain(site.level)
+	owner.light_ruin_terrain(site.level, surface)
+	if(!SSlighting.rd_native)
+		for(var/turf/tile as anything in ruin_turfs)
+			check_budget()
+			if(tile.lighting_object?.needs_update)
+				tile.lighting_object.update()
+	if(!build_owner_valid())
+		return FALSE
+	placement.release()
+	pending_ruins -= placement
+	return TRUE
 
 /// No reader/preloader or SSatoms source is owned across this wait. An approached yard
 /// can interrupt a distant stamp between slices, each keeping its own bounds and receipts.
 /datum/rd_planet_plan/proc/check_ruin_turn()
 	while(active_ruin)
 		if(!build_owner_valid())
-			throw EXCEPTION("Ruin load cancelled")
+			return FALSE
 		var/list/views = active_ruin.collect_guard_views()
 		if(late_running && !urgent_ruin && length(GLOB.clients))
 			var/best_distance = RD_RUIN_GUARD_RADIUS + 1
@@ -559,8 +551,11 @@
 					urgent_ruin = candidate
 		if(urgent_ruin && urgent_ruin != active_ruin)
 			var/datum/rd_ruin_site/priority = urgent_ruin
-			stamp_guarded_ruin(priority)
+			var/stamped = stamp_guarded_ruin(priority)
 			urgent_ruin = null
+			if(!stamped)
+				cancel_ruins = TRUE
+				return FALSE
 			continue
 		var/blocked = !active_ruin.nearest_guard_view(views) || active_ruin.display_blocked()
 #ifdef RUSTDREAM_RUIN_SHADOW
@@ -570,25 +565,27 @@
 #endif
 		if(!blocked)
 			ruin_guard_tick = world.time
-			return
+			return TRUE
 		if(Master.rd_service_owner == src)
 			Master.rd_end_service()
 		sleep(world.tick_lag)
+	return TRUE
 
 /obj/structure/overmap/planet/proc/rd_finish_pending_ruins(datum/rd_planet_plan/plan)
 	if(QDELETED(src) || plan != rd_build || !plan?.build_owner_valid())
 		return
 	plan.late_running = TRUE
 	rd_begin_ruins()
-	try
-		while(length(plan.pending_ruins))
-			var/datum/rd_ruin_site/placement = plan.pending_ruins[1]
-			plan.stamp_guarded_ruin(placement)
-			plan.urgent_ruin = null
+	while(length(plan.pending_ruins) && plan.build_owner_valid())
+		var/datum/rd_ruin_site/placement = plan.pending_ruins[1]
+		var/stamped = plan.stamp_guarded_ruin(placement)
+		plan.urgent_ruin = null
+		if(!stamped)
+			if(!plan.cancel_ruins)
+				log_mapping("Planet [name] retained [length(plan.pending_ruins)] closed ruin yards after [placement.ruin.name] failed.")
+			break
+	if(!length(plan.pending_ruins) && plan.build_owner_valid())
 		footprint.add_planetary_faction_to_existing_mobs()
-	catch(var/exception/error)
-		if(!plan.cancel_ruins)
-			log_mapping("Planet [name] retained [length(plan.pending_ruins)] closed ruin yards after a stamp failed: [error] ([error.file]:[error.line]).")
 	if(rd_ruin_budget == plan)
 		rd_end_ruins()
 	plan.late_running = FALSE
@@ -647,27 +644,14 @@
 		for(var/turf/neighbor as anything in border.atmos_adjacent_turfs)
 			neighbor.atmos_adjacent_turfs?.Remove(border)
 		border.atmos_adjacent_turfs?.Cut()
-	var/list/bindings = list("origin" = origin)
-	var/result
 	var/datum/rd_template_load/receipt = new
 	var/datum/parsed_map/reader = new
 	reader.rd_budget = budget
 	reader.rd_receipt = receipt
-	reader.rd_begin_slice()
+	if(!reader.rd_begin_slice())
+		return null
 	budget?.hold_stamp_smoothing(receipt, corner, width, height)
-	try
-		for(var/area_type in rd_area_paths)
-			var/area/instance = GLOB.areas_by_type[area_type]
-			if(ispath(area_type, /area/ruin) && (budget?.job || (planet_ruin_area_instancing_on_z(corner.z) && instance?.has_contained_turfs())))
-				instance = new_planet_ruin_area(area_type)
-			if(!instance)
-				instance = new area_type(null)
-			bindings[area_type] = instance
-		result = RD_CALL("rd_ruin_spawn")(job, index, bindings)
-	catch(var/exception/error)
-		reader.rd_end_slice()
-		budget?.release_stamp_smoothing(receipt)
-		throw error
+	var/result = rd_spawn_bound_ruin(job, index, origin, corner, budget)
 	reader.rd_end_slice()
 	if(istext(result))
 		budget?.release_stamp_smoothing(receipt)
@@ -684,12 +668,26 @@
 	// Includes pre-existing movables, areas, turfs, late loaders, power, pipes and border air.
 	initTemplateBounds(bounds, budget, receipt)
 	budget?.release_stamp_smoothing(receipt)
+	if(budget && !budget.build_owner_valid())
+		return null
 	if(has_ceiling)
 		generate_ceiling(get_affected_turfs(corner), budget)
 #ifdef RUSTDREAM_BENCH
 	rd_native_loads++
 #endif
 	return bounds
+
+/// The native stamp invokes turf callbacks. The caller owns the reader until this returns.
+/datum/map_template/ruin/proc/rd_spawn_bound_ruin(job, index, turf/origin, turf/corner, datum/rd_planet_plan/budget)
+	var/list/bindings = list("origin" = origin)
+	for(var/area_type in rd_area_paths)
+		var/area/instance = GLOB.areas_by_type[area_type]
+		if(ispath(area_type, /area/ruin) && (budget?.job || (planet_ruin_area_instancing_on_z(corner.z) && instance?.has_contained_turfs())))
+			instance = new_planet_ruin_area(area_type)
+		if(!instance)
+			instance = new area_type(null)
+		bindings[area_type] = instance
+	return RD_CALL("rd_ruin_spawn")(job, index, bindings)
 
 /// The native region index iterates the same row-major coordinates and each turf's contents
 /// in insertion order. Existing pipes and cables still participate in network setup.
@@ -703,6 +701,8 @@
 		if(!(tile.flags_1 & INITIALIZED_1))
 			pending += tile
 	var/list/fixtures = RD_CALL("rd_region_contents")(bounds[MAP_MINZ], bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MAXX] - bounds[MAP_MINX] + 1, bounds[MAP_MAXY] - bounds[MAP_MINY] + 1)
+	if(!islist(fixtures))
+		return null
 	for(var/atom/movable/member in fixtures)
 		if(!(scanned++ % 16))
 			check_budget()
