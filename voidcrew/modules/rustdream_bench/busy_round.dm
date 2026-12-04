@@ -273,30 +273,7 @@
 	var/list/load_tick_wall
 	var/list/load_camps
 	var/load_air_pulses = 0
-	var/load_ice_repairs = 0
-	var/load_ice_last_repair_flight = 0
 	var/list/load_ground_counts
-
-/proc/rd_installing_ice(datum/target)
-	if(!istype(target, /turf/open/misc/ice))
-		return FALSE
-	var/turf/tile = target
-	return tile.rd_install
-
-// Native terrain installation can revisit an ice coordinate whose prior turf
-// was released while this shared element still had its old signal entry.
-/datum/element/contextual_screentip_tools/Attach(datum/target, tool_behaviors)
-	if(SSrustdream_bench?.connected_active && rd_installing_ice(target) && _signal_procs?[target]?[COMSIG_ATOM_REQUESTING_CONTEXT_FROM_ITEM] == PROC_REF(on_requesting_context_from_item))
-		var/turf/tile = target
-		var/flight = SSrustdream_bench.load_cycles + 1
-		if(SSrustdream_bench.load_ice_last_repair_flight != flight)
-			var/listeners = target._listen_lookup?[COMSIG_ATOM_REQUESTING_CONTEXT_FROM_ITEM]
-			SSrustdream_bench.busy_mark("ice_screentip_reattach", list("flight" = flight, "x" = tile.x, "y" = tile.y, "z" = tile.z,
-				"target_lists_element" = listeners == src || (islist(listeners) && (src in listeners))))
-			SSrustdream_bench.load_ice_last_repair_flight = flight
-		SSrustdream_bench.load_ice_repairs++
-		Detach(target)
-	return ..()
 
 /datum/controller/subsystem/rustdream_bench/proc/connected_moved(mob/living/carbon/human/source)
 	SIGNAL_HANDLER
@@ -396,7 +373,6 @@
 	row["actions"] = load_actions
 	row["players_moved"] = length(load_movers)
 	row["cycles"] = load_cycles
-	row["ice_screentip_reattachments"] = load_ice_repairs
 	row["ground_installations"] = load_ground_counts
 	row["air_pulses"] = load_air_pulses
 	var/attacks = 0
