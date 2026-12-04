@@ -274,3 +274,58 @@
 	TEST_ASSERT_NULL(ship.hover_view, "The ship still points at the planet it left behind")
 	TEST_ASSERT_EQUAL(length(view_leftovers(hull_turfs, masked)), 0, "The climb left its dust or mask behind in transit")
 	ship.state = "flying" // OVERMAP_SHIP_FLYING
+
+/datum/unit_test/voidcrew_landing_part_matrices
+
+/datum/unit_test/voidcrew_landing_part_matrices/proc/same_components(matrix/left, matrix/right)
+	return left.a == right.a && left.b == right.b && left.c == right.c && left.d == right.d && left.e == right.e && left.f == right.f
+
+/datum/unit_test/voidcrew_landing_part_matrices/Run()
+	var/datum/landing_view/view = allocate(/datum/landing_view)
+	var/datum/landing_view_piece/piece = allocate(/datum/landing_view_piece)
+	var/list/left = list(null, -17, 32, 0.5)
+	var/list/right = list(null, 39, 7, 0.75)
+	var/list/frames = list()
+	var/list/parts = list()
+	var/image/one = image()
+	var/image/two = image()
+	var/image/uncached = image()
+	two.pixel_w = 57
+	two.pixel_z = -91
+	piece.turn = 73
+	piece.scale.mark(world.time, 1)
+	piece.scale.mark(world.time + 4, 1)
+	piece.scale.mark(world.time + 9, 2)
+	piece.alpha.mark(world.time, 192)
+	piece.slide_x.mark(world.time, -1.5)
+	piece.slide_y.mark(world.time, 3)
+	view.play_part(piece, one, left, frames, "1", parts)
+	var/list/left_matrices = parts["1"]
+	TEST_ASSERT_EQUAL(length(left_matrices), length(frames), "Every emitted frame has a matrix")
+	TEST_ASSERT(length(frames) > 1 && frames[2][1] > 0, "Fixture contains a stationary hold")
+	view.play_part(piece, two, left, frames, "1", parts)
+	TEST_ASSERT(parts["1"] == left_matrices, "A second viewer of this part reuses its first matrix sequence")
+	view.play_part(piece, uncached, left, frames, "1", null)
+	TEST_ASSERT(same_components(two.transform, uncached.transform) && two.alpha == uncached.alpha, "The two viewers get the original endpoint")
+	TEST_ASSERT(two.pixel_w == 57 && two.pixel_z == -91, "Each image keeps its own anchor offset")
+	view.play_part(piece, two, right, frames, "2", parts)
+	view.play_part(piece, uncached, right, frames, "2", null)
+	TEST_ASSERT(same_components(two.transform, uncached.transform) && two.alpha == uncached.alpha, "Second part preserves its offset and opacity")
+	for(var/i in 1 to length(frames))
+		TEST_ASSERT(same_components(left_matrices[i], piece.matrix_of(frames[i][3], left[2], left[3])), "First part's six components at frame [i]")
+		TEST_ASSERT(same_components(parts["2"][i], piece.matrix_of(frames[i][3], right[2], right[3])), "Second part's six components at frame [i]")
+	var/matrix/last = left_matrices[length(frames)]
+	var/matrix/original = matrix(last)
+	last.Translate(42, 13)
+	TEST_ASSERT(same_components(one.transform, original), "An image owns the issued transform value")
+	piece.turn = -38
+	piece.scale_factor = 0.25
+	var/list/later_frames = list()
+	var/list/later_parts = list()
+	view.play_part(piece, one, left, later_frames, "1", later_parts)
+	TEST_ASSERT(!same_components(later_parts["1"][1], left_matrices[1]), "A later handout reads new track values and turn")
+	view.play_part(piece, uncached, left, later_frames, "1", null)
+	TEST_ASSERT(same_components(one.transform, uncached.transform) && one.alpha == uncached.alpha, "Later handout matches uncached playback")
+	piece.held_back = TRUE
+	view.play_part(piece, one, left, list(), "3", later_parts)
+	TEST_ASSERT(isnull(later_parts["3"]) && !one.alpha, "A held-back part stays transparent and needs no matrices")
