@@ -1,7 +1,7 @@
 //MAP CONVERTED BY dmm2tgm.py THIS HEADER COMMENT PREVENTS RECONVERSION, DO NOT REMOVE
 "aa" = (
 /obj/structure/closet/crate/secure/gear{
-	req_access_txt = "1"
+	req_access = list("security")
 	},
 /obj/item/melee/baseball_bat,
 /turf/open/floor/plating/rust,

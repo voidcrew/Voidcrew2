@@ -80,6 +80,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	/// Per-tick and per-slice accounting for active build/teardown
 	var/list/tick_samples = list()
+	/// Restores the contains() call for every client in rd_ruin_blocks_move (before/after measurement).
+	var/ruin_move_contains_every_client = FALSE
 	var/measure_connected_subsystems = FALSE
 	var/list/slice_samples = list()
 	/// Key by simulation time independently of where world.Tick falls in the turn.
@@ -152,6 +154,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["loaded_profile_pulse"]))
 		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
 	air_scenario = !!cfg["air_scenario"]
+	stock_connected = !!cfg["stock_connected"] && cfg["mode"] == "connected_round"
 	measure_connected_subsystems = !!cfg["measure_connected_subsystems"]
 	viewport_ghost_levels = !!cfg["ghost_levels"]
 	viewport_ghost_lifecycle = cfg["ghost_levels"] == "lifecycle"
@@ -169,6 +172,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	wide_after_idle = cfg["wide_after_idle"]
 	if(!isnull(cfg["loaded_profile_pulse"]))
 		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
+	ruin_move_contains_every_client = !!cfg["ruin_move_contains_every_client"]
 	background_load_ms = max(0, text2num("[cfg["background_load_ms"]]"))
 	measure_landing_unloads = !!cfg["measure_landing_unloads"]
 	if(cfg["run_id"])
