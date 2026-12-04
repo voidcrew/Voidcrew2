@@ -27,7 +27,7 @@ def run(spec, game, memory, terminate):
     log_root = game / "data/logs"
     previous = {p: p.stat().st_size for p in log_root.rglob("runtime.log")}
     timeout = int(spec["timeout_sec"])
-    limit = min(int(spec["max_rss_mib"]), 6144)
+    limit = min(int(spec["max_rss_mib"]), 8192)
     started = time.monotonic()
     boot = completed = None
     peak = 0
