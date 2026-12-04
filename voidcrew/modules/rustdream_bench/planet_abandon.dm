@@ -411,11 +411,11 @@
 		var/turf/parked = abandon_landing(surface_deck, site1, player, "[session]-park")
 		abandon_picture(player, "[session]-park", expected, parked)
 		var/list/obs_park_coord = list(player.mob.x, player.mob.y, player.mob.z)
-		var/area/before_area = get_area(player.mob)
+		var/before_area_type = "[get_area(player.mob)?.type]"
 		report["observer_before_teardown"] = list(
 			"coord" = obs_park_coord.Copy(),
 			"type" = "[player.mob.type]",
-			"area" = "[before_area?.type]",
+			"area" = before_area_type,
 		)
 
 		var/turf/eye_turf_target = locate(20, 20, first_z[1])
@@ -467,21 +467,25 @@
 
 		if(rd_build_ref)
 			var/datum/plan_check = locate(rd_build_ref)
-			var/plan_rc = plan_check ? refcount(plan_check) : 0
-			var/plan_qdel = plan_check ? !!QDELETED(plan_check) : TRUE
+			var/same_plan = istype(plan_check, /datum/rd_planet_plan)
+			var/plan_rc = same_plan ? refcount(plan_check) : 0
+			var/plan_qdel = same_plan ? !!QDELETED(plan_check) : TRUE
+			var/plan_type = same_plan ? "[plan_check.type]" : null
 			plan_check = null
 			report["rd_build_gc"] = list(
-				"resolved" = !!plan_rc,
+				"resolved" = same_plan,
+				"type" = plan_type,
 				"qdeleted" = plan_qdel,
 				"refcount" = plan_rc,
-				"in_check_queue" = !!check_queue_set[rd_build_ref],
+				"in_check_queue" = same_plan && !!check_queue_set[rd_build_ref],
 			)
 
 		var/list/anomaly_gc = list()
 		var/leaked_anomalies = 0
 		for(var/anom_ref in anomaly_refs)
 			var/obj/effect/anomaly/anom = locate(anom_ref)
-			if(!anom)
+			if(!istype(anom))
+				anom = null
 				anomaly_gc += list(list("resolved" = FALSE))
 				continue
 			var/has_area = !isnull(anom.impact_area)
@@ -499,8 +503,9 @@
 		var/list/area_refcounts = list()
 		var/leaked_areas = 0
 		for(var/area_ref in area_refs)
-			var/area/region = locate(area_ref)
-			if(!region)
+			var/area/overmap_encounter/planetoid/region = locate(area_ref)
+			if(!istype(region))
+				region = null
 				area_refcounts += list(list("resolved" = FALSE))
 				continue
 			var/rc = refcount(region)
@@ -602,6 +607,7 @@
 
 				var/turf/mob_tile = locate(12, 12, first_z[1])
 				blocker_mob = new /mob/living/basic/lizard/space(mob_tile)
+				QDEL_NULL(blocker_mob.ai_controller)
 				var/obj/structure/overmap/planet/site4 = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep/full, 1, ZONE_GREEN)
 				var/mob_err = site4.load_level(player.mob)
 				var/mob_admin_msg = site4.rd_admin_load_failure_message(mob_err)
