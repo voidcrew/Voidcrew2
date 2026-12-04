@@ -7869,6 +7869,7 @@
 #include "voidcrew\modules\rustdream_bench\mycelial_vertical.dm"
 #include "voidcrew\modules\rustdream_bench\planet_preview.dm"
 #include "voidcrew\modules\rustdream_bench\ruins.dm"
+#include "voidcrew\modules\rustdream_bench\stack_retry.dm"
 #include "voidcrew\modules\rustdream_bench\viewport.dm"
 #include "voidcrew\modules\rustdream_bench\wide_planet.dm"
 #include "voidcrew\modules\ship_combat\_console_ambience.dm"
