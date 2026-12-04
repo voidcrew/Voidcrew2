@@ -258,7 +258,7 @@
 	try
 		busy_course(report)
 	catch(var/exception/error)
-		report["error"] = "[load_cycle_error ? load_cycle_error : error.desc] ([error.file]:[error.line])"
+		report["error"] = "[load_cycle_error ? load_cycle_error : "[error.name]\n[error.desc]"] ([error.file]:[error.line])"
 	connected_active = FALSE
 	rdprof_end_sample()
 	add_round_helper_counters(report)
