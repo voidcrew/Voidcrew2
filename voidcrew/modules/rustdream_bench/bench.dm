@@ -730,6 +730,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	profiling_this_build = profile_this
 
 	rand_seed(seed)
+	LAZYSET(busy_seeds, target, seed)
 	var/warm_ready = FALSE
 	if(prewarm_plan)
 		var/datum/rd_planet_plan/plan = target.rd_prepare_plan()
@@ -741,12 +742,25 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	profiling_this_build = FALSE
 	if(profile_procs_done)
+		LAZYREMOVE(busy_seeds, target)
 		return list("planet" = planet_key, "rep" = rep, "profile_procs_done" = TRUE)
 
+	var/settle_deadline = world.time + 2 MINUTES
+	while(target.rd_build && world.time < settle_deadline)
+		sleep(world.tick_lag)
+	var/settled_build_ms = round(rustg_time_milliseconds("bench_build"), 0.01)
+
 	var/used_plan = target.rd_built
+	var/planned_ruins = target.rd_planned_ruins
+	var/stamped_ruins = target.rd_stamped_ruins
 	var/post_maxz = world.maxz
 	var/build_runtimes = GLOB.total_runtimes - pre_runtimes
 	var/list/build_stages = stage_records.Copy()
+	var/planet_build_ms = null
+	for(var/list/st as anything in build_stages)
+		if(st["type"] == "planet-build")
+			planet_build_ms = st["dur_ms"]
+			break
 	var/list/build_ticks = tick_samples.Copy()
 	var/list/build_slices = slice_samples.Copy()
 	var/build_atoms = GLOB.rustdream_bench_atoms_created
@@ -774,6 +788,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/list/td_ticks = tick_samples.Copy()
 	var/td_changeturfs = GLOB.rustdream_bench_changeturfs
 	var/td_atoms = GLOB.rustdream_bench_atoms_created
+	LAZYREMOVE(busy_seeds, target)
 
 	request_memory_sample("[tag_prefix]_post_teardown", planet_key, rep)
 	// Allow SSgarbage a sweep to process queued deletions before the post-GC sample.
@@ -787,6 +802,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"rep" = rep,
 		"warmup" = is_warmup,
 		"seed" = seed,
+		"worker_seed" = seed,
 		"zone_band" = zone_band,
 		"height_seed" = h_seed,
 		"humidity_seed" = hum_seed,
@@ -796,10 +812,14 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"load_result" = load_result,
 		"loaded_ok" = !load_result && !isnull(audit["tile_count"]),
 		"plan_built" = used_plan,
+		"planned_ruins" = planned_ruins,
+		"stamped_ruins" = stamped_ruins,
 		"classic_recipes" = !!CONFIG_GET(flag/rustdream_classic_recipes),
 		"used_classic_recipe" = !!target.rd_last_classic_recipe,
 		"prewarmed" = warm_ready,
 		"total_load_ms" = round(total_load_ms, 0.01),
+		"planet_build_ms" = planet_build_ms,
+		"settled_build_ms" = settled_build_ms,
 		"lighting_settle_ms" = round(settle_ms, 0.01),
 		"lighting_settle_ok" = settle_ok,
 		"build_atoms_created" = build_atoms,
