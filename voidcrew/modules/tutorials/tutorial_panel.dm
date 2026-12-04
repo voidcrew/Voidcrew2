@@ -126,12 +126,6 @@ GLOBAL_LIST_EMPTY(tutorial_live_timers)
 	var/ckey = tutorial_viewer_ckey(user)
 	var/list/done_keys = list()
 	var/list/notes = list()
-	// Shared only by availability checks while building this viewer's response.
-	var/list/panel_inventory = list()
-#ifdef RUSTDREAM_BENCH
-	if(SSrustdream_bench?.tutorial_repeat_inventory_scans)
-		panel_inventory = null
-#endif
 	var/list/excused = list()
 	var/list/progress = ckey ? SSvc_tutorials.progress[ckey] : null
 	for(var/key in progress)
@@ -140,7 +134,7 @@ GLOBAL_LIST_EMPTY(tutorial_live_timers)
 		if(progress?[key])
 			continue
 		var/datum/vc_tutorial_step/step = SSvc_tutorials.steps_by_key[key]
-		var/note = step.availability(user, panel_inventory)
+		var/note = step.availability(user)
 		if(note)
 			notes[key] = note
 		if(step.excused(user))
@@ -148,7 +142,7 @@ GLOBAL_LIST_EMPTY(tutorial_live_timers)
 	data["done"] = done_keys
 	data["notes"] = notes
 	data["excused"] = excused
-	var/suggested = ckey ? SSvc_tutorials.suggested_item(ckey, user, panel_inventory) : null
+	var/suggested = ckey ? SSvc_tutorials.suggested_item(ckey, user) : null
 	data["suggested"] = suggested
 	data["selected"] = ckey ? SSvc_tutorials.selected[ckey] : null
 	// Live lines, for the open item's undone steps only.

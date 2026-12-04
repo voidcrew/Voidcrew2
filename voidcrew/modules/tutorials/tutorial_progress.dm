@@ -146,7 +146,7 @@ SUBSYSTEM_DEF(vc_tutorials)
  * order, with a counted step left that is neither excused nor marked unavailable for them.
  * Returns the item id, or null.
  */
-/datum/controller/subsystem/vc_tutorials/proc/suggested_item(ckey, mob/user, list/panel_inventory)
+/datum/controller/subsystem/vc_tutorials/proc/suggested_item(ckey, mob/user)
 	build_catalog()
 	var/list/done = progress[ckey]
 	for(var/datum/vc_tutorial/item as anything in items)
@@ -155,7 +155,7 @@ SUBSYSTEM_DEF(vc_tutorials)
 		for(var/datum/vc_tutorial_step/step as anything in item.steps)
 			if(step.optional || done?[step.key] || step.route_excused(ckey))
 				continue
-			if(user && (step.excused(user) || step.availability(user, panel_inventory)))
+			if(user && (step.excused(user) || step.availability(user)))
 				continue
 			return item.id
 	return null

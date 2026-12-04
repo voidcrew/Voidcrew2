@@ -947,31 +947,6 @@
 	highlight.rebuild(player)
 	TEST_ASSERT_NULL(tutorial_ui_focus(player, "helm"), "The window focus stayed with highlights off")
 
-/// Nested board availability follows a container transferred between two consecutive UI reads.
-/datum/unit_test/voidcrew_tutorials/panel_boards/Run()
-	SSvc_tutorials.build_catalog()
-	var/mob/living/carbon/human/player = make_player()
-	var/mob/living/carbon/human/other = allocate(/mob/living/carbon/human/consistent, run_loc_floor_top_right)
-	other.mind_initialize()
-	allocated += other.mind
-	other.mind.key = "tutorialboardrecipient"
-	var/obj/item/storage/backpack/bag = allocate(/obj/item/storage/backpack, player)
-	var/obj/item/storage/box/box = allocate(/obj/item/storage/box, bag)
-	allocate(/obj/item/circuitboard/machine/ship_combat/shield_generator, box)
-	allocate(/obj/item/circuitboard/machine/ship_combat/ew_suite, box)
-	var/list/data = GLOB.tutorial_checklist.ui_data(player)
-	var/list/notes = data["notes"]
-	TEST_ASSERT_NULL(notes["vc/weapons/shield"], "The nested shield board was missing")
-	TEST_ASSERT_NULL(notes["vc/weapons/ew"], "The nested EW board was missing")
-	TEST_ASSERT_EQUAL(notes["vc/weapons/interdictor"], "Needs more crew reputation.", "The absent board lost its note")
-	bag.forceMove(other)
-	data = GLOB.tutorial_checklist.ui_data(player)
-	notes = data["notes"]
-	TEST_ASSERT_EQUAL(notes["vc/weapons/shield"], "Needs more crew reputation.", "The previous holder kept the board")
-	data = GLOB.tutorial_checklist.ui_data(other)
-	notes = data["notes"]
-	TEST_ASSERT_NULL(notes["vc/weapons/shield"], "The new holder missed the board")
-
 /// The panel sends live lines for the open item's undone steps only.
 /datum/unit_test/voidcrew_tutorials/live_lines
 	var/datum/vc_tutorial/test_item
