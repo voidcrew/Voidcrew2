@@ -972,8 +972,8 @@
 		var/list/mismatches = list()
 		for(var/key in a.vars)
 			// vars is the view we are enumerating. Compare its keys independently,
-			// including fields present only on B.
-			if(!(key in b.vars) || (key != "x" && key != "y" && key != "vars" && !equal_value(a.vars[key], b.vars[key], a, b)))
+			// including fields present only on B. A turf's pixloc is its position, like x and y.
+			if(!(key in b.vars) || (key != "x" && key != "y" && key != "pixloc" && key != "vars" && !equal_value(a.vars[key], b.vars[key], a, b)))
 				mismatches += "[key] ([a.vars[key]] / [b.vars[key]])"
 		for(var/key in b.vars)
 			if(!(key in a.vars))
