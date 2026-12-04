@@ -57,6 +57,8 @@
 	if(air_scenario || mode == "connected_round")
 		rand_seed(base_seed) // Choose the same Goon layout regardless of round-start scheduling.
 	var/obj/structure/overmap/ship/other = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/goon)
+	if(mode == "connected_round")
+		schedule_ships = list(phalanx, other)
 	report["ships"] = list(busy_ship(phalanx), busy_ship(other))
 	var/list/residents = list()
 	report["residents"] = list()
@@ -108,6 +110,35 @@
 		"interdicted" = phalanx.is_interdicted, "awaiting" = "[phalanx.awaiting_load_site?.resolve()]", "in_transit" = phalanx.shuttle_is_in_transit(),
 		"docked" = "[phalanx.shuttle?.get_docked()]", "mode" = phalanx.shuttle?.mode, "sites" = sites)
 
+/// The two crewed hulls the connected round flies on a fixed schedule. A pirate whose
+/// territory covers a survey contact would otherwise engage and interdict the Phalanx,
+/// and an interdicted ship correctly may not dock, so the flight would wait out its deadline.
+/datum/controller/subsystem/rustdream_bench/var/list/schedule_ships
+
+/datum/ai_controller/npc_ship/has_tribute_immunity(obj/structure/overmap/ship/target)
+	if(target in SSrustdream_bench?.schedule_ships)
+		return TRUE
+	return ..()
+
+/// Test case for the scheduled hulls: a pirate from the contact's own zone parked on the
+/// survey contact before the first flight, given the time a hail and interdiction take.
+/datum/controller/subsystem/rustdream_bench/var/pirate_at_contact = FALSE
+
+/datum/controller/subsystem/rustdream_bench/proc/park_pirate_at(obj/structure/overmap/planet/site, obj/structure/overmap/ship/lander)
+	var/datum/overmap_zone/zone = SSovermap_zones.get_zone(get_turf(site))
+	var/obj/structure/overmap/ship/npc/pirate
+	for(var/obj/structure/overmap/ship/npc/candidate as anything in SSnpc_ships.active_ships)
+		if(!QDELETED(candidate) && isturf(candidate.loc) && SSovermap_zones.get_zone(get_turf(candidate)) == zone)
+			pirate = candidate
+			break
+	if(!pirate)
+		throw EXCEPTION("No pirate in the survey contact's zone")
+	pirate.forceMove(get_turf(site))
+	var/deadline = world.time + 90 SECONDS
+	while(!lander.is_interdicted && world.time < deadline)
+		sleep(world.tick_lag)
+	busy_mark("pirate_at_contact", list("pirate" = pirate.name, "interdicted" = lander.is_interdicted))
+
 /// Docking notices to the landing ship, kept as marks so a refused approach leaves its reason behind.
 /datum/controller/subsystem/rustdream_bench/var/obj/structure/overmap/ship/flight_ship
 
@@ -138,6 +169,8 @@
 		landing_subsystem_ms = list()
 		rustg_time_reset("bench_tick_wall")
 	busy_mark("idle", list("pipenets" = length(SSair.networks), "living" = length(GLOB.mob_living_list)))
+	if(pirate_at_contact && !load_cycles)
+		park_pirate_at(full, phalanx)
 	sleep(20 SECONDS)
 	busy_mark("full_request")
 	phalanx.overmap_object_act(null, full)
