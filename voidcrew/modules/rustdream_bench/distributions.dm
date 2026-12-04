@@ -124,8 +124,8 @@
 
 /// Diagnostic only. Reuse the actual native terrain seed to separate differences in the
 /// initial class mix from later ruin, ore, river and population effects.
-/datum/controller/subsystem/rustdream_bench/proc/distribution_seed_dump(datum/planet/definition, version, seed)
-	var/handle = definition.rd_type_handle(version)
+/datum/controller/subsystem/rustdream_bench/proc/distribution_seed_dump(datum/planet/definition, seed)
+	var/handle = definition.rd_type_handle(2)
 	var/job = RD_CALL("rd_planet_submit")(handle, list("width" = 123, "height" = 123, "seed" = seed, "band" = zone_band - ZONE_GREEN, "deadline" = null))
 	if(!job)
 		return null
@@ -134,13 +134,13 @@
 		if(rd_job_wait(job) == RD_JOB_DONE)
 			summary = RD_CALL("rd_planet_dump")(job)
 	catch(var/exception/problem)
-		log_world("rustdream distributions: paired v[version] dump failed: [problem]")
+		log_world("rustdream distributions: paired v2 dump failed: [problem]")
 	RD_CALL("rd_job_free")(job)
 	return summary
 
 /datum/controller/subsystem/rustdream_bench/proc/run_planet_distributions()
 	var/list/definitions = list("lava" = /datum/planet/lava, "ice" = /datum/planet/snow, "beach" = /datum/planet/beach, "jungle" = /datum/planet/jungle, "wasteland" = /datum/planet/wasteland)
-	if(!rd_has("job") || !rd_has("planet"))
+	if(!rd_has("job") || !rd_has("planet", 2))
 		rustg_file_write("The native terrain and job bridges must be active", "[out_dir]/error.txt")
 		shutdown()
 		return
@@ -158,8 +158,7 @@
 			// A catch around load_level would intercept ordinary nested ruin Initialize runtimes.
 			record = distribution_live(key, seed)
 			if(islist(record) && !record["error"])
-				record["terrain_dump"] = distribution_seed_dump(definition, 1, record["terrain_seed"])
-				record["paired_dump"] = distribution_seed_dump(definition, 2, record["terrain_seed"])
+				record["paired_dump"] = distribution_seed_dump(definition, record["terrain_seed"])
 		else
 			try
 				record = distribution_plan(definition, size, seed)
@@ -167,7 +166,7 @@
 				record = list("error" = "[problem]")
 			if(size == 123 && !record["error"])
 				var/list/sets = list("flora" = list(), "features" = list())
-				var/list/recipe = definition.rd_spec()
+				var/list/recipe = definition.rd_spec(2)
 				for(var/list/biome_row as anything in recipe["biomes"])
 					var/datum/biome/biome = SSmapping.biomes[biome_row["key"]]
 					for(var/t in biome.flora_spawn_list)

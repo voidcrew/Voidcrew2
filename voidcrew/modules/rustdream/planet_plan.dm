@@ -1,5 +1,4 @@
 GLOBAL_VAR(rd_installing_mineral)
-GLOBAL_VAR(rd_parent_mineral)
 
 /// Stack depth commits share the VM's tick, even across simultaneous approaches.
 /datum/controller/master/var/rd_stack_commit_tick = -1
@@ -606,15 +605,7 @@ GLOBAL_VAR(rd_parent_mineral)
 		if(!install_committed_terrain())
 			return FALSE
 	else if(!info["terrain"])
-		var/datum/planet/definition = surface.planet_type
-		var/handle = definition.rd_type_handle(1)
-		var/base_job = RD_CALL("rd_planet_submit")(handle, list("seed" = seed, "width" = size, "height" = size, "band" = band, "deadline" = null))
-		if(!base_job)
-			return decline_build("Planet terrain worker is busy")
-		var/installed = rd_job_wait(base_job) == RD_JOB_DONE && surface.rd_install_terrain(base_job, site, src)
-		RD_CALL("rd_job_free")(base_job)
-		if(!installed || !install_parent_geology())
-			return FALSE
+		return decline_build("Worker terrain plan has no terrain rows")
 	else
 		if(info["cave_tiles"])
 			cave = new
@@ -655,39 +646,6 @@ GLOBAL_VAR(rd_parent_mineral)
 		SSrustdream_bench.distribution_installs++
 		SSrustdream_bench.distribution_terrain_seed = seed
 #endif
-	return TRUE
-
-/// Parent v2 exports every final turf class as an eager row. Both shipped river
-/// types occur only as rivers; the other painted cells are rock opened to its
-/// mined floor. Apply those differences to the same-seed base before ruins load.
-/// Ordinary mineral type/amount require the terrain columns on newer engines.
-/datum/rd_planet_plan/proc/install_parent_geology()
-	var/datum/planet/definition = surface.planet_type
-	var/datum/planet_rivers/rivers = new definition.river_settings
-	var/river_type = rivers.enabled ? rivers.turf_type : null
-	qdel(rivers)
-	var/remaining = info["eager"]
-	if(remaining != size * size)
-		return decline_build("Parent materialization requires an all-eager recipe")
-	while(remaining)
-		var/list/rows = RD_CALL("rd_planet_take")(job, "eager", min(32, remaining))
-		if(!length(rows))
-			return decline_build("Incomplete eager terrain")
-		remaining -= length(rows)
-		for(var/list/row as anything in rows)
-			check_budget()
-			var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
-			var/final_type = row[4]
-			var/turf/closed/mineral/rock = tile
-			if(river_type && (final_type == river_type || (ismineralturf(tile) && final_type == rock.turf_type)))
-				place_river_turf(tile, final_type)
-			else if(ismineralturf(tile) && tile.type != final_type && ispath(final_type, /turf/closed/mineral))
-				var/datum/biome/biome = tile.generating_biome
-				var/mined_floor = rock.turf_type
-				rock = tile.ChangeTurf(final_type, flags = CHANGETURF_IGNORE_AIR)
-				rock.generating_biome = biome
-				rock.turf_type = mined_floor
-				rock.assemble_baseturfs(initial(rock.baseturfs) || rock.type)
 	return TRUE
 
 /datum/rd_planet_plan/proc/populate(obj/structure/overmap/planet/owner, list/areas)
