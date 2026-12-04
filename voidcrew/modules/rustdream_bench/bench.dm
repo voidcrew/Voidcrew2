@@ -153,6 +153,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	air_scenario = !!cfg["air_scenario"]
 	measure_connected_subsystems = !!cfg["measure_connected_subsystems"]
 	viewport_ghost_levels = !!cfg["ghost_levels"]
+	viewport_ghost_lifecycle = cfg["ghost_levels"] == "lifecycle"
 	if(!isnull(cfg["load_planet"]))
 		load_planet = cfg["load_planet"]
 	if(!isnull(cfg["load_players"]))

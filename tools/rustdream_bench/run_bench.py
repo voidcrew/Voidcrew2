@@ -279,8 +279,10 @@ def exec_single_run(spec_path: Path) -> int:
         # provide load-client --picture themselves.
         dedicated = rustdream_bin.with_name("byond-dmb-wp168-observer.exe")
         observer = dedicated if dedicated.is_file() else rustdream_bin
-        script = (GAME_ROOT / "tools/rustdream_bench/ghost_levels.txt"
-                  if job_config.get("ghost_levels") else GAME_ROOT / "tools/load_client/idle.txt")
+        script = GAME_ROOT / "tools/load_client/idle.txt"
+        if job_config.get("ghost_levels"):
+            name = "ghost_lifecycle.txt" if job_config["ghost_levels"] == "lifecycle" else "ghost_levels.txt"
+            script = GAME_ROOT / "tools/rustdream_bench" / name
         load_command = [str(observer), "load-client", "--connect", f"127.0.0.1:{port}",
                         "--clients", "1", "--duration", str(timeout_sec), "--picture", str(picture),
                         "--script", str(script), "--stop-file", str(stop)]

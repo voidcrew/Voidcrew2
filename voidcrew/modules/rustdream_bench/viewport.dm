@@ -2,6 +2,7 @@
 /datum/controller/subsystem/rustdream_bench
 	var/viewport_eye_only = FALSE
 	var/viewport_ghost_levels = FALSE
+	var/viewport_ghost_lifecycle = FALSE
 
 /datum/controller/subsystem/rustdream_bench/proc/viewport_move(client/player, turf/destination)
 	if(viewport_eye_only)
@@ -46,6 +47,13 @@
 	var/list/row = list("marker" = marker, "tick" = GLOB.rustdream_bench_ticks, "wt" = world.time,
 		"eye" = eye ? list(eye.x, eye.y, eye.z) : null, "size" = size, "screen" = screen, "cells" = cells,
 		"sight" = player.mob.sight, "see_invisible" = player.mob.see_invisible)
+	if(viewport_ghost_lifecycle && isobserver(player.mob))
+		var/datum/hud/ghost/hud = player.mob.hud_used
+		var/datum/plane_master_group/group = hud.get_plane_group(PLANE_GROUP_MAIN)
+		row["ghost_hud"] = list("hud" = REF(hud), "button" = REF(hud.floor_change),
+			"plane_master" = REF(hud.get_plane_master(HUD_PLANE)), "plane_offset" = hud.current_plane_offset,
+			"group_offset" = group.active_offset, "hud_version" = hud.hud_version, "combo" = player.combo_hud_enabled,
+			"show_ghost_hud" = player.prefs.read_preference(/datum/preference/toggle/ghost_hud))
 	// No sleep or movement between marking this link and recording the VM values.
 	player << output("RD_PICTURE [marker]", "rdpicture")
 	for(var/atom/movable/item in player.screen)
@@ -276,8 +284,11 @@
 	ghost.forceMove(edge)
 	sleep(4 * world.tick_lag)
 	viewport_snapshot(player, "ghost_before")
-	for(var/leg in list("down", "up"))
-		var/turf/expected = leg == "down" ? lower : edge
+	var/list/legs = list("down", "up")
+	if(viewport_ghost_lifecycle)
+		legs += list("down_again", "replacement_up", "high_down", "high_up")
+	for(var/leg in legs)
+		var/turf/expected = (leg in list("down", "down_again", "high_down")) ? lower : edge
 		rustg_time_reset("ghost_click")
 		while(get_turf(ghost) != expected && rustg_time_milliseconds("ghost_click") < 10000)
 			sleep(world.tick_lag)
@@ -286,6 +297,61 @@
 		viewport_snapshot(player, "ghost_[leg]_later")
 		if(get_turf(ghost) != expected)
 			return "Ghost did not move [leg] through the HUD"
+		if(!viewport_ghost_lifecycle)
+			continue
+		if(leg == "down")
+			// Exercise the same data HUDs shown by the admin combo-HUD verb.
+			player.enable_combo_hud()
+			viewport_snapshot(player, "ghost_combo")
+			ghost.hud_used.show_hud(ghost.hud_used.hud_version)
+			viewport_snapshot(player, "ghost_redraw")
+			var/datum/plane_master_group/group = ghost.hud_used.get_plane_group(PLANE_GROUP_MAIN)
+			group.rebuild_hud()
+			viewport_snapshot(player, "ghost_planes_rebuilt")
+			// Positive removal control. This changes the synthetic guest's in-memory preference.
+			var/datum/preference/preference = GLOB.preference_entries[/datum/preference/toggle/ghost_hud]
+			var/original_tab = player.prefs.current_window
+			player.prefs.current_window = PREFERENCE_TAB_GAME_PREFERENCES
+			if(!player.prefs.update_preference(preference, FALSE))
+				return "Could not disable the ghost HUD preference"
+			viewport_snapshot(player, "ghost_pref_off")
+			if(!player.prefs.update_preference(preference, TRUE))
+				return "Could not enable the ghost HUD preference"
+			player.prefs.current_window = original_tab
+			viewport_snapshot(player, "ghost_pref_on")
+		if(leg == "replacement_up")
+			// Age the connected client's appearance table without loading another world.
+			// Every screen atom changes appearance once per publication. 132 * 512 > 2^16.
+			// Use a transparent atom so the original HUD remains usable throughout.
+			var/list/probes = list()
+			for(var/i in 1 to 512)
+				var/atom/movable/screen/probe = new
+				probe.alpha = 0
+				probe.screen_loc = "1,1"
+				probes += probe
+			player.screen += probes
+			for(var/generation in 1 to 132)
+				for(var/atom/movable/screen/probe in probes)
+					probe.name = "appearance generation [generation]"
+				sleep(2 * world.tick_lag)
+			viewport_snapshot(player, "ghost_high_water")
+			player.screen -= probes
+			QDEL_LIST(probes)
+			viewport_snapshot(player, "ghost_high_ready")
+		if(leg == "down_again" || leg == "high_down")
+			var/datum/weakref/old_hud = WEAKREF(ghost.hud_used)
+			var/datum/weakref/old_button = WEAKREF(ghost.hud_used.floor_change)
+			// Observer Logout queues the departing mob for deletion after a transfer.
+			// Give the same client another ghost at this depth to exercise its normal Login.
+			player.disable_combo_hud()
+			var/mob/dead/observer/replacement = new(lower)
+			replacement.forceMove(lower)
+			player.mob = replacement
+			ghost = replacement
+			sleep(2 * world.tick_lag)
+			report["[leg]_old_hud_live_after_logout"] = !!old_hud.resolve()
+			report["[leg]_old_button_live_after_logout"] = !!old_button.resolve()
+			viewport_snapshot(player, leg == "high_down" ? "ghost_high_replacement" : "ghost_replacement")
 	return null
 
 /datum/controller/subsystem/rustdream_bench/proc/viewport_course(list/report)
