@@ -411,7 +411,9 @@
 		var/turf/parked = abandon_landing(surface_deck, site1, player, "[session]-park")
 		abandon_picture(player, "[session]-park", expected, parked)
 		var/list/obs_park_coord = list(player.mob.x, player.mob.y, player.mob.z)
-		var/before_area_type = "[get_area(player.mob)?.type]"
+		var/area/before_area = get_area(player.mob)
+		var/before_area_type = "[before_area?.type]"
+		before_area = null
 		report["observer_before_teardown"] = list(
 			"coord" = obs_park_coord.Copy(),
 			"type" = "[player.mob.type]",
