@@ -310,11 +310,14 @@
 			viewport_snapshot(player, "ghost_planes_rebuilt")
 			// Positive removal control. This changes the synthetic guest's in-memory preference.
 			var/datum/preference/preference = GLOB.preference_entries[/datum/preference/toggle/ghost_hud]
+			var/original_tab = player.prefs.current_window
+			player.prefs.current_window = PREFERENCE_TAB_GAME_PREFERENCES
 			if(!player.prefs.update_preference(preference, FALSE))
 				return "Could not disable the ghost HUD preference"
 			viewport_snapshot(player, "ghost_pref_off")
 			if(!player.prefs.update_preference(preference, TRUE))
 				return "Could not enable the ghost HUD preference"
+			player.prefs.current_window = original_tab
 			viewport_snapshot(player, "ghost_pref_on")
 		if(leg == "replacement_up")
 			// Age the connected client's appearance table without loading another world.
