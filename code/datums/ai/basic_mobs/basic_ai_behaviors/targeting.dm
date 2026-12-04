@@ -37,10 +37,7 @@ GLOBAL_LIST_INIT(target_interested_atoms, typecacheof(list(/mob, /obj/machinery/
 	if(controller.blackboard[BB_FIND_TARGETS_FIELD(type)])
 		return AI_BEHAVIOR_DELAY | AI_BEHAVIOR_FAILED
 
-	// VOIDCREW EDIT CHANGE START - ordered native spatial scan (rustdream/level_sense.dm)
-	var/turf/scan_center = get_turf(controller.pawn)
-	var/list/potential_targets = (SSai_behaviors?.rd_level_sense ? rd_target_hearers(aggro_range, scan_center) : hearers(aggro_range, scan_center)) - living_mob
-	// VOIDCREW EDIT CHANGE END
+	var/list/potential_targets = hearers(aggro_range, get_turf(controller.pawn)) - living_mob //Remove self, so we don't suicide
 
 	for (var/atom/hostile_machine as anything in GLOB.hostile_machines)
 		if (can_see(living_mob, hostile_machine, aggro_range))

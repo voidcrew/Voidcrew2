@@ -35,7 +35,6 @@
 	report["breach_index"] = air_deck.Find(air_breach)
 	report["ignition_index"] = air_deck.Find(air_ignition)
 	report["setup_runtimes"] = GLOB.total_runtimes
-	report["native_air"] = SSair.rd_native_air
 	air_rows = list()
 	air_armed = TRUE
 	var/deadline = world.time + 2 MINUTES
@@ -76,12 +75,6 @@
 		rustg_time_reset("bench_tick_wall")
 	else
 		air_cycles++
-		if(SSair.rd_native_air)
-			var/list/counts = RD_CALL("rd_air_counts")()
-			air_count["accepted_edges"] = counts[1]
-			air_count["nonzero_edges"] = counts[2]
-			air_count["proposed_edges"] = counts[3]
-			air_elapsed["frozen_window"] = counts[4]
 		air_rows += list(list("cycle" = air_cycles, "wt" = world.time, "ms" = air_elapsed, "count" = air_count))
 		if(air_cycles in list(1, 2, 4, 8, 16, 24))
 			air_sample(air_cycles)
