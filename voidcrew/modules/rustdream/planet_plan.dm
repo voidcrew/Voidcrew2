@@ -1,5 +1,3 @@
-GLOBAL_VAR(rd_installing_mineral)
-GLOBAL_VAR(rd_parent_mineral)
 
 /// Stack depth commits share the VM's tick, even across simultaneous approaches.
 /datum/controller/master/var/rd_stack_commit_tick = -1
@@ -633,11 +631,11 @@ GLOBAL_VAR(rd_parent_mineral)
 				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
 				var/area/destination = row[6] ? cave : surface
 				tile.change_area(tile.loc, destination)
-				// Suppress only this tile's random ore roll. A neighbouring
-				// ruin or another build may initialize minerals in this tick.
-				GLOB.rd_installing_mineral = tile
-				tile = generator.place_biome_turf(tile, row[4], row[6])
-				GLOB.rd_installing_mineral = null
+				// The worker chose this wall's ore: skip its random roll.
+				if(ispath(row[4], /turf/closed/mineral/random))
+					tile = rd_install_new_turf(CALLBACK(generator, TYPE_PROC_REF(/datum/map_generator/planet_generator, place_biome_turf), tile, row[4], row[6]), RD_INSTALL_WORKER_ORE)
+				else
+					tile = generator.place_biome_turf(tile, row[4], row[6])
 				tile.generating_biome = SSmapping.biomes[row[5]]
 				tile.planet_river = row[7]
 				if(ismineralturf(tile))

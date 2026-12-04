@@ -277,10 +277,16 @@
 	var/load_ice_last_repair_flight = 0
 	var/list/load_ground_counts
 
+/proc/rd_installing_ice(datum/target)
+	if(!istype(target, /turf/open/misc/ice))
+		return FALSE
+	var/turf/tile = target
+	return tile.rd_install
+
 // Native terrain installation can revisit an ice coordinate whose prior turf
 // was released while this shared element still had its old signal entry.
 /datum/element/contextual_screentip_tools/Attach(datum/target, tool_behaviors)
-	if(SSrustdream_bench?.connected_active && GLOB.rd_installing_mineral == target && istype(target, /turf/open/misc/ice) && _signal_procs?[target]?[COMSIG_ATOM_REQUESTING_CONTEXT_FROM_ITEM] == PROC_REF(on_requesting_context_from_item))
+	if(SSrustdream_bench?.connected_active && rd_installing_ice(target) && _signal_procs?[target]?[COMSIG_ATOM_REQUESTING_CONTEXT_FROM_ITEM] == PROC_REF(on_requesting_context_from_item))
 		var/turf/tile = target
 		var/flight = SSrustdream_bench.load_cycles + 1
 		if(SSrustdream_bench.load_ice_last_repair_flight != flight)

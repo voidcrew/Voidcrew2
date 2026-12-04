@@ -109,11 +109,11 @@
 /// Refreshes this lava turf's lighting
 /turf/open/lava/proc/refresh_light()
 	// VOIDCREW EDIT ADDITION START - all eight neighbors of an interior full junction are smooth lava.
-	if(GLOB.rd_baked_lava == src && smoothing_junction == ALL_SMOOTHING_JUNCTIONS)
+	if((rd_install & RD_INSTALL_BAKED_JUNCTION) && smoothing_junction == ALL_SMOOTHING_JUNCTIONS)
 		set_light(l_on = FALSE)
 		return
 	// A committed river can test its live eight neighbors in one bounded call.
-	if(GLOB.rd_installing_mineral == src && SSrd_planet_tiles.region_all_type && !GET_LOWEST_STACK_OFFSET(z) && x > 1 && x < world.maxx && y > 1 && y < world.maxy)
+	if((rd_install & RD_INSTALL_REGION_LIGHT) && SSrd_planet_tiles.region_all_type && !GET_LOWEST_STACK_OFFSET(z) && x > 1 && x < world.maxx && y > 1 && y < world.maxy)
 		set_light(l_on = !rd_surrounded_by_lava())
 		return
 	// VOIDCREW EDIT ADDITION END

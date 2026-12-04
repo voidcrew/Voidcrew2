@@ -633,8 +633,6 @@
 	var/datum/worldgen_probe/stage_probe = worldgen_begin("stage", "terrain", build_probe.id)
 	if(rd_build)
 		if(!rd_build.install(surface_area, footprint))
-			GLOB.rd_installing_mineral = null
-			GLOB.rd_baked_lava = null
 			log_mapping("Planet [name] terrain install aborted")
 			worldgen_end(stage_probe, "failed")
 			worldgen_end(build_probe, "failed")

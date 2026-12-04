@@ -327,14 +327,14 @@
 	. = ..()
 	// VOIDCREW EDIT ADDITION START - zone profiles, independent of vent proximity (mining/ore_profiles.dm).
 	// VOIDCREW EDIT ADDITION START - the worker already selected ore for this cell.
-	if(GLOB.rd_installing_mineral == src)
+	if(rd_install & RD_INSTALL_WORKER_ORE)
 		return
 	// VOIDCREW EDIT ADDITION END
 	if (ore_initial_roll())
 		var/list/spawn_chance_list = ore_spawn_choices()
 		// VOIDCREW EDIT ADDITION END
 		var/path = pick(spawn_chance_list)
-		if(GLOB.rd_parent_mineral == src && ispath(path, /turf)) // VOIDCREW EDIT: the v2 eager plan supplies special veins.
+		if((rd_install & RD_INSTALL_WORKER_VEINS) && ispath(path, /turf)) // VOIDCREW EDIT: the v2 eager plan supplies special veins.
 			return
 		if(ispath(path, /turf))
 			var/stored_flags = 0
