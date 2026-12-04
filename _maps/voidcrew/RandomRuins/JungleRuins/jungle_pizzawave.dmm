@@ -166,7 +166,6 @@
 /turf/open/floor/iron/vaporwave,
 /area/ruin/powered)
 "P" = (
-/obj/effect/decal/cleanable/greenglow,
 /turf/closed/wall,
 /area/ruin/powered)
 "Q" = (
