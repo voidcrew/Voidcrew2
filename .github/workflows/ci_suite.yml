@@ -79,3 +79,12 @@ jobs:
         run: |
           source $HOME/BYOND/byond/bin/byondsetup
           tools/build/build.sh --ci dm -DCIBUILDING -DCITESTING -DALL_MAPS
+
+      # The RustDream bench module (voidcrew/modules/rustdream_bench) only compiles under
+      # -DRUSTDREAM_BENCH. Build it from a copy of the .dme so it cannot stop compiling unnoticed.
+      - name: Compile the RustDream bench build
+        run: |
+          source $HOME/BYOND/byond/bin/byondsetup
+          cp tgstation.dme rustdream_bench_ci.dme
+          DreamMaker -DCBT -DRUSTDREAM_BENCH rustdream_bench_ci.dme 2>&1 | tee rustdream_bench_ci.log
+          grep -q "rustdream_bench_ci.dmb - 0 errors, 0 warnings" rustdream_bench_ci.log
