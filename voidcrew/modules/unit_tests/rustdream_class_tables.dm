@@ -3,6 +3,7 @@
 /// rd_icon_variants() (the states the worker draws from). Roll every certified turf for real and
 /// check both tables against what Initialize actually produced, so editing a turf's icon roll or
 /// its light cases without the tables fails here instead of silently on engine-built planets.
+/// The engine's own copy of the historical classes (rd_legacy_class_table) must match too.
 /datum/unit_test/rustdream_class_tables
 	/// Rolls per class. The rarest state measured is about 1 in 87 (15% variance over 13 states).
 	var/trials = 1000
@@ -58,3 +59,34 @@
 		if(length(declared - seen))
 			TEST_FAIL("[path]: table entries [jointext(declared - seen, ", ")] never appeared in [trials] rolls.")
 	rand_seed(world.timeofday + REALTIMEOFDAY)
+	if(rd_has("level_legacy_table"))
+		check_engine_copy(groups)
+
+/// The engine keeps its own copy of the historical classes for worlds that never certify
+/// theirs. It must match rd_class_declarations() exactly.
+/datum/unit_test/rustdream_class_tables/proc/check_engine_copy(list/groups)
+	var/list/engine = RD_CALL("rd_legacy_class_table")()
+	if(!islist(engine))
+		TEST_FAIL("rd_legacy_class_table returned [engine].")
+		return
+	var/list/expected = list()
+	for(var/turf/path as anything in groups)
+		var/datum/rd_certified_class/group = groups[path]
+		if(group.legacy_version)
+			expected += "[path]"
+	if(length(expected ^ engine))
+		TEST_FAIL("The engine's legacy class list and rd_class_declarations() disagree on [jointext(expected ^ engine, ", ")].")
+	for(var/path_text in engine)
+		var/datum/rd_certified_class/group = groups[text2path(path_text)]
+		if(!group)
+			continue
+		var/list/row = engine[path_text]
+		var/list/states = row["states"]
+		if(isnull(group.icon_states) != isnull(states))
+			TEST_FAIL("[path_text]: the engine copy [states ? "lists icon states" : "accepts any icon state"], the game table [group.icon_states ? "lists them" : "does not"].")
+		else if(states && length(states ^ group.icon_states))
+			TEST_FAIL("[path_text]: engine copy and game table disagree on icon states [jointext(states ^ group.icon_states, ", ")].")
+		var/list/emitting = group.emitting || list()
+		var/list/engine_emitting = row["emitting"]
+		if(length(engine_emitting ^ emitting))
+			TEST_FAIL("[path_text]: engine copy and game table disagree on emitting states [jointext(engine_emitting ^ emitting, ", ")].")
