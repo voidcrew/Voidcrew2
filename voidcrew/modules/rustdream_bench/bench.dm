@@ -44,6 +44,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/profile_stage = "terrain"
 	var/profile_procs_mode = FALSE
 	var/profile_procs_pre_sleep_ds = 120
+	var/tutorial_repeat_inventory_scans = FALSE
 	var/run_microbench = TRUE
 	/// Active only while the comparison samples the production generator.
 	var/list/distribution_sites
@@ -164,6 +165,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["load_join_timeout"]))
 		load_join_timeout = clamp(text2num("[cfg["load_join_timeout"]]"), 1, 900)
 	pirate_at_contact = !!cfg["pirate_at_contact"]
+	tutorial_repeat_inventory_scans = !!cfg["tutorial_repeat_inventory_scans"]
 	wide_residents = !!cfg["wide_residents"]
 	mycelial_after_wide = !!cfg["mycelial_after_wide"]
 	wide_after_idle = cfg["wide_after_idle"]

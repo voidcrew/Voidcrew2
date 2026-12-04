@@ -65,7 +65,7 @@ GLOBAL_LIST_INIT(tutorial_categories, list(
  * Machine scans are cached per ship by SSvc_tutorials.
  * A note also tells suggested_item() the step can't be done yet; use live_line() for state.
  */
-/datum/vc_tutorial_step/proc/availability(mob/user)
+/datum/vc_tutorial_step/proc/availability(mob/user, list/panel_inventory)
 	return null
 
 /**
@@ -1186,10 +1186,15 @@ GLOBAL_LIST_INIT(tutorial_categories, list(
 	return "Research [next.display_name] first."
 
 /// TRUE when the viewer carries an item of this type anywhere on them.
-/proc/tutorial_carries(mob/user, item_type)
+/proc/tutorial_carries(mob/user, item_type, list/panel_inventory)
 	if(!user || !item_type)
 		return FALSE
-	return !!(locate(item_type) in user.get_all_contents())
+	var/list/carried = panel_inventory?["contents"]
+	if(!carried)
+		carried = user.get_all_contents()
+		if(panel_inventory)
+			panel_inventory["contents"] = carried
+	return !!(locate(item_type) in carried)
 
 /**
  * A ship weapon built from a printed board. The guide moves with the build: the R&D console until
@@ -1320,8 +1325,8 @@ GLOBAL_LIST_INIT(tutorial_categories, list(
 	board_type = /obj/item/circuitboard/machine/ship_combat/laser_turret
 
 /// Shields, the interdictor and EW: the reputation note, unless the crew already has the board's design.
-/datum/vc_tutorial_step/weapon_build/proc/gated_note(mob/user)
-	if(tutorial_carries(user, board_type))
+/datum/vc_tutorial_step/weapon_build/proc/gated_note(mob/user, list/panel_inventory)
+	if(tutorial_carries(user, board_type, panel_inventory))
 		return null
 	var/obj/structure/overmap/ship/ship = get_crew_ship(user)
 	var/datum/techweb/web = ship?.get_research_web()
@@ -1338,8 +1343,8 @@ GLOBAL_LIST_INIT(tutorial_categories, list(
 	design_id = "ship_shield_generator"
 	board_type = /obj/item/circuitboard/machine/ship_combat/shield_generator
 
-/datum/vc_tutorial_step/weapon_build/shield/availability(mob/user)
-	return gated_note(user)
+/datum/vc_tutorial_step/weapon_build/shield/availability(mob/user, list/panel_inventory)
+	return gated_note(user, panel_inventory)
 
 /datum/vc_tutorial_step/weapon_build/interdictor
 	key = TUTORIAL_STEP_WEAPONS_INTERDICTOR
@@ -1350,8 +1355,8 @@ GLOBAL_LIST_INIT(tutorial_categories, list(
 	design_id = "ship_interdictor"
 	board_type = /obj/item/circuitboard/machine/ship_combat/interdictor
 
-/datum/vc_tutorial_step/weapon_build/interdictor/availability(mob/user)
-	return gated_note(user)
+/datum/vc_tutorial_step/weapon_build/interdictor/availability(mob/user, list/panel_inventory)
+	return gated_note(user, panel_inventory)
 
 /datum/vc_tutorial_step/weapon_build/ew
 	key = TUTORIAL_STEP_WEAPONS_EW
@@ -1362,8 +1367,8 @@ GLOBAL_LIST_INIT(tutorial_categories, list(
 	design_id = "ew_suite"
 	board_type = /obj/item/circuitboard/machine/ship_combat/ew_suite
 
-/datum/vc_tutorial_step/weapon_build/ew/availability(mob/user)
-	return gated_note(user)
+/datum/vc_tutorial_step/weapon_build/ew/availability(mob/user, list/panel_inventory)
+	return gated_note(user, panel_inventory)
 
 /// The missile is printed whole at the protolathe, so this step points at the protolathe and the
 /// unarmed missile frames instead of a board and a machine frame.
