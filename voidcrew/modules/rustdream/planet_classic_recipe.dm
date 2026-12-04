@@ -392,7 +392,7 @@
 	var/list/doc = list(
 		"recipe" = 1,
 		"name" = spec["name"],
-		"sizes" = list("min" = min(MAP_SLOT_SIDE, planet_size), "max" = max(PLANET_FULL_SIZE, planet_size)),
+		"sizes" = list("min" = min(MAP_SLOT_SIDE, planet_size), "max" = max(PLANET_LARGE_SIZE, planet_size)),
 		"levels" = level_ids,
 		"params" = params,
 		"kinds" = kinds,
@@ -436,3 +436,114 @@
 	log_mapping("Classic recipe rejected for [type]: [result]")
 	rd_route_decline("planet [type] classic recipe refused by the engine: [result]")
 	return 0
+
+/proc/rd_path_tag_name(path)
+	if(ispath(path, /mob))
+		return "mob"
+	if(ispath(path, /obj))
+		return "obj"
+	if(ispath(path, /turf))
+		return "turf"
+	if(ispath(path, /area))
+		return "area"
+	return "datum"
+
+/proc/rd_type_ancestors(datum/path)
+	var/list/chain = list()
+	var/datum/cur = path
+	while(cur && !("[cur]" in chain))
+		chain += "[cur]"
+		cur = initial(cur.parent_type)
+	return chain
+
+/proc/rd_spawn_kind(path)
+	if(ispath(path, /obj/structure/ladder))
+		return "ladder"
+	if(ispath(path, /obj/structure/spawner))
+		return "spawner"
+	if(ispath(path, /obj/structure))
+		return "structure"
+	return "type"
+
+/// Build the offline sidecar accompanying a classic recipe document: per-level
+/// class tables (`levels`), palette type tags, area smoothing filters/results,
+/// mineral scan_state defaults, spawn classifications, and compiled type ancestry.
+/datum/planet/proc/rd_classic_recipe_sidecar(list/spec_args = null)
+	var/list/resolved = islist(spec_args) ? spec_args : rd_classic_recipe_spec(TRUE, FALSE)
+	if(isnull(resolved))
+		return null
+	var/list/doc = resolved[1]
+	var/list/palette = resolved[2]
+	var/list/level_tables = resolved[3]
+	if(!islist(doc) || !islist(palette) || !islist(level_tables))
+		return null
+
+	var/list/palette_tags = list()
+	var/list/mineral_scans = list()
+	var/list/spawn_classes = list()
+	var/list/ancestors = list()
+	for(var/key in palette)
+		var/path = palette[key]
+		if(!ispath(path))
+			continue
+		palette_tags[key] = rd_path_tag_name(path)
+		var/list/chain = rd_type_ancestors(path)
+		ancestors["[path]"] = chain
+		if(ispath(path, /obj) || ispath(path, /mob))
+			spawn_classes["[path]"] = list(
+				"kind" = rd_spawn_kind(path),
+				"ancestors" = chain.Copy(),
+			)
+		if(ispath(path, /obj/item/stack/ore))
+			var/obj/item/stack/ore/mineral = path
+			var/scan = initial(mineral.scan_state)
+			if(istext(scan))
+				mineral_scans["[path]"] = scan
+
+	for(var/lv_name in level_tables)
+		var/list/lv = level_tables[lv_name]
+		var/turf/base = lv["baseturf"]
+		if(ispath(base))
+			ancestors["[base]"] = rd_type_ancestors(base)
+		var/list/classes = lv["classes"]
+		if(islist(classes))
+			for(var/turf_path in classes)
+				if(ispath(turf_path))
+					ancestors["[turf_path]"] = rd_type_ancestors(turf_path)
+					var/list/cls = classes[turf_path]
+					var/floor_path = cls["mineral_floor"]
+					if(ispath(floor_path))
+						ancestors["[floor_path]"] = rd_type_ancestors(floor_path)
+
+	var/list/doc_areas = doc["areas"]
+	var/area/surface_area = palette[doc_areas["surface"]]
+	var/area/cave_area = palette[doc_areas["cave"]]
+	var/list/area_list = list(surface_area, cave_area)
+	var/list/smooth_areas = list(null, null)
+	var/list/area_smooth_filters = list(null, null)
+	for(var/index in 1 to length(area_list))
+		var/area/home = area_list[index]
+		if(!ispath(home, /area))
+			continue
+		ancestors["[home]"] = rd_type_ancestors(home)
+		var/area/filter = initial(home.area_limited_icon_smoothing)
+		if(ispath(filter, /area))
+			area_smooth_filters[index] = "[filter]"
+			ancestors["[filter]"] = rd_type_ancestors(filter)
+			var/list/matches = list()
+			for(var/neighbor in 1 to length(area_list))
+				if(ispath(area_list[neighbor], filter))
+					matches += neighbor - 1
+			smooth_areas[index] = matches
+
+	return list(
+		"sidecar" = 1,
+		"name" = doc["name"],
+		"palette" = palette_tags,
+		"levels" = level_tables,
+		"smooth_areas" = smooth_areas,
+		"area_smooth_filters" = area_smooth_filters,
+		"mineral_scans" = mineral_scans,
+		"spawn_classes" = spawn_classes,
+		"ancestors" = ancestors,
+	)
