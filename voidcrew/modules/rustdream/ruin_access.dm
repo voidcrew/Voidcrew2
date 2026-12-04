@@ -152,11 +152,14 @@ GLOBAL_VAR_INIT(rd_guard_disagreements, 0)
 	var/list/held = GLOB.rd_ruin_holds_by_z["[target.z]"]
 	if(!length(held))
 		return FALSE
+	// Nothing is inside an empty mover, so only the mover itself can be a body or an eye. A moving hull
+	// checks every one of its movables against every client.
+	var/carries = length(mover.contents)
 	for(var/client/viewer as anything in GLOB.clients)
 		var/mob/body = viewer.mob
 		var/atom/eye = viewer.eye || body
-		var/moves_body = mover == body || mover.contains(body)
-		var/moves_eye = mover == eye || mover.contains(eye)
+		var/moves_body = mover == body || (carries && mover.contains(body))
+		var/moves_eye = mover == eye || (carries && mover.contains(eye))
 		if(!moves_body && !moves_eye)
 			continue
 		var/turf/old_eye = get_turf(eye)
