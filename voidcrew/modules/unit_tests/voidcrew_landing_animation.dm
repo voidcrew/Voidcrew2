@@ -287,9 +287,9 @@
 	var/list/right = list(null, 39, 7, 0.75)
 	var/list/frames = list()
 	var/list/parts = list()
-	var/image/one = image(null)
-	var/image/two = image(null)
-	var/image/uncached = image(null)
+	var/image/one = image()
+	var/image/two = image()
+	var/image/uncached = image()
 	two.pixel_w = 57
 	two.pixel_z = -91
 	piece.turn = 73
