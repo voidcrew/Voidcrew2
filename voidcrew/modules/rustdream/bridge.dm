@@ -134,6 +134,15 @@
 		log_config("RustDream system [system] version [version] unavailable.")
 	return FALSE
 
+/// The stable `[RD_E_...]` code an engine error message carries (RD_ERR_*), or null.
+/proc/rd_error_code(message)
+	if(!istext(message))
+		return null
+	var/static/regex/code_pattern = regex(@"\[(RD_E_[A-Z0-9_]+)\]")
+	if(!code_pattern.Find(message))
+		return null
+	return code_pattern.group[1]
+
 /// A disabled job system has no runnable jobs. An enabled system owns handle validation.
 /proc/rd_job_wait(job)
 	if(!rd_has("job"))

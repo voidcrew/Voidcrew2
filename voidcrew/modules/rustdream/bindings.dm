@@ -13,7 +13,12 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 	var/region_all_type = FALSE
 
 /datum/controller/subsystem/rd_planet_tiles/Initialize()
+	. = register_tiles()
+	rd_log_route_table()
+
+/datum/controller/subsystem/rd_planet_tiles/proc/register_tiles()
 	if(!rd_has("level", 2) || !rd_has("vars") || !rd_has("planet", 2) || !rd_has("job"))
+		rd_route_decline("planet tile registration skipped: the engine lacks level 2, vars, planet 2 or job")
 		return SS_INIT_SUCCESS
 	try
 		RD_CALL("rd_var_bind")(list( \
@@ -28,6 +33,7 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 			list(/turf, "atmos_adjacent_turfs", "tile", "val")))
 	catch(var/exception/error)
 		log_mapping("RustDream planet tile registration declined: [error]")
+		rd_route_decline("planet tile registration declined, native planet commit disabled: [error]")
 		return SS_INIT_SUCCESS
 	if(rd_has("level_vertical"))
 		if(!register_vertical_classes())
@@ -41,6 +47,7 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 				certified_classes[path] = TRUE
 			else
 				log_mapping("RustDream terrain certification refused [path]: [result]")
+				rd_route_decline("terrain class [path] not certified, initialised one at a time: [result]")
 	for(var/turf/path as anything in rd_reviewed_turfs())
 		rd_register_image_context(path, rd_tile_class_spec(path, null))
 	// Older engines finish additional reviewed classes on the DM side.

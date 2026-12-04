@@ -245,13 +245,15 @@
 		return
 	if(!should_place_on_top)
 		rd_fallback_reason = "custom template load options"
-		return
-	var/result = RD_CALL("rd_template_define")(type, mappath)
-	if(islist(result))
-		rd_area_paths = result
-		rd_fallback_reason = rd_check_ruin_snapshot()
 	else
-		rd_fallback_reason = result || "template unavailable"
+		var/result = RD_CALL("rd_template_define")(type, mappath)
+		if(islist(result))
+			rd_area_paths = result
+			rd_fallback_reason = rd_check_ruin_snapshot()
+		else
+			rd_fallback_reason = result || "template unavailable"
+	if(rd_fallback_reason)
+		rd_route_decline("ruin [mappath] uses the ordinary loader: [rd_fallback_reason]")
 
 /// Only a map revision with a matching post-InitializeAtoms comparison can use the live adapter.
 /datum/map_template/ruin/proc/rd_check_ruin_snapshot()

@@ -238,6 +238,10 @@ def exec_single_run(spec_path: Path) -> int:
     env = os.environ.copy()
     for k, v in extra_env.items():
         env[str(k)] = str(v)
+    if engine == "rustdream":
+        from strict import apply_strict_default
+        apply_strict_default(env, job_config)
+        print(f"[bench] {run_id}: RUSTYOND_STRICT_GAME={env['RUSTYOND_STRICT_GAME']}", flush=True)
 
     connected = None
     if job_config["mode"] == "connected_round" and engine == "rustdream":
@@ -1034,6 +1038,8 @@ def main() -> int:
     ap.add_argument("--profile-planet", default="lava")
     ap.add_argument("--_exec-single", type=Path, default=None, help=argparse.SUPPRESS)
     ap.add_argument("--unit-tests", type=Path, metavar="SPEC", help="Run one focused CIBUILDING world inside a world slot.")
+    ap.add_argument("--no-strict", action="store_true",
+                    help="Run RustDream worlds without RUSTYOND_STRICT_GAME=1 (strict is the default; see strict.py).")
     args = ap.parse_args()
 
     if args.unit_tests is not None:
@@ -1108,7 +1114,7 @@ def main() -> int:
             "max_rss_mib": args.max_rss_mib,
             "timeout_sec": timeout_sec or args.run_timeout_sec,
             "job_config": job_config,
-            "extra_env": extra_env or {},
+            "extra_env": {**(extra_env or {}), **({"RUSTYOND_STRICT_GAME": "0"} if args.no_strict else {})},
         }
         spec_path = dest_raw_dir / "run_spec.json"
         spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")

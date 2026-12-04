@@ -156,29 +156,38 @@ GLOBAL_VAR(rd_parent_mineral)
 #endif
 
 /obj/structure/overmap/planet/proc/rd_prepare_plan(worker_seed)
-	if(!is_terrain_planet() || !rd_has("planet", 2) || !rd_has("job"))
+	if(!is_terrain_planet())
+		return
+	if(!rd_has("planet", 2) || !rd_has("job"))
+		rd_route_decline("native planet bridge unavailable; every planet uses the DM generator")
 		return
 	var/datum/planet/recipe = initial(planet.planet_template)
 	if(ispath(recipe, /datum/planet/multiz))
 		var/datum/planet_recipe/definition = initial(recipe.recipe_type)
-		if(definition && CONFIG_GET(flag/rustdream_recipe_planets) && rd_has("recipe_perimeter") && rd_has("recipe") && rd_can_commit_planet() && rd_has("level_commit_bands") && rd_has("level_cleanup") && (!initial(definition.queues_terrain_air) || (rd_has("recipe_ordered_air") && rd_has("level_vertical", 2))))
+		var/block = definition ? rd_recipe_route_block(definition) : "no recipe"
+		if(!block)
 			var/handle = rd_recipe_handle(definition)
 			if(handle)
 				return rd_prepare_recipe(recipe, handle, isnull(worker_seed) ? worldgen_seed : worker_seed)
+			block = "recipe [definition] was not defined (see mapping.log)"
+		rd_route_decline("planet [recipe] uses the DM generator: [block]")
 		rd_drop_prewarm()
 		return
 	var/levels = initial(recipe.planet_levels)
 	if(levels > 1 && !rd_can_commit_planet())
+		rd_route_decline("planet [recipe] has [levels] levels and native level commit is unavailable")
 		return
 	var/size = initial(recipe.planet_size)
 	if(initial(recipe.whole_level))
 		if(size == PLANET_LARGE_SIZE)
 			// Prewarming uses the recipe dimensions. The first live survey grows the map.
 			if(!SSmapping.rd_original_maxx || type != rd_large_planet_marker() || !rd_can_commit_planet() || !rd_has("level_cleanup") || SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT)
+				rd_route_decline("large planet [type] has no plan: [!SSmapping.rd_original_maxx ? "large planets not enabled" : type != rd_large_planet_marker() ? "not the configured large planet" : SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT ? "lease limit reached" : "native level commit or cleanup unavailable"]")
 				return
 		else
 			var/list/rect = map_slot_rect(MAP_TENANT_CLASS_WHOLE_PLANET)
 			if(size != rect[3] || size != rect[4])
+				rd_route_decline("planet [recipe] size [size] does not match the whole-planet slot [rect[3]]x[rect[4]]")
 				return
 	else
 		size = min(size, MAP_SLOT_SIDE)
@@ -191,10 +200,13 @@ GLOBAL_VAR(rd_parent_mineral)
 	var/use_classic = want_classic && definition.rd_classic_recipe_supported()
 	var/handle = use_classic ? definition.rd_classic_recipe_handle() : 0
 	if(!handle)
+		if(want_classic)
+			rd_route_decline("planet [recipe] classic recipe unavailable, trying the engine generator")
 		use_classic = FALSE
 		handle = definition.rd_type_handle(2)
 	qdel(definition)
 	if(!handle)
+		rd_route_decline("planet [recipe] uses the DM generator (reason logged above)")
 		return
 	var/datum/rd_planet_plan/plan = new
 	plan.recipe_handle = handle
@@ -235,7 +247,7 @@ GLOBAL_VAR(rd_parent_mineral)
 /// Final ruin reservations sometimes enclose a pocket which the worker cannot
 /// connect to a shaft. Retry that layout failure before claiming any live ground.
 /datum/rd_planet_plan/proc/can_retry_worker(reason)
-	return stack_levels > 1 && size > MAP_SLOT_SIDE && worker_attempts < 64 && istext(reason) && findtextEx(reason, "reserved ruins isolate open space from level links") == 1
+	return stack_levels > 1 && size > MAP_SLOT_SIDE && worker_attempts < 64 && rd_error_code(reason) == RD_ERR_RUINS_ISOLATE
 
 /datum/rd_planet_plan/proc/await_worker()
 	var/static/clock_started = FALSE

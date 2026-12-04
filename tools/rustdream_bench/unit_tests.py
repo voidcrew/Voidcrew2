@@ -47,7 +47,9 @@ def run(spec, game, memory, terminate):
         cmd = [str(spec["rustdream_bin"]), str(spec["dmb_path"]), "--auto", "--quiet", "--listen",
                f"127.0.0.1:{spec['port']}", "-trusted", "-params", params,
                "--boot-max-rss-mib", str(limit), "--boot-wall-limit", str(timeout)]
-        env = {**os.environ, **spec.get("extra_env", {}), "RUSTYOND_BRIDGE": "1"}
+        from strict import apply_strict_default
+        env = apply_strict_default({**os.environ, **spec.get("extra_env", {}), "RUSTYOND_BRIDGE": "1"}, config)
+        print(f"unit tests: RUSTYOND_STRICT_GAME={env['RUSTYOND_STRICT_GAME']}", flush=True)
         with ((out / "stdout.log").open("wb") as stdout, (out / "stderr.log").open("wb") as stderr,
               (out / "stdout.log").open("rb") as reader):
             proc = subprocess.Popen(cmd, cwd=game, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
@@ -103,7 +105,7 @@ def run(spec, game, memory, terminate):
         reason = "excluded test appeared in results"
     elif any(not any(name == p or name.startswith(p + "/") for name in results) for p in focus):
         reason = "requested focus missing from results"
-    summary = dict(focus=focus, skip=skip, boot_s=boot, result_s=completed, wall_s=round(time.monotonic()-started, 2),
+    summary = dict(focus=focus, skip=skip, strict=env["RUSTYOND_STRICT_GAME"], boot_s=boot, result_s=completed, wall_s=round(time.monotonic()-started, 2),
                    peak_rss_mib=round(peak / 1024**2, 1), pid=proc.pid, exit_code=proc.returncode,
                    reason=reason, rows=len(results) if isinstance(results, dict) else 0)
     (out / "unit_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
