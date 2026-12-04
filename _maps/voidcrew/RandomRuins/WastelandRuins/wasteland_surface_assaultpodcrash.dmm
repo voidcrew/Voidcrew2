@@ -112,7 +112,7 @@
 /obj/machinery/door/airlock/centcom{
 	aiControlDisabled = 1;
 	name = "Assault Pod";
-	req_access_txt = "150"
+	req_access = list("syndicate")
 	},
 /obj/item/ammo_casing/spent,
 /turf/closed/mineral/random/high_chance/wasteland,

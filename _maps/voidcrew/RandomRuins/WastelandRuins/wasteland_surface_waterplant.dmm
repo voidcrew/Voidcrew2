@@ -825,7 +825,7 @@
 /obj/machinery/door/window/brigdoor/right/directional/north{
 	dir = 4;
 	name = "Warden's Desk";
-	req_access_txt = "3"
+	req_access = list("armory")
 	},
 /obj/machinery/door/window/left/directional/west{
 	name = "Warden's Desk"
@@ -1328,7 +1328,7 @@
 "Hm" = (
 /obj/machinery/door/airlock/security/glass{
 	name = "Cell 2";
-	req_access_txt = "2"
+	req_access = list("brig")
 	},
 /turf/open/floor/iron,
 /area/ruin/powered)
@@ -1678,7 +1678,7 @@
 "Qh" = (
 /obj/machinery/door/airlock/security/glass{
 	name = "Cell 1";
-	req_access_txt = "2"
+	req_access = list("brig")
 	},
 /obj/machinery/atmospherics/pipe/smart/simple/supply/hidden{
 	dir = 4
@@ -1721,7 +1721,7 @@
 "QK" = (
 /obj/machinery/door/airlock/security/glass{
 	name = "Cell 3";
-	req_access_txt = "2"
+	req_access = list("brig")
 	},
 /obj/machinery/atmospherics/pipe/smart/simple/scrubbers/hidden{
 	dir = 8
@@ -1865,7 +1865,7 @@
 /area/ruin/powered)
 "TG" = (
 /obj/machinery/door/airlock/security/glass{
-	req_access_txt = "3"
+	req_access = list("armory")
 	},
 /obj/machinery/atmospherics/pipe/smart/simple/scrubbers/hidden{
 	dir = 8
