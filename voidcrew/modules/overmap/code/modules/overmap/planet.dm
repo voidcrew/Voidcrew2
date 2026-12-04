@@ -638,6 +638,7 @@
 			worldgen_end(build_probe, "failed")
 			return FALSE
 	else
+		if(rd_has("planet", 2) && rd_has("job")) rd_route_log("planet [display_name || name] ([planet_type]) built by the DM generator: no worker plan")
 		surface_area?.RunTerrainGeneration()
 	worldgen_end(stage_probe)
 
