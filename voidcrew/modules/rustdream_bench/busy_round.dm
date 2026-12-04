@@ -96,7 +96,28 @@
 	for(var/obj/structure/overmap/planet/site as anything in residents)
 		report["remaining_residents"] += list(list("loaded" = site.loaded, "awake" = live_resident_mobs(site)))
 
+/// The landing ship and its two survey sites, for a failed flight's message.
+/datum/controller/subsystem/rustdream_bench/proc/flight_state(obj/structure/overmap/ship/phalanx, obj/structure/overmap/planet/full, obj/structure/overmap/planet/packed)
+	var/list/sites = list()
+	for(var/obj/structure/overmap/planet/site as anything in list(full, packed))
+		sites += list(list("type" = "[site.type]", "x" = site.x, "y" = site.y, "loc" = "[site.loc]", "loaded" = site.loaded, "loading" = site.loading,
+			"rd_build" = !!site.rd_build, "concerned" = site.concerned, "unloading" = site.unloading, "slot" = site.footprint?.slot_index,
+			"dock1" = !!site.reserve_dock?.get_docked(), "dock2" = !!site.reserve_dock_secondary?.get_docked(),
+			"taken1" = site.first_dock_taken, "taken2" = site.second_dock_taken))
+	return list("ship_loc" = "[phalanx.loc]", "ship_x" = phalanx.x, "ship_y" = phalanx.y, "state" = phalanx.state, "speed" = phalanx.speed,
+		"interdicted" = phalanx.is_interdicted, "awaiting" = "[phalanx.awaiting_load_site?.resolve()]", "in_transit" = phalanx.shuttle_is_in_transit(),
+		"docked" = "[phalanx.shuttle?.get_docked()]", "mode" = phalanx.shuttle?.mode, "sites" = sites)
+
+/// Docking notices to the landing ship, kept as marks so a refused approach leaves its reason behind.
+/datum/controller/subsystem/rustdream_bench/var/obj/structure/overmap/ship/flight_ship
+
+/obj/structure/overmap/ship/ship_notify(message, category = "ALERT", alert_level = SHIP_NOTIFY_NOTICE, sound_file = null, volume = 100, anywhere = FALSE)
+	if(SSrustdream_bench?.flight_ship == src)
+		SSrustdream_bench.busy_mark("ship_notice", list("category" = category, "message" = message, "state" = state, "speed" = speed, "x" = x, "y" = y))
+	return ..()
+
 /datum/controller/subsystem/rustdream_bench/proc/busy_flight(obj/structure/overmap/ship/phalanx, obj/structure/overmap/ship/other)
+	flight_ship = phalanx
 	var/small_landing = mode == "connected_round" && load_planet == "ice"
 	var/obj/structure/overmap/planet/full = busy_contact(small_landing ? "ice" : "ice_deep_full", base_seed)
 	var/obj/structure/overmap/planet/packed = busy_contact("lava", base_seed + 4)
@@ -131,7 +152,7 @@
 	while((phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || !packed.loaded || packed.rd_build || full.rd_build) && world.time < deadline)
 		sleep(world.tick_lag)
 	if(phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || phalanx.shuttle_is_in_transit() || !full.loaded || !packed.loaded || !packed.footprint?.slot_index || full.rd_build || packed.rd_build)
-		return "Incomplete landing or packed survey"
+		return "Incomplete landing or packed survey: [json_encode(flight_state(phalanx, full, packed))]"
 	if(!small_landing && !full.rd_native_ground)
 		return "Full-size landing requires native ground"
 	if(!small_landing && mode != "connected_round" && !packed.rd_native_ground)
