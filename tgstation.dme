@@ -8100,6 +8100,7 @@
 #if defined(UNIT_TESTS) || defined(SPACEMAN_DMM)
 #include "voidcrew\modules\unit_tests\rustdream_bridge.dm"
 #include "voidcrew\modules\unit_tests\rustdream_class_tables.dm"
+#include "voidcrew\modules\unit_tests\rustdream_commit_parity.dm"
 #include "voidcrew\modules\unit_tests\rustdream_error_codes.dm"
 #include "voidcrew\modules\unit_tests\rustdream_planet_export.dm"
 #include "voidcrew\modules\unit_tests\rustdream_planet_fallback.dm"
