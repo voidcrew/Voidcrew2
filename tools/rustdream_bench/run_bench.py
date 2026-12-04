@@ -187,6 +187,13 @@ def exec_single_run(spec_path: Path) -> int:
     timeout_sec = int(spec["timeout_sec"])
     job_config = spec["job_config"]
     extra_env = spec.get("extra_env", {})
+    # Keep the server comparison inside the same leased loopback course. The
+    # RustDream executable is also the protocol load client for stock DD.
+    if job_config.get("stock_connected"):
+        if job_config["mode"] != "connected_round" or not rustdream_bin.is_file():
+            raise ValueError("stock_connected requires a connected course and a load client")
+        engine = "dd"
+        max_rss_mib = min(max_rss_mib, 3500)
 
     if run_out_dir.exists():
         shutil.rmtree(run_out_dir)
@@ -220,6 +227,8 @@ def exec_single_run(spec_path: Path) -> int:
             "-close",
             "-invisible",
         ]
+        if job_config["mode"] == "connected_round":
+            cmd += ["-ip", "127.0.0.1", "-ports", str(port), "-nowebclient"]
     elif engine == "rustdream":
         cmd = [
             str(rustdream_bin),
@@ -244,7 +253,7 @@ def exec_single_run(spec_path: Path) -> int:
         print(f"[bench] {run_id}: RUSTYOND_STRICT_GAME={env['RUSTYOND_STRICT_GAME']}", flush=True)
 
     connected = None
-    if job_config["mode"] == "connected_round" and engine == "rustdream":
+    if job_config["mode"] == "connected_round":
         from connected import ConnectedRound
         connected = ConnectedRound(job_config, run_out_dir, dest_raw_dir, rustdream_bin, port)
         if connected.censuses:

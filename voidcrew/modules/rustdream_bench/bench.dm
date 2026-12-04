@@ -155,6 +155,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["loaded_profile_pulse"]))
 		loaded_profile_pulse = round(text2num("[cfg["loaded_profile_pulse"]]"))
 	air_scenario = !!cfg["air_scenario"]
+	stock_connected = !!cfg["stock_connected"] && cfg["mode"] == "connected_round"
 	measure_connected_subsystems = !!cfg["measure_connected_subsystems"]
 	viewport_ghost_levels = !!cfg["ghost_levels"]
 	viewport_ghost_lifecycle = cfg["ghost_levels"] == "lifecycle"
