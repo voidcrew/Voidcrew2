@@ -7837,6 +7837,7 @@
 #include "voidcrew\modules\rustdream\level_sense.dm"
 #include "voidcrew\modules\rustdream\lighting.dm"
 #include "voidcrew\modules\rustdream\planet_build.dm"
+#include "voidcrew\modules\rustdream\planet_classic_recipe.dm"
 #include "voidcrew\modules\rustdream\planet_cleanup.dm"
 #include "voidcrew\modules\rustdream\planet_export.dm"
 #include "voidcrew\modules\rustdream\planet_plan.dm"
