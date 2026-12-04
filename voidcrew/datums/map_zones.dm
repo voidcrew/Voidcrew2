@@ -930,8 +930,8 @@
 		for(var/turf/turf as anything in contents_turfs)
 			// don't waste time trying to qdelete the lighting object
 			for(var/datum/thing in (turf.contents - turf.lighting_object))
-				if(istype(thing, /mob/dead))
-					continue // Match empty() below: preserve observers, including newly released SSD players.
+				if(rd_is_nonphysical_occupant(thing))
+					continue // Match empty() below: preserve observers and camera eyes, including newly released SSD players.
 				// Duct Destroy() otherwise spawns salvage outside this contents snapshot.
 				if(istype(thing, /obj/machinery/duct))
 					var/obj/machinery/duct/duct = thing
@@ -1007,7 +1007,7 @@
 
 	// Contents live inside the bounds; the cordon outside them is bare turf. Same reason
 	// as clear_reservation() - this sweep doesn't yield, so don't widen it.
-	var/static/list/ignored_atoms = typecacheof(list(/mob/dead, /obj/effect/landmark, /obj/docking_port))
+	var/static/list/ignored_atoms = typecacheof(list(/mob/dead, /mob/eye, /obj/effect/landmark, /obj/docking_port))
 	var/list/turf/contents_turfs = get_teardown_contents_block(footprint, whole_level)
 	ghostize_teardown_mobs(contents_turfs)
 	for(var/turf/T as anything in contents_turfs)

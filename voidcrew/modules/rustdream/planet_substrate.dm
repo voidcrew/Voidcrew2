@@ -16,14 +16,96 @@
 		tile.adopt_lighting_from_raw_swap(state[1], state[2], state[3], state[4], state[5])
 		tile.lighting_corners_initialised = state[6]
 
+/// Non-physical observers and camera eyes are not physically in the world and must
+/// neither block native builds nor be destroyed by teardown.
+/proc/rd_is_nonphysical_occupant(atom/movable/member)
+	return istype(member, /mob/dead) || istype(member, /mob/eye)
+
+/// First physical movable in `members`, or null when every entry is non-physical.
+/proc/rd_first_physical_occupant(list/members)
+	for(var/atom/movable/member as anything in members)
+		if(!rd_is_nonphysical_occupant(member))
+			return member
+	return null
+
+/// Pick a real holding turf outside `(x1..x2, y1..y2)` on `z_value` and outside any
+/// z-level listed in `excluded_z`. Returns null only on a single-level whole-plane rect.
+/proc/rd_pick_nonphysical_holding_turf(z_value, x1, y1, x2, y2, list/excluded_z = null)
+	var/partial = x1 > 1 || y1 > 1 || x2 < world.maxx || y2 < world.maxy
+	if(partial && !(z_value in excluded_z))
+		if(x1 > 1)
+			return locate(x1 - 1, y1, z_value)
+		if(y1 > 1)
+			return locate(x1, y1 - 1, z_value)
+		if(x2 < world.maxx)
+			return locate(x2 + 1, y1, z_value)
+		if(y2 < world.maxy)
+			return locate(x1, y2 + 1, z_value)
+	for(var/z in 1 to world.maxz)
+		if(z != z_value && !(z in excluded_z))
+			return locate(1, 1, z)
+	if(partial)
+		if(x1 > 1)
+			return locate(x1 - 1, y1, z_value)
+		if(y1 > 1)
+			return locate(x1, y1 - 1, z_value)
+		if(x2 < world.maxx)
+			return locate(x2 + 1, y1, z_value)
+		if(y2 < world.maxy)
+			return locate(x1, y2 + 1, z_value)
+	return null
+
+/// Move a non-physical occupant onto `destination` without subtype range vetoes.
+/// On restore, refresh camera visibility and parallax for camera eyes.
+/proc/rd_move_nonphysical_occupant(atom/movable/occupant, turf/destination, restoring = FALSE)
+	if(QDELETED(occupant) || !destination)
+		return FALSE
+	if(istype(occupant, /mob/eye))
+		occupant.abstract_move(destination)
+		if(restoring && istype(occupant, /mob/eye/camera))
+			var/mob/eye/camera/camera_eye = occupant
+			if(camera_eye.use_visibility)
+				camera_eye.update_visibility()
+			camera_eye.update_parallax_contents()
+		return occupant.loc == destination
+	occupant.forceMove(destination)
+	return occupant.loc == destination
+
+/// Park non-physical occupants inside `(z, x, y, w, h)` onto `holding` (recording their
+/// original coordinate turfs in `parked`). Returns TRUE when every non-physical occupant
+/// in the rectangle is parked (including when none were present).
+/proc/rd_park_nonphysical_occupants(z, x, y, w, h, list/parked, turf/holding)
+	var/list/members = RD_CALL("rd_region_contents")(z, x, y, w, h)
+	for(var/atom/movable/member as anything in members)
+		if(!rd_is_nonphysical_occupant(member))
+			continue
+		var/turf/origin = member.loc
+		if(!isturf(origin))
+			continue
+		if(!holding)
+			return FALSE
+		parked[member] = origin
+		if(!rd_move_nonphysical_occupant(member, holding, restoring = FALSE))
+			return FALSE
+	return TRUE
+
+/// Restore parked non-physical occupants that have not moved away or been deleted.
+/proc/rd_restore_nonphysical_occupants(list/parked, turf/holding)
+	for(var/atom/movable/occupant as anything in parked)
+		var/turf/destination = parked[occupant]
+		if(!QDELETED(occupant) && occupant.loc == holding && destination)
+			rd_move_nonphysical_occupant(occupant, destination, restoring = TRUE)
+
 /// Keep only a refused slot out of the pool. Its presence also stops the last
 /// healthy sibling's teardown from treating these foreign turfs as its own.
 /datum/map_footprint/var/turf/rd_failed_at
 /datum/map_footprint/var/rd_unclosed_band_z = 0
 /datum/rd_planet_plan/var/turf/refused_at
+/datum/rd_planet_plan/var/refused_reason
+/datum/rd_planet_plan/var/refused_detail
 
 /datum/map_footprint/proc/can_retry_stack_claim()
-	if(!rd_failed_at || rd_cleanup_pending || rd_unclosed_band_z || owner || length(rd_failed_at.contents))
+	if(!rd_failed_at || rd_cleanup_pending || rd_unclosed_band_z || owner || rd_first_physical_occupant(rd_failed_at.contents))
 		return FALSE
 	var/turf/open/space/space = rd_failed_at
 	if(!istype(space) || (space.type != /turf/open/space/basic && space.type != /turf/open/space))
@@ -40,6 +122,8 @@
 
 /datum/rd_planet_plan/proc/substrate_refused(datum/map_footprint/layer, turf/tile, reason)
 	refused_at = tile
+	refused_reason = reason
+	refused_detail = "substrate occupied on [layer.describe()] at ([tile.x],[tile.y],[tile.z]): [reason]"
 	WRITE_LOG(GLOB.worldgen_log, "RD_SUBSTRATE_REFUSED [layer.describe()] tile=([tile.x],[tile.y],[tile.z]) type=[tile.type] area=[tile.loc?.type] reason=[reason]")
 	return FALSE
 
@@ -151,9 +235,9 @@
 		SSrustdream_bench.record_admission_census(layer)
 #endif
 	var/list/members = RD_CALL("rd_region_contents")(z, x, y, w, h)
-	if(length(members))
-		var/atom/movable/member = members[1]
-		return substrate_refused(layer, get_turf(member), "movable [member.type]")
+	var/atom/movable/blocker = rd_first_physical_occupant(members)
+	if(blocker)
+		return substrate_refused(layer, get_turf(blocker), "movable [blocker.type]")
 	var/needs_release = FALSE
 	for(var/turf/tile as anything in block(x, y, z, layer.high_x, y + h - 1, z))
 		if(tile.loc != space_area)
@@ -196,13 +280,20 @@
 			LAZYSET(saved, tile, list(tile.lighting_corner_NE, tile.lighting_corner_SE, tile.lighting_corner_SW, tile.lighting_corner_NW, tile.dynamic_lumcount, tile.lighting_corners_initialised))
 	if(needs_release || length(lit) || length(watches))
 		var/list/receipt
+		var/list/parked = list()
+		var/turf/holding = rd_pick_nonphysical_holding_turf(z, x, y, layer.high_x, y + h - 1, site?.get_stack_z_values())
+		if(!rd_park_nonphysical_occupants(z, x, y, w, h, parked, holding))
+			rd_restore_nonphysical_occupants(parked, holding)
+			return substrate_refused(layer, locate(x, y, z), "non-physical occupant could not be parked")
 		rd_set_substrate_watches(watches, TRUE)
 		try
 			receipt = RD_CALL("rd_level_release")(z, x, y, w, h, /turf/open/space/basic, space_area)
 		catch(var/exception/error)
 			rd_set_substrate_watches(watches, FALSE)
+			rd_restore_nonphysical_occupants(parked, holding)
 			throw error
 		rd_set_substrate_watches(watches, FALSE)
+		rd_restore_nonphysical_occupants(parked, holding)
 		if(receipt?["tiles"] != w * h)
 			throw EXCEPTION("Incomplete native planet substrate release")
 		rd_restore_substrate_corners(saved)

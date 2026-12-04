@@ -216,6 +216,7 @@
 	if(is_terrain_planet())
 		// Detach a ready worker plan before the slot is claimed. A declined job
 		// still follows the original queued build.
+		rd_last_refusal_detail = null
 		rd_planned_ruins = 0
 		rd_stamped_ruins = 0
 		rd_deferred_at_ready = 0
@@ -260,6 +261,8 @@
 			recipe_build.recipe_ticket = build_ticket
 		var/build_result = build_planet(load_probe)
 		if(rd_build)
+			if(!build_result && rd_build.refused_detail)
+				rd_last_refusal_detail = rd_build.refused_detail
 			if(!build_result && footprint)
 				if(planet_key)
 					SSplanet_mobs.unregister_planet(planet_key)

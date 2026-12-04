@@ -374,6 +374,9 @@
 	report["observer_sessions"]++
 	var/list/expected = list()
 	var/list/unloaded = list()
+	var/mob/eye/camera/cam_eye
+	var/obj/item/crowbar/blocker_item
+	var/mob/living/basic/lizard/space/blocker_mob
 	var/rebuild_error
 	try
 		var/obj/structure/overmap/planet/site1 = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep/full, 1, ZONE_GREEN)
@@ -381,6 +384,7 @@
 		report["full_stacks"]++
 		var/list/first_z = site1.footprint.get_stack_z_values()
 		report["first_z_values"] = first_z.Copy()
+		var/rd_build_ref = site1.rd_build ? text_ref(site1.rd_build) : null
 
 		// Wait for deferred ruins to finish and release rd_build, matching the playtest session.
 		var/ruin_deadline = world.time + 90 SECONDS
@@ -388,25 +392,39 @@
 			sleep(world.tick_lag)
 		report["first_rd_build_cleared"] = !site1.rd_build
 
-		// Record weakrefs to the committed stack areas so checking refcount() holds no extra ref.
-		var/list/area_weakrefs = list()
+		// Record text refs (not WEAKREF, which returns null once QDELETED) for all committed
+		// stack areas and planetary anomalies so we can inspect refcounts after teardown.
+		var/list/area_refs = list()
 		for(var/z in first_z)
 			for(var/area/overmap_encounter/planetoid/region in SSmapping.areas_in_z["[z]"])
-				area_weakrefs |= WEAKREF(region)
+				area_refs |= text_ref(region)
+		var/list/anomaly_refs = list()
+		for(var/z in first_z)
+			for(var/obj/effect/anomaly/anom in RD_CALL("rd_region_contents")(z, 1, 1, world.maxx, world.maxy))
+				anomaly_refs |= text_ref(anom)
+		report["first_area_count"] = length(area_refs)
+		report["first_anomaly_count"] = length(anomaly_refs)
 
-		// Visit every depth, then park the connected observer on depth 1 (surface) during teardown.
+		// Visit every depth, then park BOTH the connected observer and a camera eye on depth 1 during teardown.
 		abandon_visit(player, site1, session, 1, expected)
 		var/datum/map_footprint/surface_deck = site1.footprint.footprint_for_depth(1)
 		var/turf/parked = abandon_landing(surface_deck, site1, player, "[session]-park")
 		abandon_picture(player, "[session]-park", expected, parked)
+		var/list/obs_park_coord = list(player.mob.x, player.mob.y, player.mob.z)
 		var/area/before_area = get_area(player.mob)
 		report["observer_before_teardown"] = list(
-			"coord" = list(player.mob.x, player.mob.y, player.mob.z),
+			"coord" = obs_park_coord.Copy(),
 			"type" = "[player.mob.type]",
 			"area" = "[before_area?.type]",
 		)
 
-		// Shorten the production abandonment timer and wait for teardown while the observer stays connected.
+		var/turf/eye_turf_target = locate(20, 20, first_z[1])
+		cam_eye = new /mob/eye/camera(eye_turf_target)
+		cam_eye.use_visibility = FALSE
+		cam_eye.setLoc(eye_turf_target, force_update = TRUE)
+		var/list/eye_park_coord = list(cam_eye.x, cam_eye.y, cam_eye.z)
+
+		// Shorten the production abandonment timer and wait for teardown while observer and camera eye remain.
 		if(!site1.despawn_timer_id)
 			throw EXCEPTION("Expected an armed production timer for [site1.name]")
 		site1.cancel_despawn_timer()
@@ -415,13 +433,13 @@
 		while((site1.loaded || site1.mapzone || site1.unloading) && world.time < unload_deadline)
 			sleep(5)
 		if(site1.loaded || site1.mapzone || site1.unloading)
-			throw EXCEPTION("First stacked planet did not unload with observer present")
+			throw EXCEPTION("First stacked planet did not unload with observer and camera eye present")
 		var/list/unload_event = list("name" = site1.name, "coord" = list(site1.x, site1.y), "type" = "[site1.type]")
 		unloaded += list(unload_event)
 		abandon_mark("unloaded", unload_event)
 
-		// Let 0-tick timers and SSarea_contents settle before inspecting observer and area refcounts.
-		sleep(2 SECONDS)
+		// Wait past GC_FILTER_QUEUE (1s) and at least two SSgarbage fires (2s each), plus SSarea_contents drain.
+		sleep(5 SECONDS)
 		var/area_drain_deadline = world.time + 15 SECONDS
 		while((length(SSarea_contents.currentrun) || length(SSarea_contents.marked_for_clearing)) && world.time < area_drain_deadline)
 			sleep(2)
@@ -433,27 +451,73 @@
 			"coord" = after_teardown_turf ? list(after_teardown_turf.x, after_teardown_turf.y, after_teardown_turf.z) : null,
 			"area" = "[after_teardown_area?.type]",
 		)
+		var/turf/eye_after_td_turf = get_turf(cam_eye)
+		var/area/eye_after_td_area = get_area(cam_eye)
+		report["camera_eye_after_teardown"] = list(
+			"qdeleted" = !!QDELETED(cam_eye),
+			"coord" = eye_after_td_turf ? list(eye_after_td_turf.x, eye_after_td_turf.y, eye_after_td_turf.z) : null,
+			"area" = "[eye_after_td_area?.type]",
+		)
 		abandon_mark("observer_after_teardown", report["observer_after_teardown"])
+
+		var/list/check_queue_set = list()
+		for(var/list/entry as anything in SSgarbage.queues[GC_QUEUE_CHECK])
+			if(length(entry) >= GC_QUEUE_ITEM_REF && entry[GC_QUEUE_ITEM_REF])
+				check_queue_set[text_ref(entry[GC_QUEUE_ITEM_REF])] = TRUE
+
+		if(rd_build_ref)
+			var/datum/plan_check = locate(rd_build_ref)
+			var/plan_rc = plan_check ? refcount(plan_check) : 0
+			var/plan_qdel = plan_check ? !!QDELETED(plan_check) : TRUE
+			plan_check = null
+			report["rd_build_gc"] = list(
+				"resolved" = !!plan_rc,
+				"qdeleted" = plan_qdel,
+				"refcount" = plan_rc,
+				"in_check_queue" = !!check_queue_set[rd_build_ref],
+			)
+
+		var/list/anomaly_gc = list()
+		var/leaked_anomalies = 0
+		for(var/anom_ref in anomaly_refs)
+			var/obj/effect/anomaly/anom = locate(anom_ref)
+			if(!anom)
+				anomaly_gc += list(list("resolved" = FALSE))
+				continue
+			var/has_area = !isnull(anom.impact_area)
+			var/filter_len = length(anom.filters)
+			var/anom_rc = refcount(anom)
+			var/anom_qdel = !!QDELETED(anom)
+			var/anom_type = "[anom.type]"
+			anom = null
+			anomaly_gc += list(list("resolved" = TRUE, "type" = anom_type, "qdeleted" = anom_qdel, "refcount" = anom_rc, "has_impact_area" = has_area, "filters" = filter_len))
+			if(!anom_qdel || has_area)
+				leaked_anomalies++
+		report["anomaly_gc"] = anomaly_gc
+		report["leaked_anomalies"] = leaked_anomalies
 
 		var/list/area_refcounts = list()
 		var/leaked_areas = 0
-		for(var/datum/weakref/wref as anything in area_weakrefs)
-			var/area/region = wref.resolve()
+		for(var/area_ref in area_refs)
+			var/area/region = locate(area_ref)
 			if(!region)
 				area_refcounts += list(list("resolved" = FALSE))
 				continue
 			var/rc = refcount(region)
 			var/qdel_state = !!QDELETED(region)
 			var/region_type = "[region.type]"
+			var/in_check = !!check_queue_set[area_ref]
+			var/datum/qdel_item/qitem = SSgarbage.items[region.type]
+			var/gc_failures = qitem ? qitem.failures : 0
 			region = null
-			area_refcounts += list(list("resolved" = TRUE, "type" = region_type, "qdeleted" = qdel_state, "refcount" = rc))
-			if(!qdel_state || rc > 2)
+			area_refcounts += list(list("resolved" = TRUE, "type" = region_type, "qdeleted" = qdel_state, "refcount" = rc, "in_check_queue" = in_check, "gc_failures" = gc_failures))
+			if(!qdel_state || in_check || gc_failures || rc > 2)
 				leaked_areas++
 		report["area_refcounts"] = area_refcounts
 		report["leaked_areas"] = leaked_areas
 		abandon_mark("area_refcounts", list("leaked" = leaked_areas, "areas" = area_refcounts))
 
-		// Attempt to build a second stacked planet into the same slot while the observer is still connected.
+		// Rebuild a second stacked planet into the SAME slot while BOTH observer and camera eye remain on z5.
 		var/obj/structure/overmap/planet/site2 = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep/full, 1, ZONE_GREEN)
 		abandon_mark("rebuild_begin", list("name" = site2.name, "type" = "[site2.type]"))
 		var/load_err = site2.load_level(player.mob)
@@ -469,25 +533,96 @@
 			var/turf/after_rebuild_turf = get_turf(player.mob)
 			var/area/after_rebuild_area = get_area(player.mob)
 			var/turf/eye_turf = get_turf(player.eye)
+			var/obs_hits = 0
+			if(after_rebuild_turf)
+				for(var/atom/movable/item as anything in after_rebuild_turf.contents)
+					if(item == player.mob)
+						obs_hits++
 			report["observer_after_rebuild"] = list(
 				"qdeleted" = !!QDELETED(player.mob),
 				"client" = !!(player.mob?.client == player),
 				"coord" = after_rebuild_turf ? list(after_rebuild_turf.x, after_rebuild_turf.y, after_rebuild_turf.z) : null,
+				"same_coord" = after_rebuild_turf && compare_list(obs_park_coord, list(after_rebuild_turf.x, after_rebuild_turf.y, after_rebuild_turf.z)),
 				"turf_type" = "[after_rebuild_turf?.type]",
 				"area" = "[after_rebuild_area?.type]",
+				"contents_hits" = obs_hits,
 				"eye" = eye_turf ? list(eye_turf.x, eye_turf.y, eye_turf.z) : null,
 			)
-			abandon_mark("rebuilt", list("second_z" = second_z, "reused_same_slot" = report["reused_same_slot"], "observer" = report["observer_after_rebuild"]))
-			if(!after_rebuild_turf || QDELETED(player.mob) || player.mob.client != player)
-				rebuild_error = "Observer invalid after rebuild"
+			var/turf/cam_after_turf = get_turf(cam_eye)
+			var/area/cam_after_area = get_area(cam_eye)
+			var/cam_hits = 0
+			if(cam_after_turf)
+				for(var/atom/movable/item as anything in cam_after_turf.contents)
+					if(item == cam_eye)
+						cam_hits++
+			report["camera_eye_after_rebuild"] = list(
+				"qdeleted" = !!QDELETED(cam_eye),
+				"coord" = cam_after_turf ? list(cam_after_turf.x, cam_after_turf.y, cam_after_turf.z) : null,
+				"same_coord" = cam_after_turf && compare_list(eye_park_coord, list(cam_after_turf.x, cam_after_turf.y, cam_after_turf.z)),
+				"turf_type" = "[cam_after_turf?.type]",
+				"area" = "[cam_after_area?.type]",
+				"contents_hits" = cam_hits,
+			)
+			abandon_mark("rebuilt", list("second_z" = second_z, "reused_same_slot" = report["reused_same_slot"], "observer" = report["observer_after_rebuild"], "camera_eye" = report["camera_eye_after_rebuild"]))
+			if(!after_rebuild_turf || QDELETED(player.mob) || player.mob.client != player || obs_hits != 1 || !report["observer_after_rebuild"]["same_coord"] || !istype(after_rebuild_area, /area/overmap_encounter/planetoid))
+				rebuild_error = "Observer invalid after rebuild: [json_encode(report["observer_after_rebuild"])]"
+			else if(!cam_after_turf || QDELETED(cam_eye) || cam_hits != 1 || !report["camera_eye_after_rebuild"]["same_coord"] || !istype(cam_after_area, /area/overmap_encounter/planetoid))
+				rebuild_error = "Camera eye invalid after rebuild: [json_encode(report["camera_eye_after_rebuild"])]"
 			else if(!report["reused_same_slot"])
 				rebuild_error = "Rebuild allocated new slot [json_encode(second_z)] instead of reusing [json_encode(first_z)]"
+			else if(leaked_areas)
+				rebuild_error = "[leaked_areas] torn-down stack area(s) still held after teardown"
+			else if(leaked_anomalies)
+				rebuild_error = "[leaked_anomalies] torn-down anomaly(s) retained impact_area"
+			else if(report["rd_build_gc"]?["in_check_queue"])
+				rebuild_error = "rd_build failed GC_QUEUE_FILTER and entered GC_QUEUE_CHECK"
 			else
 				abandon_picture(player, "[session]-rebuilt", expected, after_rebuild_turf)
-				if(leaked_areas)
-					rebuild_error = "[leaked_areas] torn-down stack area(s) still held after teardown"
+
+				// Tear down stack 2, then verify real physical blockers still refuse builds and populate the admin refusal message.
+				QDEL_NULL(cam_eye)
+				if(!site2.unload_level())
+					throw EXCEPTION("Could not unload second stacked planet")
+				var/list/unload2_event = list("name" = site2.name, "coord" = list(site2.x, site2.y), "type" = "[site2.type]")
+				unloaded += list(unload2_event)
+				abandon_mark("unloaded", unload2_event)
+
+				var/turf/item_tile = locate(10, 10, first_z[1])
+				blocker_item = new /obj/item/crowbar(item_tile)
+				var/obj/structure/overmap/planet/site3 = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep/full, 1, ZONE_GREEN)
+				var/item_err = site3.load_level(player.mob)
+				var/item_admin_msg = site3.rd_admin_load_failure_message(item_err)
+				report["item_blocker_check"] = list(
+					"crew_error" = item_err,
+					"loaded" = !!site3.loaded,
+					"refusal_detail" = site3.rd_last_refusal_detail,
+					"admin_message" = item_admin_msg,
+				)
+				QDEL_NULL(blocker_item)
+
+				var/turf/mob_tile = locate(12, 12, first_z[1])
+				blocker_mob = new /mob/living/basic/lizard/space(mob_tile)
+				var/obj/structure/overmap/planet/site4 = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep/full, 1, ZONE_GREEN)
+				var/mob_err = site4.load_level(player.mob)
+				var/mob_admin_msg = site4.rd_admin_load_failure_message(mob_err)
+				report["living_blocker_check"] = list(
+					"crew_error" = mob_err,
+					"loaded" = !!site4.loaded,
+					"refusal_detail" = site4.rd_last_refusal_detail,
+					"admin_message" = mob_admin_msg,
+				)
+				QDEL_NULL(blocker_mob)
+				abandon_mark("blocker_checks", list("item" = report["item_blocker_check"], "living" = report["living_blocker_check"]))
+
+				if(site3.loaded || item_err != "No charting capacity free - try again shortly." || !findtext(item_admin_msg, "/obj/item/crowbar") || !findtext(item_admin_msg, "(10,10,[first_z[1]])"))
+					rebuild_error = "Physical item blocker check failed: [json_encode(report["item_blocker_check"])]"
+				else if(site4.loaded || mob_err != "No charting capacity free - try again shortly." || !findtext(mob_admin_msg, "/mob/living/basic/lizard/space") || !findtext(mob_admin_msg, "(12,12,[first_z[1]])"))
+					rebuild_error = "Living mob blocker check failed: [json_encode(report["living_blocker_check"])]"
 	catch(var/exception/error)
 		rebuild_error = "[error.name] [error.desc] ([error.file]:[error.line])"
+	QDEL_NULL(cam_eye)
+	QDEL_NULL(blocker_item)
+	QDEL_NULL(blocker_mob)
 	player = null
 	abandon_disconnect(session, expected)
 	var/hold_start = rustg_time_milliseconds("planet_abandon")

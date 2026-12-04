@@ -65,7 +65,7 @@ class AbandonObserver:
             "plain": (0, 0, 0, 0), "unseen": (0, 0, 1, 1),
             "unseen_edited": (0, 1, 1, 1), "seen": (2, 0, 1, 1),
             "edited": (2, 1, 1, 1), "owner": (3, 1, 2, 4),
-            "observer_rebuild": (1, 0, 2, 1),
+            "observer_rebuild": (1, 0, 2, 2),
         }
         pairs = {"unseen_pair": ["unseen", "unseen_edited"], "connected_pair": ["owner", "seen"]}
         names = pairs.get(variant, [variant])

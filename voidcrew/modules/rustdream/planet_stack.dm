@@ -246,6 +246,8 @@
 	cave = areas_by_depth[1][2]
 
 	var/list/receipts = list()
+	var/list/parked = list()
+	var/turf/holding = rd_pick_nonphysical_holding_turf(site.z_value, site.low_x, site.low_y, site.high_x, site.high_y, site.get_stack_z_values())
 	uninstalled_stack_layers = layers.Copy()
 	GLOB.rd_initializing_planets += src
 	try
@@ -273,7 +275,7 @@
 			if(prepared_wash)
 				deep.base_lighting_alpha = initial(deep.base_lighting_alpha)
 				deep.update_base_lighting()
-			var/list/receipt = commit_terrain_level(depth, layer, areas_by_depth[depth])
+			var/list/receipt = commit_terrain_level(depth, layer, areas_by_depth[depth], parked, holding)
 			if(!islist(receipt))
 				throw EXCEPTION("Missing terrain receipt for depth [depth]")
 			receipts += list(receipt)
@@ -297,6 +299,7 @@
 			if(receipt["preserved_partial"])
 				throw EXCEPTION("Occupied partial terrain on z[layer.z_value] retained for recovery")
 	catch(var/exception/error)
+		rd_restore_nonphysical_occupants(parked, holding)
 		// load_level rolls back committed depths. It must never clear the substrate
 		// on a later depth where admission detected someone else's live state.
 		for(var/depth in 1 to stack_levels)
@@ -310,6 +313,7 @@
 				else if(!used?[region])
 					qdel(region)
 		throw error
+	rd_restore_nonphysical_occupants(parked, holding)
 
 	uninstalled_stack_layers = null
 	ruin_turfs = list()
@@ -543,6 +547,13 @@
 /obj/structure/overmap/planet/ice/deep/full
 	planet = /datum/overmap/planet/ice/deep/full
 
+/// Admin-only refusal text for spawn_stacked_planet. Crew ship notices stay on the
+/// generic capacity path in site_load_refused_for_capacity().
+/obj/structure/overmap/planet/proc/rd_admin_load_failure_message(error)
+	if(rd_last_refusal_detail)
+		return "Stacked planet build refused: [rd_last_refusal_detail]."
+	return "Stacked planet build did not complete: [error]"
+
 ADMIN_VERB(spawn_stacked_planet, R_ADMIN|R_DEBUG, "Overmap: Spawn Stacked Planet", "Place a three-level planet contact on the overmap.", ADMIN_CATEGORY_DEBUG)
 	var/list/band_choices = list(
 		"Green" = ZONE_GREEN,
@@ -574,7 +585,7 @@ ADMIN_VERB(spawn_stacked_planet, R_ADMIN|R_DEBUG, "Overmap: Spawn Stacked Planet
 	if(tgui_alert(user, "Build its three-level interior now, or leave it unloaded until a ship visits?", "Spawn Stacked Planet", list("Leave Unloaded", "Build Now")) == "Build Now")
 		var/error = spawned.load_level(user)
 		if(error)
-			to_chat(user, span_warning("Stacked planet build did not complete: [error]"))
+			to_chat(user, span_warning(spawned.rd_admin_load_failure_message(error)))
 		else
 			var/list/z_vals = spawned.footprint?.get_stack_z_values()
 			to_chat(user, span_notice("Built '[spawned.name]' across z-levels [jointext(z_vals, ", ")]."))

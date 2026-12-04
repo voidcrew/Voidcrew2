@@ -356,8 +356,10 @@
 	try
 		generator.generate_terrain(tiles, region)
 	catch(var/exception/error)
+		generator.rd_ruin_budget = null
 		qdel(generator)
 		throw error
+	generator.rd_ruin_budget = null
 	qdel(generator)
 
 /// Distance to the closest tile in either possible parked hull, including its full apron.

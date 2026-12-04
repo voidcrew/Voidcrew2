@@ -188,6 +188,8 @@
 	eager_types = new /list(stack_levels)
 	var/list/image_counts = new /list(stack_levels)
 #endif
+	var/list/parked = list()
+	var/turf/holding = rd_pick_nonphysical_holding_turf(site.z_value, site.low_x, site.low_y, site.high_x, site.high_y, site.get_stack_z_values())
 	try
 		for(var/depth in stack_levels to 1 step -1)
 			var/datum/map_footprint/layer = layers[depth]
@@ -225,7 +227,7 @@
 			var/list/options = perimeter
 			if(definition.queues_terrain_air)
 				LAZYSET(options, "ordinary_air", TRUE)
-			var/list/receipt = commit_terrain_bands(depth, layer, areas, options)
+			var/list/receipt = commit_terrain_bands(depth, layer, areas, options, parked, holding)
 			if(!receipt)
 				// Cancellation restored our bands. Keep any foreign state that caused it under the old lease.
 				if(!can_replace_stack_layer(layer))
@@ -246,6 +248,7 @@
 			stack_commit_ms[depth] = rustg_time_milliseconds("bench_build") - start
 #endif
 		uninstalled_stack_layers = null
+		rd_restore_nonphysical_occupants(parked, holding)
 		// Place every depth before any initializer can attach light or air state
 		// to its neighbour's substrate. Initialize the lower end of every shaft first.
 		for(var/depth in stack_levels to 1 step -1)
@@ -284,6 +287,7 @@
 				qdel(region)
 		return success
 	catch(var/exception/error)
+		rd_restore_nonphysical_occupants(parked, holding)
 		GLOB.rd_installing_mineral = null
 		for(var/area/region as anything in created)
 			var/z = created[region]

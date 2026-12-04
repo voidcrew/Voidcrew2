@@ -241,16 +241,32 @@
 #endif
 	return !Master.rd_unclosed_band && rd_has("level_commit_bands")
 
-/datum/rd_planet_plan/proc/commit_terrain_bands(depth, datum/map_footprint/layer, list/areas, list/options)
+/datum/rd_planet_plan/proc/commit_terrain_bands(depth, datum/map_footprint/layer, list/areas, list/options, list/parked = null, turf/holding = null)
+	var/own_parked = !islist(parked)
+	if(own_parked)
+		parked = list()
+		holding = rd_pick_nonphysical_holding_turf(layer.z_value, layer.low_x, layer.low_y, layer.high_x, layer.high_y, site?.get_stack_z_values())
+	if(!rd_park_nonphysical_occupants(layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), parked, holding))
+		if(own_parked)
+			rd_restore_nonphysical_occupants(parked, holding)
+		substrate_refused(layer, locate(layer.low_x, layer.low_y, layer.z_value), "non-physical occupant could not be parked")
+		throw EXCEPTION("Could not park non-physical occupant before banded terrain on z[layer.z_value]")
 	var/area/basic_area = GLOB.areas_by_type[world.area]
 	var/handle
-	if(options)
-		handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, options)
-	else if(layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && rd_has("level_commit_bands", 2))
-		handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, /turf/open)
-	else
-		handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area)
+	try
+		if(options)
+			handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, options)
+		else if(layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && rd_has("level_commit_bands", 2))
+			handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, /turf/open)
+		else
+			handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area)
+	catch(var/exception/begin_error)
+		if(own_parked)
+			rd_restore_nonphysical_occupants(parked, holding)
+		throw begin_error
 	if(!handle)
+		if(own_parked)
+			rd_restore_nonphysical_occupants(parked, holding)
 		throw EXCEPTION("Could not begin banded terrain on z[layer.z_value]")
 	Master.rd_band_handle = handle
 	var/turf/conflict
@@ -289,7 +305,11 @@
 				site.rd_failed_at = conflict
 				site.rd_unclosed_band_z = layer.z_value
 				log_mapping("Unclosed terrain band [handle] on z[layer.z_value]: [error.desc]")
+				if(own_parked)
+					rd_restore_nonphysical_occupants(parked, holding)
 				throw error
+			// Park any non-physical occupant that entered mid-band so cancellation can reset cleanly.
+			rd_park_nonphysical_occupants(layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), parked, holding)
 			try
 				RD_CALL("rd_level_cancel")(handle)
 			catch(var/exception/cancel_error)
@@ -302,7 +322,11 @@
 				continue
 			Master.rd_band_handle = 0
 			if(conflict)
+				if(own_parked)
+					rd_restore_nonphysical_occupants(parked, holding)
 				return null // Re-admit after a successful cancel.
+			if(own_parked)
+				rd_restore_nonphysical_occupants(parked, holding)
 			throw error
 	Master.rd_band_handle = 0
 	if(islist(receipt["area_lists"]))
@@ -312,30 +336,49 @@
 #endif
 	if(draining)
 		site.rd_failed_at = conflict
+		if(!refused_detail && conflict)
+			var/atom/movable/blocker = rd_first_physical_occupant(conflict.contents)
+			substrate_refused(layer, conflict, blocker ? "movable [blocker.type]" : "substrate changed during banded terrain commit")
 		receipt["preserved_partial"] = TRUE
+	if(own_parked)
+		rd_restore_nonphysical_occupants(parked, holding)
 	return receipt
 
-/datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas)
+/datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas, list/parked = null, turf/holding = null)
+	var/own_parked = !islist(parked)
+	if(own_parked)
+		parked = list()
+		holding = rd_pick_nonphysical_holding_turf(layer.z_value, layer.low_x, layer.low_y, layer.high_x, layer.high_y, site?.get_stack_z_values())
 	var/list/receipt
-	if((stack_levels > 1 || layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
-		receipt = commit_terrain_bands(depth, layer, areas)
+	try
+		if((stack_levels > 1 || layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+			receipt = commit_terrain_bands(depth, layer, areas, null, parked, holding)
+			if(!receipt)
+				if(!prepare_dense_substrate(layer))
+					site.rd_failed_at = refused_at
+					throw EXCEPTION("Changed substrate after band cancellation on z[layer.z_value]")
+				claim_stack_commit_tick(RD_PLANET_FULL_INSTALL_RESERVE_MS)
+				if(!can_replace_stack_layer(layer))
+					site.rd_failed_at = refused_at
+					throw EXCEPTION("Changed substrate after band cancellation on z[layer.z_value]")
 		if(!receipt)
-			if(!prepare_dense_substrate(layer))
-				site.rd_failed_at = refused_at
-				throw EXCEPTION("Changed substrate after band cancellation on z[layer.z_value]")
-			claim_stack_commit_tick(RD_PLANET_FULL_INSTALL_RESERVE_MS)
-			if(!can_replace_stack_layer(layer))
-				site.rd_failed_at = refused_at
-				throw EXCEPTION("Changed substrate after band cancellation on z[layer.z_value]")
-	if(!receipt)
-		var/list/watches = substrate_watches?[layer]
-		rd_set_substrate_watches(watches, TRUE)
-		try
-			receipt = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
-		catch(var/exception/error)
+			if(!rd_park_nonphysical_occupants(layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), parked, holding))
+				substrate_refused(layer, locate(layer.low_x, layer.low_y, layer.z_value), "non-physical occupant could not be parked")
+				throw EXCEPTION("Could not park non-physical occupant before terrain commit on z[layer.z_value]")
+			var/list/watches = substrate_watches?[layer]
+			rd_set_substrate_watches(watches, TRUE)
+			try
+				receipt = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
+			catch(var/exception/commit_error)
+				rd_set_substrate_watches(watches, FALSE)
+				throw commit_error
 			rd_set_substrate_watches(watches, FALSE)
-			throw error
-		rd_set_substrate_watches(watches, FALSE)
+	catch(var/exception/level_error)
+		if(own_parked)
+			rd_restore_nonphysical_occupants(parked, holding)
+		throw level_error
+	if(own_parked)
+		rd_restore_nonphysical_occupants(parked, holding)
 	LAZYREMOVE(substrate_watches, layer)
 	rd_restore_substrate_corners(substrate_corners?[layer])
 	LAZYREMOVE(substrate_corners, layer)
@@ -404,15 +447,23 @@
 /datum/rd_planet_plan/proc/install_committed_terrain()
 	var/z_level = site.z_value
 	var/list/receipt
+	var/list/parked = list()
+	var/turf/holding = rd_pick_nonphysical_holding_turf(z_level, site.low_x, site.low_y, site.high_x, site.high_y, site.get_stack_z_values())
 	try
-		receipt = commit_terrain_level(1, site, list(surface, cave))
+		receipt = commit_terrain_level(1, site, list(surface, cave), parked, holding)
 	catch(var/exception/error)
+		rd_restore_nonphysical_occupants(parked, holding)
 		qdel(cave)
 		qdel(surface)
 		throw error
 	committed_areas = receipt["area_tiles"]
 	ruin_turfs = list()
-	publish_committed_areas(receipt, z_level)
+	try
+		publish_committed_areas(receipt, z_level)
+	catch(var/exception/publish_error)
+		rd_restore_nonphysical_occupants(parked, holding)
+		throw publish_error
+	rd_restore_nonphysical_occupants(parked, holding)
 	if(!committed_areas[cave])
 		QDEL_NULL(cave)
 	info = RD_CALL("rd_planet_info")(job)
