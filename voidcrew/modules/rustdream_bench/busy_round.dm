@@ -382,6 +382,9 @@
 /datum/controller/subsystem/rustdream_bench/proc/connected_sample()
 	var/list/row = connected_census()
 	row["elapsed_ms"] = rustg_time_milliseconds("load_window")
+	if(landing_subsystem_ms)
+		row["subsystem_ms"] = landing_subsystem_ms
+		landing_subsystem_ms = list()
 	row["wt"] = world.time
 	row["runtimes"] = GLOB.total_runtimes
 	row["actions"] = load_actions
@@ -473,6 +476,8 @@
 	current_stage = "connected"
 	load_tick_wall = list()
 	connected_active = TRUE
+	if(measure_connected_subsystems)
+		landing_subsystem_ms = list()
 	tick_samples.Cut()
 	rustg_time_reset("bench_tick_wall")
 	tick_monitor_active = TRUE

@@ -5,6 +5,8 @@
 	var/path = "data/rustdream_bench_job.json"
 	if(fexists(path))
 		var/list/job = json_decode(file2text(path))
+		if(islist(job) && job["mode"] == "connected_round" && !isnull(job["native_lighting"]))
+			CONFIG_SET(number/rustdream_native_lighting, !!job["native_lighting"])
 		if(islist(job) && (job["mode"] in list("wide_idle", "wide_planet")))
 			CONFIG_SET(string/rustdream_big_planet, job["rustdream_big_planet"] || "")
 			CONFIG_SET(number/rustdream_native_lighting, !!job["native_lighting"])
