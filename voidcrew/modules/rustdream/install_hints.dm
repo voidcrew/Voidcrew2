@@ -3,22 +3,19 @@
 /turf/var/rd_install = NONE
 
 /// The one place install hints are set and cleared. Initializes `tile` with `hints` set and
-/// clears them afterwards, also when an initializer throws part way through the install.
+/// clears them afterwards. No try here: inside a try any warning in a nested proc would unwind
+/// the whole install, while without one a runtime ends only its own proc and we return here.
 /// `prepared`: a reviewed row already installed the turf base fields, so call the leaf's
 /// Initialize directly instead of going through SSatoms.
 /proc/rd_install_turf(turf/tile, hints, prepared = FALSE)
 	tile.rd_install = hints
-	try
-		if(prepared)
-			tile.Initialize(FALSE)
-		else
-			SSatoms.InitAtom(tile, FALSE, list(FALSE))
-		// The worker's junction is final: apply it now instead of queueing a neighbour scan.
-		if((hints & RD_INSTALL_BAKED_JUNCTION) && !(tile.smoothing_flags & SMOOTH_QUEUED))
-			tile.smooth_icon()
-	catch(var/exception/error)
-		tile.rd_install = NONE
-		throw error
+	if(prepared)
+		tile.Initialize(FALSE)
+	else
+		SSatoms.InitAtom(tile, FALSE, list(FALSE))
+	// The worker's junction is final: apply it now instead of queueing a neighbour scan.
+	if((hints & RD_INSTALL_BAKED_JUNCTION) && !(tile.smoothing_flags & SMOOTH_QUEUED))
+		tile.smooth_icon()
 	tile.rd_install = NONE
 
 /// A turf created by DM code (not by the engine) during an install initializes only after its
@@ -26,13 +23,10 @@
 /proc/rd_install_new_turf(datum/callback/place, hints)
 	var/source = "rd install [REF(place)]"
 	SSatoms.map_loader_begin(source)
-	var/turf/tile
-	try
-		tile = place.Invoke()
-	catch(var/exception/error)
-		SSatoms.map_loader_stop(source)
-		throw error
+	var/turf/tile = place.Invoke()
 	SSatoms.map_loader_stop(source)
+	if(!isturf(tile))
+		return null
 	if(!(tile.flags_1 & INITIALIZED_1))
 		rd_install_turf(tile, hints)
 	return tile

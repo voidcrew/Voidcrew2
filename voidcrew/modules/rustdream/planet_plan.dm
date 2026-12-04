@@ -633,7 +633,8 @@
 				tile.change_area(tile.loc, destination)
 				// The worker chose this wall's ore: skip its random roll.
 				if(ispath(row[4], /turf/closed/mineral/random))
-					tile = rd_install_new_turf(CALLBACK(generator, TYPE_PROC_REF(/datum/map_generator/planet_generator, place_biome_turf), tile, row[4], row[6]), RD_INSTALL_WORKER_ORE)
+					// A failed placement keeps the coordinate (a turf ref is its coordinate).
+					tile = rd_install_new_turf(CALLBACK(generator, TYPE_PROC_REF(/datum/map_generator/planet_generator, place_biome_turf), tile, row[4], row[6]), RD_INSTALL_WORKER_ORE) || tile
 				else
 					tile = generator.place_biome_turf(tile, row[4], row[6])
 				tile.generating_biome = SSmapping.biomes[row[5]]
