@@ -113,6 +113,7 @@
 		return RD_CALL("rd_image_define")(path, row)
 	catch(var/exception/error)
 		log_mapping("RustDream terrain image declined for [path]: [error]")
+		rd_route_decline("terrain image for [path] declined: [error]")
 		return 0
 
 GLOBAL_VAR(rd_materializing_ground)

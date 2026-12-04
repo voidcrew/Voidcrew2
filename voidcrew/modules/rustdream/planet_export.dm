@@ -11,19 +11,19 @@
 		if(allows_boss && entry == SPAWN_MEGAFAUNA)
 			key = "megafauna"
 		else if(!ispath(entry, base_type))
-			return null
+			return rd_export_fail("[entry] is not a [base_type]")
 		var/weight = source[entry]
 		if(isnull(weight) || weight == 0)
 			weight = 1
 		// WP-04 reads weights as unsigned 32-bit integers.
 		if(!isnum(weight) || weight <= 0 || weight >= 2 ** 32 || round(weight) != weight)
-			return null
+			return rd_export_fail("weight [weight] for [entry] is not a whole number from 1 to 2^32-1")
 		weights[key] = weight
 	return weights
 
 /proc/rd_biome_spec(datum/biome/biome)
 	if(!istype(biome))
-		return null
+		return rd_export_fail("[biome || "a missing biome"] is not a loaded biome")
 	var/list/open = rd_turf_weights(biome.open_turf_types)
 	if(isnull(open))
 		return null
@@ -41,24 +41,24 @@
 	if(isnull(source))
 		return rows
 	if(!islist(source))
-		return null
+		return rd_export_fail("biome matrix is not a list")
 	if(!length(source))
 		return rows
 	if(length(source) != length(heat_bands))
-		return null
+		return rd_export_fail("biome matrix has [length(source)] heat rows, not [length(heat_bands)]")
 	for(var/heat in heat_bands)
 		var/list/band = source[heat]
 		if(!islist(band) || length(band) != length(GLOB.planet_humidity_bands))
-			return null
+			return rd_export_fail("biome matrix row [heat] does not have [length(GLOB.planet_humidity_bands)] humidity cells")
 		var/list/row = list()
 		for(var/humidity in GLOB.planet_humidity_bands)
 			var/biome_type = band[humidity]
 			if(!ispath(biome_type, cave ? /datum/biome/cave : /datum/biome))
-				return null
+				return rd_export_fail("[biome_type || "an empty cell"] is not a [cave ? "cave " : ""]biome")
 			if(!(biome_type in biomes_by_type))
 				var/list/entry = rd_biome_spec(SSmapping.biomes[biome_type])
 				if(isnull(entry) || entry["key"] != biome_type)
-					return null
+					return rd_export_fail("biome [biome_type]: [GLOB.rd_export_reason || "not exportable"]")
 				biomes_by_type[biome_type] = entry
 			row += biome_type
 		rows += list(row)
@@ -75,13 +75,18 @@
 	return total > 0
 
 /datum/planet/proc/rd_spec(version = 1, offline = FALSE)
+	GLOB.rd_export_reason = null
 	if(!(version in list(1, 2)) || definition_version != 1 || !ispath(terrain_generator, /datum/map_generator/planet_generator) || !length(SSmapping?.biomes))
-		return null
+		return rd_export_fail("not a version 1 biome planet with a planet generator")
 	var/list/biomes_by_type = list()
 	var/list/overworld = rd_biome_rows(overworld_biomes, GLOB.planet_heat_bands, biomes_by_type, FALSE)
+	if(isnull(overworld))
+		return rd_export_fail("surface biomes: [GLOB.rd_export_reason]")
 	var/list/caves = rd_biome_rows(cave_biomes, GLOB.planet_cave_heat_bands, biomes_by_type, TRUE)
-	if(isnull(overworld) || isnull(caves) || !length(biomes_by_type))
-		return null
+	if(isnull(caves))
+		return rd_export_fail("cave biomes: [GLOB.rd_export_reason]")
+	if(!length(biomes_by_type))
+		return rd_export_fail("no biomes")
 	var/list/biomes = list()
 	for(var/biome_type in biomes_by_type)
 		biomes += list(biomes_by_type[biome_type])
@@ -91,7 +96,7 @@
 	for(var/value in ca)
 		if(!isnum(value) || round(value) != value || value < 0 || value > 255)
 			qdel(gen)
-			return null
+			return rd_export_fail("cave automaton setting [value] is not a whole number from 0 to 255")
 	var/list/spec
 	if(isnum(gen.mountain_height) && isnum(gen.perlin_zoom) && gen.perlin_zoom > 0 && \
 		rd_valid_shares(gen.heat_shares, 6) && rd_valid_shares(gen.cave_heat_shares, 4) && rd_valid_shares(gen.humidity_shares, 5))
@@ -103,11 +108,14 @@
 			"biomes" = biomes, "overworld" = overworld, "caves" = caves,
 		)
 	qdel(gen)
-	if(spec && version == 2)
+	if(!spec)
+		return rd_export_fail("generator height, zoom or band shares are not usable")
+	if(version == 2)
 		if(!rd_add_stage_two(spec, offline))
-			return null
+			return rd_export_fail("[GLOB.rd_export_reason || "stage two export failed"]")
 		if(planet_levels > 1)
 			spec["level_specs"] = rd_level_specs()
+	GLOB.rd_export_reason = null
 	return spec
 
 /datum/planet/proc/rd_type_handle(version = 1)
@@ -121,6 +129,7 @@
 		return handles[type]
 	var/list/spec = rd_spec(version)
 	if(isnull(spec))
+		rd_route_decline("planet [type] cannot be exported to the engine: [GLOB.rd_export_reason || "unknown reason"]")
 		return 0
 	if(use_images)
 		var/list/classes = spec["tile_classes"]
@@ -131,6 +140,7 @@
 	if(handle)
 		handles[type] = handle
 		return handle
+	rd_route_decline("planet [type] was refused by the engine: [handle || "no handle"]")
 	return 0
 
 /// Expand only the classes reachable from this planet, including river banks and ore replacements.
@@ -144,6 +154,7 @@
 		entry["dangerous"] = rd_pick_weights(biome.dangerous_mob_spawn_list, /atom/movable)
 		entry["megafauna"] = rd_pick_weights(biome.megafauna_spawn_list, /mob/living)
 		if(isnull(entry["flora"]) || isnull(entry["features"]) || isnull(entry["mobs"]) || isnull(entry["dangerous"]) || isnull(entry["megafauna"]))
+			rd_export_fail("biome [biome.type] spawn lists: [GLOB.rd_export_reason || "not exportable"]")
 			return FALSE
 		entry["flora_chance"] = biome.flora_spawn_chance
 		entry["feature_chance"] = biome.feature_spawn_chance
@@ -154,10 +165,13 @@
 
 	if(river_settings)
 		if(!ispath(river_settings, /datum/planet_rivers))
+			rd_export_fail("river settings [river_settings] are not a /datum/planet_rivers")
 			return FALSE
 		var/datum/planet_rivers/rivers = new river_settings
-		if(rivers.validation_error())
+		var/river_error = rivers.validation_error()
+		if(river_error)
 			qdel(rivers)
+			rd_export_fail("river settings: [river_error]")
 			return FALSE
 		if(rivers.enabled)
 			class_types |= rivers.turf_type
@@ -168,10 +182,12 @@
 
 	var/list/ore = rd_planet_ore(class_types)
 	if(isnull(ore))
+		rd_export_fail("ore: [GLOB.rd_export_reason || "not exportable"]")
 		return FALSE
 	spec["ore"] = ore
 
 	if(!ispath(environment, /datum/planet_environment))
+		rd_export_fail("environment [environment] is not a /datum/planet_environment")
 		return FALSE
 	var/datum/planet_environment/env = new environment
 	var/list/classes = list()
@@ -194,6 +210,7 @@
 
 	var/list/anomalies = rd_pick_weights(GLOB.voidcrew_planet_anomalies, /obj/effect/anomaly)
 	if(isnull(anomalies))
+		rd_export_fail("anomaly list: [GLOB.rd_export_reason || "not exportable"]")
 		return FALSE
 	spec["bands"] = list(
 		rd_population_band(1, 0, ZONE_PLANET_SPAWNER_BUDGET_GREEN, ZONE_PLANET_ANOMALY_BUDGET_GREEN, FALSE, anomalies),
@@ -243,10 +260,10 @@
 			continue
 		var/recipe = recipes[wall_type]
 		if(!recipe)
-			return null
+			return rd_export_fail("mineral wall [wall_type] is not listed in rd_planet_ore()")
 		var/list/authored = call(recipe)()
 		if(!islist(authored))
-			return null
+			return rd_export_fail("mineral wall [wall_type] has no mineral_chances() list")
 		var/list/profiles = list()
 		for(var/band in list(ZONE_GREEN, ZONE_YELLOW, ZONE_RED))
 			var/list/choices = authored.Copy()
@@ -260,7 +277,7 @@
 					var/obj/item/stack/ore/mineral = ore_path
 					minerals[ore_path] = list("spread_chance" = initial(mineral.spreadChance), "scan_state" = initial(mineral.scan_state))
 				else
-					return null
+					return rd_export_fail("mineral wall [wall_type] lists [ore_path], which is neither a turf nor an ore")
 			profiles += list(list("chance" = planet_ore_roll_chance(band), "choices" = choices))
 		walls[wall_type] = profiles
 	for(var/rock_path in class_types.Copy())

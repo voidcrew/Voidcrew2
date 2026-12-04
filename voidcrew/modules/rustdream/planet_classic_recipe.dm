@@ -503,10 +503,12 @@
 		return cache[type]
 	var/list/spec_args = rd_classic_recipe_spec(FALSE, use_images)
 	if(isnull(spec_args))
+		rd_route_decline("planet [type] classic recipe cannot be exported: [GLOB.rd_export_reason || "recipe tables incomplete"]")
 		return 0
 	var/result = RD_CALL("rd_recipe_define")(spec_args[1], spec_args[2], spec_args[3], spec_args[4])
 	if(isnum(result) && result > 0)
 		cache[type] = result
 		return result
 	log_mapping("Classic recipe rejected for [type]: [result]")
+	rd_route_decline("planet [type] classic recipe refused by the engine: [result]")
 	return 0

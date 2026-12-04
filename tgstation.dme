@@ -7848,6 +7848,7 @@
 #include "voidcrew\modules\rustdream\planet_teardown.dm"
 #include "voidcrew\modules\rustdream\recipe.dm"
 #include "voidcrew\modules\rustdream\recipe_validate.dm"
+#include "voidcrew\modules\rustdream\route_log.dm"
 #include "voidcrew\modules\rustdream\ruin_access.dm"
 #include "voidcrew\modules\rustdream\ruins.dm"
 #include "voidcrew\modules\rustdream\template_dump.dm"
@@ -8100,6 +8101,7 @@
 #include "voidcrew\modules\unit_tests\rustdream_bridge.dm"
 #include "voidcrew\modules\unit_tests\rustdream_planet_export.dm"
 #include "voidcrew\modules\unit_tests\rustdream_planet_invariants.dm"
+#include "voidcrew\modules\unit_tests\rustdream_route_log.dm"
 #include "voidcrew\modules\unit_tests\voidcrew_planet_recipes.dm"
 #endif
 #include "voidcrew\modules\vehicles\atv.dm"
