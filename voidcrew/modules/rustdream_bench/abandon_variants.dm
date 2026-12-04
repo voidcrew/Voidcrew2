@@ -13,4 +13,6 @@
 			return list("sessions" = 2, "edit" = 1, "stacks" = 1)
 		if("owner")
 			return list("sessions" = 3, "edit" = 1, "stacks" = 2)
+		if("observer_rebuild")
+			return list("sessions" = 1, "edit" = 0, "stacks" = 2)
 	return null

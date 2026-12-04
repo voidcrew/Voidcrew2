@@ -351,6 +351,152 @@
 			return
 		sleep(2 SECONDS)
 
+/datum/controller/subsystem/rustdream_bench/proc/abandon_observer_rebuild(list/job, list/report, session_offset = 0)
+	var/seconds = job["replay_hold_seconds"]
+	if(isnull(seconds))
+		seconds = 5
+	var/short_delay = job["replay_abandon_seconds"]
+	if(isnull(short_delay))
+		short_delay = 2
+	report["variant"] = "observer_rebuild"
+	report["post_leave_min_seconds"] = seconds
+	report["timer_override_seconds"] = short_delay
+	report["observer_sessions"] = 0
+	report["session_offset"] = session_offset
+	report["edits"] = 0
+	report["full_stacks"] = 0
+	report["recipe_enabled"] = CONFIG_GET(flag/rustdream_recipe_planets)
+	report["checked_unload_enabled"] = CONFIG_GET(flag/rustdream_checked_unload)
+	abandon_mark("round", report)
+
+	var/session = session_offset + 1
+	var/client/player = abandon_connect(session)
+	report["observer_sessions"]++
+	var/list/expected = list()
+	var/list/unloaded = list()
+	var/rebuild_error
+	try
+		var/obj/structure/overmap/planet/site1 = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep/full, 1, ZONE_GREEN)
+		abandon_build(site1, player.mob, TRUE)
+		report["full_stacks"]++
+		var/list/first_z = site1.footprint.get_stack_z_values()
+		report["first_z_values"] = first_z.Copy()
+
+		// Wait for deferred ruins to finish and release rd_build, matching the playtest session.
+		var/ruin_deadline = world.time + 90 SECONDS
+		while(site1.rd_build && world.time < ruin_deadline)
+			sleep(world.tick_lag)
+		report["first_rd_build_cleared"] = !site1.rd_build
+
+		// Record weakrefs to the committed stack areas so checking refcount() holds no extra ref.
+		var/list/area_weakrefs = list()
+		for(var/z in first_z)
+			for(var/area/overmap_encounter/planetoid/region in SSmapping.areas_in_z["[z]"])
+				area_weakrefs |= WEAKREF(region)
+
+		// Visit every depth, then park the connected observer on depth 1 (surface) during teardown.
+		abandon_visit(player, site1, session, 1, expected)
+		var/datum/map_footprint/surface_deck = site1.footprint.footprint_for_depth(1)
+		var/turf/parked = abandon_landing(surface_deck, site1, player, "[session]-park")
+		abandon_picture(player, "[session]-park", expected, parked)
+		var/area/before_area = get_area(player.mob)
+		report["observer_before_teardown"] = list(
+			"coord" = list(player.mob.x, player.mob.y, player.mob.z),
+			"type" = "[player.mob.type]",
+			"area" = "[before_area?.type]",
+		)
+
+		// Shorten the production abandonment timer and wait for teardown while the observer stays connected.
+		if(!site1.despawn_timer_id)
+			throw EXCEPTION("Expected an armed production timer for [site1.name]")
+		site1.cancel_despawn_timer()
+		site1.despawn_timer_id = addtimer(CALLBACK(site1, TYPE_PROC_REF(/obj/structure/overmap/planet, attempt_despawn)), short_delay SECONDS, TIMER_STOPPABLE)
+		var/unload_deadline = world.time + 90 SECONDS
+		while((site1.loaded || site1.mapzone || site1.unloading) && world.time < unload_deadline)
+			sleep(5)
+		if(site1.loaded || site1.mapzone || site1.unloading)
+			throw EXCEPTION("First stacked planet did not unload with observer present")
+		var/list/unload_event = list("name" = site1.name, "coord" = list(site1.x, site1.y), "type" = "[site1.type]")
+		unloaded += list(unload_event)
+		abandon_mark("unloaded", unload_event)
+
+		// Let 0-tick timers and SSarea_contents settle before inspecting observer and area refcounts.
+		sleep(2 SECONDS)
+		var/area_drain_deadline = world.time + 15 SECONDS
+		while((length(SSarea_contents.currentrun) || length(SSarea_contents.marked_for_clearing)) && world.time < area_drain_deadline)
+			sleep(2)
+		var/turf/after_teardown_turf = get_turf(player.mob)
+		var/area/after_teardown_area = get_area(player.mob)
+		report["observer_after_teardown"] = list(
+			"qdeleted" = !!QDELETED(player.mob),
+			"client" = !!(player.mob?.client == player),
+			"coord" = after_teardown_turf ? list(after_teardown_turf.x, after_teardown_turf.y, after_teardown_turf.z) : null,
+			"area" = "[after_teardown_area?.type]",
+		)
+		abandon_mark("observer_after_teardown", report["observer_after_teardown"])
+
+		var/list/area_refcounts = list()
+		var/leaked_areas = 0
+		for(var/datum/weakref/wref as anything in area_weakrefs)
+			var/area/region = wref.resolve()
+			if(!region)
+				area_refcounts += list(list("resolved" = FALSE))
+				continue
+			var/rc = refcount(region)
+			var/qdel_state = !!QDELETED(region)
+			var/region_type = "[region.type]"
+			region = null
+			area_refcounts += list(list("resolved" = TRUE, "type" = region_type, "qdeleted" = qdel_state, "refcount" = rc))
+			if(!qdel_state || rc > 2)
+				leaked_areas++
+		report["area_refcounts"] = area_refcounts
+		report["leaked_areas"] = leaked_areas
+		abandon_mark("area_refcounts", list("leaked" = leaked_areas, "areas" = area_refcounts))
+
+		// Attempt to build a second stacked planet into the same slot while the observer is still connected.
+		var/obj/structure/overmap/planet/site2 = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/ice/deep/full, 1, ZONE_GREEN)
+		abandon_mark("rebuild_begin", list("name" = site2.name, "type" = "[site2.type]"))
+		var/load_err = site2.load_level(player.mob)
+		report["second_load_error"] = load_err
+		if(load_err || !site2.loaded || !site2.footprint || !site2.reserve_dock)
+			rebuild_error = "Second stacked planet build failed: [load_err]"
+			abandon_mark("rebuild_failed", list("error" = rebuild_error))
+		else
+			report["full_stacks"]++
+			var/list/second_z = site2.footprint.get_stack_z_values()
+			report["second_z_values"] = second_z.Copy()
+			report["reused_same_slot"] = compare_list(first_z, second_z)
+			var/turf/after_rebuild_turf = get_turf(player.mob)
+			var/area/after_rebuild_area = get_area(player.mob)
+			var/turf/eye_turf = get_turf(player.eye)
+			report["observer_after_rebuild"] = list(
+				"qdeleted" = !!QDELETED(player.mob),
+				"client" = !!(player.mob?.client == player),
+				"coord" = after_rebuild_turf ? list(after_rebuild_turf.x, after_rebuild_turf.y, after_rebuild_turf.z) : null,
+				"turf_type" = "[after_rebuild_turf?.type]",
+				"area" = "[after_rebuild_area?.type]",
+				"eye" = eye_turf ? list(eye_turf.x, eye_turf.y, eye_turf.z) : null,
+			)
+			abandon_mark("rebuilt", list("second_z" = second_z, "reused_same_slot" = report["reused_same_slot"], "observer" = report["observer_after_rebuild"]))
+			if(!after_rebuild_turf || QDELETED(player.mob) || player.mob.client != player)
+				rebuild_error = "Observer invalid after rebuild"
+			else if(!report["reused_same_slot"])
+				rebuild_error = "Rebuild allocated new slot [json_encode(second_z)] instead of reusing [json_encode(first_z)]"
+			else
+				abandon_picture(player, "[session]-rebuilt", expected, after_rebuild_turf)
+				if(leaked_areas)
+					rebuild_error = "[leaked_areas] torn-down stack area(s) still held after teardown"
+	catch(var/exception/error)
+		rebuild_error = "[error.name] [error.desc] ([error.file]:[error.line])"
+	player = null
+	abandon_disconnect(session, expected)
+	var/hold_start = rustg_time_milliseconds("planet_abandon")
+	sleep(seconds SECONDS)
+	report["post_leave_observed_ms"] = rustg_time_milliseconds("planet_abandon") - hold_start
+	report["unloaded"] = unloaded
+	if(rebuild_error)
+		throw EXCEPTION(rebuild_error)
+
 /datum/controller/subsystem/rustdream_bench/proc/run_planet_abandon()
 	rustg_time_reset("planet_abandon")
 	var/list/report = list("mode" = mode, "subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()),
@@ -371,6 +517,8 @@
 				session_offset += course["observer_sessions"]
 				course["passed"] = TRUE
 				abandon_mark("course_finished", course)
+		else if(variant == "observer_rebuild")
+			abandon_observer_rebuild(job, report)
 		else
 			abandon_course(job, report, variant)
 	catch(var/exception/error)
