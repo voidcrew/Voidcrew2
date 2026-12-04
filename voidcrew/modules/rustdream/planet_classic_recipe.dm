@@ -28,21 +28,6 @@
 	used_ids[candidate] = TRUE
 	return candidate
 
-/proc/rd_classic_ruin_theme_id(raw_theme)
-	switch(raw_theme)
-		if(ZTRAIT_LAVA_RUINS)
-			return "lava"
-		if(ZTRAIT_ICE_RUINS)
-			return "ice"
-		if(ZTRAIT_BEACH_RUINS)
-			return "beach"
-		if(ZTRAIT_JUNGLE_RUINS)
-			return "jungle"
-		if(ZTRAIT_WASTELAND_RUINS)
-			return "wasteland"
-	var/clean = lowertext(replacetext(replacetext("[raw_theme || "classic"]", " ", "_"), "-", "_"))
-	return length(clean) ? clean : "classic"
-
 /proc/rd_classic_weight_pairs(list/source, list/palette, allows_boss = FALSE)
 	var/list/pairs = list()
 	for(var/entry in source)
@@ -232,27 +217,21 @@
 						palette[ikey] = item
 						pairs += list(list(ikey, bchoices[item]))
 					band_choices += list(pairs)
-				walls_out[wall_key] = list("specials" = specials, "choices" = band_choices)
+				walls_out[wall_key] = list("choices" = band_choices)
 		ore_stage_base = list(
 			"stage" = "ore",
 			"chance" = chances,
 			"profile" = profile,
 			"spread" = spread,
 			"scan_state" = scan_state,
-			"amount" = list(1, 3),
 			"walls" = walls_out,
 		)
 
 	var/list/ruin_templates_doc
-	var/ruin_theme_id = "classic"
 	var/ruin_mineral_budget = 15
 	if(spec["ruins"])
 		var/list/rpool = spec["ruins"]
 		ruin_mineral_budget = rpool["mineral_budget"]
-		if(ispath(ruin_settings, /datum/planet_ruins))
-			var/datum/planet_ruins/rs = new ruin_settings
-			ruin_theme_id = rd_classic_ruin_theme_id(rs.theme)
-			qdel(rs)
 		ruin_templates_doc = list()
 		for(var/list/tpl as anything in rpool["templates"])
 			var/tkey = "[tpl["type"]]"
@@ -354,7 +333,6 @@
 			"biome" = "biome",
 			"closed" = "closed",
 			"cave" = "cave",
-			"areas" = list("surface" = "surface", "cave" = "cave"),
 		))
 		if(ore_stage_base)
 			var/list/ore_stage = ore_stage_base.Copy()
@@ -363,18 +341,23 @@
 
 		var/list/dock_stage = list("stage" = "dock_strip", "level" = lv, "rows" = dcfg["dock_strip_rows"])
 		if(d == 1 && length(spec["wide_docks"]))
-			dock_stage["berths"] = spec["wide_docks"]
+			var/list/berths_out = list()
+			for(var/list/berth as anything in spec["wide_docks"])
+				berths_out += list(list(
+					"x" = berth["x"],
+					"y" = berth["y"],
+					"width" = berth["width"],
+					"height" = berth["height"],
+				))
+			dock_stage["berths"] = berths_out
 		stages += list(dock_stage)
 
 		if(d == 1 && ruin_templates_doc)
 			var/list/ruins_stage = list(
 				"stage" = "ruins",
 				"level" = lv,
-				"theme" = ruin_theme_id,
 				"budget" = "ruin_budget",
 				"mineral_budget" = ruin_mineral_budget,
-				"tries" = 100,
-				"margin" = 22,
 				"templates" = ruin_templates_doc,
 			)
 			if(length(level_ids) > 1)
@@ -406,8 +389,6 @@
 			link_rows += list(lrow)
 		stages += list(list("stage" = "level_links", "levels" = link_rows))
 
-	palette["[/obj/structure/ladder]"] = /obj/structure/ladder
-	palette["[/obj/structure/spawner]"] = /obj/structure/spawner
 	var/list/anomalies_pairs = rd_classic_weight_pairs(bands[1]["anomalies"], palette)
 	var/list/mega_bands = list()
 	for(var/b in 1 to 3)
@@ -416,43 +397,19 @@
 
 	for(var/lv in level_ids)
 		stages += list(list(
-			"stage" = "scatter",
-			"level" = lv,
-			"order" = "scan",
-			"where" = "not river and kind in biome.open",
-			"rolls" = list(
-				list("chance" = "biome.flora.chance", "pick" = "biome.flora.list", "as" = "object"),
-				list(
-					"chance" = "biome.features.chance",
-					"pick" = "biome.features.list",
-					"as" = "object",
-					"unique_within" = 7,
-					"never" = list("[/obj/structure/ladder]"),
-					"hand_over" = list("parent" = "[/obj/structure/spawner]", "to" = "spawners"),
-				),
-			),
-		))
-		stages += list(list(
 			"stage" = "fauna",
 			"level" = lv,
 			"mode" = "classic",
-			"where" = "not river and kind in biome.open and not placed",
-			"chance" = "biome.mobs.chance * mob_chance_mult",
-			"pick" = "biome.mobs.list",
-			"upgrade" = list("chance" = "mob_upgrade", "pick" = "biome.dangerous"),
-			"megafauna" = list("marker" = "megafauna", "bands" = mega_bands.Copy(), "rerolls" = 10, "pick" = "biome.megafauna", "max" = 1),
+			"chance" = "mob_chance_mult",
+			"upgrade" = list("chance" = "mob_upgrade"),
+			"megafauna" = list("bands" = mega_bands.Copy()),
 			"spawners" = list(
-				"parent" = "[/obj/structure/spawner]",
 				"budget" = list(bands[1]["spawner_budget"], bands[2]["spawner_budget"], bands[3]["spawner_budget"]),
-				"spacing" = 24,
 			),
 			"anomalies" = list(
 				"budget" = list(bands[1]["anomaly_budget"], bands[2]["anomaly_budget"], bands[3]["anomaly_budget"]),
-				"spacing" = 20,
-				"tries" = 400,
 				"list" = anomalies_pairs,
 			),
-			"avoid" = "no_ruin",
 		))
 
 	var/list/doc = list(

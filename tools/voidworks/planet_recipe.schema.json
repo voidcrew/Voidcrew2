@@ -707,20 +707,10 @@
         "biome": {"$ref": "#/$defs/id"},
         "closed": {"$ref": "#/$defs/id"},
         "cave": {"$ref": "#/$defs/id"},
-        "areas": {
-          "type": "object",
-          "properties": {
-            "surface": {"$ref": "#/$defs/id"},
-            "cave": {"$ref": "#/$defs/id"},
-            "note": {"type": "string"}
-          },
-          "required": ["surface", "cave"],
-          "additionalProperties": false
-        },
         "when": {"$ref": "#/$defs/expression"},
         "note": {"type": "string"}
       },
-      "required": ["stage", "level", "biome", "closed", "cave", "areas"],
+      "required": ["stage", "level", "biome", "closed", "cave"],
       "additionalProperties": false
     },
     "pointStage": {
@@ -860,12 +850,6 @@
           "patternProperties": {"^(?!note$)(?:[A-Za-z_][A-Za-z0-9_]*|(?:/[A-Za-z_][A-Za-z0-9_]*)+)$": {"type": "string"}},
           "additionalProperties": false
         },
-        "amount": {
-          "type": "array",
-          "prefixItems": [{"type": "integer"}, {"type": "integer"}],
-          "items": false,
-          "minItems": 2
-        },
         "walls": {
           "type": "object",
           "properties": {"note": {"type": "string"}},
@@ -887,7 +871,10 @@
                 },
                 "note": {"type": "string"}
               },
-              "required": ["specials"],
+              "oneOf": [
+                {"required": ["specials"], "not": {"required": ["choices"]}},
+                {"required": ["choices"], "not": {"anyOf": [{"required": ["specials"]}, {"required": ["order"]}]}}
+              ],
               "additionalProperties": false
             }
           },
@@ -896,7 +883,7 @@
         "when": {"$ref": "#/$defs/expression"},
         "note": {"type": "string"}
       },
-      "required": ["stage", "level", "chance", "profile", "spread", "amount", "walls"],
+      "required": ["stage", "level", "chance", "profile", "spread", "walls"],
       "additionalProperties": false
     },
     "dock_stripStage": {
@@ -910,7 +897,6 @@
           "items": {
             "type": "object",
             "properties": {
-              "name": {"type": "string"},
               "x": {"type": "integer", "minimum": 0},
               "y": {"type": "integer", "minimum": 0},
               "width": {"type": "integer", "minimum": 1},
@@ -932,11 +918,8 @@
       "properties": {
         "stage": {"const": "ruins"},
         "level": {"$ref": "#/$defs/id"},
-        "theme": {"$ref": "#/$defs/id"},
         "budget": {"$ref": "#/$defs/expression"},
         "mineral_budget": {"$ref": "#/$defs/expression"},
-        "tries": {"type": "integer", "minimum": 0},
-        "margin": {"type": "integer", "minimum": 0},
         "repair": {"type": ["boolean", "integer"]},
         "templates": {
           "type": "array",
@@ -976,7 +959,7 @@
         "when": {"$ref": "#/$defs/expression"},
         "note": {"type": "string"}
       },
-      "required": ["stage", "level", "theme", "budget", "mineral_budget", "tries", "margin"],
+      "required": ["stage", "level", "budget", "mineral_budget"],
       "additionalProperties": false
     },
     "level_linksStage": {
@@ -1089,29 +1072,6 @@
       "additionalProperties": false,
       "oneOf": [{"required": ["kinds"]}, {"required": ["biomes"]}]
     },
-    "scatterRoll": {
-      "type": "object",
-      "properties": {
-        "chance": {"$ref": "#/$defs/expression"},
-        "pick": {"$ref": "#/$defs/expression"},
-        "as": {"$ref": "#/$defs/id"},
-        "unique_within": {"type": "integer", "minimum": 0},
-        "never": {"type": "array", "items": {"$ref": "#/$defs/classicType"}},
-        "hand_over": {
-          "type": "object",
-          "properties": {
-            "parent": {"$ref": "#/$defs/classicType"},
-            "to": {"$ref": "#/$defs/id"},
-            "note": {"type": "string"}
-          },
-          "required": ["parent", "to"],
-          "additionalProperties": false
-        },
-        "note": {"type": "string"}
-      },
-      "required": ["chance", "pick", "as"],
-      "additionalProperties": false
-    },
     "scatterStage": {
       "type": "object",
       "properties": {
@@ -1137,13 +1097,11 @@
           "additionalProperties": false
         },
         "tables": {"type": "array", "items": {"$ref": "#/$defs/scatterTable"}},
-        "rolls": {"type": "array", "items": {"$ref": "#/$defs/scatterRoll"}},
         "when": {"$ref": "#/$defs/expression"},
         "note": {"type": "string"}
       },
-      "required": ["stage", "level", "where", "order"],
-      "additionalProperties": false,
-      "oneOf": [{"required": ["tables"]}, {"required": ["rolls"]}]
+      "required": ["stage", "level", "where", "order", "tables"],
+      "additionalProperties": false
     },
     "faunaTable": {
       "type": "object",
@@ -1177,72 +1135,57 @@
           "properties": {
             "stage": {"const": "fauna"},
             "level": {"$ref": "#/$defs/id"},
-            "where": {"$ref": "#/$defs/expression"},
             "when": {"$ref": "#/$defs/expression"},
             "mode": {"const": "classic"},
             "chance": {"$ref": "#/$defs/expression"},
-            "pick": {"$ref": "#/$defs/expression"},
             "upgrade": {
               "type": "object",
               "properties": {
                 "chance": {"$ref": "#/$defs/expression"},
-                "pick": {"$ref": "#/$defs/expression"},
                 "note": {"type": "string"}
               },
-              "required": ["chance", "pick"],
+              "required": ["chance"],
               "additionalProperties": false
             },
             "megafauna": {
               "type": "object",
               "properties": {
-                "marker": {"$ref": "#/$defs/id"},
                 "bands": {"type": "array", "items": {"enum": [0, 1, 2]}},
-                "rerolls": {"type": "integer", "minimum": 0},
-                "pick": {"$ref": "#/$defs/expression"},
-                "max": {"type": "integer", "minimum": 0},
                 "note": {"type": "string"}
               },
-              "required": ["marker", "bands", "rerolls", "pick", "max"],
+              "required": ["bands"],
               "additionalProperties": false
             },
             "spawners": {
               "type": "object",
               "properties": {
-                "parent": {"$ref": "#/$defs/classicType"},
                 "budget": {"$ref": "#/$defs/zoneValues"},
-                "spacing": {"type": "number"},
                 "note": {"type": "string"}
               },
-              "required": ["parent", "budget", "spacing"],
+              "required": ["budget"],
               "additionalProperties": false
             },
             "anomalies": {
               "type": "object",
               "properties": {
                 "budget": {"$ref": "#/$defs/zoneValues"},
-                "spacing": {"type": "number"},
-                "tries": {"type": "integer", "minimum": 0},
                 "list": {"$ref": "#/$defs/weightedTypes"},
                 "note": {"type": "string"}
               },
-              "required": ["budget", "spacing", "tries", "list"],
+              "required": ["budget", "list"],
               "additionalProperties": false
             },
-            "avoid": {"$ref": "#/$defs/expression"},
             "note": {"type": "string"}
           },
           "required": [
             "stage",
             "level",
-            "where",
             "mode",
             "chance",
-            "pick",
             "upgrade",
             "megafauna",
             "spawners",
-            "anomalies",
-            "avoid"
+            "anomalies"
           ],
           "additionalProperties": false
         },
