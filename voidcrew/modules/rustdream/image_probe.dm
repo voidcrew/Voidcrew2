@@ -249,12 +249,10 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	var/old_path = GLOB._preloader_path
 	SSatoms.map_loader_begin("rd_probe_time")
 	var/atom/created
-	try
-		if(immediate)
-			world.preloader_setup(list("flags_1" = (initial(atom_type.flags_1) | INITIALIZED_1)), atom_type)
-		created = new atom_type(tile)
-	catch(var/exception/error)
-		evidence.reasons |= "timing allocation failed: [error]"
+	var/allocation_errors = GLOB.total_runtimes
+	if(immediate)
+		world.preloader_setup(list("flags_1" = (initial(atom_type.flags_1) | INITIALIZED_1)), atom_type)
+	created = new atom_type(tile)
 	SSatoms.map_loader_stop("rd_probe_time")
 	if(immediate)
 		GLOB.use_preloader = FALSE
@@ -262,7 +260,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		GLOB._preloader_path = old_path
 		if(created && !QDELETED(created))
 			created.flags_1 &= ~INITIALIZED_1
-	if(!created || QDELETED(created) || created.type != atom_type || (created.flags_1 & INITIALIZED_1))
+	if(GLOB.total_runtimes != allocation_errors || !created || QDELETED(created) || created.type != atom_type || (created.flags_1 & INITIALIZED_1))
 		evidence.reasons |= "hook-off allocation could not isolate Initialize"
 		return
 	var/errors_before = GLOB.total_runtimes
@@ -273,24 +271,22 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	var/list/previous_late
 	if(mapload)
 		previous_late = rd_probe_start_mapload("rd_probe_timed_init")
-	try
-		start = rustg_time_microseconds("rd_image_probe")
-		hint = created.Initialize(mapload)
-		var/elapsed = rustg_time_microseconds("rd_image_probe") - start
-		if(evidence.appearance_samples)
-			evidence.appearance_samples += list(list("icon" = created.icon, "icon_state" = created.icon_state,
-				"transform" = created.transform, "overlays" = created.overlays.Copy(),
-				"smoothing_flags" = created.smoothing_flags, "flags_1" = created.flags_1))
-		if(!isnull(hint) && (hint in list(INITIALIZE_HINT_NORMAL, INITIALIZE_HINT_LATELOAD, INITIALIZE_HINT_QDEL)) && GLOB.total_runtimes == errors_before)
-			evidence.times += elapsed
-			evidence.clock_costs += empty
-			evidence.hints["[hint]"]++
-			if(hint != INITIALIZE_HINT_NORMAL)
-				evidence.reasons |= hint == INITIALIZE_HINT_LATELOAD ? "Initialize requested LateInitialize" : "Initialize requested deletion"
-		else
-			evidence.reasons |= "Initialize timing sample signalled a runtime or returned no initialization hint"
-	catch(var/exception/timing_error)
-		evidence.reasons |= "Initialize timing sample failed: [timing_error]"
+	start = rustg_time_microseconds("rd_image_probe")
+	hint = created.Initialize(mapload)
+	var/elapsed = rustg_time_microseconds("rd_image_probe") - start
+	if(evidence.appearance_samples)
+		evidence.appearance_samples += list(list("icon" = created.icon, "icon_state" = created.icon_state,
+			"transform" = created.transform, "overlays" = created.overlays.Copy(),
+			"smoothing_flags" = created.smoothing_flags, "flags_1" = created.flags_1))
+	if(!isnull(hint) && (hint in list(INITIALIZE_HINT_NORMAL, INITIALIZE_HINT_LATELOAD, INITIALIZE_HINT_QDEL)) && GLOB.total_runtimes == errors_before)
+		evidence.times += elapsed
+		evidence.clock_costs += empty
+		evidence.hints["[hint]"]++
+		if(hint != INITIALIZE_HINT_NORMAL)
+			evidence.reasons |= hint == INITIALIZE_HINT_LATELOAD ? "Initialize requested LateInitialize" : "Initialize requested deletion"
+	else
+		evidence.reasons |= "Initialize timing sample signalled a runtime or returned no initialization hint"
+
 	if(mapload)
 		if(hint == INITIALIZE_HINT_LATELOAD && !QDELETED(created))
 			SSatoms.late_loaders += created
@@ -381,11 +377,10 @@ GLOBAL_VAR(rd_baked_appearance_target)
 			GLOB.rd_baked_appearance_target = tile
 		try
 			token = RD_CALL("rd_probe_begin")(atom_type)
-			if(token)
-				subject = new atom_type(tile)
 		catch(var/exception/error)
-			evidence.reasons |= "constructor or begin failed: [error]"
+			evidence.reasons |= "begin failed: [error]"
 		if(token)
+			subject = new atom_type(tile)
 			try
 				report = RD_CALL("rd_probe_end")(token)
 			catch(var/exception/end_error)

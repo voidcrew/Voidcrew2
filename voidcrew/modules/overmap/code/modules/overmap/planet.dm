@@ -597,26 +597,23 @@
 		SSplanet_mobs.register_planet(planet_key, surface_level.z_value, footprint, zone_band)
 		var/success = FALSE
 		var/datum/worldgen_v2/generator
-		try
-			var/datum/rd_planet_plan/authored/recipe_build = rd_build
-			if(istype(recipe_build))
-				success = recipe_build.realize(src, surface_area, zone_band)
-			else
-				generator = new authored.worldgen_type
-				var/list/layer_areas = list(surface_area)
-				surface_area.zone_band = zone_band
-				for(var/depth in 2 to stack_levels)
-					var/datum/map_footprint/layer_site = footprint.footprint_for_depth(depth)
-					var/datum/planet_layer/layer = authored.layer_for_depth(depth)
-					var/area_path = initial(layer.area_type)
-					var/area/overmap_encounter/planetoid/area = new area_path(null, GET_Z_PLANE_OFFSET(layer_site.z_value))
-					layer_site.level.fill_in(area_override = area, footprint = layer_site)
-					area.zone_band = zone_band
-					layer_areas += area
-				var/seed = isnull(worldgen_seed) ? rand(1, 999999) : worldgen_seed
-				success = generator.generate_stack(footprint, zone.z_levels, layer_areas, seed, zone_band)
-		catch(var/exception/error)
-			log_mapping("Authored stack [name] failed: [error]")
+		var/datum/rd_planet_plan/authored/recipe_build = rd_build
+		if(istype(recipe_build))
+			success = recipe_build.realize(src, surface_area, zone_band)
+		else
+			generator = new authored.worldgen_type
+			var/list/layer_areas = list(surface_area)
+			surface_area.zone_band = zone_band
+			for(var/depth in 2 to stack_levels)
+				var/datum/map_footprint/layer_site = footprint.footprint_for_depth(depth)
+				var/datum/planet_layer/layer = authored.layer_for_depth(depth)
+				var/area_path = initial(layer.area_type)
+				var/area/overmap_encounter/planetoid/area = new area_path(null, GET_Z_PLANE_OFFSET(layer_site.z_value))
+				layer_site.level.fill_in(area_override = area, footprint = layer_site)
+				area.zone_band = zone_band
+				layer_areas += area
+			var/seed = isnull(worldgen_seed) ? rand(1, 999999) : worldgen_seed
+			success = generator.generate_stack(footprint, zone.z_levels, layer_areas, seed, zone_band)
 		qdel(generator)
 		qdel(authored)
 		if(!success)
@@ -635,12 +632,10 @@
 	// from, which everything below reads.
 	var/datum/worldgen_probe/stage_probe = worldgen_begin("stage", "terrain", build_probe.id)
 	if(rd_build)
-		try
-			rd_build.install(surface_area, footprint)
-		catch(var/exception/error)
+		if(!rd_build.install(surface_area, footprint))
 			GLOB.rd_installing_mineral = null
 			GLOB.rd_baked_lava = null
-			log_mapping("Planet [name] terrain install aborted: [error]")
+			log_mapping("Planet [name] terrain install aborted")
 			worldgen_end(stage_probe, "failed")
 			worldgen_end(build_probe, "failed")
 			return FALSE
@@ -1100,16 +1095,12 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	else
 		planet_ruin_area_instancing_begin(surface_level.z_value)
 	var/success = TRUE
-	try
-		if(rd_build?.info?["ruins"])
-			success = rd_build.stamp_ruins(src)
-		else
-			if(isnull(owned_areas))
-				owned_areas = get_owned_planet_areas(surface_level)
-			generate_planet_ruins(planet_type, list(surface_level.z_value), list(surface_area_type, /area/overmap_encounter/planetoid/cave), get_terrain_bounds(surface_level), owned_areas)
-	catch(var/exception/error)
-		log_mapping("Planet [name] ruin load failed: [error]")
-		success = FALSE
+	if(rd_build?.info?["ruins"])
+		success = rd_build.stamp_ruins(src)
+	else
+		if(isnull(owned_areas))
+			owned_areas = get_owned_planet_areas(surface_level)
+		generate_planet_ruins(planet_type, list(surface_level.z_value), list(surface_area_type, /area/overmap_encounter/planetoid/cave), get_terrain_bounds(surface_level), owned_areas)
 	if(load)
 		if(rd_ruin_budget == load)
 			rd_end_ruins()

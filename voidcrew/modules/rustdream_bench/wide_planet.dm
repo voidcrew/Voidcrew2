@@ -375,7 +375,9 @@
 		var/list/errors = list()
 		combined["errors"] = errors
 		mycelial_course = "timing"
-		mycelial_lifecycle(combined, errors)
+		var/combined_result = mycelial_lifecycle(combined, errors)
+		if(combined_result != TRUE)
+			errors += combined_result || "Mycelial lifecycle ended before completion"
 		if(length(errors))
 			throw EXCEPTION("Mycelial on the expanded map failed: [jointext(errors, ", ")]")
 		var/list/images = combined["recipe_metrics"]?["image_counts"]

@@ -189,22 +189,22 @@
 /datum/rd_planet_plan/proc/check_substrate_bounds(datum/map_footprint/layer)
 	var/list/rect = map_slot_rect(layer.tenant_class, layer.slot_index)
 	if(!layer.owner || layer.zone?.slots?[layer.slot_index] != layer.get_stack_root() || layer.zone.tenant_class != layer.tenant_class || layer.low_x < rect[1] || layer.low_y < rect[2] || layer.high_x > rect[3] || layer.high_y > rect[4])
-		substrate_refused(layer, locate(layer.low_x, layer.low_y, layer.z_value), "outside claimed slot")
-		throw EXCEPTION("Planet substrate is outside its claimed slot")
+		return substrate_refused(layer, locate(layer.low_x, layer.low_y, layer.z_value), "outside claimed slot")
 	for(var/datum/map_footprint/other as anything in layer.level.footprints)
 		if(other != layer && other.low_x <= layer.high_x && other.high_x >= layer.low_x && other.low_y <= layer.high_y && other.high_y >= layer.low_y)
-			substrate_refused(layer, locate(max(other.low_x, layer.low_x), max(other.low_y, layer.low_y), layer.z_value), "neighbour footprint")
-			throw EXCEPTION("Planet substrate overlaps another tenant")
+			return substrate_refused(layer, locate(max(other.low_x, layer.low_x), max(other.low_y, layer.low_y), layer.z_value), "neighbour footprint")
 	for(var/list/strip as anything in layer.level.cordon_strips)
 		if(strip[1] <= layer.high_x && strip[3] >= layer.low_x && strip[2] <= layer.high_y && strip[4] >= layer.low_y)
-			substrate_refused(layer, locate(max(strip[1], layer.low_x), max(strip[2], layer.low_y), layer.z_value), "shared cordon")
-			throw EXCEPTION("Planet substrate overlaps the shared cordon")
+			return substrate_refused(layer, locate(max(strip[1], layer.low_x), max(strip[2], layer.low_y), layer.z_value), "shared cordon")
+
+	return TRUE
 
 /// Dense initialized space can need thousands of lighting deregistrations. Check
 /// the entire slot first, then retire small bands, checking again after each yield.
 /// The final whole-rectangle check catches arrivals on an already prepared band.
 /datum/rd_planet_plan/proc/prepare_dense_substrate(datum/map_footprint/layer)
-	check_substrate_bounds(layer)
+	if(!check_substrate_bounds(layer))
+		return FALSE
 	if(length(RD_CALL("rd_region_touched")(layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), TRUE)) <= 512)
 		return TRUE
 #ifdef RUSTDREAM_BENCH
@@ -214,7 +214,8 @@
 	for(var/prepare in list(FALSE, TRUE))
 		for(var/y = layer.low_y; y <= layer.high_y; y += 4)
 			check_budget()
-			check_substrate_bounds(layer)
+			if(!check_substrate_bounds(layer))
+				return FALSE
 			if(!inspect_substrate(layer, y, min(4, layer.high_y - y + 1), prepare))
 				return FALSE
 	return TRUE
@@ -222,7 +223,8 @@
 /// No yield from the final inspection to native publication. The sparse field
 /// index omits turf prototypes, area reassignment and bound turf flag columns.
 /datum/rd_planet_plan/proc/can_replace_substrate(datum/map_footprint/layer = site)
-	check_substrate_bounds(layer)
+	if(!check_substrate_bounds(layer))
+		return FALSE
 	return inspect_substrate(layer, layer.low_y, layer.get_height(), TRUE, TRUE)
 
 /datum/rd_planet_plan/proc/inspect_substrate(datum/map_footprint/layer, y, h, prepare, final_check = FALSE)
@@ -291,7 +293,7 @@
 		catch(var/exception/error)
 			rd_set_substrate_watches(watches, FALSE)
 			rd_restore_nonphysical_occupants(parked, holding)
-			throw error
+			return substrate_refused(layer, locate(x, y, z), "native substrate release failed: [error]")
 		rd_set_substrate_watches(watches, FALSE)
 		rd_restore_nonphysical_occupants(parked, holding)
 		if(receipt?["tiles"] != w * h)

@@ -114,63 +114,9 @@
 		"boot_runtimes" = GLOB.total_runtimes, "log_directory" = GLOB.log_directory)
 	var/list/errors = list()
 	report["errors"] = errors
-	try
-		if(!report["native_lighting"] || !report["checked_unload"] || (report["recipe_enabled"] != (mode == "mycelial_recipe")))
-			throw EXCEPTION("Benchmark configuration did not take effect")
-		if(!mycelial_course)
-			mycelial_lifecycle(report, errors)
-		else
-			var/timing_first = mycelial_course == "timing_and_equivalence"
-			var/proof = mycelial_course == "equivalence" || timing_first
-			if(!proof && mycelial_course != "timing")
-				throw EXCEPTION("Unknown Mycelial course [mycelial_course]")
-			var/list/seeds = proof ? job["proof_seeds"] : list(base_seed)
-			if(!length(seeds))
-				throw EXCEPTION("The equivalence course requires seeds")
-			busy_marks = list()
-			busy_seeds = list()
-			var/list/setup = busy_prepare_round(report)
-			var/list/residents = setup[3]
-			if(length(residents) != 3)
-				throw EXCEPTION("Expected three resident planets")
-			report["course"] = mycelial_course
-			report["runs"] = list()
-			meter_all_plans = !proof || timing_first
-			mc_windows = list()
-			if(meter_all_plans)
-				begin_measurement("busy_idle")
-				RD_CALL("rd_test_level_sample")("mycelial_idle_start")
-				sleep(15 SECONDS)
-				end_measurement()
-				RD_CALL("rd_test_level_sample")("mycelial_idle_end")
-				rustg_file_write(json_encode(tick_samples), "[out_dir]/idle-ticks.json")
-			if(timing_first)
-				mycelial_course = "timing"
-				var/list/timing = list("mode" = mode, "seed" = base_seed, "native_lighting" = report["native_lighting"],
-					"checked_unload" = report["checked_unload"], "recipe_enabled" = report["recipe_enabled"])
-				report["timing"] = timing
-				WRITE_LOG(GLOB.worldgen_log, "MYCELIAL_TIMING_BEGIN seed=[base_seed] mode=[mode]")
-				mycelial_lifecycle(timing, errors)
-				WRITE_LOG(GLOB.worldgen_log, "MYCELIAL_TIMING_END seed=[base_seed] mode=[mode]")
-				mycelial_course = "equivalence"
-				meter_all_plans = FALSE
-			for(var/seed in seeds)
-				base_seed = seed
-				var/list/case = list("mode" = mode, "seed" = seed, "native_lighting" = report["native_lighting"],
-					"checked_unload" = report["checked_unload"], "recipe_enabled" = report["recipe_enabled"])
-				report["runs"] += list(case)
-				WRITE_LOG(GLOB.worldgen_log, "MYCELIAL_CASE_BEGIN seed=[seed] mode=[mode]")
-				mycelial_lifecycle(case, errors, proof && job["trace_release_writers"])
-				WRITE_LOG(GLOB.worldgen_log, "MYCELIAL_CASE_END seed=[seed] mode=[mode]")
-				rustg_file_write(json_encode(report), "[out_dir]/summary.json")
-				if(length(errors))
-					break
-			report["mc_windows"] = mc_windows
-			for(var/obj/structure/overmap/planet/resident as anything in residents)
-				if(!resident.loaded || !resident.footprint)
-					errors += "Resident unloaded during the course"
-	catch(var/exception/error)
-		errors += "[error.desc] ([error.file]:[error.line])"
+	var/outcome = mycelial_run_course(report, errors, job)
+	if(outcome != TRUE)
+		errors += outcome || "Mycelial course ended before completion"
 	mycelial_resume_air()
 	mycelial_phases = null
 	report["total_runtimes"] = GLOB.total_runtimes
@@ -179,6 +125,67 @@
 	sleep(2)
 	shutdown()
 
+
+/datum/controller/subsystem/rustdream_bench/proc/mycelial_run_course(list/report, list/errors, list/job)
+	if(!report["native_lighting"] || !report["checked_unload"] || (report["recipe_enabled"] != (mode == "mycelial_recipe")))
+		return "Benchmark configuration did not take effect"
+	if(!mycelial_course)
+		return mycelial_lifecycle(report, errors)
+	else
+		var/timing_first = mycelial_course == "timing_and_equivalence"
+		var/proof = mycelial_course == "equivalence" || timing_first
+		if(!proof && mycelial_course != "timing")
+			return "Unknown Mycelial course [mycelial_course]"
+		var/list/seeds = proof ? job["proof_seeds"] : list(base_seed)
+		if(!length(seeds))
+			return "The equivalence course requires seeds"
+		busy_marks = list()
+		busy_seeds = list()
+		var/list/setup = busy_prepare_round(report)
+		var/list/residents = setup?[3]
+		if(length(residents) != 3)
+			return "Expected three resident planets"
+		report["course"] = mycelial_course
+		report["runs"] = list()
+		meter_all_plans = !proof || timing_first
+		mc_windows = list()
+		if(meter_all_plans)
+			begin_measurement("busy_idle")
+			RD_CALL("rd_test_level_sample")("mycelial_idle_start")
+			sleep(15 SECONDS)
+			end_measurement()
+			RD_CALL("rd_test_level_sample")("mycelial_idle_end")
+			rustg_file_write(json_encode(tick_samples), "[out_dir]/idle-ticks.json")
+		if(timing_first)
+			mycelial_course = "timing"
+			var/list/timing = list("mode" = mode, "seed" = base_seed, "native_lighting" = report["native_lighting"],
+				"checked_unload" = report["checked_unload"], "recipe_enabled" = report["recipe_enabled"])
+			report["timing"] = timing
+			WRITE_LOG(GLOB.worldgen_log, "MYCELIAL_TIMING_BEGIN seed=[base_seed] mode=[mode]")
+			var/timing_result = mycelial_lifecycle(timing, errors)
+			if(timing_result != TRUE)
+				return timing_result
+			WRITE_LOG(GLOB.worldgen_log, "MYCELIAL_TIMING_END seed=[base_seed] mode=[mode]")
+			mycelial_course = "equivalence"
+			meter_all_plans = FALSE
+		for(var/seed in seeds)
+			base_seed = seed
+			var/list/case = list("mode" = mode, "seed" = seed, "native_lighting" = report["native_lighting"],
+				"checked_unload" = report["checked_unload"], "recipe_enabled" = report["recipe_enabled"])
+			report["runs"] += list(case)
+			WRITE_LOG(GLOB.worldgen_log, "MYCELIAL_CASE_BEGIN seed=[seed] mode=[mode]")
+			var/case_result = mycelial_lifecycle(case, errors, proof && job["trace_release_writers"])
+			if(case_result != TRUE)
+				return case_result
+			WRITE_LOG(GLOB.worldgen_log, "MYCELIAL_CASE_END seed=[seed] mode=[mode]")
+			rustg_file_write(json_encode(report), "[out_dir]/summary.json")
+			if(length(errors))
+				break
+		report["mc_windows"] = mc_windows
+		for(var/obj/structure/overmap/planet/resident as anything in residents)
+			if(!resident.loaded || !resident.footprint)
+				errors += "Resident unloaded during the course"
+	return TRUE
 /// The ordinary SSair fire can pause between stages. Stop immediately after
 /// a completed cycle so a yielding coordinate scan cannot straddle cycles.
 /datum/controller/subsystem/air/fire(resumed = FALSE)
@@ -190,7 +197,7 @@
 
 /datum/controller/subsystem/rustdream_bench/proc/mycelial_air_boundary()
 	if(!SSair.can_fire && !mycelial_holds_air)
-		throw EXCEPTION("Cannot synchronize an independently suspended SSair")
+		return null
 	mycelial_stop_air = TRUE
 	mycelial_holds_air = FALSE
 	SSair.can_fire = TRUE
@@ -198,7 +205,7 @@
 	while(mycelial_stop_air && world.time < deadline)
 		sleep(world.tick_lag)
 	if(!mycelial_holds_air)
-		throw EXCEPTION("Atmosphere cycle did not finish at the proof boundary")
+		return null
 	return SSair.times_fired
 
 /datum/controller/subsystem/rustdream_bench/proc/mycelial_resume_air()
@@ -215,10 +222,12 @@
 /datum/controller/subsystem/rustdream_bench/proc/mycelial_lifecycle(list/report, list/errors, trace_release_writers = FALSE)
 	var/obj/structure/overmap/planet/contact = SSovermap.spawn_dynamic_planet(/obj/structure/overmap/planet/mycelial_abyss, 1, ZONE_RED, strict_band = TRUE)
 	if(!contact || contact.loaded || length(GLOB.clients))
-		throw EXCEPTION("Expected a new headless red-band contact")
+		return "Expected a new headless red-band contact"
 	contact.worldgen_seed = base_seed
 	if(mycelial_course == "equivalence")
 		report["before_build_air_cycle"] = mycelial_air_boundary()
+		if(isnull(report["before_build_air_cycle"]))
+			return "Unable to synchronize atmosphere at before_build_air_cycle"
 	rand_seed(base_seed)
 	sleep(world.tick_lag)
 	mycelial_phases = list()
@@ -242,7 +251,7 @@
 		mycelial_inputs = null
 	mycelial_phases = null
 	if(problem || !contact.loaded || !contact.footprint?.contains_turf(contact.reserve_dock?.loc) || !contact.footprint.contains_turf(contact.reserve_dock_secondary?.loc))
-		throw EXCEPTION("Failed to reach both docks: [problem]")
+		return "Failed to reach both docks: [problem]"
 	contact.cancel_despawn_timer()
 	report["recipe_metrics"] = contact.rd_stack_last_metrics
 	report["rd_native_ground"] = !!contact.rd_native_ground
@@ -267,6 +276,8 @@
 	if(mycelial_course == "equivalence")
 		SSair.process_adjacent_rebuild(TRUE)
 		report["settled_air_cycle"] = mycelial_air_boundary()
+		if(isnull(report["settled_air_cycle"]))
+			return "Unable to synchronize atmosphere at settled_air_cycle"
 	report["smoothing_wait_ds"] = world.time - smooth_start
 	var/list/layers = list()
 	var/list/bounds = list()
@@ -294,6 +305,8 @@
 		for(var/datum/map_footprint/layer as anything in root.get_stack_footprints())
 			mycelial_capture_depth(layer, layer.stack_index, tracker, "[base_seed]-after_change-")
 		report["edited_air_cycle"] = mycelial_air_boundary()
+		if(isnull(report["edited_air_cycle"]))
+			return "Unable to synchronize atmosphere at edited_air_cycle"
 		report["edited_layers"] = list()
 		for(var/datum/map_footprint/layer as anything in root.get_stack_footprints())
 			var/list/after = mycelial_capture_depth(layer, layer.stack_index, tracker, "[base_seed]-edited-")
@@ -356,6 +369,7 @@
 		if(dirty || holders || members)
 			errors += "Release of z[rect[5]] retained [dirty] turfs, [holders] shaft holders and [members] movables"
 	report["post_release"] = remains
+	return TRUE
 
 /// Gas IDs key the mole counts. Nine significant digits round-trip DM floats.
 /proc/rd_mycelial_air(turf/open/tile, list/shared_cache)

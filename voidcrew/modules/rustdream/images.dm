@@ -26,10 +26,7 @@
 	if(!handles)
 		// Keep other certified rows available if this engine declines a row.
 		// An unresolved state receives a zero ticket and can initialize normally.
-		try
-			handles = rd_define_image_states(path, recipe, is_wall)
-		catch(var/exception/error)
-			log_mapping("RustDream terrain image declined for [path] (gas '[gas]'): [error]")
+		handles = rd_define_image_states(path, recipe, is_wall)
 		handles ||= list()
 		gases[gas] = handles
 	// Preserve repeated tickets (their multiplicity encodes the original odds).
@@ -49,7 +46,10 @@
 		SET_SMOOTHING_GROUPS(signature, row["canSmoothWith"])
 
 /proc/rd_define_image_states(turf/path, list/recipe, is_wall)
-	var/list/row = list("flags_1" = initial(path.flags_1) | INITIALIZED_1, "baseturfs" = rd_image_baseturfs(path), "name" = initial(path.name))
+	var/base = rd_image_baseturfs(path)
+	if(!base)
+		return
+	var/list/row = list("flags_1" = initial(path.flags_1) | INITIALIZED_1, "baseturfs" = base, "name" = initial(path.name))
 	if(rd_has("level_image", 3))
 		row["version"] = 3
 	rd_image_smoothing_groups(path, row)
@@ -76,7 +76,7 @@
 			row["wall_overlay"] = rock_mask
 		row["directional_opacity"] = ALL_CARDINALS
 		row["flags_1"] |= HTML_USE_INITAL_ICON_1
-		handles[recipe["base_icon_state"]] = RD_CALL("rd_image_define")(path, row)
+		handles[recipe["base_icon_state"]] = rd_define_image_row(path, row)
 		return handles
 	var/gas = recipe["gas"]
 	var/turf/open/open_path = path
@@ -105,8 +105,15 @@
 		states += initial(path.icon_state)
 	for(var/state in states)
 		row["icon_state"] = state
-		handles[state] = RD_CALL("rd_image_define")(path, row)
+		handles[state] = rd_define_image_row(path, row)
 	return handles
+
+/proc/rd_define_image_row(turf/path, list/row)
+	try
+		return RD_CALL("rd_image_define")(path, row)
+	catch(var/exception/error)
+		log_mapping("RustDream terrain image declined for [path]: [error]")
+		return 0
 
 GLOBAL_VAR(rd_materializing_ground)
 
@@ -155,11 +162,7 @@ GLOBAL_VAR(rd_materializing_ground)
 		// The prepared row satisfies its open/turf ancestors. Only this turf may
 		// consume the guard, before any signals or nested Initialize can run.
 		GLOB.rd_materializing_ground = ground
-		try
-			ground.Initialize(FALSE)
-		catch(var/exception/error)
-			GLOB.rd_materializing_ground = null
-			throw error
+		ground.Initialize(FALSE)
 		GLOB.rd_materializing_ground = null
 	rd_signal_initialized_turf(tile)
 

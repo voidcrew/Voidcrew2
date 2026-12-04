@@ -172,150 +172,136 @@
 	var/turf/holding_turf
 	var/list/shafts = list()
 	var/list/receipt
-	try
-		var/list/members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
+	var/list/members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
 #ifdef RUSTDREAM_BENCH
-		movable_count = length(members)
+	movable_count = length(members)
 #endif
-		// Destroy can drop salvage onto the floor or refuse a qdel. Recheck
-		// membership on every pass and fall back if live contents persist.
-		for(var/pass in 1 to 4)
-			for(var/i in 1 to length(members))
-				budget.check_budget()
-				var/atom/movable/member = members[i]
-				members[i] = null // Destroyed contents should be collectible as soon as their callbacks finish.
-				var/turf/tile = member?.loc
-				if(!isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, x1, rect[3]) || !ISINRANGE(tile.y, y1, rect[4]))
-					continue
-				if(rd_is_nonphysical_occupant(member) || QDELETED(member))
-					continue
-				if(istype(member, /obj/machinery/duct))
-					var/obj/machinery/duct/duct = member
-					duct.drop_on_wrench = null
+	// Destroy can drop salvage onto the floor or refuse a qdel. Recheck
+	// membership on every pass and fall back if live contents persist.
+	for(var/pass in 1 to 4)
+		for(var/i in 1 to length(members))
+			budget.check_budget()
+			var/atom/movable/member = members[i]
+			members[i] = null // Destroyed contents should be collectible as soon as their callbacks finish.
+			var/turf/tile = member?.loc
+			if(!isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, x1, rect[3]) || !ISINRANGE(tile.y, y1, rect[4]))
+				continue
+			if(rd_is_nonphysical_occupant(member) || QDELETED(member))
+				continue
+			if(istype(member, /obj/machinery/duct))
+				var/obj/machinery/duct/duct = member
+				duct.drop_on_wrench = null
 #ifdef RUSTDREAM_BENCH
-				var/trace_vent = FALSE
-				if(istype(member, /obj/structure/ore_vent))
-					var/datum/map_footprint/site = map_footprint_containing_turf(tile)
-					trace_vent = site?.rd_first_vent_tile == tile
+			var/trace_vent = FALSE
+			if(istype(member, /obj/structure/ore_vent))
+				var/datum/map_footprint/site = map_footprint_containing_turf(tile)
+				trace_vent = site?.rd_first_vent_tile == tile
 #endif
-				try
-					qdel(member)
+			qdel(member)
 #ifdef RUSTDREAM_BENCH
-					if(trace_vent)
-						tile.rd_trace_vent_signal("after_qdel")
+			if(trace_vent)
+				tile.rd_trace_vent_signal("after_qdel")
 #endif
-				catch(var/exception/error)
-					// A failed map stamp can leave an uninitialized machine on the
-					// floor. Its Destroy may throw after qdel marks it in progress,
-					// before nullspacing or queueing it. A second qdel cannot finish it.
-					if(!member)
-						continue
-					if(member.gc_destroyed != GC_CURRENTLY_BEING_QDELETED || (member.loc && member.loc != tile))
-						throw error
-					log_mapping("Interrupted Destroy of [member.type] on ([tile.x],[tile.y],[tile.z]): [error.desc]")
-					// Let the next snapshot process any remaining contents normally,
-					// including dead mobs. Leave deletion refusals to the normal fallback.
-					for(var/atom/movable/child as anything in member.contents.Copy())
-						child.forceMove(tile)
-						if(child?.loc == member)
-							throw error
-					SSgarbage.Queue(member, GC_QUEUE_HARDDELETE)
-					if(member.loc)
-						member.moveToNullspace()
-			members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
-			var/live = FALSE
-			for(var/atom/movable/member as anything in members)
-				if(!rd_is_nonphysical_occupant(member))
-					live = TRUE
-					break
-			if(!live)
-				break
-			if(pass == 4)
-				return budget.decline_release("live contents after four deletion passes at ([x1],[y1],[z_value])")
-		// Sparse fields own DM-side registrations. The engine retires pure
-		// columns and image-to-image air lists when it replaces the rectangle.
-#ifdef RUSTDREAM_BENCH
-		contents_end_ms = rustg_time_milliseconds("bench_build")
-		contents_wait_ms = budget.release_wait_ms - start_wait
-#endif
-		var/list/touched = RD_CALL("rd_region_touched")(z_value, x1, y1, w, h, TRUE)
-#ifdef RUSTDREAM_BENCH
-		touched_count = length(touched)
-#endif
-		var/anonymous_release = SSlighting.rd_renderer_owned && istype(budget, /datum/rd_planet_plan/whole_release)
-		var/checked = 0
-		for(var/turf/tile as anything in touched)
-			// Most sparse tiles only have ordinary terrain fields. Amortize
-			// the clock read but check before the unbounded component callbacks.
-			if(!(++checked % 16) || tile._datum_components)
-				budget.check_budget()
-			if(isopenspaceturf(tile))
-				var/turf/below = GET_TURF_BELOW(tile)
-				if(below)
-					shafts[tile] = below
-				tile.UnregisterSignal(tile, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
-			// An exclusive release retires unobserved masks as it resets their coordinates.
-			var/datum/lighting_object/holder = anonymous_release ? RD_CALL("rd_light_dm_holder")(tile) : tile.lighting_object
-			// The exclusive plane lease includes every same-z ambient neighbor. Their own
-			// strips retire those receivers and emitters. Outside this lease Destroy wakes them.
-			if(holder && SSlighting.rd_native && istype(budget, /datum/rd_planet_plan/whole_release))
-				holder.rd_releasing_plane = TRUE
-			var/dm_lighting = tile.lighting_corner_NE || tile.lighting_corner_SE || tile.lighting_corner_SW || tile.lighting_corner_NW || tile.light
-			if(dm_lighting || tile.rd_light_registered)
-				if(anonymous_release && !holder && !dm_lighting)
-					tile.rd_remove_light()
-				else
-					tile.scrub_lighting_for_teardown()
-			else if(holder)
-				qdel(holder, force = TRUE)
-			if(holder && !QDELETED(holder))
-				holder.rd_releasing_plane = FALSE
-				return budget.decline_release("lighting object refused deletion at ([tile.x],[tile.y],[z_value])")
-			if(tile._datum_components || tile._listen_lookup || HAS_TRAIT(tile, TURF_Z_TRANSPARENT_TRAIT))
-				tile.scrub_datum_state_for_raw_swap()
-			if(tile._listen_lookup || length(tile._signal_procs))
-				tile._clear_signal_refs(releasing_coordinate = TRUE)
-			var/turf/open/open = tile
-			if(isopenturf(open) && (open.excited || open.excited_group))
-				SSair.remove_from_active(open)
-			if(isspaceturf(tile) && tile.light_on)
-				GLOB.starlight -= tile
-		// Revalidate after the last yield. Keep dead mobs and their coordinates
-		// across the atomic release, which requires a vacant rectangle.
-		if(banded)
-			// A peer may be finishing its install. Wait before the final live snapshot.
-			budget.check_budget(2)
-			while(Master.rd_band_handle)
-				budget.yield_budget(2, next_tick = TRUE)
-			if(Master.rd_unclosed_band)
-				return budget.decline_release("unclosed native band [Master.rd_unclosed_band]")
-		else if(w * h >= MAP_SLOT_SIDE * MAP_SLOT_SIDE)
-			budget.check_budget(RD_PLANET_NATIVE_RESERVE_MS)
+			if(!rd_finish_interrupted_qdel(member, tile))
+				return budget.decline_release("Interrupted deletion at ([tile.x],[tile.y],[z_value])")
 		members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
+		var/live = FALSE
 		for(var/atom/movable/member as anything in members)
 			if(!rd_is_nonphysical_occupant(member))
-				return budget.decline_release("[member.type] arrived before publication at ([member.x],[member.y],[z_value])")
-		for(var/atom/movable/occupant as anything in members)
-			// Movement callbacks (including client z registration) need a real
-			// destination. Park on the same level when the rectangle permits.
-			if(!holding_turf)
-				holding_turf = rd_release_holding_turf(rect)
-				if(!holding_turf)
-					return budget.decline_release("no holding turf for observers")
-			observers[occupant] = occupant.loc
-			rd_move_nonphysical_occupant(occupant, holding_turf, restoring = FALSE)
-		rd_scrub_release_air(rect)
+				live = TRUE
+				break
+		if(!live)
+			break
+		if(pass == 4)
+			return budget.decline_release("live contents after four deletion passes at ([x1],[y1],[z_value])")
+	// Sparse fields own DM-side registrations. The engine retires pure
+	// columns and image-to-image air lists when it replaces the rectangle.
 #ifdef RUSTDREAM_BENCH
-		touched_end_ms = rustg_time_milliseconds("bench_build")
-		touched_wait_ms = budget.release_wait_ms - start_wait - contents_wait_ms
+	contents_end_ms = rustg_time_milliseconds("bench_build")
+	contents_wait_ms = budget.release_wait_ms - start_wait
 #endif
-		if(banded)
-			receipt = rd_release_bands(rect, reset_area, vacated, budget)
-		else
+	var/list/touched = RD_CALL("rd_region_touched")(z_value, x1, y1, w, h, TRUE)
+#ifdef RUSTDREAM_BENCH
+	touched_count = length(touched)
+#endif
+	var/anonymous_release = SSlighting.rd_renderer_owned && istype(budget, /datum/rd_planet_plan/whole_release)
+	var/checked = 0
+	for(var/turf/tile as anything in touched)
+		// Most sparse tiles only have ordinary terrain fields. Amortize
+		// the clock read but check before the unbounded component callbacks.
+		if(!(++checked % 16) || tile._datum_components)
+			budget.check_budget()
+		if(isopenspaceturf(tile))
+			var/turf/below = GET_TURF_BELOW(tile)
+			if(below)
+				shafts[tile] = below
+			tile.UnregisterSignal(tile, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
+		// An exclusive release retires unobserved masks as it resets their coordinates.
+		var/datum/lighting_object/holder = anonymous_release ? RD_CALL("rd_light_dm_holder")(tile) : tile.lighting_object
+		// The exclusive plane lease includes every same-z ambient neighbor. Their own
+		// strips retire those receivers and emitters. Outside this lease Destroy wakes them.
+		if(holder && SSlighting.rd_native && istype(budget, /datum/rd_planet_plan/whole_release))
+			holder.rd_releasing_plane = TRUE
+		var/dm_lighting = tile.lighting_corner_NE || tile.lighting_corner_SE || tile.lighting_corner_SW || tile.lighting_corner_NW || tile.light
+		if(dm_lighting || tile.rd_light_registered)
+			if(anonymous_release && !holder && !dm_lighting)
+				tile.rd_remove_light()
+			else
+				tile.scrub_lighting_for_teardown()
+		else if(holder)
+			qdel(holder, force = TRUE)
+		if(holder && !QDELETED(holder))
+			holder.rd_releasing_plane = FALSE
+			return budget.decline_release("lighting object refused deletion at ([tile.x],[tile.y],[z_value])")
+		if(tile._datum_components || tile._listen_lookup || HAS_TRAIT(tile, TURF_Z_TRANSPARENT_TRAIT))
+			tile.scrub_datum_state_for_raw_swap()
+		if(tile._listen_lookup || length(tile._signal_procs))
+			tile._clear_signal_refs(releasing_coordinate = TRUE)
+		var/turf/open/open = tile
+		if(isopenturf(open) && (open.excited || open.excited_group))
+			SSair.remove_from_active(open)
+		if(isspaceturf(tile) && tile.light_on)
+			GLOB.starlight -= tile
+	// Revalidate after the last yield. Keep dead mobs and their coordinates
+	// across the atomic release, which requires a vacant rectangle.
+	if(banded)
+		// A peer may be finishing its install. Wait before the final live snapshot.
+		budget.check_budget(2)
+		while(Master.rd_band_handle)
+			budget.yield_budget(2, next_tick = TRUE)
+		if(Master.rd_unclosed_band)
+			return budget.decline_release("unclosed native band [Master.rd_unclosed_band]")
+	else if(w * h >= MAP_SLOT_SIDE * MAP_SLOT_SIDE)
+		budget.check_budget(RD_PLANET_NATIVE_RESERVE_MS)
+	members = RD_CALL("rd_region_contents")(z_value, x1, y1, w, h)
+	if(!islist(members))
+		return budget.decline_release("Missing final contents census")
+	for(var/atom/movable/member as anything in members)
+		if(!rd_is_nonphysical_occupant(member))
+			return budget.decline_release("[member.type] arrived before publication at ([member.x],[member.y],[z_value])")
+	for(var/atom/movable/occupant as anything in members)
+		// Movement callbacks (including client z registration) need a real
+		// destination. Park on the same level when the rectangle permits.
+		if(!holding_turf)
+			holding_turf = rd_release_holding_turf(rect)
+			if(!holding_turf)
+				return budget.decline_release("no holding turf for observers")
+		observers[occupant] = occupant.loc
+		if(!rd_move_nonphysical_occupant(occupant, holding_turf, restoring = FALSE))
+			rd_restore_nonphysical_occupants(observers, holding_turf)
+			return budget.decline_release("Observer refused evacuation")
+	rd_scrub_release_air(rect)
+#ifdef RUSTDREAM_BENCH
+	touched_end_ms = rustg_time_milliseconds("bench_build")
+	touched_wait_ms = budget.release_wait_ms - start_wait - contents_wait_ms
+#endif
+	if(banded)
+		receipt = rd_release_bands(rect, reset_area, vacated, budget)
+	else
+		try
 			receipt = RD_CALL("rd_level_release")(z_value, x1, y1, w, h, /turf/open/space/basic, reset_area)
-	catch(var/exception/error)
-		budget.decline_release("native release at ([x1],[y1],[z_value]) threw [error.desc] ([error.file]:[error.line])")
-		log_mapping("Native planet release on z[z_value] at ([x1],[y1]) declined: [error] ([error.file]:[error.line]) [error.desc]")
+		catch(var/exception/error)
+			budget.decline_release(error.desc)
 	if(receipt || banded)
 		// Even a cancelled release can already have reset the rows containing a shaft.
 		rd_unlink_released_shafts(shafts)
@@ -331,6 +317,22 @@
 		SSrustdream_bench.shared_native_tiles += receipt["tiles"]
 	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_RELEASE z=[z_value] x=[x1] y=[y1] tiles=[receipt["tiles"]] ms=[receipt["ms"]] freed_bytes=[receipt["freed_bytes"]]")
 #endif
+	return TRUE
+
+/// qdel normally clears the in-progress marker or queues the object. A destructor
+/// which left it set cannot be retried. Preserve its remaining children first.
+/proc/rd_finish_interrupted_qdel(atom/movable/member, turf/tile)
+	if(!member || member.gc_destroyed != GC_CURRENTLY_BEING_QDELETED)
+		return TRUE
+	if(member.loc && member.loc != tile)
+		return FALSE
+	for(var/atom/movable/child as anything in member.contents.Copy())
+		child.forceMove(tile)
+		if(child?.loc == member)
+			return FALSE
+	SSgarbage.Queue(member, GC_QUEUE_HARDDELETE)
+	if(member.loc)
+		member.moveToNullspace()
 	return TRUE
 
 /// The caller has emptied and checked this strip and owns the exclusive level lease.
@@ -382,7 +384,8 @@
 		// before the caller hands the remaining coordinates to the legacy sweep.
 		vacated |= SSmapping.areas_in_z["[z_value]"] || list()
 		vacated |= reset_area
-		throw error
+		budget.decline_release(error.desc)
+		return null
 	Master.rd_band_handle = 0
 	vacated |= receipt["previous_areas"]
 	vacated |= reset_area

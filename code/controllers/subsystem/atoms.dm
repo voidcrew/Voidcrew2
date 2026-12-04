@@ -57,20 +57,14 @@ SUBSYSTEM_DEF(atoms)
 	// This may look a bit odd, but if the actual atom creation runtimes for some reason, we absolutely need to set initialized BACK
 	if(!rd_receipt && rd_budget)
 		rd_receipt = new(atoms_to_return)
-	var/exception/failure
 	if(rd_receipt)
 		rd_init_batches[source] = rd_receipt
-		try
-			CreateAtoms(atoms, null, source, rd_budget)
-		catch(var/exception/error)
-			failure = error
+		CreateAtoms(atoms, null, source, rd_budget)
 		rd_init_batches -= source
 	else
 		CreateAtoms(atoms, atoms_to_return, source)
 	clear_tracked_initalize(source)
 	SSicon_smooth.free_deferred(source)
-	if(failure)
-		throw failure
 
 	// VOIDCREW EDIT START: Give nested live template loads separate late-initialization queues.
 	while(length(rd_receipt ? rd_receipt.late : late_loaders))
@@ -84,7 +78,8 @@ SUBSYSTEM_DEF(atoms)
 		for(var/atom/A as anything in current_late_loaders)
 	// VOIDCREW EDIT END
 			//I hate that we need this
-			rd_budget?.check_budget() // VOIDCREW EDIT: check liveness after yielding.
+			if(rd_budget && !rd_budget.check_budget()) // VOIDCREW EDIT: release cancelled late callbacks.
+				break
 			if(QDELETED(A))
 				continue
 #ifdef RUSTDREAM_BENCH
@@ -142,7 +137,8 @@ SUBSYSTEM_DEF(atoms)
 			var/reserve_ms = rd_budget && isliving(A) && !(A.flags_1 & INITIALIZED_1) ? rd_budget.mob_reserve_ms : 0 // VOIDCREW EDIT: leave room for cold mob initializers.
 			if(rd_budget && rd_budget.budget_due(reserve_ms))
 				clear_tracked_initalize(mapload_source)
-				rd_budget.yield_budget(reserve_ms) // VOIDCREW EDIT: restore the source after the shared budget yields.
+				if(!rd_budget.yield_budget(reserve_ms)) // VOIDCREW EDIT: the caller releases the receipt on cancellation.
+					return
 				set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
 				A = atoms[I]
 			if((!rd_budget || !QDELETED(A)) && !(A.flags_1 & INITIALIZED_1))

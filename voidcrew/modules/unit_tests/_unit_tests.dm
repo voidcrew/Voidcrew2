@@ -26,6 +26,7 @@
 #include "pipeline_reconciliation.dm"
 #include "prisoner_photos.dm"
 #include "reagent_holder_teardown.dm"
+#include "rustdream_map_warning.dm"
 #include "shuttle_cling_lifecycle.dm"
 #include "shuttle_cling_rethrow.dm"
 #include "shuttle_load_ownership.dm"
