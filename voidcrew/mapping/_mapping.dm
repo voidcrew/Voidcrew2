@@ -44,7 +44,24 @@
 
 /datum/controller/subsystem/mapping/Initialize(timeofday)
 	load_ship_templates()
-	return ..()
+	. = ..()
+	reserve_planet_plane_offsets()
+
+/**
+ * Grows the plane offsets to the deepest planet stack during init, before the round.
+ *
+ * Every connected HUD rebuilds its plane masters the moment max_plane_offset grows, and the offset never
+ * shrinks again. Left to the first three-level planet, that rebuild ran for every client in the tick the
+ * stack was minted (about 0.3-0.5 s per new depth at 40 players). Every round has a three-level planet
+ * on the map, so do it here once instead; update_plane_tracking() then finds the maximum already reached.
+ */
+/datum/controller/subsystem/mapping/proc/reserve_planet_plane_offsets(depth = PLANET_STACK_DEPTH - 1)
+	if(max_plane_offset >= depth)
+		return
+	var/old_max = max_plane_offset
+	max_plane_offset = depth
+	generate_offset_lists(old_max + 1, max_plane_offset)
+	SEND_SIGNAL(src, COMSIG_PLANE_OFFSET_INCREASE, old_max, max_plane_offset)
 
 /// How often the at-cap message may reach admins. Every refused allocation asks, and a
 /// busy round refuses several a minute.

@@ -272,6 +272,7 @@
 #include "voidcrew_pandora_links.dm"
 #include "voidcrew_pirate_crew_ai.dm"
 #include "voidcrew_pirate_crew_human.dm"
+#include "voidcrew_plane_offsets_reserved.dm"
 #include "voidcrew_planet_anomalies.dm"
 #include "voidcrew_planet_cleanup.dm"
 #include "voidcrew_planet_definitions.dm"
