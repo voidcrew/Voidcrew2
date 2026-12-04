@@ -34,7 +34,6 @@ SUBSYSTEM_DEF(rustdream_bench)
 	var/list/planets = list("lava", "ice", "beach", "jungle", "wasteland")
 	var/reps = 3
 	var/do_warmup = TRUE
-	var/landing_repeat_part_matrices = FALSE
 	var/zone_band = ZONE_YELLOW
 	var/base_seed = 42000
 	var/out_dir = "data/rustdream_bench_out/default"
@@ -190,7 +189,6 @@ SUBSYSTEM_DEF(rustdream_bench)
 		reps = text2num("[cfg["reps"]]")
 	if(!isnull(cfg["warmup"]))
 		do_warmup = !!cfg["warmup"]
-	landing_repeat_part_matrices = !!cfg["landing_repeat_part_matrices"]
 	if(!isnull(cfg["zone_band"]))
 		zone_band = text2num("[cfg["zone_band"]]")
 	if(!isnull(cfg["base_seed"]))

@@ -195,20 +195,20 @@
 		last = moment
 
 /// Apply the piece's motion to this image, with the part's own offset and opacity.
-/datum/landing_view_piece/proc/play_on(target, off_w = 0, off_z = 0, opacity = 1, list/frames = list(), list/matrices)
+/datum/landing_view_piece/proc/play_on(target, off_w = 0, off_z = 0, opacity = 1, list/frames = list())
 	if(!length(frames))
 		sample_motion(frames)
 	var/list/state = frames[1][3]
 	var/atom/movable/moving = target // an image animates the same way
-	moving.transform = matrices ? matrices[1] : matrix_of(state, off_w, off_z)
+	moving.transform = matrix_of(state, off_w, off_z)
 	moving.alpha = state[2] * opacity
-	animate(moving, transform = matrices ? matrices[1] : matrix_of(state, off_w, off_z), alpha = state[2] * opacity, time = 0, flags = ANIMATION_LINEAR_TRANSFORM)
+	animate(moving, transform = matrix_of(state, off_w, off_z), alpha = state[2] * opacity, time = 0, flags = ANIMATION_LINEAR_TRANSFORM)
 	for(var/i in 2 to length(frames))
 		var/list/frame = frames[i]
 		if(frame[1])
 			animate(time = frame[1])
 		state = frame[3]
-		animate(transform = matrices ? matrices[i] : matrix_of(state, off_w, off_z), alpha = state[2] * opacity, time = frame[2], flags = ANIMATION_LINEAR_TRANSFORM)
+		animate(transform = matrix_of(state, off_w, off_z), alpha = state[2] * opacity, time = frame[2], flags = ANIMATION_LINEAR_TRANSFORM)
 
 /// One person watching: the images of the world pictures made for them, standing on the turf under their eye
 /datum/landing_view_viewer
@@ -665,20 +665,11 @@
 		addtimer(CALLBACK(src, PROC_REF(take_back), piece), piece.drop_at - world.time, TIMER_DELETE_ME)
 	piece.shown = TRUE
 	var/list/frames = list()
-	// One uninterrupted handout shares each visible part's transform sequence. A
-	// timer, a newly joined viewer, or a later change of track or turn starts fresh.
-	var/list/part_matrices
-	if(length(viewers) > 1 && !piece.held_back)
-		part_matrices = list()
-#ifdef RUSTDREAM_BENCH
-	if(SSrustdream_bench?.landing_repeat_part_matrices)
-		part_matrices = null
-#endif
 	for(var/client/watcher as anything in viewers)
 		var/datum/landing_view_viewer/viewer = viewers[watcher]
 		if(!viewer || !watcher)
 			continue
-		give_picture(viewer, piece, replay, frames, part_matrices)
+		give_picture(viewer, piece, replay, frames)
 
 /// A picture handed out ahead of time (see held_back) starts to move, for everyone who holds it
 /datum/landing_view/proc/reveal(datum/landing_view_piece/piece)
@@ -706,7 +697,7 @@
  * picture that is not picked over. Parts gone out of their sight are taken back.
  * * replay - FALSE to leave alone what they already hold
  */
-/datum/landing_view/proc/give_picture(datum/landing_view_viewer/viewer, datum/landing_view_piece/piece, replay = TRUE, list/frames = list(), list/part_matrices)
+/datum/landing_view/proc/give_picture(datum/landing_view_viewer/viewer, datum/landing_view_piece/piece, replay = TRUE, list/frames = list())
 	var/client/watcher = viewer.client
 	if(!watcher)
 		return
@@ -732,7 +723,7 @@
 				watcher.images -= part_image
 				shown -= slot
 			else if(replay)
-				play_part(piece, part_image, part, frames, slot, part_matrices)
+				play_part(piece, part_image, part, frames)
 			continue
 		if(out > 0)
 			continue
@@ -744,7 +735,7 @@
 		part_image.appearance = part[1]
 		part_image.loc = viewer.anchor
 		place_image(part_image, viewer.anchor)
-		play_part(piece, part_image, part, frames, slot, part_matrices)
+		play_part(piece, part_image, part, frames)
 		shown[slot] = part_image
 		added += part_image
 	watcher.images += added
@@ -757,20 +748,12 @@
 		return
 	give_picture(viewer, piece, FALSE)
 
-/datum/landing_view/proc/play_part(datum/landing_view_piece/piece, image/part_image, list/part, list/frames, slot, list/part_matrices)
+/datum/landing_view/proc/play_part(datum/landing_view_piece/piece, image/part_image, list/part, list/frames)
 	if(piece.held_back)
 		animate(part_image, alpha = 0, time = 0)
 		part_image.alpha = 0
 		return
-	var/list/matrices = part_matrices?[slot]
-	if(part_matrices && !matrices)
-		if(!length(frames))
-			piece.sample_motion(frames)
-		matrices = new /list(length(frames))
-		for(var/i in 1 to length(frames))
-			matrices[i] = piece.matrix_of(frames[i][3], part[2], part[3])
-		part_matrices[slot] = matrices
-	piece.play_on(part_image, part[2], part[3], part[4], frames, matrices)
+	piece.play_on(part_image, part[2], part[3], part[4], frames)
 
 /**
  * The part of [piece] that [viewer]'s screen shows from now until a little later, in the picture's own pixels
