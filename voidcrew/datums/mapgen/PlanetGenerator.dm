@@ -242,7 +242,10 @@
 	// Register cave areas - only ones this call minted; a borrowed cave area is already
 	// registered, and reg_in_areas_in_z() appends without dedup.
 	if(caves && minted_cave_area)
-		cave_area.reg_in_areas_in_z()
+		if(cave_area.has_contained_turfs())
+			cave_area.reg_in_areas_in_z()
+		else
+			qdel(cave_area) // A wholly surface level never transfers any tiles to this instance.
 
 	// Logged, not announced: planets regenerate mid-round, and a world-wide bold
 	// line every time one builds is a debug leftover from bring-up.

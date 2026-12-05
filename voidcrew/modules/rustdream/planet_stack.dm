@@ -234,7 +234,7 @@
 	var/list/areas_by_depth = list()
 	for(var/depth in 1 to stack_levels)
 		var/datum/map_footprint/layer = layers[depth]
-		var/list/pair = definition.classic_level_areas(depth, LAZYACCESS(level_rows, depth), surface.type)
+		var/list/pair = definition.classic_level_areas(depth, LAZYACCESS(level_rows, depth), surface.planet_environment.area_type)
 		var/ground_type = pair[1]
 		var/cave_type = pair[2]
 		var/offset = GET_Z_PLANE_OFFSET(layer.z_value)
@@ -515,6 +515,7 @@
 	links.site = footprint
 	links.stack_placed_links = list()
 	var/list/layers = footprint.get_stack_footprints()
+	var/datum/wg2_rng/rng = new(isnull(worldgen_seed) ? rand(1, 16777215) : worldgen_seed)
 	for(var/depth in 1 to length(layers) - 1)
 		var/list/row = LAZYACCESS(rows, depth)
 		var/count = isnull(row?["links_down"]) ? 2 : row["links_down"]
@@ -538,7 +539,11 @@
 		var/list/chosen = list()
 		while((length(candidates) || length(reserved_candidates)) && length(chosen) < count)
 			SSovermap.worldgen_yield()
-			var/turf/upper = pick_n_take(length(candidates) ? candidates : reserved_candidates)
+			var/list/pool = length(candidates) ? candidates : reserved_candidates
+			var/index = rng.rand_range(1, length(pool))
+			var/turf/upper = pool[index]
+			pool[index] = pool[length(pool)]
+			pool.len--
 			var/fits = TRUE
 			for(var/turf/previous as anything in chosen)
 				if(get_dist(upper, previous) < spacing)

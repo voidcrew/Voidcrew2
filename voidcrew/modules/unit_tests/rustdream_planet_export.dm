@@ -47,15 +47,21 @@
 
 	// These two new subtypes inherit defaults while overriding code. The engine must
 	// distinguish them from ordinary data-only subtypes, including through inheritance.
-	if(rd_has("proc_owner"))
+	if(rd_has("proc_owner", 2))
 		var/datum/biome/override = allocate(/datum/biome/rd_test_override/child)
 		if(!isnull(rd_biome_spec(override)) || !findtext(GLOB.rd_export_reason, "generate_features"))
 			TEST_FAIL("Inherited generate_features override was not refused: [GLOB.rd_export_reason]")
+		var/gen_error = rd_classic_generator_error(/datum/map_generator/planet_generator/rd_test_override)
+		if(!findtext(gen_error, "build_noise_field"))
+			TEST_FAIL("An unsupported terrain algorithm must decline with the method name: [gen_error]")
 		var/appearance_error = rd_planet_icon_error(/turf/open/misc/dust/rd_test_override)
 		if(!findtext(appearance_error, "Initialize"))
 			TEST_FAIL("Undeclared turf initializer was not refused: [appearance_error]")
 		if(!rd_planet_icon_error(/turf/open/misc/dust/rd_test_wrong_rule))
 			TEST_FAIL("A data-only subtype cannot switch to an icon rule its inherited constructor never uses.")
+		var/drift_error = rd_planet_icon_error(/turf/open/misc/dust/rd_test_drift)
+		if(!findtext(drift_error, "Initialize changed"))
+			TEST_FAIL("A changed constructor with the original proc owner must decline: [drift_error]")
 		if(!isnull(rd_planet_ore(list(/turf/closed/mineral/random/beach/rd_test_override))) || !findtext(GLOB.rd_export_reason, "mineral_chances"))
 			TEST_FAIL("An ore recipe cannot silently outlive its mineral_chances override.")
 		var/list/inherited_wall = rd_planet_ore(list(/turf/closed/mineral/random/beach/rd_test_inherited))
@@ -215,3 +221,16 @@
 
 /turf/open/misc/dust/rd_test_wrong_rule
 	planet_icon_rule = /datum/planet_icon_rule/tunnel
+
+// The stored digest describes just the parent call. The new roll must invalidate it.
+/turf/open/misc/dust/rd_test_drift
+	planet_icon_initializer = /turf/open/misc/dust/rd_test_drift
+	planet_icon_source = 'voidcrew/modules/unit_tests/rustdream_planet_export.dm'
+	planet_icon_digest = "748300954ae1c8f1703df1bc112a5cbe"
+
+/turf/open/misc/dust/rd_test_drift/Initialize(mapload)
+	. = ..()
+	icon_state = pick("dust1", "dust2")
+
+/datum/map_generator/planet_generator/rd_test_override/build_noise_field(seed, min_x, min_y, grid_w, grid_h)
+	return ..()

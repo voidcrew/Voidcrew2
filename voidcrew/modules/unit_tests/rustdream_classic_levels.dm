@@ -57,6 +57,11 @@
 	closed_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/deep = 1)
 
 /area/overmap_encounter/planetoid/beach/level_fixture
+	use_environment_daylight = FALSE
+	static_lighting = FALSE
+	ambient_lighting = TRUE
+	base_lighting_alpha = 92
+	base_lighting_color = "#7297AA"
 	ambient_buzz = 'sound/ambience/beach/shore.ogg'
 	ambientsounds = list('sound/ambience/beach/seag1.ogg')
 
@@ -131,6 +136,7 @@
 			var/datum/map_footprint/level = layers[depth]
 			rectangles += list(list(level.low_x, level.low_y, level.high_x, level.high_y, level.z_value))
 			var/list/rows = list()
+			var/ladder_count = 0
 			for(var/y in level.low_y to level.high_y)
 				var/list/cells = list()
 				for(var/x in level.low_x to level.high_x)
@@ -138,11 +144,17 @@
 					var/area/home = tile.loc
 					if(tile.type != floors[depth] || tile.generating_biome?.type != biomes[depth] || home.type != areas[depth])
 						return TEST_FAIL("Cycle [cycle], depth [depth], ([x],[y]): got [tile.type], [tile.generating_biome?.type], [home.type]")
+					if(depth == 1 && (home.base_lighting_alpha != 92 || home.base_lighting_color != "#7297AA"))
+						return TEST_FAIL("The surface lost its authored lighting")
 					if(home.ambient_buzz != loops[depth] || length(home.ambientsounds) != 1 || home.ambientsounds[1] != shots[depth])
 						return TEST_FAIL("Depth [depth] did not retain its declared loop and one-shot")
-					cells += "[tile.type]|[tile.generating_biome.type]|[home.type]|[tile.icon_state]"
+					var/ladder_here = !!(locate(/obj/structure/ladder) in tile)
+					ladder_count += ladder_here
+					cells += "[tile.type]|[tile.generating_biome.type]|[home.type]|[tile.icon_state]|[ladder_here]"
 				rows += md5(jointext(cells, "\n"))
 				CHECK_TICK
+			if(ladder_count != (depth == 2 ? 2 : 1))
+				return TEST_FAIL("Depth [depth] has [ladder_count] ladder endpoints")
 			var/layout_hash = md5(jointext(rows, "\n"))
 			if(cycle == 1)
 				first_hashes += layout_hash

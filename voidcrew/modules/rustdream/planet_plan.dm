@@ -158,6 +158,7 @@
 	if(!is_terrain_planet())
 		return
 	if(!rd_has("planet", 2) || !rd_has("job"))
+		rd_plan_route_reason = "native planet bridge unavailable"
 		rd_route_decline("native planet bridge unavailable; every planet uses the DM generator")
 		return
 	var/datum/planet/recipe = initial(planet.planet_template)
@@ -169,11 +170,13 @@
 			if(handle)
 				return rd_prepare_recipe(recipe, handle, isnull(worker_seed) ? worldgen_seed : worker_seed)
 			block = "recipe [definition] was not defined (see mapping.log)"
+		rd_plan_route_reason = block
 		rd_route_decline("planet [recipe] uses the DM generator: [block]")
 		rd_drop_prewarm()
 		return
 	var/levels = initial(recipe.planet_levels)
 	if(levels > 1 && !rd_can_commit_planet())
+		rd_plan_route_reason = "native level commit unavailable for [levels] depths"
 		rd_route_decline("planet [recipe] has [levels] levels and native level commit is unavailable")
 		return
 	var/size = initial(recipe.planet_size)
@@ -181,12 +184,14 @@
 		if(size == PLANET_LARGE_SIZE)
 			// Prewarming uses the recipe dimensions. The first live survey grows the map.
 			if(!SSmapping.rd_original_maxx || type != rd_large_planet_marker() || !rd_can_commit_planet() || !rd_has("level_cleanup") || SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT)
-				rd_route_decline("large planet [type] has no plan: [!SSmapping.rd_original_maxx ? "large planets not enabled" : type != rd_large_planet_marker() ? "not the configured large planet" : SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT ? "lease limit reached" : "native level commit or cleanup unavailable"]")
+				rd_plan_route_reason = !SSmapping.rd_original_maxx ? "large planets not enabled" : type != rd_large_planet_marker() ? "not the configured large planet" : SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT ? "lease limit reached" : "native level commit or cleanup unavailable"
+				rd_route_decline("large planet [type] has no plan: [rd_plan_route_reason]")
 				return
 		else
 			var/list/rect = map_slot_rect(MAP_TENANT_CLASS_WHOLE_PLANET)
 			if(size != rect[3] || size != rect[4])
-				rd_route_decline("planet [recipe] size [size] does not match the whole-planet slot [rect[3]]x[rect[4]]")
+				rd_plan_route_reason = "size [size] does not match the whole-planet slot [rect[3]]x[rect[4]]"
+				rd_route_decline("planet [recipe]: [rd_plan_route_reason]")
 				return
 	else
 		size = min(size, MAP_SLOT_SIDE)
@@ -224,6 +229,7 @@
 		plan.mob_reserve_ms = 25
 	plan.seed = isnull(worker_seed) ? rand(1, 16777215) : worker_seed
 	if(!plan.submit_worker())
+		rd_plan_route_reason = plan.refused_detail || "worker rejected submission"
 		qdel(plan)
 		return
 	rd_prewarm = plan
@@ -239,6 +245,7 @@
 		var/result = RD_CALL("rd_recipe_submit")(recipe_handle, request)
 		job = isnum(result) && result > 0 ? result : 0
 		if(!job && istext(result))
+			refused_detail = result
 			log_mapping("Classic recipe submission declined for [recipe]: [result]")
 	else
 		if(stack_levels > 1)
@@ -294,6 +301,7 @@
 	rd_prewarm = null
 	rd_drop_prewarm()
 	if(plan.size == PLANET_LARGE_SIZE && !SSmapping.rd_grow_large_planet_world(plan))
+		rd_plan_route_reason = "could not grow the world to the requested size"
 		qdel(plan)
 		return
 	if(!plan.await_worker())
@@ -303,10 +311,12 @@
 	try
 		plan.info = RD_CALL("rd_planet_info")(plan.job)
 	catch(var/exception/error)
+		rd_plan_route_reason = "could not read worker plan: [error]"
 		log_mapping("Could not read worker plan for [name]: [error]")
 		qdel(plan)
 		return
 	if(!islist(plan.info) || plan.info["width"] != plan.size || plan.info["height"] != plan.size || plan.info["levels"] != plan.stack_levels || plan.info["tiles"] != plan.size * plan.size * plan.stack_levels)
+		rd_plan_route_reason = "worker returned inconsistent planet dimensions"
 		log_mapping("Worker returned inconsistent planet dimensions for [name].")
 		qdel(plan)
 		return

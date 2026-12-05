@@ -47,7 +47,7 @@
 	var/designation
 	/// Key identifying this planet's SSplanet_mobs tracker while it is loaded
 	var/planet_key
-	/// Optional seed for an authored DM stack.
+	/// Optional survey seed for authored stacks, classic workers and stock vertical links.
 	var/worldgen_seed
 	/// Stoppable timer id for the unload countdown
 	var/despawn_timer_id
@@ -587,7 +587,12 @@
 	if(authored)
 		surface_area = new surface_area_type
 	else
-		surface_area = new surface_area_type(null, GET_Z_PLANE_OFFSET(surface_level.z_value), FALSE, classic)
+		var/fill_type = surface_area_type
+		var/list/first_row = LAZYACCESS(classic_rows, 1)
+		if(!rd_build && first_row?["cave_only"])
+			var/list/pair = classic.classic_level_areas(1, first_row, surface_area_type)
+			fill_type = pair[2]
+		surface_area = new fill_type(null, GET_Z_PLANE_OFFSET(surface_level.z_value), FALSE, classic)
 	if(!rd_build?.use_level_commit && !rd_build?.info?["terrain"])
 		surface_level.fill_in(area_override = surface_area, throttled = rd_build || TRUE, footprint = footprint)
 	// Scope the weather site to our surface the moment that surface exists, rather than
@@ -654,13 +659,13 @@
 			for(var/depth in 1 to stack_levels)
 				var/datum/map_footprint/layer = footprint.footprint_for_depth(depth)
 				var/list/row = LAZYACCESS(classic_rows, depth)
-				var/list/area_pair = classic.classic_level_areas(depth, row, surface_area_type)
+				var/list/area_pair = classic.classic_level_areas(depth, row, surface_area.planet_environment.area_type)
 				var/cave_only = isnull(row?["cave_only"]) ? depth > 1 : row["cave_only"]
 				var/datum/planet/level_planet = depth == 1 ? classic : new planet_type
 				var/datum/map_generator/planet_generator/generator = new level_planet.terrain_generator
 				level_planet.configure_classic_generator(generator, depth, row, area_pair[2])
 				var/area/overmap_encounter/planetoid/region = surface_area
-				if(depth > 1 || cave_only)
+				if(depth > 1)
 					var/region_type = area_pair[cave_only ? 2 : 1]
 					region = new region_type(null, GET_Z_PLANE_OFFSET(layer.z_value), FALSE, level_planet)
 					layer.level.fill_in(area_override = region, footprint = layer)
@@ -713,7 +718,7 @@
 		for(var/depth in 1 to stack_levels)
 			var/list/row = LAZYACCESS(classic_rows, depth)
 			if(isnull(row?["rivers"]) ? depth == 1 : row["rivers"])
-				var/list/pair = classic.classic_level_areas(depth, row, surface_area_type)
+				var/list/pair = classic.classic_level_areas(depth, row, surface_area.planet_environment.area_type)
 				spawn_planet_rivers_for(zone.z_levels[depth], planet_type, pair[1], build = river_build)
 	if(!rd_build && river_build.cancelled())
 		worldgen_end(stage_probe, "cancelled")

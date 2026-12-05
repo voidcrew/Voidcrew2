@@ -137,6 +137,8 @@
 
 /area/overmap_encounter/planetoid
 	var/datum/planet_environment/planet_environment
+	/// Clear on a custom surface area to use its own lighting fields at every depth.
+	var/use_environment_daylight = TRUE
 
 /**
  * Resolved in New(), not Initialize(). The map loader mints a fresh instance of a
@@ -167,7 +169,7 @@
 	if(!planet_environment)
 		return
 	default_gravity = planet_environment.gravity
-	if(!istype(src, /area/overmap_encounter/planetoid/cave))
+	if(use_environment_daylight && !istype(src, /area/overmap_encounter/planetoid/cave))
 		static_lighting = FALSE
 		ambient_lighting = TRUE
 		base_lighting_alpha = planet_environment.light_alpha

@@ -25,11 +25,11 @@
 /proc/rd_biome_spec(datum/biome/biome)
 	if(!istype(biome))
 		return rd_export_fail("[biome || "a missing biome"] is not a loaded biome")
-	if(rd_has("proc_owner"))
+	if(rd_has("proc_owner", 2))
 		for(var/method in list("generate_features", "generate_overworld"))
-			if(RD_CALL("rd_proc_owner")(biome.type, method) != /datum/biome)
+			if(RD_CALL("rd_proc_owner")(biome.type, method, 1) != /datum/biome)
 				return rd_export_fail("[biome.type] overrides [method], which the classic engine cannot run")
-		if(istype(biome, /datum/biome/cave) && RD_CALL("rd_proc_owner")(biome.type, "generate_caves") != /datum/biome/cave)
+		if(istype(biome, /datum/biome/cave) && RD_CALL("rd_proc_owner")(biome.type, "generate_caves", 1) != /datum/biome/cave)
 			return rd_export_fail("[biome.type] overrides generate_caves, which the classic engine cannot run")
 	var/list/open = rd_turf_weights(biome.open_turf_types)
 	if(isnull(open))
@@ -88,18 +88,35 @@
 	var/static/matches_source
 	if(isnull(matches_source))
 		var/source = file2text('voidcrew/datums/mapgen/PlanetGenerator.dm')
-		matches_source = istext(source) && md5(replacetext(source, ascii2text(13), "")) == "7b202323f04813a8b8fc2dc7d6b74f43"
+		matches_source = istext(source) && md5(replacetext(source, ascii2text(13), "")) == "2fe51f6b0177aa72e5745fcc3c03efaa"
 	if(!matches_source)
 		return "PlanetGenerator.dm changed since classic engine parity was verified"
+	var/static/checked_shared_procs = FALSE
+	var/static/shared_proc_error
+	if(!checked_shared_procs)
+		var/list/contracts = list(
+			list('voidcrew/datums/mapgen/biomes/_biome.dm', null, "pickweight", "d75d578989a1ad53e7ad12563fbb7361"),
+			list('voidcrew/datums/mapgen/biomes/_biome.dm', /datum/biome, "generate_features", "b0038abc50c301b9a405037c57bfe2fe"),
+			list('voidcrew/datums/mapgen/biomes/_biome.dm', /datum/biome, "generate_overworld", "d145790bb1d9a40d97fea39b56161219"),
+			list('voidcrew/datums/mapgen/biomes/_biome.dm', /datum/biome/cave, "generate_caves", "cbfae0ff8132e41dda1c4171062137d2"),
+			list('voidcrew/turfs/planet_icons.dm', /turf, "roll_planet_icon", "499cc703dab8430ef2b27d11678d5f98"),
+		)
+		for(var/list/contract as anything in contracts)
+			if(rd_planet_method_digest(contract[1], contract[2], contract[3]) != contract[4])
+				shared_proc_error = "[contract[2]]/[contract[3]] changed since classic engine parity was verified"
+				break
+		checked_shared_procs = TRUE
+	if(shared_proc_error)
+		return shared_proc_error
 	if(!rd_api())
 		return null // Stock BYOND can export data offline and always generates in DM.
-	if(!rd_has("proc_owner"))
-		return "engine cannot check classic generator overrides (proc_owner unavailable)"
+	if(!rd_has("proc_owner", 2))
+		return "engine cannot check classic generator overrides (proc_owner v2 unavailable)"
 	var/static/list/checked = list()
 	if(generator_type in checked)
 		return checked[generator_type]
 	for(var/method in list("build_noise_field", "generate_terrain", "generate_overworld", "place_biome_turf", "generate_cave", "populate_terrain", "place_budgeted_spawners", "place_budgeted_anomalies", "pick_anomaly_turf", "place_planet_megafauna"))
-		if(RD_CALL("rd_proc_owner")(generator_type, method) != /datum/map_generator/planet_generator)
+		if(RD_CALL("rd_proc_owner")(generator_type, method, 1) != /datum/map_generator/planet_generator)
 			checked[generator_type] = "[generator_type] overrides [method], which the classic engine cannot run"
 			return checked[generator_type]
 	checked[generator_type] = null
@@ -344,12 +361,12 @@
 		var/recipe = call(provider)()
 		if(!recipe)
 			return rd_export_fail("mineral wall [wall_type] has an empty planet_ore_recipe")
-		if(rd_has("proc_owner"))
+		if(rd_has("proc_owner", 2))
 			var/actual_owner = RD_CALL("rd_proc_owner")(wall_type, "mineral_chances")
 			if("[recipe]" != "[actual_owner]/mineral_chances" && "[recipe]" != "[actual_owner]/proc/mineral_chances")
 				return rd_export_fail("mineral wall [wall_type] overrides mineral_chances without a matching planet_ore_recipe")
 			for(var/method in list("ore_roll_chance", "ore_initial_roll", "ore_spawn_choices"))
-				if(RD_CALL("rd_proc_owner")(wall_type, method) != /turf/closed/mineral/random)
+				if(RD_CALL("rd_proc_owner")(wall_type, method, 1) != /turf/closed/mineral/random)
 					return rd_export_fail("mineral wall [wall_type] overrides [method]")
 		var/list/authored = call(recipe)()
 		if(!islist(authored))
@@ -378,13 +395,69 @@
 				class_types |= floor_type
 	return list("walls" = walls, "minerals" = minerals)
 
+/// Fingerprint a single proc. Other code and data in its file can change independently. Preserve indentation, which is executable syntax in DM.
+/proc/rd_planet_method_digest(source_file, owner, proc_name)
+	var/static/list/file_lines = list()
+	if(!file_lines[source_file])
+		var/source = file2text(source_file)
+		if(!istext(source))
+			return null
+		file_lines[source_file] = splittext(replacetext(source, ascii2text(13), ""), "\n")
+	var/list/body = list()
+	var/active = FALSE
+	var/method = "[owner]/[proc_name]("
+	var/declared_method = "[owner]/proc/[proc_name]("
+	for(var/line in file_lines[source_file])
+		if(findtextEx(line, method) == 1 || findtextEx(line, declared_method) == 1)
+			active = TRUE
+		else if(copytext(line, 1, 2) == "/" && !(copytext(line, 1, 3) in list("//", "/*")))
+			active = FALSE
+		if(!active)
+			continue
+		var/trimmed = trimtext(line)
+		if(length(trimmed) && !(copytext(trimmed, 1, 3) in list("//", "/*")) && copytext(trimmed, 1, 2) != "*")
+			body += line
+	if(length(body))
+		return md5(jointext(body, "\n"))
+
+/// Follow inherited implementations, since a child can get its final icon from ..().
+/proc/rd_icon_constructor_error(turf/owner)
+	var/static/list/checked = list()
+	if(owner in checked)
+		return checked[owner]
+	var/error
+	var/source_file = initial(owner.planet_icon_source)
+	if(owner != initial(owner.planet_icon_initializer) || !source_file || !initial(owner.planet_icon_digest))
+		error = "[owner]/Initialize has no reviewed planet icon constructor"
+	else
+		var/hash = rd_planet_method_digest(source_file, owner, "Initialize")
+		if(hash != initial(owner.planet_icon_digest))
+			error = "[owner]/Initialize changed since its planet icon rule was verified (digest [hash || "missing"])"
+	if(!error)
+		var/turf/parent = initial(owner.parent_type)
+		if(ispath(parent, /turf))
+			var/turf/parent_owner = RD_CALL("rd_proc_owner")(parent, "Initialize", 1)
+			if(!parent_owner)
+				error = "[parent]/Initialize has missing or duplicate implementations"
+			else if(ispath(parent_owner, /turf))
+				error = rd_icon_constructor_error(parent_owner)
+	checked[owner] = error
+	return error
+
 /// New Initialize implementations must describe the icon roll they perform. Data-only
 /// turf subtypes inherit a parent's contract unchanged. Enforce it for engine routes.
 /proc/rd_planet_icon_error(turf/path)
-	if(rd_has("proc_owner"))
-		var/owner = RD_CALL("rd_proc_owner")(path, "Initialize")
-		if(!owner || owner != initial(path.planet_icon_initializer))
+	if(rd_has("proc_owner", 2))
+		var/owner = RD_CALL("rd_proc_owner")(path, "Initialize", 1)
+		if(!owner)
+			return "[path]/Initialize has missing or duplicate implementations"
+		if(owner != initial(path.planet_icon_initializer))
 			return "[path] uses [owner]/Initialize without a matching planet_icon_initializer and icon rule"
+		if(RD_CALL("rd_proc_owner")(path, "roll_planet_icon", 1) != /turf)
+			return "[path] overrides the shared roll_planet_icon implementation"
+		var/constructor_error = rd_icon_constructor_error(owner)
+		if(constructor_error)
+			return "[path]: [constructor_error]"
 	var/turf/declared_owner = initial(path.planet_icon_initializer)
 	var/rule_type = initial(path.planet_icon_rule)
 	if(ispath(declared_owner, /turf) && path != declared_owner)
