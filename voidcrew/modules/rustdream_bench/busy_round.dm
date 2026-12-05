@@ -226,6 +226,8 @@
 		sleep(world.tick_lag)
 	if(phalanx.loc == full || !phalanx.shuttle_is_in_transit())
 		return "Phalanx failed to return to transit"
+	if(mode == "connected_round")
+		return_stranded_crew(full)
 	for(var/obj/structure/overmap/planet/site as anything in list(full, packed))
 		site.cancel_despawn_timer()
 		site.preserve_level = FALSE
@@ -280,6 +282,25 @@
 // still belong to the server. The URL field selects a numbered bench berth.
 /client/var/rd_load_slot = 0
 /client/var/rd_load_seated = FALSE
+/// The cryopod a ship-seated bench player woke in; it travels with the hull.
+/client/var/obj/machinery/cryopod/rd_load_home
+
+/// Walking bench players can step off a landed hull. Put anyone left on the survey back aboard before
+/// the survey unloads, so the course measures the same flights on both servers. Marked when it happens.
+/datum/controller/subsystem/rustdream_bench/proc/return_stranded_crew(obj/structure/overmap/planet/site)
+	var/datum/map_footprint/ground = site.footprint
+	if(!ground)
+		return
+	var/list/slots = list()
+	for(var/client/player as anything in unique_list(GLOB.clients))
+		var/mob/body = player.mob
+		var/turf/home = get_turf(player.rd_load_home)
+		if(!player.rd_load_seated || !body || !home || !ground.contains_turf(get_turf(body)))
+			continue
+		body.forceMove(home)
+		slots += player.rd_load_slot
+	if(length(slots))
+		busy_mark("crew_returned", list("flight" = load_cycles + 1, "slots" = slots))
 
 /client/New(TopicData)
 	if((SSrustdream_bench?.mode in list("connected_round", "viewport_tour")) && is_localhost() && is_guest_key(key) && istext(TopicData))
@@ -367,6 +388,7 @@
 	var/obj/machinery/cryopod/pod = body.loc
 	if(istype(pod))
 		pod.open_machine()
+		player.rd_load_home = pod
 	var/location = ship.name
 	if(site > length(ships))
 		var/obj/effect/abstract/rd_loaded_site/camp = load_camps[site - length(ships)]
