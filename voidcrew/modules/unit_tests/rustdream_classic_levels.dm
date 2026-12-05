@@ -22,11 +22,11 @@
 			"links_down" = 1, "link_type" = /obj/structure/ladder),
 		list("area_type" = /area/overmap_encounter/planetoid/cave/level_fixture,
 			"cave_only" = TRUE, "cave_biomes" = uniform_table(GLOB.planet_cave_heat_bands, /datum/biome/cave/level_fixture),
-			"initial_closed_chance" = 0, "rivers" = FALSE,
+			"initial_closed_chance" = 0, "smoothing_iterations" = 0, "rivers" = FALSE,
 			"links_down" = 1, "link_type" = /obj/structure/ladder),
 		list("area_type" = /area/overmap_encounter/planetoid/cave/level_fixture/deep,
 			"cave_only" = TRUE, "cave_biomes" = uniform_table(GLOB.planet_cave_heat_bands, /datum/biome/cave/level_fixture/deep),
-			"initial_closed_chance" = 100, "rivers" = FALSE),
+			"initial_closed_chance" = 100, "smoothing_iterations" = 0, "rivers" = FALSE),
 	)
 
 /datum/overmap/planet/beach/level_fixture
@@ -50,10 +50,10 @@
 
 /datum/biome/cave/level_fixture
 	open_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/mid = 1)
-	closed_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/mid = 1)
+	closed_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/deep = 1)
 
 /datum/biome/cave/level_fixture/deep
-	open_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/deep = 1)
+	open_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/mid = 1)
 	closed_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/deep = 1)
 
 /area/overmap_encounter/planetoid/beach/level_fixture

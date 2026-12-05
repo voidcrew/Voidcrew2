@@ -319,6 +319,12 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	var/can_prepare = claim && (atom_type in claim.paths) && ispath(atom_type, /turf/open)
 	if(can_prepare)
 		var/turf/open/open_path = atom_type
+		// Each constructor in the chain can roll its own rule before its
+		// child selects the final icon. These are immutable selector tables.
+		var/turf/rule_owner = atom_type
+		while(ispath(rule_owner, /turf))
+			planet_icon_rule_for(initial(rule_owner.planet_icon_rule))
+			rule_owner = initial(rule_owner.parent_type)
 		var/area/overmap_encounter/planetoid/planet_area = scratch
 		var/gas = istype(planet_area) ? planet_area.planet_environment?.atmosphere : null
 		if(initial(open_path.planetary_atmos) || !isnull(gas))
