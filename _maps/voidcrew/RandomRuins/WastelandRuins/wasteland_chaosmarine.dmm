@@ -33,10 +33,7 @@
 /turf/open/indestructible,
 /area/ruin/space/has_grav/powered)
 "fn" = (
-/obj/structure/destructible/cult/pylon{
-	corrupt_delay = 1e+031;
-	last_corrupt = 1e+031
-	},
+/obj/structure/destructible/cult/pylon,
 /turf/open/indestructible,
 /area/ruin/space/has_grav/powered)
 "fA" = (
@@ -210,9 +207,7 @@
 /area/ruin/space/has_grav/powered)
 "DW" = (
 /obj/structure/destructible/cult/pylon{
-	corrupt_delay = 1e+031;
-	desc = "A floating crystal intended to increase the power of those who serve the Blood God.";
-	last_corrupt = 1e+031
+	desc = "A floating crystal intended to increase the power of those who serve the Blood God."
 	},
 /turf/open/indestructible,
 /area/ruin/space/has_grav/powered)

@@ -437,7 +437,6 @@
 /area/ruin/powered)
 "ly" = (
 /obj/machinery/atmospherics/components/unary/vent_pump{
-	comp_id = "incineratorturbine";
 	dir = 1;
 	luminosity = 2
 	},

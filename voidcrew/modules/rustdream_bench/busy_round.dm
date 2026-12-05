@@ -200,7 +200,8 @@
 		var/obj/docking_port/stationary/berth = phalanx.shuttle.get_docked()
 		if(!berth || (berth != full.reserve_dock && berth != full.reserve_dock_secondary))
 			return "Hull did not reach the ice berth"
-		if(!full.rd_built || !full.reserve_dock || !full.reserve_dock_secondary)
+		// Stock builds the small survey with the DM generator, so there is no worker build to require.
+		if((!stock_connected && !full.rd_built) || !full.reserve_dock || !full.reserve_dock_secondary)
 			return "Incomplete worker installation or berths on [full.type]"
 	if(small_landing || mode == "connected_round")
 		if(packed.footprint.get_width() != MAP_SLOT_SIDE || packed.footprint.get_height() != MAP_SLOT_SIDE || length(packed.footprint.get_stack_z_values()) != 1)
@@ -225,6 +226,8 @@
 		sleep(world.tick_lag)
 	if(phalanx.loc == full || !phalanx.shuttle_is_in_transit())
 		return "Phalanx failed to return to transit"
+	if(mode == "connected_round")
+		return_stranded_crew(full)
 	for(var/obj/structure/overmap/planet/site as anything in list(full, packed))
 		site.cancel_despawn_timer()
 		site.preserve_level = FALSE
@@ -257,7 +260,7 @@
 	try
 		busy_course(report)
 	catch(var/exception/error)
-		report["error"] = "[load_cycle_error ? load_cycle_error : error.desc] ([error.file]:[error.line])"
+		report["error"] = "[load_cycle_error ? load_cycle_error : "[error.name]\n[error.desc]"] ([error.file]:[error.line])"
 	connected_active = FALSE
 	rdprof_end_sample()
 	add_round_helper_counters(report)
@@ -279,6 +282,25 @@
 // still belong to the server. The URL field selects a numbered bench berth.
 /client/var/rd_load_slot = 0
 /client/var/rd_load_seated = FALSE
+/// The cryopod a ship-seated bench player woke in; it travels with the hull.
+/client/var/obj/machinery/cryopod/rd_load_home
+
+/// Walking bench players can step off a landed hull. Put anyone left on the survey back aboard before
+/// the survey unloads, so the course measures the same flights on both servers. Marked when it happens.
+/datum/controller/subsystem/rustdream_bench/proc/return_stranded_crew(obj/structure/overmap/planet/site)
+	var/datum/map_footprint/ground = site.footprint
+	if(!ground)
+		return
+	var/list/slots = list()
+	for(var/client/player as anything in unique_list(GLOB.clients))
+		var/mob/body = player.mob
+		var/turf/home = get_turf(player.rd_load_home)
+		if(!player.rd_load_seated || !body || !home || !ground.contains_turf(get_turf(body)))
+			continue
+		body.forceMove(home)
+		slots += player.rd_load_slot
+	if(length(slots))
+		busy_mark("crew_returned", list("flight" = load_cycles + 1, "slots" = slots))
 
 /client/New(TopicData)
 	if((SSrustdream_bench?.mode in list("connected_round", "viewport_tour")) && is_localhost() && is_guest_key(key) && istext(TopicData))
@@ -366,6 +388,7 @@
 	var/obj/machinery/cryopod/pod = body.loc
 	if(istype(pod))
 		pod.open_machine()
+		player.rd_load_home = pod
 	var/location = ship.name
 	if(site > length(ships))
 		var/obj/effect/abstract/rd_loaded_site/camp = load_camps[site - length(ships)]
@@ -409,14 +432,17 @@
 	var/list/slots = list()
 	var/living = 0
 	var/with_hud = 0
-	for(var/client/player as anything in GLOB.clients)
+	// Count each connected client once. On stock, GLOB.clients was seen holding every client twice
+	// after the first landing (trial4_stock40); keep the listed length beside the distinct count.
+	var/list/distinct = unique_list(GLOB.clients)
+	for(var/client/player as anything in distinct)
 		var/mob/living/carbon/human/body = player.mob
 		if(!player.rd_load_seated || !istype(body) || body.client != player)
 			continue
 		slots["[player.rd_load_slot]"] = TRUE
 		living += body.stat != DEAD
 		with_hud += !!body.hud_used
-	return list("humans" = length(slots), "living" = living, "hud" = with_hud, "clients" = length(GLOB.clients))
+	return list("humans" = length(slots), "living" = living, "hud" = with_hud, "clients" = length(distinct), "clients_listed" = length(GLOB.clients))
 
 /datum/controller/subsystem/rustdream_bench/proc/connected_sample()
 	var/list/row = connected_census()
