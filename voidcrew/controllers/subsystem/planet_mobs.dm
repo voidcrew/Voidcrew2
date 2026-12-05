@@ -46,6 +46,10 @@ SUBSYSTEM_DEF(planet_mobs)
 	var/total_managed_mobs = 0
 	/// Cache of biome type -> mob spawn list minus structure spawners and the megafauna sentinel
 	var/list/filtered_mob_cache = list()
+	/// Fauna picked by fire() but not built yet: list(tracker, mob type, turf, context) entries, oldest first.
+	/// A landing used to build a planet's whole cap (15 mobs, ~250 ms with players connected) in one fire;
+	/// fire() now builds them a few a tick. The picks, their order and the budget charge are made at once.
+	var/list/spawn_queue = list()
 
 /// Tracks mob spawning state for a single planet.
 /datum/planet_mob_tracker
@@ -211,6 +215,9 @@ SUBSYSTEM_DEF(planet_mobs)
 	return null
 
 /datum/controller/subsystem/planet_mobs/fire(resumed)
+	if(resumed)
+		drain_spawn_queue()
+		return
 	for(var/planet_key in tracked_planets)
 		var/datum/planet_mob_tracker/tracker = tracked_planets[planet_key]
 
@@ -218,7 +225,7 @@ SUBSYSTEM_DEF(planet_mobs)
 			tracker.has_players = TRUE
 			tracker.player_left_time = 0
 			if(!tracker.populated)
-				spawn_planet_mobs(tracker)
+				spawn_planet_mobs(tracker, queue = TRUE)
 			continue
 
 		if(tracker.has_players)
@@ -227,6 +234,20 @@ SUBSYSTEM_DEF(planet_mobs)
 			tracker.player_left_time = world.time
 		if(tracker.populated && tracker.player_left_time && (world.time - tracker.player_left_time >= despawn_grace_period))
 			despawn_planet_mobs(tracker)
+	drain_spawn_queue()
+
+/// Builds queued fauna in order until the tick is used up; a paused fire resumes next tick.
+/// `whole` builds all of it at once (tests, and callers that need the mobs now).
+/datum/controller/subsystem/planet_mobs/proc/drain_spawn_queue(whole = FALSE)
+	while(length(spawn_queue))
+		var/list/entry = spawn_queue[1]
+		spawn_queue.Cut(1, 2)
+		var/datum/planet_mob_tracker/tracker = entry[1]
+		if(QDELETED(tracker) || !tracker.populated)
+			continue
+		spawn_npc_in_zone_or_queue(entry[2], entry[3], entry[4])
+		if(!whole && MC_TICK_CHECK)
+			return
 
 /**
  * Whether any player client is standing on THIS planet.
@@ -259,12 +280,12 @@ SUBSYSTEM_DEF(planet_mobs)
 	return FALSE
 
 /// Populates the planet from its pre-indexed spawn turfs.
-/datum/controller/subsystem/planet_mobs/proc/spawn_planet_mobs(datum/planet_mob_tracker/tracker)
+/datum/controller/subsystem/planet_mobs/proc/spawn_planet_mobs(datum/planet_mob_tracker/tracker, queue = FALSE)
 	// World population (voidcrew/modules/ambient_npcs): the planet's people first, out of the same budget
 	var/people = SSambient_npcs.populate_planet(tracker)
 	tracker.spawned_count += people
 	total_managed_mobs += people
-	tracker.spawned_count += spawn_for_tracker(tracker, people)
+	tracker.spawned_count += spawn_for_tracker(tracker, people, queue)
 	tracker.populated = TRUE
 
 /**
@@ -313,7 +334,7 @@ SUBSYSTEM_DEF(planet_mobs)
 
 /// Spawns up to this planet's own cap from its candidate turfs, less `already_spawned`
 /// (the planet's people, spawned first out of the same cap). Returns how many mobs it actually spawned.
-/datum/controller/subsystem/planet_mobs/proc/spawn_for_tracker(datum/planet_mob_tracker/tracker, already_spawned = 0)
+/datum/controller/subsystem/planet_mobs/proc/spawn_for_tracker(datum/planet_mob_tracker/tracker, already_spawned = 0, queue = FALSE)
 	var/list/spawn_turfs = tracker.surface_spawn_turfs
 	if(!length(spawn_turfs))
 		return 0
@@ -367,7 +388,10 @@ SUBSYSTEM_DEF(planet_mobs)
 			continue
 
 		var/datum/npc_spawn_context/context = new(tracker, tracker.zone_band, source_turf = candidate)
-		spawn_npc_in_zone_or_queue(mob_type, candidate, context)
+		if(queue)
+			spawn_queue[++spawn_queue.len] = list(tracker, mob_type, candidate, context)
+		else
+			spawn_npc_in_zone_or_queue(mob_type, candidate, context)
 		spawned++
 		total_managed_mobs++
 
@@ -431,6 +455,11 @@ SUBSYSTEM_DEF(planet_mobs)
 	tracker.spawned_count = 0
 	tracker.populated = FALSE
 	tracker.player_left_time = 0
+	// Fauna still waiting in the queue goes with the rest.
+	for(var/index in length(spawn_queue) to 1 step -1)
+		var/list/entry = spawn_queue[index]
+		if(entry[1] == tracker)
+			spawn_queue.Cut(index, index + 1)
 	// World population (voidcrew/modules/ambient_npcs): the sweep took the planet's people too, until the next visit
 	SSambient_npcs.planet_depopulated(tracker)
 
