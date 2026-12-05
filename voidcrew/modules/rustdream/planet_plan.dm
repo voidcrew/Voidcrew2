@@ -504,9 +504,9 @@
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 	var/tick_ms = world.tick_lag * 100
 	var/output_ms = Master.rd_update_playing_output()
-	// Leave at least half the tick (and 25% margin plus recent map/lighting output)
+	// Leave at least 55% of the tick (and 25% margin plus recent map/lighting output)
 	// for SendMaps, lighting publication, and between-tick player input dispatch.
-	var/ceiling_ms = min(TICK_LIMIT_MC * world.tick_lag, tick_ms * 0.5, tick_ms - max(10, tick_ms * 0.25) - output_ms)
+	var/ceiling_ms = min(TICK_LIMIT_MC * world.tick_lag, tick_ms * 0.45, tick_ms - max(10, tick_ms * 0.25) - output_ms)
 	if(Master.rd_service_owner != src || Master.rd_service_tick != world.time)
 		Master.rd_end_service()
 		Master.rd_begin_service(src, now_ms)
