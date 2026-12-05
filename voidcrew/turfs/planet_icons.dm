@@ -12,7 +12,9 @@
 	return chance
 
 /datum/planet_icon_rule/proc/base_state(turf/path)
-	return use_initial_state ? initial(path.icon_state) : initial(path.base_icon_state)
+	if(use_initial_state)
+		return initial(path.icon_state)
+	return ispath(path) ? initial(path.base_icon_state) : path.base_icon_state
 
 /datum/planet_icon_rule/asteroid
 	always_roll_chance = TRUE

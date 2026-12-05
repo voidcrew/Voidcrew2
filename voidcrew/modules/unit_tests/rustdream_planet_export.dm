@@ -54,6 +54,8 @@
 		var/appearance_error = rd_planet_icon_error(/turf/open/misc/dust/rd_test_override)
 		if(!findtext(appearance_error, "Initialize"))
 			TEST_FAIL("Undeclared turf initializer was not refused: [appearance_error]")
+		if(!rd_planet_icon_error(/turf/open/misc/dust/rd_test_wrong_rule))
+			TEST_FAIL("A data-only subtype cannot switch to an icon rule its inherited constructor never uses.")
 		if(!isnull(rd_planet_ore(list(/turf/closed/mineral/random/beach/rd_test_override))) || !findtext(GLOB.rd_export_reason, "mineral_chances"))
 			TEST_FAIL("An ore recipe cannot silently outlive its mineral_chances override.")
 		var/list/inherited_wall = rd_planet_ore(list(/turf/closed/mineral/random/beach/rd_test_inherited))
@@ -210,3 +212,6 @@
 	return list(/obj/item/stack/ore/gold = 1)
 
 /turf/closed/mineral/random/beach/rd_test_inherited
+
+/turf/open/misc/dust/rd_test_wrong_rule
+	planet_icon_rule = /datum/planet_icon_rule/tunnel

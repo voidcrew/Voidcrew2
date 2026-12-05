@@ -84,14 +84,15 @@ GLOBAL_VAR(rd_export_reason)
 			route["route"] = "recipe"
 			route["why"] = "classic recipe"
 		else
-			route["route"] = spec["requires_level_recipe"] ? (levels > 1 ? "none" : "dm") : "engine"
-			route["why"] = GLOB.rd_export_reason || "classic recipe rejected by the engine"
+			var/recipe_error = GLOB.rd_export_reason || "classic recipe rejected by the engine"
+			route["route"] = (!spec["requires_level_recipe"] && definition.rd_type_handle(2)) ? "engine" : (levels > 1 ? "none" : "dm")
+			route["why"] = recipe_error
 	else if(spec["requires_level_recipe"])
 		route["route"] = levels > 1 ? "none" : "dm"
 		route["why"] = "per-level terrain settings require an enabled classic recipe"
 	else
-		route["route"] = "engine"
-		route["why"] = "engine generator[CONFIG_GET(flag/rustdream_classic_recipes) ? "" : "; rustdream_classic_recipes is off"]"
+		route["route"] = definition.rd_type_handle(2) ? "engine" : (levels > 1 ? "none" : "dm")
+		route["why"] = GLOB.rd_export_reason || "engine generator[CONFIG_GET(flag/rustdream_classic_recipes) ? "" : "; rustdream_classic_recipes is off"]"
 	qdel(definition)
 	return route
 

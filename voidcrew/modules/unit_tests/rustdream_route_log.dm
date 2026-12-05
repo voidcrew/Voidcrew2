@@ -36,27 +36,6 @@
 		if(!rd_has("planet", 2) && route["route"] != "dm")
 			TEST_FAIL("[template] cannot take [route["route"]] without the native planet bridge.")
 
-	// A new playable template automatically joins this check. Verify all routes in one
-	// pass so the CI failure includes every affected designer and the exact refusal.
-	if(rd_api())
-		var/list/exceptions = list(
-			/datum/planet/multiz/mycelial_abyss = "The authored recipe is opt-in.",
-			/datum/planet/lava/big = "Wide planetary surveys are opt-in.",
-			/datum/planet/snow/big = "Wide planetary surveys are opt-in.",
-		)
-		var/list/seen = list()
-		var/list/failures = list()
-		for(var/datum/overmap/planet/contact as anything in subtypesof(/datum/overmap/planet))
-			var/datum/planet/template = initial(contact.planet_template)
-			if(!template || seen[template] || exceptions[template])
-				continue
-			seen[template] = TRUE
-			var/list/route = rd_planet_route(template)
-			if(route["route"] != "recipe")
-				failures += "[template] => [route["route"]] ([route["why"]])"
-		if(length(failures))
-			TEST_FAIL("Planet fast routes failed:\n[failures.Join("\n")]")
-
 	// Declines reach worldgen.log once per distinct message.
 	var/marker = "route log unit test [world.time] [rand(1, 1000000)]"
 	rd_route_decline(marker)
@@ -69,3 +48,27 @@
 		TEST_FAIL("rd_route_decline must log a repeated message once.")
 	if(!findtext(log_text, "RD-ROUTE table begin"))
 		TEST_FAIL("The boot route table is missing from worldgen.log.")
+
+
+/datum/unit_test/rustdream_route_log/fast_routes/Run()
+	if(!rd_api())
+		if(world.GetConfig("env", "RUSTDREAM_TEST_PLANET") == "1")
+			TEST_FAIL("The fast route check requires the RustDream bridge.")
+		return
+	var/list/exceptions = list(
+		/datum/planet/multiz/mycelial_abyss = "The authored recipe is opt-in.",
+		/datum/planet/lava/big = "Wide planetary surveys are opt-in.",
+		/datum/planet/snow/big = "Wide planetary surveys are opt-in.",
+	)
+	var/list/seen = list()
+	var/list/failures = list()
+	for(var/datum/overmap/planet/contact as anything in subtypesof(/datum/overmap/planet))
+		var/datum/planet/template = initial(contact.planet_template)
+		if(!template || seen[template] || exceptions[template])
+			continue
+		seen[template] = TRUE
+		var/list/route = rd_planet_route(template)
+		if(route["route"] != "recipe")
+			failures += "[template] => [route["route"]] ([route["why"]])"
+	if(length(failures))
+		TEST_FAIL("Planet fast routes failed:\n[failures.Join("\n")]")

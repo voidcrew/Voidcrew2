@@ -88,7 +88,7 @@
 	var/static/matches_source
 	if(isnull(matches_source))
 		var/source = file2text('voidcrew/datums/mapgen/PlanetGenerator.dm')
-		matches_source = istext(source) && md5(replacetext(source, "\r", "")) == "7b202323f04813a8b8fc2dc7d6b74f43"
+		matches_source = istext(source) && md5(replacetext(source, ascii2text(13), "")) == "7b202323f04813a8b8fc2dc7d6b74f43"
 	if(!matches_source)
 		return "PlanetGenerator.dm changed since classic engine parity was verified"
 	if(!rd_api())
@@ -336,9 +336,14 @@
 	for(var/turf/closed/mineral/random/wall_type as anything in class_types.Copy())
 		if(!ispath(wall_type, /turf/closed/mineral/random))
 			continue
-		var/recipe = initial(wall_type.planet_ore_recipe)
-		if(!recipe)
+		var/provider = initial(wall_type.planet_ore_recipe)
+		if(!provider)
 			return rd_export_fail("mineral wall [wall_type] needs a turf-independent planet_ore_recipe")
+		// Resolve the scoped method from a proc body: putting Self::mineral_chances()
+		// directly in a type initializer is a circular type reference in Dream Maker.
+		var/recipe = call(provider)()
+		if(!recipe)
+			return rd_export_fail("mineral wall [wall_type] has an empty planet_ore_recipe")
 		if(rd_has("proc_owner"))
 			var/actual_owner = RD_CALL("rd_proc_owner")(wall_type, "mineral_chances")
 			if("[recipe]" != "[actual_owner]/mineral_chances" && "[recipe]" != "[actual_owner]/proc/mineral_chances")
@@ -380,9 +385,15 @@
 		var/owner = RD_CALL("rd_proc_owner")(path, "Initialize")
 		if(!owner || owner != initial(path.planet_icon_initializer))
 			return "[path] uses [owner]/Initialize without a matching planet_icon_initializer and icon rule"
-	var/datum/planet_icon_rule/rule = planet_icon_rule_for(initial(path.planet_icon_rule))
+	var/turf/declared_owner = initial(path.planet_icon_initializer)
+	var/rule_type = initial(path.planet_icon_rule)
+	if(ispath(declared_owner, /turf) && path != declared_owner)
+		var/constructor_rule = initial(declared_owner.planet_icon_rule)
+		if(rule_type != constructor_rule && (!constructor_rule || !ispath(rule_type, constructor_rule)))
+			return "[path] declares [rule_type] but the inherited [declared_owner]/Initialize rolls [constructor_rule || "no icon rule"]"
+	var/datum/planet_icon_rule/rule = planet_icon_rule_for(rule_type)
 	if(!rule)
-		return initial(path.planet_icon_rule) ? "[path] has an invalid planet_icon_rule" : null
+		return rule_type ? "[path] has an invalid planet_icon_rule" : null
 	var/chance = rule.percent(path)
 	if(!isnum(chance) || round(chance) != chance || chance < -1 || chance > 100)
 		return "[path] has an invalid icon variance [chance]"

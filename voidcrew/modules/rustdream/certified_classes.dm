@@ -117,7 +117,7 @@
 	if(!ispath(base, /turf/open))
 		return
 	var/datum/rd_certified_class/parent_group = groups[base]
-	if(parent_group && (length(parent_group.emitting) || parent_group.smoothed_appearance(base) || parent_group.vertical != "solid"))
+	if(parent_group && (!certified_classes[base] || length(parent_group.emitting) || parent_group.smoothed_appearance(base) || parent_group.vertical != "solid"))
 		return
 	if(!RD_CALL("rd_image_inherits_code")(path, base))
 		return

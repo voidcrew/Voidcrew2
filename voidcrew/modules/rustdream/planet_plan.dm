@@ -191,6 +191,8 @@
 	else
 		size = min(size, MAP_SLOT_SIDE)
 	var/band = clamp(get_effective_zone_band() - ZONE_GREEN, 0, 2)
+	if(isnull(worker_seed))
+		worker_seed = worldgen_seed
 	var/want_classic = CONFIG_GET(flag/rustdream_classic_recipes) && rd_has("recipe") && rd_planet_classic_recipe_supported(recipe)
 	if(rd_prewarm && rd_prewarm.recipe == recipe && rd_prewarm.size == size && rd_prewarm.band == band && rd_prewarm.use_classic_recipe == want_classic && (isnull(worker_seed) || rd_prewarm.seed == worker_seed))
 		return rd_prewarm
@@ -220,7 +222,7 @@
 	plan.recipe_headroom = size == PLANET_LARGE_SIZE
 	if(plan.recipe_headroom)
 		plan.mob_reserve_ms = 25
-	plan.seed = worker_seed || rand(1, 16777215)
+	plan.seed = isnull(worker_seed) ? rand(1, 16777215) : worker_seed
 	if(!plan.submit_worker())
 		qdel(plan)
 		return
