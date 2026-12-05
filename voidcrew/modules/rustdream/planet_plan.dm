@@ -14,13 +14,18 @@
 	var/rd_tick_end_ms
 	var/rd_service_tick = -1
 	var/rd_service_ms = 0
+	/// Playing service charged since the last tick boundary, including unpaid atomic overruns.
+	var/rd_playing_charge_ms = 0
 	var/datum/rd_planet_plan/rd_service_owner
 	var/rd_service_start_ms
 
 /// Close a continuous build slice before the VM runs a peer or the MC.
 /datum/controller/master/proc/rd_end_service()
 	if(rd_service_owner && rd_service_tick == world.time)
-		rd_service_ms += TICK_USAGE_REAL * world.tick_lag - rd_service_start_ms
+		var/elapsed_ms = TICK_USAGE_REAL * world.tick_lag - rd_service_start_ms
+		rd_service_ms += elapsed_ms
+		if(rd_service_owner.playing_share && !rd_service_owner.legacy_ruin_budget)
+			rd_playing_charge_ms += elapsed_ms
 #ifdef RUSTDREAM_BENCH
 		if(SSrustdream_bench?.response_phase)
 			SSrustdream_bench.landing_budget_stop(rd_service_owner)
@@ -29,6 +34,9 @@
 
 /datum/controller/master/proc/rd_begin_service(datum/rd_planet_plan/owner, now_ms)
 	if(rd_service_tick != world.time)
+		// world.time is in deciseconds. At a ten percent share, each elapsed
+		// decisecond repays 10 ms. Quiet ticks cannot bank a future burst.
+		rd_playing_charge_ms = max(0, rd_playing_charge_ms - (world.time - rd_service_tick) * RD_PLANET_PLAYING_SHARE)
 		rd_service_tick = world.time
 		rd_service_ms = 0
 	rd_service_owner = owner
@@ -106,14 +114,20 @@
 	var/area/overmap_encounter/planetoid/surface
 	var/area/overmap_encounter/planetoid/cave/cave
 
-/datum/rd_planet_plan/New()
-	. = ..()
-	if(SSticker?.HasRoundStarted() && length(GLOB.clients) && SSrd_planet_tiles?.ready)
-		playing_share = RD_PLANET_PLAYING_SHARE
+/// A prewarmed plan can outlive the empty round in which it was created.
+/// Enable its live budget on first use after a player joins.
+/datum/rd_planet_plan/proc/use_playing_budget()
+	if(legacy_ruin_budget)
+		return FALSE
+	if(playing_share)
+		return TRUE
 #ifdef RUSTDREAM_BENCH
-		if(SSrustdream_bench?.response_legacy_budget)
-			playing_share = 0
+	if(SSrustdream_bench?.response_legacy_budget)
+		return FALSE
 #endif
+	if(length(GLOB.clients) && SSticker?.HasRoundStarted() && SSrd_planet_tiles?.ready)
+		playing_share = RD_PLANET_PLAYING_SHARE
+	return !!playing_share
 
 /datum/rd_planet_plan/Destroy()
 	finish_cleanup_index()
@@ -477,7 +491,7 @@
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_budget_sample(src, now_ms)
 #endif
-	var/spent_ms = Master.rd_service_ms + now_ms - Master.rd_service_start_ms
+	var/spent_ms = Master.rd_playing_charge_ms + now_ms - Master.rd_service_start_ms
 	var/share_ms = playing_share * world.tick_lag
 	// A reserve describes worst-case cost, including post-dispatch publication.
 	// Charge actual service. Keep the full headroom check for a large callback,
@@ -503,7 +517,7 @@
 /datum/rd_planet_plan/proc/budget_due(reserve_ms = 0)
 	if(active_ruin && (cancel_ruins || ruin_guard_tick != world.time))
 		return TRUE
-	if(playing_share && !legacy_ruin_budget)
+	if(use_playing_budget())
 		return playing_budget_due(reserve_ms)
 	// Preserve guaranteed service for an indivisible legacy operation (or an
 	// unusually short configured tick) which cannot fit a normal recipe slice.
@@ -551,7 +565,7 @@
 /// Parsed readers and atom initializers have returned their globals before entering.
 /// sleep(0) puts this continuation behind the VM's other due tasks in the same tick.
 /datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, next_tick = FALSE)
-	if(playing_share && !legacy_ruin_budget)
+	if(use_playing_budget())
 		return yield_playing_tick(reserve_ms)
 	if(recipe_headroom && reserve_ms < min(RD_PLANET_FULL_INSTALL_RESERVE_MS, world.tick_lag * 70))
 		return yield_recipe_tick(reserve_ms, next_tick)
