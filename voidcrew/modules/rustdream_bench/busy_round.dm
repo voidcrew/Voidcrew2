@@ -149,8 +149,9 @@
 
 /datum/controller/subsystem/rustdream_bench/proc/busy_flight(obj/structure/overmap/ship/phalanx, obj/structure/overmap/ship/other)
 	flight_ship = phalanx
-	var/small_landing = mode == "connected_round" && load_planet == "ice"
-	var/obj/structure/overmap/planet/full = busy_contact(small_landing ? "ice" : "ice_deep_full", base_seed)
+	var/landing_key = mode == "connected_round" ? load_planet : "ice_deep_full"
+	var/full_size = landing_key == "ice_deep_full"
+	var/obj/structure/overmap/planet/full = busy_contact(landing_key, base_seed)
 	var/obj/structure/overmap/planet/packed = busy_contact("lava", base_seed + 4)
 	if(!full || !packed)
 		return "Missing cold survey contacts"
@@ -186,29 +187,31 @@
 		sleep(world.tick_lag)
 	if(phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || phalanx.shuttle_is_in_transit() || !full.loaded || !packed.loaded || !packed.footprint?.slot_index || full.rd_build || packed.rd_build)
 		return "Incomplete landing or packed survey: [json_encode(flight_state(phalanx, full, packed))]"
-	if(!stock_connected && !small_landing && !full.rd_native_ground)
+	if(!stock_connected && full_size && !full.rd_native_ground)
 		return "Full-size landing requires native ground"
-	if(!small_landing && mode != "connected_round" && !packed.rd_native_ground)
+	if(mode != "connected_round" && !packed.rd_native_ground)
 		return "Native terrain required for this packed survey"
 	var/datum/map_footprint/landing = full.footprint
-	var/expected_side = small_landing ? MAP_SLOT_SIDE : PLANET_FULL_SIZE
-	if(!landing || landing.get_width() != expected_side || landing.get_height() != expected_side || length(landing.get_stack_z_values()) != (small_landing ? 1 : 3))
+	var/expected_side = full_size ? PLANET_FULL_SIZE : MAP_SLOT_SIDE
+	var/expected_depth = landing_key == "ice" ? 1 : PLANET_STACK_DEPTH
+	if(!landing || landing.owner != full || landing.get_width() != expected_side || landing.get_height() != expected_side || length(landing.get_stack_z_values()) != expected_depth)
 		return "Unexpected landing footprint for [full.type]"
-	if(small_landing ? !landing.slot_index : !landing.is_whole_level())
+	if(full_size ? !landing.is_whole_level() : !landing.slot_index)
 		return "Unexpected landing berth allocation for [full.type]"
-	if(small_landing)
+	if(landing_key == "ice_deep" && landing.tenant_class != MAP_TENANT_CLASS_PLANET_STACK)
+		return "Expected a packed stack for [full.type], got [landing.tenant_class]"
+	if(!full_size)
 		var/obj/docking_port/stationary/berth = phalanx.shuttle.get_docked()
 		if(!berth || (berth != full.reserve_dock && berth != full.reserve_dock_secondary))
 			return "Hull did not reach the ice berth"
 		// Stock builds the small survey with the DM generator, so there is no worker build to require.
 		if((!stock_connected && !full.rd_built) || !full.reserve_dock || !full.reserve_dock_secondary)
 			return "Incomplete worker installation or berths on [full.type]"
-	if(small_landing || mode == "connected_round")
+	if(mode == "connected_round")
 		if(packed.footprint.get_width() != MAP_SLOT_SIDE || packed.footprint.get_height() != MAP_SLOT_SIDE || length(packed.footprint.get_stack_z_values()) != 1)
 			return "Unexpected lava survey footprint"
 		if((!stock_connected && !packed.rd_built) || !packed.reserve_dock || !packed.reserve_dock_secondary)
 			return "Incomplete worker installation or berths on packed survey"
-	if(mode == "connected_round")
 		for(var/obj/structure/overmap/planet/site as anything in list(full, packed))
 			var/key = site == full ? "ice" : "lava"
 			var/list/counts = load_ground_counts[key]
@@ -477,7 +480,7 @@
 /datum/controller/subsystem/rustdream_bench/proc/connected_course(list/report, obj/structure/overmap/ship/phalanx, obj/structure/overmap/ship/other, list/residents)
 	report["complete"] = FALSE
 	report["load_planet"] = load_planet
-	if(!(load_planet in list("ice_deep_full", "ice")))
+	if(!(load_planet in list("ice_deep_full", "ice_deep", "ice")))
 		throw EXCEPTION("Unsupported connected-round landing planet [load_planet]")
 	report["expected_players"] = load_players
 	report["requested_seconds"] = load_seconds
