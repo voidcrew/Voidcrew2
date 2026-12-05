@@ -21,6 +21,16 @@ class ConnectedRound:
         if type(self.ramp) is not int or not max(1, (self.players + 1) // 3) <= self.ramp <= 120:
             raise ValueError("load_ramp must allow at most three joins per second and be at most 120 seconds")
         self.censuses = set(config.get("census_flights", []))
+        # Optional: the load client's own script instead of the walking square, and its
+        # per-visit frame record and wire pictures for the first player (reconnect checks).
+        self.script = config.get("load_script")
+        if self.script is not None and not (isinstance(self.script, list) and 0 < len(self.script) <= 400
+                                            and all(isinstance(line, str) and line.isprintable() for line in self.script)):
+            raise ValueError("load_script must be a list of 1 to 400 one-line strings")
+        self.sequence = bool(config.get("load_sequence"))
+        self.picture = bool(config.get("load_picture"))
+        if self.picture and self.players != 1:
+            raise ValueError("load_picture needs load_players 1")
         self.request = dest / "store-request.json"
         self.stop = dest / "client.stop"
         self.count = 0
@@ -48,11 +58,20 @@ class ConnectedRound:
     def poll(self, wall_s, mem):
         if self.players and self.client is None and (self.run / "load_ready.txt").is_file():
             walk = self.dest / "walk.txt"
-            walk.write_text("".join(f"walk {d}\nidle 0.6\n" for d in ("east", "north", "west", "south")))
+            if self.script is None:
+                walk.write_text("".join(f"walk {d}\nidle 0.6\n" for d in ("east", "north", "west", "south")))
+            else:
+                walk.write_text("".join(line + "\n" for line in self.script), encoding="utf-8")
+            records = []
+            if self.sequence:
+                records += ["--sequence", str(self.dest / "client-sequence.jsonl")]
+            if self.picture:
+                records += ["--picture", str(self.dest / "client-pictures.ndjson")]
             self.client = subprocess.Popen(
                 [str(self.engine), "load-client", "--connect", f"127.0.0.1:{self.port}",
                  "--clients", str(self.players), "--ramp", str(self.ramp),
-                 "--duration", str(self.seconds + 225), "--script", str(walk), "--stop-file", str(self.stop)],
+                 "--duration", str(self.seconds + 225), "--script", str(walk), "--stop-file", str(self.stop),
+                 *records],
                 stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
                 stdout=self.files.enter_context((self.dest / "client.ndjson").open("wb")),
                 stderr=self.files.enter_context((self.dest / "client-stderr.log").open("wb")))
