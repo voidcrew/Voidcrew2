@@ -253,7 +253,6 @@
 /obj/item/grenade/flashbang,
 /turf/open/floor/light{
 	base_icon_state = "light_on-cycle_all";
-	icon_plating = "light_on-cycle_all";
 	icon_state = "light_on-cycle_all"
 	},
 /area/ruin/powered)
@@ -268,7 +267,6 @@
 	},
 /turf/open/floor/light{
 	base_icon_state = "light_on-cycle_all";
-	icon_plating = "light_on-cycle_all";
 	icon_state = "light_on-cycle_all"
 	},
 /area/ruin/powered)
@@ -423,7 +421,6 @@
 /obj/effect/decal/cleanable/food/salt,
 /turf/open/floor/light{
 	base_icon_state = "light_on-cycle_all";
-	icon_plating = "light_on-cycle_all";
 	icon_state = "light_on-cycle_all"
 	},
 /area/ruin/powered)
@@ -439,7 +436,6 @@
 /obj/item/cigbutt/roach,
 /turf/open/floor/light{
 	base_icon_state = "light_on-cycle_all";
-	icon_plating = "light_on-cycle_all";
 	icon_state = "light_on-cycle_all"
 	},
 /area/ruin/powered)
@@ -456,7 +452,6 @@
 /obj/item/multitool,
 /turf/open/floor/light{
 	base_icon_state = "light_on-cycle_all";
-	icon_plating = "light_on-cycle_all";
 	icon_state = "light_on-cycle_all"
 	},
 /area/ruin/powered)
@@ -626,7 +621,6 @@
 "Xb" = (
 /turf/open/floor/light{
 	base_icon_state = "light_on-cycle_all";
-	icon_plating = "light_on-cycle_all";
 	icon_state = "light_on-cycle_all"
 	},
 /area/ruin/powered)
@@ -649,7 +643,6 @@
 /obj/machinery/jukebox/disco/indestructible,
 /turf/open/floor/light{
 	base_icon_state = "light_on-cycle_all";
-	icon_plating = "light_on-cycle_all";
 	icon_state = "light_on-cycle_all"
 	},
 /area/ruin/powered)

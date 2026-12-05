@@ -189,9 +189,7 @@
 /obj/machinery/atmospherics/components/unary/vent_pump{
 	dir = 1
 	},
-/obj/item/flashlight/glowstick/red{
-	on = 1
-	},
+/obj/item/flashlight/glowstick/red,
 /turf/open/floor/cult,
 /area/ruin/unpowered)
 "eZ" = (
@@ -338,9 +336,7 @@
 /area/ruin/unpowered)
 "lF" = (
 /obj/effect/decal/cleanable/dirt/dust,
-/obj/item/flashlight/glowstick/red{
-	on = 1
-	},
+/obj/item/flashlight/glowstick/red,
 /turf/open/floor/plating,
 /area/ruin/unpowered)
 "lG" = (
@@ -425,9 +421,7 @@
 /turf/open/floor/cult,
 /area/ruin/unpowered)
 "ou" = (
-/obj/item/flashlight/glowstick/red{
-	on = 1
-	},
+/obj/item/flashlight/glowstick/red,
 /turf/open/misc/dust/lit,
 /area/overmap_encounter/planetoid/wasteland)
 "oA" = (
@@ -450,24 +444,18 @@
 /turf/open/floor/cult,
 /area/ruin/unpowered)
 "qg" = (
-/mob/living/basic/construct/artificer/hostile{
-	loot = list(/obj/item/ectoplasm, /obj/item/necromantic_stone)
-	},
+/mob/living/basic/construct/artificer/hostile,
 /turf/open/floor/plating,
 /area/ruin/unpowered)
 "qi" = (
 /obj/machinery/atmospherics/pipe/smart/manifold/supply/hidden{
 	dir = 4
 	},
-/mob/living/basic/construct/wraith/hostile{
-	loot = list(/obj/item/ectoplasm, /obj/item/rod_of_asclepius)
-	},
+/mob/living/basic/construct/wraith/hostile,
 /obj/effect/decal/cleanable/blood/tracks{
 	dir = 4
 	},
-/obj/item/flashlight/glowstick/red{
-	on = 1
-	},
+/obj/item/flashlight/glowstick/red,
 /turf/open/floor/plating,
 /area/ruin/unpowered)
 "qS" = (
@@ -708,9 +696,7 @@
 /obj/effect/decal/cleanable/blood/tracks{
 	dir = 4
 	},
-/obj/item/flashlight/glowstick/red{
-	on = 1
-	},
+/obj/item/flashlight/glowstick/red,
 /turf/open/floor/plating,
 /area/ruin/unpowered)
 "xt" = (
@@ -721,9 +707,7 @@
 /obj/effect/turf_decal/tile/green{
 	dir = 1
 	},
-/obj/item/flashlight/glowstick/red{
-	on = 1
-	},
+/obj/item/flashlight/glowstick/red,
 /turf/open/floor/plating,
 /area/ruin/unpowered)
 "xD" = (
@@ -784,9 +768,7 @@
 /obj/effect/decal/cleanable/blood/tracks{
 	dir = 4
 	},
-/obj/item/flashlight/glowstick/red{
-	on = 1
-	},
+/obj/item/flashlight/glowstick/red,
 /turf/open/floor/cult,
 /area/ruin/unpowered)
 "Ao" = (
@@ -943,16 +925,12 @@
 /turf/open/misc/dust/lit,
 /area/overmap_encounter/planetoid/wasteland)
 "FI" = (
-/obj/item/flashlight/glowstick/red{
-	on = 1
-	},
+/obj/item/flashlight/glowstick/red,
 /turf/open/misc/wasteland/lit,
 /area/overmap_encounter/planetoid/wasteland)
 "Gz" = (
 /obj/effect/rune/narsie,
-/mob/living/basic/construct/juggernaut/hostile{
-	loot = list(/obj/item/ectoplasm, /obj/item/nullrod/armblade/tentacle)
-	},
+/mob/living/basic/construct/juggernaut/hostile,
 /obj/structure/sacrificealtar,
 /obj/effect/decal/cleanable/blood{
 	icon_state = "floor5";
@@ -1048,9 +1026,7 @@
 "II" = (
 /obj/effect/decal/cleanable/dirt/dust,
 /obj/effect/turf_decal/tile/brown/anticorner,
-/obj/item/flashlight/glowstick/red{
-	on = 1
-	},
+/obj/item/flashlight/glowstick/red,
 /turf/open/floor/cult,
 /area/ruin/unpowered)
 "IO" = (
