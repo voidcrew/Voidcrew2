@@ -87,6 +87,7 @@
 #endif
 	// The same planner, seed and throttled worldgen claim used by generate_stack().
 	if(!generator.plan(plan.seed, plan.size, TRUE))
+		log_mapping("Authored terrain plan for [name]: [generator.type] plan() returned false")
 		return FALSE
 	if(QDELETED(plan) || SSovermap.worldgen_active_ticket != ticket)
 		return FALSE
@@ -96,7 +97,11 @@
 #endif
 	var/list/document = json_decode(file2text(definition.file))
 	var/list/inputs = definition.export_inputs(generator, document, plan)
-	if(!inputs || QDELETED(plan) || SSovermap.worldgen_active_ticket != ticket)
+	if(!islist(inputs))
+		// The base proc returns null, so a recipe datum without its own export_inputs() never reaches the engine.
+		log_mapping("Authored terrain plan for [name]: [definition.type] export_inputs() returned [isnull(inputs) ? "null" : inputs]; it must return a list (empty when the recipe has no input stages)")
+		return FALSE
+	if(QDELETED(plan) || SSovermap.worldgen_active_ticket != ticket)
 		return FALSE
 	// The recipe worker only emits deterministic palette rows. The DM planner owns its seed domain.
 	var/job = RD_CALL("rd_recipe_submit")(plan.recipe_handle, list("width" = plan.size, "height" = plan.size,
