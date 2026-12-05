@@ -31,6 +31,20 @@ class ConnectedRound:
         self.picture = bool(config.get("load_picture"))
         if self.picture and self.players != 1:
             raise ValueError("load_picture needs load_players 1")
+        # Optional: another engine build in the engine's folder drives the players,
+        # per-second message timelines, and one rejoin of every player.
+        client = config.get("load_client")
+        if client is not None and (type(client) is not str or "/" in client or "\\" in client
+                                   or not client.endswith(".exe")):
+            raise ValueError("load_client must be an exe name in the engine folder")
+        self.client_exe = engine.with_name(client) if client else engine
+        self.timeline = bool(config.get("load_timeline", False))
+        self.rejoin_after = config.get("load_rejoin_after")
+        if self.rejoin_after is not None and (type(self.rejoin_after) is not int
+                                              or not 10 <= self.rejoin_after <= self.seconds):
+            raise ValueError("load_rejoin_after must be an integer from 10 to load_seconds")
+        self.rejoined = False
+        self.first_started = None
         self.request = dest / "store-request.json"
         self.stop = dest / "client.stop"
         self.count = 0
@@ -55,26 +69,44 @@ class ConnectedRound:
         finally:
             self.files.close()
 
+    def start_client(self, suffix, stop):
+        walk = self.dest / "walk.txt"
+        if self.script is None:
+            walk.write_text("".join(f"walk {d}\nidle 0.6\n" for d in ("east", "north", "west", "south")))
+        else:
+            walk.write_text("".join(line + "\n" for line in self.script), encoding="utf-8")
+        records = []
+        if self.sequence:
+            records += ["--sequence", str(self.dest / f"client{suffix}-sequence.jsonl")]
+        if self.picture:
+            records += ["--picture", str(self.dest / f"client{suffix}-pictures.ndjson")]
+        return subprocess.Popen(
+            [str(self.client_exe), "load-client", "--connect", f"127.0.0.1:{self.port}",
+             "--clients", str(self.players), "--ramp", str(self.ramp),
+             "--duration", str(self.seconds + 225), "--script", str(walk), "--stop-file", str(stop)]
+            + (["--timeline"] if self.timeline else []) + records,
+            stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
+            stdout=self.files.enter_context((self.dest / f"client{suffix}.ndjson").open("wb")),
+            stderr=self.files.enter_context((self.dest / f"client{suffix}-stderr.log").open("wb")))
+
     def poll(self, wall_s, mem):
         if self.players and self.client is None and (self.run / "load_ready.txt").is_file():
-            walk = self.dest / "walk.txt"
-            if self.script is None:
-                walk.write_text("".join(f"walk {d}\nidle 0.6\n" for d in ("east", "north", "west", "south")))
-            else:
-                walk.write_text("".join(line + "\n" for line in self.script), encoding="utf-8")
-            records = []
-            if self.sequence:
-                records += ["--sequence", str(self.dest / "client-sequence.jsonl")]
-            if self.picture:
-                records += ["--picture", str(self.dest / "client-pictures.ndjson")]
-            self.client = subprocess.Popen(
-                [str(self.engine), "load-client", "--connect", f"127.0.0.1:{self.port}",
-                 "--clients", str(self.players), "--ramp", str(self.ramp),
-                 "--duration", str(self.seconds + 225), "--script", str(walk), "--stop-file", str(self.stop),
-                 *records],
-                stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
-                stdout=self.files.enter_context((self.dest / "client.ndjson").open("wb")),
-                stderr=self.files.enter_context((self.dest / "client-stderr.log").open("wb")))
+            first_stop = self.dest / "client-first.stop" if self.rejoin_after else self.stop
+            self.client = self.start_client("", first_stop)
+            self.first_started = time.monotonic()
+        if (self.rejoin_after and not self.rejoined and self.client is not None
+                and time.monotonic() - self.first_started >= self.rejoin_after):
+            # Every player leaves, then the same guests connect again and return
+            # to their bodies, as a reconnect does.
+            (self.dest / "client-first.stop").touch()
+            try:
+                self.client.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                self.client.kill()
+                self.client.wait()
+            time.sleep(2)
+            self.client = self.start_client("-rejoin", self.stop)
+            self.rejoined = True
         if (self.run / "load_finished.txt").is_file():
             self.finished = True
             self.stop.touch()
