@@ -21,6 +21,10 @@ class ConnectedRound:
         if type(self.ramp) is not int or not max(1, (self.players + 1) // 3) <= self.ramp <= 120:
             raise ValueError("load_ramp must allow at most three joins per second and be at most 120 seconds")
         self.censuses = set(config.get("census_flights", []))
+        # Optional load-client records of the first player's link (engine builds that have the flags).
+        self.timeline = bool(config.get("load_timeline"))
+        self.wire = bool(config.get("load_wire"))
+        self.script = config.get("load_script")
         self.request = dest / "store-request.json"
         self.stop = dest / "client.stop"
         self.count = 0
@@ -48,11 +52,12 @@ class ConnectedRound:
     def poll(self, wall_s, mem):
         if self.players and self.client is None and (self.run / "load_ready.txt").is_file():
             walk = self.dest / "walk.txt"
-            walk.write_text("".join(f"walk {d}\nidle 0.6\n" for d in ("east", "north", "west", "south")))
+            walk.write_text(self.script or "".join(f"walk {d}\nidle 0.6\n" for d in ("east", "north", "west", "south")))
+            extra = (["--timeline"] if self.timeline else []) + (["--wire", str(self.dest / "wire.ndjson")] if self.wire else [])
             self.client = subprocess.Popen(
                 [str(self.engine), "load-client", "--connect", f"127.0.0.1:{self.port}",
                  "--clients", str(self.players), "--ramp", str(self.ramp),
-                 "--duration", str(self.seconds + 225), "--script", str(walk), "--stop-file", str(self.stop)],
+                 "--duration", str(self.seconds + 225), "--script", str(walk), "--stop-file", str(self.stop), *extra],
                 stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
                 stdout=self.files.enter_context((self.dest / "client.ndjson").open("wb")),
                 stderr=self.files.enter_context((self.dest / "client-stderr.log").open("wb")))

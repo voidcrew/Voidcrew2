@@ -80,7 +80,7 @@
 	return list(phalanx, other, residents)
 
 /datum/controller/subsystem/rustdream_bench/proc/busy_course(list/report)
-	var/list/setup = busy_prepare_round(report)
+	var/list/setup = landing_course ? landing_prepare_round(report) : busy_prepare_round(report)
 	var/obj/structure/overmap/ship/phalanx = setup[1]
 	var/obj/structure/overmap/ship/other = setup[2]
 	var/list/residents = setup[3]
@@ -411,7 +411,7 @@
 
 /datum/controller/subsystem/rustdream_bench/proc/connected_flights(obj/structure/overmap/ship/phalanx, obj/structure/overmap/ship/other)
 	while(connected_active)
-		var/result = busy_flight(phalanx, other)
+		var/result = landing_course ? landing_flight(phalanx) : busy_flight(phalanx, other)
 		if(result != TRUE)
 			load_cycle_error = "Flight [load_cycles + 1] failed: [result]"
 			return
@@ -502,7 +502,7 @@
 	rustg_file_write("ready", "[out_dir]/load_ready.txt")
 	busy_mark("load_ready")
 	rustg_time_reset("load_join")
-	var/list/ships = list(phalanx, other)
+	var/list/ships = other ? list(phalanx, other) : list(phalanx)
 	var/list/seated = list()
 	var/next_join_status = 10000
 	while(length(seated) < load_players)
