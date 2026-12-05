@@ -2,13 +2,9 @@
 /datum/config_entry/flag/rustdream_classic_recipes
 	default = TRUE
 
-/// Classic planet types proved byte-equal to rd_planet_define through the recipe route.
-/proc/rd_planet_classic_recipe_supported(planet_type)
-	return ispath(planet_type, /datum/planet/lava) \
-		|| ispath(planet_type, /datum/planet/snow) \
-		|| ispath(planet_type, /datum/planet/beach) \
-		|| ispath(planet_type, /datum/planet/jungle) \
-		|| ispath(planet_type, /datum/planet/wasteland)
+/// Families opt in on their own planet definitions. All declarations still pass rd_spec().
+/proc/rd_planet_classic_recipe_supported(datum/planet/planet_type)
+	return ispath(planet_type, /datum/planet) && initial(planet_type.classic_recipe)
 
 /datum/planet/proc/rd_classic_recipe_supported()
 	return rd_planet_classic_recipe_supported(type)

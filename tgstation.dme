@@ -8138,6 +8138,7 @@
 #include "voidcrew\turfs\cult_ship.dm"
 #include "voidcrew\turfs\dollhouse.dm"
 #include "voidcrew\turfs\hull_terrain.dm"
+#include "voidcrew\turfs\planet_icons.dm"
 #include "voidcrew\turfs\closed\minerals.dm"
 #include "voidcrew\turfs\open\asteroid.dm"
 #include "voidcrew\turfs\open\lava.dm"

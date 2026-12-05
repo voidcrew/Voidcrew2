@@ -1,4 +1,5 @@
 /datum/planet/lava
+	classic_recipe = TRUE
 	terrain_generator = /datum/map_generator/planet_generator/lava
 	environment = /datum/planet_environment/lava
 	ruin_settings = /datum/planet_ruins/lava

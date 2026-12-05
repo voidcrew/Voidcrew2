@@ -28,3 +28,29 @@
 /turf/closed/wall/mineral/titanium/interior/blue/Initialize()
 	. = ..()
 	add_atom_colour("#9CE9F6", FIXED_COLOUR_PRIORITY) // fuck you
+
+/turf/closed/mineral/random
+	/// A no-src mineral_chances() proc reference, safe to call without creating a wall.
+	/// Leave null when ore selection depends on the actual turf or its surroundings.
+	var/planet_ore_recipe
+
+/turf/closed/mineral/random/beach
+	planet_ore_recipe = /turf/closed/mineral/random/beach::mineral_chances()
+
+/turf/closed/mineral/random/jungle
+	planet_ore_recipe = /turf/closed/mineral/random/jungle::mineral_chances()
+
+/turf/closed/mineral/random/volcanic
+	planet_ore_recipe = /turf/closed/mineral/random/volcanic::mineral_chances()
+
+/turf/closed/mineral/random/snow
+	planet_ore_recipe = /turf/closed/mineral/random/snow::mineral_chances()
+
+/turf/closed/mineral/random/high_chance/wasteland
+	planet_ore_recipe = /turf/closed/mineral/random/high_chance/wasteland::mineral_chances()
+
+/turf/closed/mineral/random/volcanic/voidcrew
+	planet_ore_recipe = /turf/closed/mineral/random/volcanic/voidcrew::mineral_chances()
+
+/turf/closed/mineral/random/high_chance/volcanic/voidcrew
+	planet_ore_recipe = /turf/closed/mineral/random/high_chance/volcanic/voidcrew::mineral_chances()

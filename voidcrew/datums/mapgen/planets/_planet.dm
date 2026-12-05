@@ -1,6 +1,8 @@
 /datum/planet
 	/// Authoritative generation definition. Overmap records reference this type.
 	var/definition_version = 1
+	/// Opt into the classic recipe worker for declarations supported by rd_spec().
+	var/classic_recipe = FALSE
 	var/planet_size = 123
 	var/datum/map_generator/planet_generator/terrain_generator = /datum/map_generator/planet_generator
 	var/datum/planet_environment/environment

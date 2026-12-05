@@ -1,4 +1,5 @@
 /datum/planet/wasteland
+	classic_recipe = TRUE
 	terrain_generator = /datum/map_generator/planet_generator/lava
 	environment = /datum/planet_environment/wasteland
 	ruin_settings = /datum/planet_ruins/wasteland

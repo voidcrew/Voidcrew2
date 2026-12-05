@@ -15,7 +15,8 @@
 		var/weight = source[entry]
 		if(isnull(weight) || weight == 0)
 			weight = 1
-		// WP-04 reads weights as unsigned 32-bit integers.
+		// pickweight() uses an integer rand(1,total), then subtracts each original weight.
+		// Scaling fractions would change the probabilities (1.5,1.5 has one vs two tickets).
 		if(!isnum(weight) || weight <= 0 || weight >= 2 ** 32 || round(weight) != weight)
 			return rd_export_fail("weight [weight] for [entry] is not a whole number from 1 to 2^32-1")
 		weights[key] = weight
@@ -24,6 +25,12 @@
 /proc/rd_biome_spec(datum/biome/biome)
 	if(!istype(biome))
 		return rd_export_fail("[biome || "a missing biome"] is not a loaded biome")
+	if(rd_has("proc_owner"))
+		for(var/method in list("generate_features", "generate_overworld"))
+			if(RD_CALL("rd_proc_owner")(biome.type, method) != /datum/biome)
+				return rd_export_fail("[biome.type] overrides [method], which the classic engine cannot run")
+		if(istype(biome, /datum/biome/cave) && RD_CALL("rd_proc_owner")(biome.type, "generate_caves") != /datum/biome/cave)
+			return rd_export_fail("[biome.type] overrides generate_caves, which the classic engine cannot run")
 	var/list/open = rd_turf_weights(biome.open_turf_types)
 	if(isnull(open))
 		return null
@@ -74,12 +81,39 @@
 		total += share
 	return total > 0
 
+/// The worker implements PlanetGenerator's algorithm, not arbitrary new DM control flow.
+/// Check the resource embedded by this build, independently of the server's working tree.
+/// Update the digest after comparing the changed algorithm with both classic generators.
+/proc/rd_classic_generator_error(generator_type)
+	var/static/matches_source
+	if(isnull(matches_source))
+		var/source = file2text('voidcrew/datums/mapgen/PlanetGenerator.dm')
+		matches_source = istext(source) && md5(replacetext(source, "\r", "")) == "7b202323f04813a8b8fc2dc7d6b74f43"
+	if(!matches_source)
+		return "PlanetGenerator.dm changed since classic engine parity was verified"
+	if(!rd_api())
+		return null // Stock BYOND can export data offline and always generates in DM.
+	if(!rd_has("proc_owner"))
+		return "engine cannot check classic generator overrides (proc_owner unavailable)"
+	var/static/list/checked = list()
+	if(generator_type in checked)
+		return checked[generator_type]
+	for(var/method in list("build_noise_field", "generate_terrain", "generate_overworld", "place_biome_turf", "generate_cave", "populate_terrain", "place_budgeted_spawners", "place_budgeted_anomalies", "pick_anomaly_turf", "place_planet_megafauna"))
+		if(RD_CALL("rd_proc_owner")(generator_type, method) != /datum/map_generator/planet_generator)
+			checked[generator_type] = "[generator_type] overrides [method], which the classic engine cannot run"
+			return checked[generator_type]
+	checked[generator_type] = null
+	return null
+
 /datum/planet/proc/rd_spec(version = 2, offline = FALSE)
 	GLOB.rd_export_reason = null
 	if(version != 2)
 		return rd_export_fail("unsupported planet spec version [version]")
 	if(definition_version != 1 || !ispath(terrain_generator, /datum/map_generator/planet_generator) || !length(SSmapping?.biomes))
 		return rd_export_fail("not a version 1 biome planet with a planet generator")
+	var/generator_error = rd_classic_generator_error(terrain_generator)
+	if(generator_error)
+		return rd_export_fail(generator_error)
 	var/list/biomes_by_type = list()
 	var/list/overworld = rd_biome_rows(overworld_biomes, GLOB.planet_heat_bands, biomes_by_type, FALSE)
 	if(isnull(overworld))
@@ -193,6 +227,11 @@
 	var/datum/planet_environment/env = new environment
 	var/list/classes = list()
 	for(var/turf/turf_path as anything in class_types)
+		var/icon_error = rd_planet_icon_error(turf_path)
+		if(icon_error)
+			qdel(env)
+			rd_export_fail(icon_error)
+			return FALSE
 		classes[turf_path] = rd_tile_class_spec(turf_path, env.atmosphere)
 	spec["tile_classes"] = classes
 	var/list/areas = list(env.area_type, /area/overmap_encounter/planetoid/cave)
@@ -243,25 +282,23 @@
 		"spawner_budget" = spawners, "anomaly_budget" = anomalies,
 		"megafauna_allowed" = bosses_allowed, "anomalies" = anomaly_types)
 
-/// These authored list procs can be called without placing a live rock. A new wall must
-/// register its recipe explicitly because an override may read the world or change its odds.
+/// Only call mineral_chances implementations explicitly declared safe without a turf.
 /proc/rd_planet_ore(list/class_types)
-	var/static/list/recipes = list(
-		/turf/closed/mineral/random/volcanic = /turf/closed/mineral/random/volcanic::mineral_chances(),
-		/turf/closed/mineral/random/beach = /turf/closed/mineral/random/beach::mineral_chances(),
-		/turf/closed/mineral/random/jungle = /turf/closed/mineral/random/jungle::mineral_chances(),
-		/turf/closed/mineral/random/snow = /turf/closed/mineral/random/snow::mineral_chances(),
-		/turf/closed/mineral/random/volcanic/voidcrew = /turf/closed/mineral/random/volcanic/voidcrew::mineral_chances(),
-		/turf/closed/mineral/random/high_chance/volcanic/voidcrew = /turf/closed/mineral/random/high_chance/volcanic/voidcrew::mineral_chances(),
-		/turf/closed/mineral/random/high_chance/wasteland = /turf/closed/mineral/random/high_chance/wasteland::mineral_chances())
 	var/list/walls = list()
 	var/list/minerals = list()
-	for(var/wall_type in class_types.Copy())
+	for(var/turf/closed/mineral/random/wall_type as anything in class_types.Copy())
 		if(!ispath(wall_type, /turf/closed/mineral/random))
 			continue
-		var/recipe = recipes[wall_type]
+		var/recipe = initial(wall_type.planet_ore_recipe)
 		if(!recipe)
-			return rd_export_fail("mineral wall [wall_type] is not listed in rd_planet_ore()")
+			return rd_export_fail("mineral wall [wall_type] needs a turf-independent planet_ore_recipe")
+		if(rd_has("proc_owner"))
+			var/actual_owner = RD_CALL("rd_proc_owner")(wall_type, "mineral_chances")
+			if("[recipe]" != "[actual_owner]/mineral_chances" && "[recipe]" != "[actual_owner]/proc/mineral_chances")
+				return rd_export_fail("mineral wall [wall_type] overrides mineral_chances without a matching planet_ore_recipe")
+			for(var/method in list("ore_roll_chance", "ore_initial_roll", "ore_spawn_choices"))
+				if(RD_CALL("rd_proc_owner")(wall_type, method) != /turf/closed/mineral/random)
+					return rd_export_fail("mineral wall [wall_type] overrides [method]")
 		var/list/authored = call(recipe)()
 		if(!islist(authored))
 			return rd_export_fail("mineral wall [wall_type] has no mineral_chances() list")
@@ -288,6 +325,26 @@
 			if(floor_type)
 				class_types |= floor_type
 	return list("walls" = walls, "minerals" = minerals)
+
+/// New Initialize implementations must describe the icon roll they perform. Data-only
+/// turf subtypes inherit a parent's contract unchanged. Enforce it for engine routes.
+/proc/rd_planet_icon_error(turf/path)
+	if(rd_has("proc_owner"))
+		var/owner = RD_CALL("rd_proc_owner")(path, "Initialize")
+		if(!owner || owner != initial(path.planet_icon_initializer))
+			return "[path] uses [owner]/Initialize without a matching planet_icon_initializer and icon rule"
+	var/datum/planet_icon_rule/rule = planet_icon_rule_for(initial(path.planet_icon_rule))
+	if(!rule)
+		return initial(path.planet_icon_rule) ? "[path] has an invalid planet_icon_rule" : null
+	var/chance = rule.percent(path)
+	if(!isnum(chance) || round(chance) != chance || chance < -1 || chance > 100)
+		return "[path] has an invalid icon variance [chance]"
+	if(isnull(rule.suffixes))
+		if(!isnum(rule.first) || !isnum(rule.last) || round(rule.first) != rule.first || round(rule.last) != rule.last || rule.last < rule.first || rule.last - rule.first >= 65535)
+			return "[path] has an invalid icon suffix range"
+	else if(!islist(rule.suffixes) || !length(rule.suffixes) || length(rule.suffixes) > 65535)
+		return "[path] needs 1 to 65535 icon suffixes"
+	return null
 
 /proc/rd_tile_class_spec(turf/turf_path, atmosphere)
 	var/flags = initial(turf_path.smoothing_flags)
@@ -320,40 +377,20 @@
 /proc/rd_icon_variants(turf/turf_path)
 	var/base = initial(turf_path.base_icon_state)
 	var/default_state = initial(turf_path.icon_state)
-	var/list/suffixes = list()
-	var/variance = 100
-	if(ispath(turf_path, /turf/open/misc/asteroid/sand/beach))
-		suffixes += ""
-	else if(ispath(turf_path, /turf/open/misc/asteroid/sand/dark))
-		for(var/i in 6 to 8)
-			suffixes += i
-	else if(ispath(turf_path, /turf/open/misc/asteroid/sand))
-		for(var/i in 0 to 5)
-			suffixes += i
-	else if(ispath(turf_path, /turf/open/misc/asteroid))
-		var/turf/open/misc/asteroid/asteroid = turf_path
-		if(initial(asteroid.has_floor_variance))
-			variance = initial(asteroid.floor_variance)
-			for(var/i in 0 to 12)
-				suffixes += i
-	else if(ispath(turf_path, /turf/open/misc/dirt/jungle/wasteland))
-		var/turf/open/misc/dirt/jungle/wasteland/ground = turf_path
-		variance = initial(ground.floor_variance)
-		base = default_state
-		for(var/i in 0 to 12)
-			suffixes += i
-	else if(ispath(turf_path, /turf/open/misc/wasteland))
-		for(var/i in 1 to 33)
-			suffixes += i
-	else if(ispath(turf_path, /turf/open/floor/plating/rubble))
-		suffixes = list("full", "slab", "plate", "pillar")
-	else if(ispath(turf_path, /turf/open/floor/plating/tunnel))
-		suffixes = list("intact", "dirty", "rusty", "chess", "chess2", "hole", "wastelandfull", "wastelandfullvar", "wasteland")
-	else if(ispath(turf_path, /turf/open/misc/dust))
-		suffixes = list("1", "2")
+	var/datum/planet_icon_rule/rule = planet_icon_rule_for(initial(turf_path.planet_icon_rule))
+	var/list/suffixes
+	var/variance = 0
+	if(rule)
+		variance = rule.percent(turf_path)
+		base = rule.base_state(turf_path)
+		suffixes = rule.suffixes
+		if(isnull(suffixes) && variance > 0)
+			suffixes = list()
+			for(var/index in rule.first to rule.last)
+				suffixes += index
 
 	var/list/variants = list()
-	if(!length(suffixes) || !variance)
+	if(!length(suffixes) || variance <= 0)
 		if(!(initial(turf_path.smoothing_flags) & USES_SMOOTHING) && base && base != default_state)
 			variants += list(list(0, default_state))
 		return variants

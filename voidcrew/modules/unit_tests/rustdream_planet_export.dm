@@ -45,6 +45,20 @@
 			return TEST_FAIL("[planet_type] exposed a handle while the planet system was disabled.")
 		TEST_NOTICE(src, "[planet_type]: [length(keys)] live biomes, 6x5 surface and 4x5 cave cells, handle [v2_handle].")
 
+	// These two new subtypes inherit defaults while overriding code. The engine must
+	// distinguish them from ordinary data-only subtypes, including through inheritance.
+	if(rd_has("proc_owner"))
+		var/datum/biome/override = allocate(/datum/biome/rd_test_override/child)
+		if(!isnull(rd_biome_spec(override)) || !findtext(GLOB.rd_export_reason, "generate_features"))
+			TEST_FAIL("Inherited generate_features override was not refused: [GLOB.rd_export_reason]")
+		var/appearance_error = rd_planet_icon_error(/turf/open/misc/dust/rd_test_override)
+		if(!findtext(appearance_error, "Initialize"))
+			TEST_FAIL("Undeclared turf initializer was not refused: [appearance_error]")
+		if(!isnull(rd_planet_ore(list(/turf/closed/mineral/random/beach/rd_test_override))) || !findtext(GLOB.rd_export_reason, "mineral_chances"))
+			TEST_FAIL("An ore recipe cannot silently outlive its mineral_chances override.")
+		var/list/inherited_wall = rd_planet_ore(list(/turf/closed/mineral/random/beach/rd_test_inherited))
+		if(!inherited_wall?["walls"]?[/turf/closed/mineral/random/beach/rd_test_inherited])
+			TEST_FAIL("A new wall inheriting its ore recipe must export without registration.")
 	// Exercise implicit weights without changing a shared biome used by another test.
 	var/datum/biome/sample = allocate(/datum/biome)
 	sample.open_turf_types = list(/turf/open/space, /turf/closed/wall = 0)
@@ -182,3 +196,17 @@
 	if(spec["dock_strip_rows"] != 54)
 		return "incorrect dock strip"
 	return null
+
+/datum/biome/rd_test_override/generate_features(turf/new_turf)
+	return
+
+/datum/biome/rd_test_override/child
+
+/turf/open/misc/dust/rd_test_override/Initialize(mapload)
+	. = ..()
+	icon_state = pick("dust1", "dust2")
+
+/turf/closed/mineral/random/beach/rd_test_override/mineral_chances()
+	return list(/obj/item/stack/ore/gold = 1)
+
+/turf/closed/mineral/random/beach/rd_test_inherited

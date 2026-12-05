@@ -118,7 +118,7 @@
 
 /turf/open/misc/wasteland/Initialize(mapload, inherited_virtual_z)
 	. = ..()
-	icon_state = "[base_icon_state][rand(1,33)]"
+	roll_planet_icon(/datum/planet_icon_rule/wasteland)
 
 /turf/open/misc/wasteland/lit
 	light_power = 1
@@ -141,7 +141,7 @@
 
 /turf/open/floor/plating/rubble/Initialize(mapload, inherited_virtual_z)
 	. = ..()
-	icon_state = "[base_icon_state][pick("full", "slab", "plate", "pillar")]"
+	roll_planet_icon(/datum/planet_icon_rule/rubble)
 
 /turf/open/floor/plating/tunnel
 	name = "plating"
@@ -160,7 +160,7 @@
 
 /turf/open/floor/plating/tunnel/Initialize(mapload, inherited_virtual_z)
 	. = ..()
-	icon_state = "[base_icon_state][pick("intact", "dirty", "rusty", "chess", "chess2", "hole", "wastelandfull", "wastelandfullvar", "wasteland")]"
+	roll_planet_icon(/datum/planet_icon_rule/tunnel)
 
 /turf/open/floor/plating/mossy_stone
 	name = "mossy stone"
@@ -198,7 +198,7 @@
 
 /turf/open/misc/dust/Initialize(mapload, inherited_virtual_z)
 	. = ..()
-	icon_state = "[base_icon_state][pick("1", "2")]"
+	roll_planet_icon(/datum/planet_icon_rule/dust)
 
 /turf/open/misc/dust/lit
 	light_power = 1
