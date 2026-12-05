@@ -432,10 +432,15 @@
 			var/has_random_states = length(allowed_states) > 1
 			var/list/before = rd_dump_turf_entry(tile, tile.loc, plane_offset, dummy_icons)
 
-			// Force ordinary DM initialization on this tile (retry once if a random mineral rolled a special turf).
-			var/turf/forced = tile.ChangeTurf(orig_type, flags = CHANGETURF_FORCEOP | CHANGETURF_IGNORE_AIR)
-			if(forced.type != orig_type)
+			// Force ordinary DM initialization on this tile. Retry if a random mineral rolls a
+			// different turf path (e.g. gibtonite) or if /turf/closed/mineral/random/snow rolls
+			// an ore (Change_Ore swaps mountain_wall.dmi to icerock_wall.dmi randomly).
+			var/turf/forced = tile
+			for(var/attempt in 1 to 8)
 				forced = forced.ChangeTurf(orig_type, flags = CHANGETURF_FORCEOP | CHANGETURF_IGNORE_AIR)
+				var/turf/closed/mineral/random/snow/snow_wall = forced
+				if(forced.type == orig_type && (!istype(snow_wall) || !snow_wall.mineralType))
+					break
 			var/smooth_deadline = world.time + 5 SECONDS
 			while(rd_census_smoothing_pending() && world.time < smooth_deadline)
 				sleep(world.tick_lag)

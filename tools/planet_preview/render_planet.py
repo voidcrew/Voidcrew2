@@ -606,8 +606,9 @@ class SpriteResolver:
         resolved_state = icon_state
         raw = dmi.get_sprite(resolved_state, direction)
         if raw is None:
-            # Dynamic single-sprite /icon values created with icon(dmi, state) drop their state name to "".
-            if icon.startswith("icon-md5:") and list(dmi.states.keys()) == [""] and not dmi.movement_states:
+            # In BYOND, when a DMI defines an unnamed default state "", any missing icon_state
+            # falls back to "" (used by GAGS canisters/circuits and dynamic single-sprite /icons).
+            if "" in dmi.states:
                 resolved_state = ""
                 raw = dmi.get_sprite("", direction)
             elif icon_state == "":
