@@ -215,6 +215,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 		client_wait_sec = text2num("[cfg["client_wait_sec"]]")
 	if(!isnull(cfg["rustdream_classic_recipes"]))
 		CONFIG_SET(flag/rustdream_classic_recipes, !!cfg["rustdream_classic_recipes"])
+	if(!isnull(cfg["dump_verify_images"]))
+		dump_verify_images = !!cfg["dump_verify_images"]
+	if(!isnull(cfg["dump_unload"]))
+		dump_unload = !!cfg["dump_unload"]
 
 /// Waits for a real client and puts it in the round as an observer over a ship or
 /// outpost floor, so the measured build runs with map updates going to a player.
@@ -972,6 +976,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 		return
 	if(mode == "planet_preview")
 		run_planet_preview()
+		return
+	if(mode == "planet_dump")
+		run_planet_dump()
 		return
 	if(mode == "wide_idle" || mode == "wide_planet")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
