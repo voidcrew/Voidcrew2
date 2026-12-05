@@ -14,8 +14,8 @@
 	var/rd_tick_end_ms
 	var/rd_service_tick = -1
 	var/rd_service_ms = 0
-	/// Playing service charged since the last tick boundary, including unpaid atomic overruns.
-	var/rd_playing_charge_ms = 0
+	/// Game deciseconds of allowance consumed by live work, including previous overruns.
+	var/rd_playing_charge_ds = 0
 	var/datum/rd_planet_plan/rd_service_owner
 	var/rd_service_start_ms
 
@@ -25,7 +25,7 @@
 		var/elapsed_ms = TICK_USAGE_REAL * world.tick_lag - rd_service_start_ms
 		rd_service_ms += elapsed_ms
 		if(rd_service_owner.playing_share && !rd_service_owner.legacy_ruin_budget)
-			rd_playing_charge_ms += elapsed_ms
+			rd_playing_charge_ds += elapsed_ms / rd_service_owner.playing_share
 #ifdef RUSTDREAM_BENCH
 		if(SSrustdream_bench?.response_phase)
 			SSrustdream_bench.landing_budget_stop(rd_service_owner)
@@ -34,9 +34,9 @@
 
 /datum/controller/master/proc/rd_begin_service(datum/rd_planet_plan/owner, now_ms)
 	if(rd_service_tick != world.time)
-		// world.time is in deciseconds. At a ten percent share, each elapsed
-		// decisecond repays 10 ms. Quiet ticks cannot bank a future burst.
-		rd_playing_charge_ms = max(0, rd_playing_charge_ms - (world.time - rd_service_tick) * RD_PLANET_PLAYING_SHARE)
+		// Normalizing to game time keeps build and release continuations on one
+		// allowance. Quiet ticks repay debt without banking spare time.
+		rd_playing_charge_ds = max(0, rd_playing_charge_ds - (world.time - rd_service_tick))
 		rd_service_tick = world.time
 		rd_service_ms = 0
 	rd_service_owner = owner
@@ -69,6 +69,7 @@
 /// The contact owns the worker job until load_level detaches it for the build.
 /datum/rd_planet_plan
 	var/playing_share = 0
+	var/playing_share_limit = RD_PLANET_BUILD_SHARE
 	var/mob_reserve_ms = RD_PLANET_MOB_RESERVE_MS
 	var/job
 	var/recipe_handle
@@ -126,7 +127,7 @@
 		return FALSE
 #endif
 	if(length(GLOB.clients) && SSticker?.HasRoundStarted() && SSrd_planet_tiles?.ready)
-		playing_share = RD_PLANET_PLAYING_SHARE
+		playing_share = playing_share_limit
 	return !!playing_share
 
 /datum/rd_planet_plan/Destroy()
@@ -491,7 +492,7 @@
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_budget_sample(src, now_ms)
 #endif
-	var/spent_ms = Master.rd_playing_charge_ms + now_ms - Master.rd_service_start_ms
+	var/spent_ms = Master.rd_playing_charge_ds * playing_share + now_ms - Master.rd_service_start_ms
 	var/share_ms = playing_share * world.tick_lag
 	// A reserve describes worst-case cost, including post-dispatch publication.
 	// Charge actual service. Keep the full headroom check for a large callback,
@@ -509,6 +510,8 @@
 		SSrustdream_bench?.landing_budget_stop(src, "playing share")
 #endif
 		sleep(world.tick_lag)
+		if(RUNNING_BEFORE_MASTER)
+			sleep(0)
 		if(!build_owner_valid() || (active_ruin && !check_ruin_turn()))
 			return FALSE
 		if(!playing_budget_due(reserve_ms))

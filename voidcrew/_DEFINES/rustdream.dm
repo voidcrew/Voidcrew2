@@ -14,8 +14,10 @@
 /// Ruin reservations isolated open space from every level link. Retry the layout with a new seed.
 #define RD_ERR_RUINS_ISOLATE "RD_E_RUINS_ISOLATE"
 
-/// Maximum cooperative planet service per playing tick, shared by all builds and unloads.
-#define RD_PLANET_PLAYING_SHARE 10
+/// Percent of a populated tick for a build or for removing an existing level.
+/// Concurrent continuations share the same fraction of their respective allowances.
+#define RD_PLANET_BUILD_SHARE 4
+#define RD_PLANET_RELEASE_SHARE 12
 /// Combined build/unload service reserved inside the master controller's allowance, in milliseconds.
 #define RD_PLANET_GUARANTEE_MS 10
 /// After this many ticks waiting, give the continuation first claim on a fresh tick.
