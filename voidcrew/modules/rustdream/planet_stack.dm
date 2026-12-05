@@ -112,7 +112,7 @@
 	/// Project the same appearance on the upper z only at coordinates visible through a shaft.
 	var/obj/effect/abstract/projected_wash
 
-/area/overmap_encounter/planetoid/cave/stack_deep/New(loc, plane_offset, defer_wash = FALSE)
+/area/overmap_encounter/planetoid/cave/stack_deep/New(loc, plane_offset, defer_wash = FALSE, datum/planet/definition)
 	if(defer_wash)
 		base_lighting_alpha = 0
 	base_lighting_plane_offset = plane_offset || 0
@@ -229,21 +229,19 @@
 /datum/rd_planet_plan/proc/install_stack_terrain()
 	var/list/layers = site.get_stack_footprints()
 
-	var/datum/planet/definition = new recipe
+	var/datum/planet/definition = surface.planet_type
+	var/list/level_rows = definition.rd_level_specs()
 	var/list/areas_by_depth = list()
 	for(var/depth in 1 to stack_levels)
-		var/area/overmap_encounter/planetoid/ground = depth == 1 ? surface : new surface.type
-		var/cave_type = /area/overmap_encounter/planetoid/cave
-		if(depth > 1)
-			cave_type = depth == stack_levels ? /area/overmap_encounter/planetoid/cave/stack_deep : /area/overmap_encounter/planetoid/cave/stack_mid
 		var/datum/map_footprint/layer = layers[depth]
-		var/area/overmap_encounter/planetoid/cave/cavern = new cave_type(null, GET_Z_PLANE_OFFSET(layer.z_value), TRUE)
+		var/list/pair = definition.classic_level_areas(depth, LAZYACCESS(level_rows, depth), surface.type)
+		var/ground_type = pair[1]
+		var/cave_type = pair[2]
+		var/offset = GET_Z_PLANE_OFFSET(layer.z_value)
+		var/area/overmap_encounter/planetoid/ground = depth == 1 ? surface : new ground_type(null, offset, FALSE, definition)
+		var/area/overmap_encounter/planetoid/cave/cavern = new cave_type(null, offset, TRUE, definition)
 		var/list/areas = list(ground, cavern)
 		for(var/area/overmap_encounter/planetoid/region as anything in areas)
-			if(istype(region.planet_type, /datum/planet))
-				qdel(region.planet_type)
-			region.planet_type = definition
-			region.prepare_planet_definition()
 			region.map_generator = surface.map_generator
 			region.zone_band = band + ZONE_GREEN
 		areas_by_depth += list(areas)
@@ -433,7 +431,6 @@
 	var/remaining = info["links"]
 	if(!remaining)
 		return TRUE
-	var/surface_z = site.z_value
 
 	while(remaining > 0)
 		var/list/rows = RD_CALL("rd_planet_take")(job, "links", min(remaining, 32))
@@ -443,73 +440,118 @@
 		remaining -= length(rows)
 		for(var/list/row as anything in rows)
 			check_budget()
-			var/dx = row[1]
-			var/dy = row[2]
-			var/k = row[3]
-			var/obj_path = row[4]
-			if(k < 1 || k >= stack_levels)
-				continue
-			var/upper_z = surface_z - k + 1
-			var/lower_z = surface_z - k
-			var/turf/upper = locate(site.low_x + dx, site.low_y + dy, upper_z)
-			var/turf/lower = locate(site.low_x + dx, site.low_y + dy, lower_z)
-			var/datum/map_footprint/upper_fp = site.footprint_for_depth(k)
-			var/datum/map_footprint/lower_fp = site.footprint_for_depth(k + 1)
-			if(!upper || !lower || !upper_fp?.contains_turf(upper) || !lower_fp?.contains_turf(lower))
-				continue
-
-			var/use_ladder = ispath(obj_path, /obj/structure/ladder)
-			var/stair_dir = use_ladder ? 0 : pick_stair_direction(upper, lower, upper_fp, lower_fp)
-			if(stair_dir)
-				var/stair_type = ispath(obj_path, /obj/structure/stairs) ? obj_path : /obj/structure/stairs/stone
-				var/obj/structure/stairs/ledge = new stair_type(lower)
-				if(stair_type == /obj/structure/stairs/stone)
-					ledge.name = "stone ledge"
-				ledge.setDir(stair_dir)
-				ledge.update_appearance()
-
-				var/old_flags = upper.turf_flags & (RESERVATION_TURF | UNUSED_RESERVATION_TURF | NO_RUINS)
-				var/datum/biome/old_biome = upper.generating_biome
-				var/old_gas = isopenturf(upper) ? upper.initial_gas_mix : null
-				upper = upper.ChangeTurf(/turf/open/openspace/planet_stack, /turf/open/openspace/planet_stack, CHANGETURF_INHERIT_AIR)
-				if(old_gas)
-					upper.initial_gas_mix = old_gas
-				upper.turf_flags |= old_flags | NO_RUINS
-				upper.generating_biome = old_biome
-				lower.turf_flags |= NO_RUINS
-
-				stack_placed_links += list(list(
-					"depth" = k,
-					"dx" = dx,
-					"dy" = dy,
-					"x" = upper.x,
-					"y" = upper.y,
-					"upper_z" = upper_z,
-					"lower_z" = lower_z,
-					"kind" = "stairs",
-					"dir" = stair_dir,
-					"type" = "[stair_type]",
-				))
-			else
-				var/ladder_type = ispath(obj_path, /obj/structure/ladder) ? obj_path : /obj/structure/ladder
-				var/obj/structure/ladder/lower_ladder = new ladder_type(lower)
-				var/obj/structure/ladder/upper_ladder = new ladder_type(upper, null, lower_ladder)
-				upper.turf_flags |= NO_RUINS
-				lower.turf_flags |= NO_RUINS
-				stack_placed_links += list(list(
-					"depth" = k,
-					"dx" = dx,
-					"dy" = dy,
-					"x" = upper.x,
-					"y" = upper.y,
-					"upper_z" = upper_z,
-					"lower_z" = lower_z,
-					"kind" = "ladder",
-					"dir" = 0,
-					"type" = "[upper_ladder.type]",
-					"fallback" = !use_ladder,
-				))
+			if(row[3] >= 1 && row[3] < stack_levels)
+				place_stack_link(row[1], row[2], row[3], row[4])
 	return TRUE
+
+/datum/rd_planet_plan/proc/place_stack_link(dx, dy, k, obj_path)
+	var/surface_z = site.z_value
+	var/upper_z = surface_z - k + 1
+	var/lower_z = surface_z - k
+	var/turf/upper = locate(site.low_x + dx, site.low_y + dy, upper_z)
+	var/turf/lower = locate(site.low_x + dx, site.low_y + dy, lower_z)
+	var/datum/map_footprint/upper_fp = site.footprint_for_depth(k)
+	var/datum/map_footprint/lower_fp = site.footprint_for_depth(k + 1)
+	if(!upper || !lower || !upper_fp?.contains_turf(upper) || !lower_fp?.contains_turf(lower))
+		return
+
+	var/use_ladder = ispath(obj_path, /obj/structure/ladder)
+	var/stair_dir = use_ladder ? 0 : pick_stair_direction(upper, lower, upper_fp, lower_fp)
+	if(stair_dir)
+		var/stair_type = ispath(obj_path, /obj/structure/stairs) ? obj_path : /obj/structure/stairs/stone
+		var/obj/structure/stairs/ledge = new stair_type(lower)
+		if(stair_type == /obj/structure/stairs/stone)
+			ledge.name = "stone ledge"
+		ledge.setDir(stair_dir)
+		ledge.update_appearance()
+
+		var/old_flags = upper.turf_flags & (RESERVATION_TURF | UNUSED_RESERVATION_TURF | NO_RUINS)
+		var/datum/biome/old_biome = upper.generating_biome
+		var/old_gas = isopenturf(upper) ? upper.initial_gas_mix : null
+		upper = upper.ChangeTurf(/turf/open/openspace/planet_stack, /turf/open/openspace/planet_stack, CHANGETURF_INHERIT_AIR)
+		if(old_gas)
+			upper.initial_gas_mix = old_gas
+		upper.turf_flags |= old_flags | NO_RUINS
+		upper.generating_biome = old_biome
+		lower.turf_flags |= NO_RUINS
+
+		stack_placed_links += list(list(
+			"depth" = k,
+			"dx" = dx,
+			"dy" = dy,
+			"x" = upper.x,
+			"y" = upper.y,
+			"upper_z" = upper_z,
+			"lower_z" = lower_z,
+			"kind" = "stairs",
+			"dir" = stair_dir,
+			"type" = "[stair_type]",
+		))
+	else
+		var/ladder_type = ispath(obj_path, /obj/structure/ladder) ? obj_path : /obj/structure/ladder
+		var/obj/structure/ladder/lower_ladder = new ladder_type(lower)
+		var/obj/structure/ladder/upper_ladder = new ladder_type(upper, null, lower_ladder)
+		upper.turf_flags |= NO_RUINS
+		lower.turf_flags |= NO_RUINS
+		stack_placed_links += list(list(
+			"depth" = k,
+			"dx" = dx,
+			"dy" = dy,
+			"x" = upper.x,
+			"y" = upper.y,
+			"upper_z" = upper_z,
+			"lower_z" = lower_z,
+			"kind" = "ladder",
+			"dir" = 0,
+			"type" = "[upper_ladder.type]",
+			"fallback" = !use_ladder,
+		))
+
+/// Stock BYOND has no link planner. Use walkable, unreserved pairs and the same
+/// stairs/ladder installer as worker plans. Collect candidates before choosing so
+/// links are spread over the footprint, including on a packed level.
+/obj/structure/overmap/planet/proc/place_classic_dm_links(list/rows)
+	var/datum/rd_planet_plan/links = new
+	links.site = footprint
+	links.stack_placed_links = list()
+	var/list/layers = footprint.get_stack_footprints()
+	for(var/depth in 1 to length(layers) - 1)
+		var/list/row = LAZYACCESS(rows, depth)
+		var/count = isnull(row?["links_down"]) ? 2 : row["links_down"]
+		if(!count)
+			continue
+		var/spacing = isnull(row?["link_spacing"]) ? 12 : row["link_spacing"]
+		var/datum/map_footprint/layer = layers[depth]
+		var/list/candidates = list()
+		var/list/reserved_candidates = list()
+		for(var/turf/upper as anything in layer.get_block())
+			SSovermap.worldgen_yield()
+			var/turf/lower = locate(upper.x, upper.y, upper.z - 1)
+			if(!links.is_clear_stair_neighbor(upper, layer) || !links.is_clear_stair_neighbor(lower, layers[depth + 1]) || !upper.generating_biome || !lower.generating_biome)
+				continue
+			if(depth == 1 && upper.y <= get_dock_strip_top_y(layer.level))
+				continue
+			if((upper.turf_flags | lower.turf_flags) & NO_RUINS)
+				reserved_candidates += upper
+			else
+				candidates += upper
+		var/list/chosen = list()
+		while((length(candidates) || length(reserved_candidates)) && length(chosen) < count)
+			SSovermap.worldgen_yield()
+			var/turf/upper = pick_n_take(length(candidates) ? candidates : reserved_candidates)
+			var/fits = TRUE
+			for(var/turf/previous as anything in chosen)
+				if(get_dist(upper, previous) < spacing)
+					fits = FALSE
+					break
+			if(!fits)
+				continue
+			links.place_stack_link(upper.x - layer.low_x, upper.y - layer.low_y, depth, row?["link_type"])
+			chosen += upper
+		if(length(chosen) < count)
+			log_mapping("Planet [name] could place only [length(chosen)] of [count] links at depth [depth].")
+	links.site = null
+	qdel(links)
 
 /// Opt-in three-level frozen planet definition: surface (depth 1) with plasma rivers and
 /// three stone-ledge shafts down into dark subterranean caverns (depth 2), and two shafts

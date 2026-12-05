@@ -121,6 +121,31 @@
 	var/list/caves = rd_biome_rows(cave_biomes, GLOB.planet_cave_heat_bands, biomes_by_type, TRUE)
 	if(isnull(caves))
 		return rd_export_fail("cave biomes: [GLOB.rd_export_reason]")
+	var/list/level_rows = rd_level_specs()
+	var/level_error = classic_levels_error(level_rows)
+	if(level_error)
+		return rd_export_fail(level_error)
+	var/list/level_specs = list()
+	var/needs_level_recipe = FALSE
+	for(var/depth in 1 to length(level_rows))
+		var/list/row = level_rows[depth]
+		var/list/exported = row.Copy()
+		if(row["landing_turf"])
+			var/icon_error = rd_planet_icon_error(row["landing_turf"])
+			if(icon_error)
+				return rd_export_fail("level [depth] landing turf: [icon_error]")
+		for(var/key in row)
+			if(!(key in list("cave_only", "rivers", "initial_closed_chance", "links_down", "link_spacing", "link_type", "landing_turf", "dock_strip_rows")))
+				needs_level_recipe = TRUE
+		for(var/key in list("overworld_biomes", "cave_biomes"))
+			if(!(key in row))
+				continue
+			var/is_cave = key == "cave_biomes"
+			var/list/matrix = rd_biome_rows(row[key], is_cave ? GLOB.planet_cave_heat_bands : GLOB.planet_heat_bands, biomes_by_type, is_cave)
+			if(isnull(matrix))
+				return rd_export_fail("level [depth] [key]: [GLOB.rd_export_reason]")
+			exported[key] = matrix
+		level_specs += list(exported)
 	if(!length(biomes_by_type))
 		return rd_export_fail("no biomes")
 	var/list/biomes = list()
@@ -148,8 +173,10 @@
 		return rd_export_fail("generator height, zoom or band shares are not usable")
 	if(!rd_add_stage_two(spec, offline))
 		return rd_export_fail("[GLOB.rd_export_reason || "stage two export failed"]")
-	if(planet_levels > 1)
-		spec["level_specs"] = rd_level_specs()
+	if(planet_levels > 1 || length(level_specs))
+		spec["level_specs"] = length(level_rows) ? level_specs : null
+	if(needs_level_recipe)
+		spec["requires_level_recipe"] = TRUE
 	GLOB.rd_export_reason = null
 	return spec
 
@@ -165,6 +192,10 @@
 	var/list/spec = rd_spec(2)
 	if(isnull(spec))
 		rd_route_decline("planet [type] cannot be exported to the engine: [GLOB.rd_export_reason || "unknown reason"]")
+		return 0
+	if(spec["requires_level_recipe"])
+		rd_export_fail("per-level terrain settings require a classic recipe")
+		rd_route_decline("planet [type]: [GLOB.rd_export_reason]")
 		return 0
 	if(use_images)
 		var/list/classes = spec["tile_classes"]
@@ -234,19 +265,21 @@
 			return FALSE
 		classes[turf_path] = rd_tile_class_spec(turf_path, env.atmosphere)
 	spec["tile_classes"] = classes
-	var/list/areas = list(env.area_type, /area/overmap_encounter/planetoid/cave)
-	qdel(env)
-	var/list/smooth_areas = list(null, null)
-	for(var/index in 1 to length(areas))
-		var/area/home = areas[index]
-		var/area/filter = initial(home.area_limited_icon_smoothing)
-		if(filter)
-			var/list/matches = list()
-			for(var/neighbor in 1 to length(areas))
-				if(ispath(areas[neighbor], filter))
-					matches += neighbor - 1
-			smooth_areas[index] = matches
+	if(!offline && SSrd_planet_tiles?.ready && rd_has("proc_owner") && rd_has("level_certify"))
+		for(var/turf/turf_path as anything in class_types)
+			SSrd_planet_tiles.discover_image_class(turf_path, classes[turf_path])
+	var/list/rows = rd_level_specs()
+	var/list/area_pair = classic_level_areas(1, LAZYACCESS(rows, 1), env.area_type)
+	var/list/smooth_areas = rd_classic_smoothing_mask(area_pair)
 	spec["smooth_areas"] = smooth_areas
+	for(var/depth in 2 to planet_levels)
+		var/list/pair = classic_level_areas(depth, LAZYACCESS(rows, depth), env.area_type)
+		var/list/mask = rd_classic_smoothing_mask(pair)
+		if(json_encode(mask) != json_encode(smooth_areas))
+			qdel(env)
+			rd_export_fail("level [depth] area smoothing filters require a different neighbor mask from the surface")
+			return FALSE
+	qdel(env)
 
 	var/list/anomalies = rd_pick_weights(GLOB.voidcrew_planet_anomalies, /obj/effect/anomaly)
 	if(isnull(anomalies))
@@ -268,6 +301,20 @@
 				spec["ruins"] = pool
 		qdel(settings)
 	return TRUE
+
+/// Classic workers store one surface/cave neighbor mask for the whole job.
+/proc/rd_classic_smoothing_mask(list/areas)
+	var/list/mask = list(null, null)
+	for(var/index in 1 to length(areas))
+		var/area/home = areas[index]
+		var/area/filter = initial(home.area_limited_icon_smoothing)
+		if(filter)
+			var/list/matches = list()
+			for(var/neighbor in 1 to length(areas))
+				if(ispath(areas[neighbor], filter))
+					matches += neighbor - 1
+			mask[index] = matches
+	return mask
 
 /// Worker coordinates are zero-based offsets from the survey footprint's southwest tile.
 /proc/rd_planet_berth_rectangles()

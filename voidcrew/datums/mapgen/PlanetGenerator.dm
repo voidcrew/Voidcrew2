@@ -71,6 +71,7 @@
 	/// spawn_dynamic_encounter() clears it on the instances it drives - by design
 	/// rule, a survey must never slow the loading of a ruin or empty space.
 	var/throttled = TRUE
+	var/cave_area_type = /area/overmap_encounter/planetoid/cave
 	var/mountain_height = 0.85
 	var/perlin_zoom = 65
 	/// Each climate band's share of the map, coldest to hottest and driest to
@@ -147,7 +148,8 @@
 			if(istype(invoking_area, /area/overmap_encounter/planetoid/cave))
 				cave_area = invoking_area
 		if(isnull(cave_area))
-			cave_area = new
+			var/turf/sample = length(turfs) ? turfs[1] : null
+			cave_area = new cave_area_type(null, sample ? GET_Z_PLANE_OFFSET(sample.z) : 0, FALSE, planet_type)
 			minted_cave_area = TRUE
 		cave_area.planet_type = planet_type
 		cave_area.prepare_planet_definition()

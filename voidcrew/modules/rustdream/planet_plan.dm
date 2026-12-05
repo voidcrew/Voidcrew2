@@ -138,6 +138,7 @@
 /obj/structure/overmap/planet
 	var/datum/rd_planet_plan/rd_prewarm
 	var/datum/rd_planet_plan/rd_build
+	var/rd_plan_route_reason
 	var/rd_last_refusal_detail
 	var/rd_expiry
 	var/rd_approach_poll
@@ -199,11 +200,13 @@
 	var/handle = use_classic ? definition.rd_classic_recipe_handle() : 0
 	if(!handle)
 		if(want_classic)
+			rd_plan_route_reason = GLOB.rd_export_reason || "classic recipe unavailable"
 			rd_route_decline("planet [recipe] classic recipe unavailable, trying the engine generator")
 		use_classic = FALSE
 		handle = definition.rd_type_handle(2)
 	qdel(definition)
 	if(!handle)
+		rd_plan_route_reason = GLOB.rd_export_reason || rd_plan_route_reason
 		rd_route_decline("planet [recipe] uses the DM generator (reason logged above)")
 		return
 	var/datum/rd_planet_plan/plan = new
@@ -292,6 +295,7 @@
 		qdel(plan)
 		return
 	if(!plan.await_worker())
+		rd_plan_route_reason = plan.job ? RD_CALL("rd_job_error")(plan.job) : "worker returned no job"
 		qdel(plan)
 		return
 	try
@@ -582,14 +586,16 @@
 	if(ispath(generator))
 		generator = new generator
 		surface.map_generator = generator
+	var/datum/planet/definition = surface.planet_type
+	var/list/level_rows = definition.rd_level_specs()
+	var/list/area_pair = definition.classic_level_areas(1, LAZYACCESS(level_rows, 1), surface.type)
+	var/cave_type = area_pair[2]
 	if(use_level_commit)
 		if(stack_levels > 1 || site.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET)
 			return install_stack_terrain()
 		var/eligible = rd_can_commit_planet() && prepare_dense_substrate(site)
 		if(eligible)
-			cave = new
-			cave.planet_type = surface.planet_type
-			cave.prepare_planet_definition()
+			cave = new cave_type(null, GET_Z_PLANE_OFFSET(site.z_value), FALSE, definition)
 			cave.map_generator = generator
 		check_budget(RD_PLANET_NATIVE_RESERVE_MS)
 		if(!eligible || !can_replace_substrate())
@@ -607,9 +613,7 @@
 		return decline_build("Worker terrain plan has no terrain rows")
 	else
 		if(info["cave_tiles"])
-			cave = new
-			cave.planet_type = surface.planet_type
-			cave.prepare_planet_definition()
+			cave = new cave_type(null, GET_Z_PLANE_OFFSET(site.z_value), FALSE, definition)
 			cave.map_generator = generator
 		var/installed = 0
 		while(installed < info["terrain"])

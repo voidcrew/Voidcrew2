@@ -121,8 +121,10 @@
 	planet_size = definition.planet_size
 	if(ispath(definition.environment, /datum/planet_environment))
 		var/datum/planet_environment/environment = new definition.environment
-		target_area = environment.area_type
-		surface_area = environment.area_type
+		var/list/rows = definition.rd_level_specs()
+		var/list/areas = definition.classic_level_areas(1, LAZYACCESS(rows, 1), environment.area_type)
+		surface_area = areas[1]
+		target_area = surface_area
 		baseturf = environment.baseturf
 		weather_controller_type = environment.weather_type
 		weather_trait = environment.weather_trait
@@ -144,7 +146,9 @@
  * object. Applied any later, every yard tile a ruin brings with it is built as
  * statically lit ground and renders black against the daylit surface around it.
  */
-/area/overmap_encounter/planetoid/New(loc, plane_offset)
+/area/overmap_encounter/planetoid/New(loc, plane_offset, defer_wash, datum/planet/definition)
+	if(definition)
+		planet_type = definition
 	if(isnum(plane_offset))
 		base_lighting_plane_offset = plane_offset
 	prepare_planet_definition()
@@ -217,6 +221,10 @@
 		return "Planet needs a terrain generator."
 	if(!ispath(environment, /datum/planet_environment))
 		return "Planet needs an environment."
+	if(!istype(src, /datum/planet/multiz))
+		var/level_error = classic_levels_error(rd_level_specs())
+		if(level_error)
+			return level_error
 	var/datum/planet_environment/environment_data = new environment
 	var/error = environment_data.validation_error()
 	qdel(environment_data)
