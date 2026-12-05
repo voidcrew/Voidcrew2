@@ -296,6 +296,8 @@
 		return
 	var/list/slots = list()
 	for(var/client/player as anything in unique_list(GLOB.clients))
+		if(!player)
+			continue
 		var/mob/body = player.mob
 		var/turf/home = get_turf(player.rd_load_home)
 		if(!player.rd_load_seated || !body || !home || !ground.contains_turf(get_turf(body)))

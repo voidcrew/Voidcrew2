@@ -41,7 +41,7 @@
 
 /datum/controller/subsystem/rustdream_bench/proc/session_player()
 	for(var/client/player as anything in GLOB.clients)
-		if(player.rd_load_slot == 1)
+		if(player?.rd_load_slot == 1)
 			return player
 
 /datum/controller/subsystem/rustdream_bench/proc/session_mark(label, list/detail)
