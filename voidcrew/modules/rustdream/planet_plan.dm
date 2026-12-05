@@ -21,6 +21,10 @@
 /datum/controller/master/proc/rd_end_service()
 	if(rd_service_owner && rd_service_tick == world.time)
 		rd_service_ms += TICK_USAGE_REAL * world.tick_lag - rd_service_start_ms
+#ifdef RUSTDREAM_BENCH
+		if(SSrustdream_bench?.response_phase)
+			SSrustdream_bench.landing_budget_stop(rd_service_owner)
+#endif
 	rd_service_owner = null
 
 /datum/controller/master/proc/rd_begin_service(datum/rd_planet_plan/owner, now_ms)
@@ -56,6 +60,7 @@
 
 /// The contact owns the worker job until load_level detaches it for the build.
 /datum/rd_planet_plan
+	var/playing_share = 0
 	var/mob_reserve_ms = RD_PLANET_MOB_RESERVE_MS
 	var/job
 	var/recipe_handle
@@ -100,6 +105,15 @@
 	var/datum/map_footprint/site
 	var/area/overmap_encounter/planetoid/surface
 	var/area/overmap_encounter/planetoid/cave/cave
+
+/datum/rd_planet_plan/New()
+	. = ..()
+	if(SSticker?.HasRoundStarted() && SSrd_planet_tiles?.ready)
+		playing_share = RD_PLANET_PLAYING_SHARE
+#ifdef RUSTDREAM_BENCH
+		if(SSrustdream_bench?.response_legacy_budget)
+			playing_share = 0
+#endif
 
 /datum/rd_planet_plan/Destroy()
 	finish_cleanup_index()
@@ -453,9 +467,43 @@
 #endif
 	return TRUE
 
+/// Charge only the current continuation. RunQueue, preloader waits and explicit
+/// yields close the clock. Re-entry cannot grant a second allowance in this tick.
+/datum/rd_planet_plan/proc/playing_budget_due(reserve_ms)
+	var/now_ms = TICK_USAGE_REAL * world.tick_lag
+	if(Master.rd_service_owner != src || Master.rd_service_tick != world.time)
+		Master.rd_end_service()
+		Master.rd_begin_service(src, now_ms)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.landing_budget_sample(src, now_ms)
+#endif
+	var/spent_ms = Master.rd_service_ms + now_ms - Master.rd_service_start_ms
+	var/share_ms = playing_share * world.tick_lag
+	// A synchronous callback sometimes needs more than a whole slice. Admit
+	// one on a fresh slice only, with headroom for its conservative estimate.
+	if(reserve_ms >= share_ms)
+		return spent_ms > 0.25 || now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2) || now_ms >= 50 * world.tick_lag
+	var/ceiling_ms = min(TICK_LIMIT_MC, TICK_LIMIT_RUNNING - playing_share) * world.tick_lag
+	return spent_ms + reserve_ms >= share_ms || now_ms + reserve_ms >= ceiling_ms
+
+/datum/rd_planet_plan/proc/yield_playing_tick(reserve_ms)
+	while(TRUE)
+		if(Master.rd_service_owner == src)
+			Master.rd_end_service()
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.landing_budget_stop(src, "playing share")
+#endif
+		sleep(world.tick_lag)
+		if(!build_owner_valid() || (active_ruin && !check_ruin_turn()))
+			return FALSE
+		if(!playing_budget_due(reserve_ms))
+			return TRUE
+
 /datum/rd_planet_plan/proc/budget_due(reserve_ms = 0)
 	if(active_ruin && (cancel_ruins || ruin_guard_tick != world.time))
 		return TRUE
+	if(playing_share && !legacy_ruin_budget)
+		return playing_budget_due(reserve_ms)
 	// Preserve guaranteed service for an indivisible legacy operation (or an
 	// unusually short configured tick) which cannot fit a normal recipe slice.
 	if(recipe_headroom && reserve_ms < min(RD_PLANET_FULL_INSTALL_RESERVE_MS, world.tick_lag * 70))
@@ -502,6 +550,8 @@
 /// Parsed readers and atom initializers have returned their globals before entering.
 /// sleep(0) puts this continuation behind the VM's other due tasks in the same tick.
 /datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, next_tick = FALSE)
+	if(playing_share && !legacy_ruin_budget)
+		return yield_playing_tick(reserve_ms)
 	if(recipe_headroom && reserve_ms < min(RD_PLANET_FULL_INSTALL_RESERVE_MS, world.tick_lag * 70))
 		return yield_recipe_tick(reserve_ms, next_tick)
 #ifdef RUSTDREAM_BENCH

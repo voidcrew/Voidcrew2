@@ -2,6 +2,7 @@
 /// Measure a cold survey while the same crew keeps walking. Nothing docks or launches.
 /datum/controller/subsystem/rustdream_bench
 	var/list/response_planets
+	var/response_legacy_budget = FALSE
 	var/response_phase
 	var/response_target
 	var/response_mc_entry
@@ -13,6 +14,8 @@
 	var/list/response_ticks
 	var/list/response_moves
 	var/response_stage
+	var/response_band_ms = 0
+	var/response_bands = 0
 	var/response_stock_tick
 	var/response_stock_start
 
@@ -66,12 +69,14 @@
 		"phase" = response_phase, "stage" = response_stage, "wall_ms" = wall_ms, "tick_usage" = world.tick_usage, "cpu" = world.cpu,
 		"map_cpu" = world.map_cpu, "mc_start" = response_mc_entry, "mc_end" = response_mc_end, "sleep_delta" = response_mc_sleep,
 		"tick_drift" = Master.tickdrift, "dispatches" = response_mc_dispatches, "max_late_ticks" = response_max_late,
-		"queue_remaining" = response_waiting, "tdil" = SStime_track.time_dilation_current,
+		"queue_remaining" = response_waiting, "band_ms" = response_band_ms, "bands" = response_bands, "tdil" = SStime_track.time_dilation_current,
 		"tdil_sample_wt" = SStime_track.last_tick_byond_time, "planet_ms" = cur_tick_build_ms, "subsystem_ms" = landing_subsystem_ms))
 	response_mc_entry = null
 	response_mc_end = null
 	response_mc_sleep = null
 	response_mc_dispatches = 0
+	response_band_ms = 0
+	response_bands = 0
 	response_max_late = 0
 	response_waiting = null
 	cur_tick_build_ms = 0

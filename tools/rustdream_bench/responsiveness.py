@@ -26,10 +26,20 @@ def summarize(folder):
     summary = rows("summary.json")
     if not summary.get("complete") or summary.get("error"):
         raise ValueError(f"Incomplete course: {summary.get('error')}")
-    marks = [m["detail"] for m in lines("marks.ndjson") if m["label"] == "response"]
+    marks = [dict(m["detail"], wt=m["wt"]) for m in lines("marks.ndjson") if m["label"] == "response"]
     boundaries = [int(m["unix_ms"]) for m in marks]
     if boundaries != sorted(boundaries) or not marks or marks[-1]["phase"] != "done":
         raise ValueError("Survey phase boundaries missing or out of order")
+
+    # SStime_track fires every ten game seconds. A short build can begin and
+    # end between its readings. Also compute the same drift ratio on its own
+    # boundaries, where simulation duration is quantized to a game tick.
+    window_dilation = {}
+    for left, right in zip(marks, marks[1:]):
+        sim_ms = (right["wt"] - left["wt"]) * 100
+        if sim_ms > 0:
+            wall_ms = int(right["unix_ms"]) - int(left["unix_ms"])
+            window_dilation[left["target"], left["phase"]] = max(0, 100 * (wall_ms / sim_ms - 1))
 
     def phase(stamp):
         index = bisect_right(boundaries, stamp) - 1
@@ -103,6 +113,9 @@ def summarize(folder):
                            backlog_ticks=sum(bool(v["queue_remaining"]) for v in ticks),
                            max_late_ticks=distribution(late),
                            tdil_updates=len({v["tdil_sample_wt"] for v in ticks}),
+                           window_tdil_pct=window_dilation.get((target,name)),
+                           band_ms=distribution(v.get("band_ms") for v in ticks),
+                           bands=sum(v.get("bands", 0) for v in ticks),
                            planet_ms_by_stage={s: distribution(v) for s,v in per_stage.items()},
                            **{k: distribution(v[k] for v in ticks) for k in (
                                "wall_ms", "cpu", "map_cpu", "tick_usage", "mc_start", "mc_end", "sleep_delta",

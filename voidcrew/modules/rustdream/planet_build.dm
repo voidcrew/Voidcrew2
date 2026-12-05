@@ -92,6 +92,9 @@
 			var/list/step = RD_CALL("rd_level_band")(handle, 8, 2000)
 #ifdef RUSTDREAM_BENCH
 			max_band_ms = max(max_band_ms, (TICK_USAGE_REAL - start) * world.tick_lag)
+			if(SSrustdream_bench?.response_phase)
+				SSrustdream_bench.response_band_ms += (TICK_USAGE_REAL - start) * world.tick_lag
+				SSrustdream_bench.response_bands++
 			bands++
 #endif
 			if(!conflict && length(step["conflicts"]))
