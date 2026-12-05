@@ -96,6 +96,46 @@
 				by_path[path] = group
 	return by_path
 
+/// Plain planetary floors may share the image contract of a known base. A
+/// data-only descendant must still pass the exact-class constructor probe.
+/// Never infer a lighting, mineral, smoothing, air or vertical hook from two
+/// random samples. Those contracts have additional worker obligations.
+/datum/controller/subsystem/rd_planet_tiles/proc/discover_image_class(turf/open/path, list/recipe)
+	var/list/groups = rd_class_declarations()
+	if(groups[path] || (path in discovered_classes))
+		return
+	discovered_classes[path] = TRUE
+	if(!ispath(path, /turf/open) || !initial(path.planetary_atmos) || initial(path.blocks_air) || initial(path.density) || initial(path.requires_activation))
+		return
+	if(initial(path.opacity) || initial(path.space_lit) || initial(path.uses_integrity))
+		return
+	if((initial(path.smoothing_flags) & USES_SMOOTHING) || (initial(path.light_range) && initial(path.light_power)) || (vertical_classes?[path] && vertical_classes[path] != "solid"))
+		return
+	var/turf/base = initial(path.parent_type)
+	while(ispath(base, /turf/open) && !groups[base] && base != /turf/open/misc)
+		base = initial(base.parent_type)
+	if(!ispath(base, /turf/open))
+		return
+	var/datum/rd_certified_class/parent_group = groups[base]
+	if(parent_group && (length(parent_group.emitting) || parent_group.smoothed_appearance(base) || parent_group.vertical != "solid"))
+		return
+	if(!RD_CALL("rd_image_inherits_code")(path, base))
+		return
+	var/list/states = list()
+	for(var/list/ticket as anything in recipe["icon_variants"])
+		states |= ticket[2]
+	var/datum/rd_certified_class/claim = new(list(path), length(states) ? states : null)
+	var/result = claim.certify(path)
+	if(result != TRUE)
+		rd_route_decline("terrain class [path] not certified, initialised one at a time: [result]")
+		qdel(claim)
+		return
+	if(rd_has("level_vertical") && !vertical_classes[path])
+		RD_CALL("rd_class_vertical")(path, "solid")
+		vertical_classes[path] = "solid"
+	groups[path] = claim
+	certified_classes[path] = TRUE
+
 /proc/rd_v2_image_classes()
 	var/static/list/paths
 	if(!paths)
