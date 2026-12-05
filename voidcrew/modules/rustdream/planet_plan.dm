@@ -16,8 +16,21 @@
 	var/rd_service_ms = 0
 	/// Game deciseconds of allowance consumed by live work, including previous overruns.
 	var/rd_playing_charge_ds = 0
+	var/rd_playing_output_tick = -1
+	var/rd_playing_output_ms = 0
 	var/datum/rd_planet_plan/rd_service_owner
 	var/rd_service_start_ms
+
+/// Track post-VM map output and native lighting publication once per tick, decaying
+/// recent spikes across adjacent ticks so planet work leaves room for SendMaps.
+/datum/controller/master/proc/rd_update_playing_output()
+	if(rd_playing_output_tick == world.time)
+		return rd_playing_output_ms
+	var/publication_ms = SSlighting.rd_publication_timing ? RD_CALL("rd_light_publication_ms")() : 0
+	var/recent_peak = (world.time == rd_playing_output_tick + world.tick_lag) ? rd_playing_output_ms * 0.75 : 0
+	rd_playing_output_ms = max(world.map_cpu * world.tick_lag, publication_ms, recent_peak)
+	rd_playing_output_tick = world.time
+	return rd_playing_output_ms
 
 /// Close a continuous build slice before the VM runs a peer or the MC.
 /datum/controller/master/proc/rd_end_service()
@@ -484,8 +497,16 @@
 
 /// Charge only the current continuation. RunQueue, preloader waits and explicit
 /// yields close the clock. Re-entry cannot grant a second allowance in this tick.
-/datum/rd_planet_plan/proc/playing_budget_due(reserve_ms)
+/datum/rd_planet_plan/proc/playing_budget_due(reserve_ms, headroom_waits = 0)
+	// Never steal the tick ahead of the Master Controller or a backlogged MC queue.
+	if(RUNNING_BEFORE_MASTER || Master.queue_head)
+		return TRUE
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
+	var/tick_ms = world.tick_lag * 100
+	var/output_ms = Master.rd_update_playing_output()
+	// Leave at least half the tick (and 25% margin plus recent map/lighting output)
+	// for SendMaps, lighting publication, and between-tick player input dispatch.
+	var/ceiling_ms = min(TICK_LIMIT_MC * world.tick_lag, tick_ms * 0.5, tick_ms - max(10, tick_ms * 0.25) - output_ms)
 	if(Master.rd_service_owner != src || Master.rd_service_tick != world.time)
 		Master.rd_end_service()
 		Master.rd_begin_service(src, now_ms)
@@ -495,14 +516,27 @@
 	var/spent_ms = Master.rd_playing_charge_ds * playing_share + now_ms - Master.rd_service_start_ms
 	var/share_ms = playing_share * world.tick_lag
 	// A reserve describes worst-case cost, including post-dispatch publication.
-	// Charge actual service. Keep the full headroom check for a large callback,
-	// even when several cheap calls carrying that estimate fit in one slice.
+	// Charge actual service. Wait for a quiet tick before launching an indivisible
+	// step larger than one slice, relaxing gradually to prevent starvation.
 	if(reserve_ms >= share_ms)
-		return spent_ms >= share_ms * 0.5 || now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2) || now_ms >= 50 * world.tick_lag
-	var/ceiling_ms = min(TICK_LIMIT_MC, TICK_LIMIT_RUNNING - playing_share) * world.tick_lag
+		if(spent_ms >= share_ms * 0.5)
+			return TRUE
+		if(headroom_waits < 10)
+			var/quiet_entry_ms = min(ceiling_ms, max(12, tick_ms * 0.24) + headroom_waits * 2)
+			return now_ms > quiet_entry_ms || now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2)
+		return now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2) || now_ms >= 50 * world.tick_lag
 	return spent_ms + reserve_ms >= share_ms || now_ms + reserve_ms >= ceiling_ms
 
-/datum/rd_planet_plan/proc/yield_playing_tick(reserve_ms)
+/datum/rd_planet_plan/proc/yield_playing_tick(reserve_ms, next_tick = FALSE)
+	var/headroom_waits = 0
+	if(!next_tick && RUNNING_BEFORE_MASTER)
+		if(Master.rd_service_owner == src)
+			Master.rd_end_service()
+		sleep(0)
+		if(!build_owner_valid() || (active_ruin && !check_ruin_turn()))
+			return FALSE
+		if(!playing_budget_due(reserve_ms, headroom_waits))
+			return TRUE
 	while(TRUE)
 		if(Master.rd_service_owner == src)
 			Master.rd_end_service()
@@ -514,8 +548,10 @@
 			sleep(0)
 		if(!build_owner_valid() || (active_ruin && !check_ruin_turn()))
 			return FALSE
-		if(!playing_budget_due(reserve_ms))
+		if(!playing_budget_due(reserve_ms, headroom_waits))
 			return TRUE
+		if(Master.rd_playing_charge_ds <= world.tick_lag * 0.5)
+			headroom_waits++
 
 /datum/rd_planet_plan/proc/budget_due(reserve_ms = 0)
 	if(active_ruin && (cancel_ruins || ruin_guard_tick != world.time))
@@ -569,7 +605,7 @@
 /// sleep(0) puts this continuation behind the VM's other due tasks in the same tick.
 /datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, next_tick = FALSE)
 	if(use_playing_budget())
-		return yield_playing_tick(reserve_ms)
+		return yield_playing_tick(reserve_ms, next_tick)
 	if(recipe_headroom && reserve_ms < min(RD_PLANET_FULL_INSTALL_RESERVE_MS, world.tick_lag * 70))
 		return yield_recipe_tick(reserve_ms, next_tick)
 #ifdef RUSTDREAM_BENCH

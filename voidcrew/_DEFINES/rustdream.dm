@@ -16,7 +16,7 @@
 
 /// Percent of a populated tick for a build or for removing an existing level.
 /// Concurrent continuations share the same fraction of their respective allowances.
-#define RD_PLANET_BUILD_SHARE 4
+#define RD_PLANET_BUILD_SHARE 10
 #define RD_PLANET_RELEASE_SHARE 12
 /// Combined build/unload service reserved inside the master controller's allowance, in milliseconds.
 #define RD_PLANET_GUARANTEE_MS 10
