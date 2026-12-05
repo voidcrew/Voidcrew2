@@ -68,6 +68,7 @@ BLEND_OVERLAY = 1
 BLEND_ADD = 2
 BLEND_SUBTRACT = 3
 BLEND_MULTIPLY = 4
+BLEND_INSET_OVERLAY = 5
 
 # BYOND DMI direction slot tables (SOUTH=2, NORTH=1, EAST=4, WEST=8, SE=6, SW=10, NE=5, NW=9).
 DIR_SLOT_4 = {2: 0, 1: 1, 4: 2, 8: 3, 6: 0, 10: 0, 5: 1, 9: 1}
@@ -596,13 +597,22 @@ class SpriteResolver:
         depth: int,
         tx: int,
         ty: int,
-    ) -> tuple[Image.Image, float, float, bool]:
-        """Return `(image, extra_pil_dx, extra_pil_dy, is_missing)`."""
+    ) -> tuple[Image.Image | None, float, float, bool]:
+        """Return `(image_or_None, extra_pil_dx, extra_pil_dy, is_missing)`."""
         dmi = self.dmis.load(icon)
         if dmi is None:
             self.record_missing(icon, icon_state, direction, "missing_dmi", atom_type, depth, tx, ty)
             return self._missing_marker, 0.0, 0.0, True
-        raw = dmi.get_sprite(icon_state, direction)
+        resolved_state = icon_state
+        raw = dmi.get_sprite(resolved_state, direction)
+        if raw is None:
+            # Dynamic single-sprite /icon values created with icon(dmi, state) drop their state name to "".
+            if icon.startswith("icon-md5:") and list(dmi.states.keys()) == [""] and not dmi.movement_states:
+                resolved_state = ""
+                raw = dmi.get_sprite("", direction)
+            elif icon_state == "":
+                # In BYOND, icon_state == "" on a valid DMI with no unnamed "" state renders nothing.
+                return None, 0.0, 0.0, False
         if raw is None:
             self.record_missing(icon, icon_state, direction, "missing_state", atom_type, depth, tx, ty)
             return self._missing_marker, 0.0, 0.0, True
@@ -610,7 +620,7 @@ class SpriteResolver:
         ckey = tuple(round(v, 4) for v in color_m) if color_m is not None else None
         tkey = tuple(round(v, 4) for v in transform) if transform is not None else None
         akey = int(round(alpha))
-        cache_key = (icon, icon_state, direction, ckey, akey, tkey)
+        cache_key = (icon, resolved_state, direction, ckey, akey, tkey)
         cached = self._effect_cache.get(cache_key)
         if cached is not None:
             return cached[0], cached[1], cached[2], False
@@ -652,6 +662,8 @@ def flatten_appearance(
     atom_type: str,
     out: list[tuple],
     seq_box: list[int],
+    owner_seq: int = 0,
+    slot_order: int = 0,
     is_root: bool = False,
     skip_root_sprite: bool = False,
     depth_guard: int = 0,
@@ -659,6 +671,15 @@ def flatten_appearance(
     """Recursively expand an atom or overlay into flat draw commands in BYOND order."""
     if depth_guard > 6:
         return
+    if entry.get("type") == "/atom/movable/immerse_overlay":
+        return
+    bm = int(entry.get("bm") or 0)
+    if bm == BLEND_INSET_OVERLAY:
+        # BLEND_INSET_OVERLAY masks strictly onto non-transparent pixels of its parent KEEP_TOGETHER
+        # sprite (e.g. immerse_overlay water tinting); without offscreen parent masking it would paint
+        # stray rectangles over neighboring tiles.
+        return
+
     raw_plane = entry.get("plane")
     if raw_plane is None or raw_plane == FLOAT_PLANE:
         norm_plane = parent_plane
@@ -669,19 +690,22 @@ def flatten_appearance(
         return
 
     raw_layer = entry.get("layer")
-    if raw_layer is None or float(raw_layer) < 0:
+    if raw_layer is None:
         layer = parent_layer
+        sub_layer = -1.0 if not is_root else 0.0
+    elif float(raw_layer) < 0:
+        # Negative overlay layers (e.g. -35..-7 on human mobs, -1 = FLOAT_LAYER) stay at the parent's
+        # world layer and sort ascending within the parent atom.
+        layer = parent_layer
+        sub_layer = float(raw_layer)
     else:
         layer = float(raw_layer)
+        sub_layer = 0.0
 
-    icon = entry.get("icon")
-    if not icon:
-        icon = None if is_root else parent_icon
-    state = entry.get("icon_state")
-    if state is None:
-        state = ""
-    else:
-        state = str(state)
+    own_icon = entry.get("icon")
+    icon = own_icon if own_icon else (None if is_root else parent_icon)
+    raw_state = entry.get("icon_state")
+    state = "" if raw_state is None else str(raw_state)
 
     raw_dir = entry.get("dir")
     direction = int(raw_dir) if raw_dir else parent_dir
@@ -692,7 +716,6 @@ def flatten_appearance(
     py = parent_py + float(entry.get("py") or 0) + float(entry.get("pz") or 0)
 
     af = int(entry.get("af") or 0)
-    bm = int(entry.get("bm") or 0)
 
     own_color = color_to_5x4(entry.get("color"))
     eff_color = own_color if (af & RESET_COLOR) else combine_color_5x4(own_color, parent_color)
@@ -712,38 +735,44 @@ def flatten_appearance(
         flatten_appearance(
             ul, tx, ty, plane_offset, icon, direction, norm_plane, layer,
             px, py, eff_color, eff_alpha, eff_transform, atom_type, out, seq_box,
-            is_root=False, skip_root_sprite=False, depth_guard=depth_guard + 1,
+            owner_seq=owner_seq, slot_order=-1, is_root=False, skip_root_sprite=False,
+            depth_guard=depth_guard + 1,
         )
 
-    # 2. Main sprite (unless openspace or overlay-only container with icon=None).
+    # 2. Main sprite (unless openspace or empty/null overlay placeholder).
     if not skip_root_sprite and eff_alpha > 0 and is_visual_plane(norm_plane):
         has_children = bool(overlays or underlays or vis_contents)
-        if icon is not None:
+        is_null_overlay = (not is_root) and (own_icon is None) and (raw_state is None)
+        if icon is not None and not is_null_overlay:
             # Blank state on an overlay-only holder (e.g. /mob/living/carbon/human) draws nothing.
             if state != "" or not has_children:
                 seq = seq_box[0]
                 seq_box[0] = seq + 1
                 out.append((
-                    norm_plane, layer, tx, ty, seq,
+                    norm_plane, layer, tx, ty, owner_seq, slot_order, sub_layer, seq,
                     icon, state, direction, px, py, eff_color, eff_alpha, eff_transform, bm, atom_type,
                 ))
-        elif not has_children and is_root:
-            # Bare atom with no icon and no overlays: nothing to draw (normal for abstract/empty effects).
-            pass
 
     # 3. Overlays after main sprite.
     for ol in overlays:
         flatten_appearance(
             ol, tx, ty, plane_offset, icon, direction, norm_plane, layer,
             px, py, eff_color, eff_alpha, eff_transform, atom_type, out, seq_box,
-            is_root=False, skip_root_sprite=False, depth_guard=depth_guard + 1,
+            owner_seq=owner_seq, slot_order=1, is_root=False, skip_root_sprite=False,
+            depth_guard=depth_guard + 1,
         )
 
     # 4. Visual contents (non-turf movable children).
     for vc in vis_contents:
+        vc_owner = seq_box[0]
+        seq_box[0] = vc_owner + 1
+        vc_raw_layer = vc.get("layer")
+        vc_floats = vc_raw_layer is None or float(vc_raw_layer) < 0
         flatten_appearance(
             vc, tx, ty, plane_offset, icon, direction, norm_plane, layer,
             px, py, eff_color, eff_alpha, eff_transform, vc.get("type") or atom_type, out, seq_box,
+            owner_seq=owner_seq if vc_floats else vc_owner,
+            slot_order=2 if vc_floats else 0,
             is_root=True, skip_root_sprite=False, depth_guard=depth_guard + 1,
         )
 
@@ -751,13 +780,13 @@ def flatten_appearance(
 def draw_sort_key(item: tuple) -> tuple:
     """BYOND SIDE_MAP draw order:
     - Primary: normalized plane ascending
-    - On FLOOR_PLANE (-6) or TOPDOWN_LAYER (>= 10000): topdown order (layer asc, -y, x, seq)
-    - On non-topdown planes (WALL_PLANE, GAME_PLANE, ABOVE_GAME_PLANE): SIDE_MAP (-y, layer asc, x, seq)
+    - On FLOOR_PLANE (-6) or TOPDOWN_LAYER (>= 10000): topdown order (layer asc, -y, x, owner, slot, sub_layer, seq)
+    - On non-topdown planes (WALL_PLANE, GAME_PLANE, ABOVE_GAME_PLANE): SIDE_MAP (-y, layer asc, x, owner, slot, sub_layer, seq)
     """
-    norm_plane, layer, tx, ty, seq = item[0], item[1], item[2], item[3], item[4]
+    norm_plane, layer, tx, ty, owner_seq, slot_order, sub_layer, seq = item[0:8]
     if norm_plane == FLOOR_PLANE or layer >= TOPDOWN_LAYER:
-        return (norm_plane, 1, layer, -ty, tx, seq)
-    return (norm_plane, 0, -ty, layer, tx, seq)
+        return (norm_plane, 1, layer, -ty, tx, owner_seq, slot_order, sub_layer, seq)
+    return (norm_plane, 0, -ty, layer, tx, owner_seq, slot_order, sub_layer, seq)
 
 
 def darken_openspace_tile(patch: Image.Image) -> Image.Image:
@@ -810,24 +839,28 @@ def render_level(
         if is_os:
             openspace_coords.append((tx, ty))
             openspace_set.add((tx, ty))
+        owner_seq = seq_box[0]
+        seq_box[0] = owner_seq + 1
         flatten_appearance(
             entry, tx, ty, plane_offset,
             parent_icon=None, parent_dir=2, parent_plane=FLOOR_PLANE, parent_layer=10006.0,
             parent_px=0.0, parent_py=0.0, parent_color=None, parent_alpha=255.0, parent_transform=None,
             atom_type=entry.get("type") or "/turf", out=draw_items, seq_box=seq_box,
-            is_root=True, skip_root_sprite=is_os,
+            owner_seq=owner_seq, slot_order=0, is_root=True, skip_root_sprite=is_os,
         )
 
     # Expand placed objects and mobs.
     for obj in objects:
         tx = int(obj["x"])
         ty = int(obj["y"])
+        owner_seq = seq_box[0]
+        seq_box[0] = owner_seq + 1
         flatten_appearance(
             obj, tx, ty, plane_offset,
             parent_icon=None, parent_dir=2, parent_plane=GAME_PLANE, parent_layer=3.0,
             parent_px=0.0, parent_py=0.0, parent_color=None, parent_alpha=255.0, parent_transform=None,
             atom_type=obj.get("type") or "/atom/movable", out=draw_items, seq_box=seq_box,
-            is_root=True, skip_root_sprite=False,
+            owner_seq=owner_seq, slot_order=0, is_root=True, skip_root_sprite=False,
         )
 
     # Paint openspace background first (darkened glimpse of level below + crisp abyss rim).
@@ -856,10 +889,12 @@ def render_level(
     sprites_drawn = 0
     missing_draws = 0
     for item in draw_items:
-        _plane, _layer, tx, ty, _seq, icon, state, direction, px, py, color_m, alpha, transform, bm, atom_type = item
+        _plane, _layer, tx, ty, _owner, _slot, _sub, _seq, icon, state, direction, px, py, color_m, alpha, transform, bm, atom_type = item
         sprite, extra_dx, extra_dy, is_missing = resolver.resolve(
             icon, state, direction, color_m, alpha, transform, atom_type, depth, tx, ty,
         )
+        if sprite is None:
+            continue
         if is_missing:
             missing_draws += 1
         sw, sh = sprite.size

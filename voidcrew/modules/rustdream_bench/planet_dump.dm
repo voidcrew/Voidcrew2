@@ -43,14 +43,18 @@
 			return FALSE
 	return TRUE
 
-/// Encode an icon reference as a repo-relative .dmi path, or store dynamic /icon payloads inline.
+/// Encode an icon reference as a repo-relative .dmi path, or store dynamic /icon or runtime tmp/data DMI payloads inline.
 /proc/rd_dump_icon(value, list/inline_icons)
 	if(isnull(value))
 		return null
 	if(isfile(value))
-		var/text_path = "[value]"
+		var/text_path = replacetext("[value]", "\\", "/")
 		if(length(text_path) && text_path != "/icon")
-			return replacetext(text_path, "\\", "/")
+			if(islist(inline_icons) && !inline_icons[text_path] && (findtext(text_path, "tmp/") == 1 || findtext(text_path, "data/") == 1))
+				var/b64 = icon2base64(isicon(value) ? value : icon(value))
+				if(istext(b64) && length(b64))
+					inline_icons[text_path] = b64
+			return text_path
 	if(isicon(value))
 		var/b64 = icon2base64(value)
 		var/key = "icon-md5:[md5(b64)]"
@@ -162,7 +166,7 @@
 	if(vis_depth < 2 && length(thing.vis_contents))
 		var/list/vis_rows = list()
 		for(var/atom/movable/child in thing.vis_contents)
-			if(QDELETED(child) || istype(child, /obj/effect/abstract) || child.invisibility >= INVISIBILITY_LIGHTING)
+			if(QDELETED(child) || istype(child, /obj/effect/abstract) || istype(child, /atom/movable/immerse_overlay) || child.invisibility >= INVISIBILITY_LIGHTING)
 				continue
 			if(!rd_dump_is_visual_plane(child.plane, plane_offset))
 				continue
@@ -562,8 +566,14 @@
 	var/list/stack_links = islist(contact.rd_stack_last_metrics) ? contact.rd_stack_last_metrics["links"] : null
 	var/t_after_dump = rustg_time_milliseconds("planet_dump")
 
+	var/was_name = contact.name
+	var/was_rd_built = !!contact.rd_built
+	var/was_rd_native_ground = !!contact.rd_native_ground
+	var/was_classic_recipe = !!contact.rd_last_classic_recipe
+	var/was_authored_ground = !!contact.rd_authored_recipe_ground
+
 	var/list/image_check = null
-	if(dump_verify_images && contact.rd_native_ground)
+	if(dump_verify_images && was_rd_native_ground)
 		image_check = verify_dumped_image_tiles(root, distinct_states_by_type)
 		if(image_check["mismatches"])
 			errors += "[slug]: [image_check["mismatches"]] image-tile appearance mismatch(es)"
@@ -589,14 +599,14 @@
 		"planet_type" = "[planet_type]",
 		"overmap_type" = "[overmap_type]",
 		"contact_type" = "[contact_type]",
-		"name" = contact.name,
+		"name" = was_name,
 		"seed" = base_seed,
 		"zone_band" = zone_band,
 		"route" = list("route" = route["route"], "why" = route["why"]),
-		"rd_built" = !!contact.rd_built,
-		"rd_native_ground" = !!contact.rd_native_ground,
-		"classic_recipe" = !!contact.rd_last_classic_recipe,
-		"authored_ground" = !!contact.rd_authored_recipe_ground,
+		"rd_built" = was_rd_built,
+		"rd_native_ground" = was_rd_native_ground,
+		"classic_recipe" = was_classic_recipe,
+		"authored_ground" = was_authored_ground,
 		"build_runtimes" = GLOB.total_runtimes - before_runtimes,
 		"levels" = levels,
 		"docks" = docks,
