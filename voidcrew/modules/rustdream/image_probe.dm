@@ -67,7 +67,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	if(target == "/list" && field == "list")
 		if(shared && proc_path == "/turf/open/proc/planetary_shared_air" && line == 125)
 			return "first use: intern shared planetary air"
-		if(above_new && proc_path == "/turf/open/Initialize" && line == 80)
+		if(above_new && proc_path == "/turf/open/Initialize" && line == 79)
 			return "first use: register planetary mix"
 		var/list/stack = subject.baseturfs
 		if(islist(stack) && GLOB.string_lists[stack.Join("-")] == stack)
@@ -79,7 +79,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	if(!(shared && target == "/datum/gas_mixture/immutable/planetary/shared_turf") && !(above_new && target == "/datum/gas_mixture/immutable/planetary"))
 		return null
 	if(field == "<new>" || field == "type")
-		if((target == "/datum/gas_mixture/immutable/planetary/shared_turf" && proc_path == "/turf/open/proc/planetary_shared_air" && line == 123) || (target == "/datum/gas_mixture/immutable/planetary" && proc_path == "/turf/open/Initialize" && line == 78))
+		if((target == "/datum/gas_mixture/immutable/planetary/shared_turf" && proc_path == "/turf/open/proc/planetary_shared_air" && line == 123) || (target == "/datum/gas_mixture/immutable/planetary" && proc_path == "/turf/open/Initialize" && line == 77))
 			return "first use: construct canonical gas mixture"
 	else if(!proc_path && field == "initial_gas" && line == 59)
 		return "first use: construct canonical gas mixture"
