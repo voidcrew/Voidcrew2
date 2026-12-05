@@ -7860,6 +7860,7 @@
 #include "voidcrew\modules\rustdream_bench\concurrent_landings.dm"
 #include "voidcrew\modules\rustdream_bench\distributions.dm"
 #include "voidcrew\modules\rustdream_bench\ice_reuse.dm"
+#include "voidcrew\modules\rustdream_bench\landing_course.dm"
 #include "voidcrew\modules\rustdream_bench\lighting.dm"
 #include "voidcrew\modules\rustdream_bench\live_round.dm"
 #include "voidcrew\modules\rustdream_bench\loaded_round.dm"

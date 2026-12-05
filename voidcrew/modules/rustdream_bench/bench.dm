@@ -167,6 +167,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["load_join_timeout"]))
 		load_join_timeout = clamp(text2num("[cfg["load_join_timeout"]]"), 1, 900)
 	pirate_at_contact = !!cfg["pirate_at_contact"]
+	landing_course = !!cfg["landing_course"] && cfg["mode"] == "connected_round"
+	if(!isnull(cfg["landing_stay"]))
+		landing_stay = clamp(text2num("[cfg["landing_stay"]]"), 1, 120) SECONDS
 	wide_residents = !!cfg["wide_residents"]
 	mycelial_after_wide = !!cfg["mycelial_after_wide"]
 	wide_after_idle = cfg["wide_after_idle"]
@@ -328,6 +331,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	return total_ms
 
 /datum/controller/subsystem/rustdream_bench/proc/on_world_tick()
+	if(landing_marks)
+		landing_tick()
 	if(!tick_monitor_active)
 		return
 	var/wall_ms = rustg_time_milliseconds("bench_tick_wall")

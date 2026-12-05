@@ -24,6 +24,8 @@ class ConnectedRound:
         # Optional: the load client's own script instead of the walking square, and its
         # per-visit frame record and wire pictures for the first player (reconnect checks).
         self.script = config.get("load_script")
+        if isinstance(self.script, str):  # one text block (the landing course) or a list of lines
+            self.script = self.script.splitlines()
         if self.script is not None and not (isinstance(self.script, list) and 0 < len(self.script) <= 400
                                             and all(isinstance(line, str) and line.isprintable() for line in self.script)):
             raise ValueError("load_script must be a list of 1 to 400 one-line strings")
