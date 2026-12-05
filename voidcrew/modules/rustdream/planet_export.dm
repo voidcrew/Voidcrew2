@@ -192,7 +192,7 @@
 	qdel(gen)
 	if(!spec)
 		return rd_export_fail("generator height, zoom or band shares are not usable")
-	if(!rd_add_stage_two(spec, offline))
+	if(!rd_add_stage_two(spec, offline, level_rows))
 		return rd_export_fail("[GLOB.rd_export_reason || "stage two export failed"]")
 	if(planet_levels > 1 || length(level_specs))
 		spec["level_specs"] = length(level_rows) ? level_specs : null
@@ -231,7 +231,7 @@
 	return 0
 
 /// Expand only the classes reachable from this planet, including river banks and ore replacements.
-/datum/planet/proc/rd_add_stage_two(list/spec, offline = FALSE)
+/datum/planet/proc/rd_add_stage_two(list/spec, offline, list/rows)
 	var/list/class_types = list()
 	for(var/list/entry as anything in spec["biomes"])
 		var/datum/biome/biome = SSmapping.biomes[entry["key"]]
@@ -272,6 +272,9 @@
 		rd_export_fail("ore: [GLOB.rd_export_reason || "not exportable"]")
 		return FALSE
 	spec["ore"] = ore
+	for(var/list/row as anything in rows)
+		if(row["landing_turf"])
+			class_types |= row["landing_turf"]
 
 	if(!ispath(environment, /datum/planet_environment))
 		rd_export_fail("environment [environment] is not a /datum/planet_environment")
@@ -289,7 +292,6 @@
 	if(!offline && SSrd_planet_tiles?.ready && rd_has("proc_owner") && rd_has("level_certify"))
 		for(var/turf/turf_path as anything in class_types)
 			SSrd_planet_tiles.discover_image_class(turf_path, classes[turf_path])
-	var/list/rows = rd_level_specs()
 	var/list/area_pair = classic_level_areas(1, LAZYACCESS(rows, 1), env.area_type)
 	var/list/smooth_areas = rd_classic_smoothing_mask(area_pair)
 	spec["smooth_areas"] = smooth_areas

@@ -55,7 +55,7 @@
 
 /datum/biome/cave/level_fixture
 	open_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/mid = 1)
-	closed_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/deep = 1)
+	closed_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/deep/bedrock = 1)
 
 /datum/biome/cave/level_fixture/deep
 	open_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/mid = 1)

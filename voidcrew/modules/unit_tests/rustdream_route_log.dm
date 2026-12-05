@@ -52,7 +52,7 @@
 
 /datum/unit_test/rustdream_route_log/fast_routes/Run()
 	if(!rd_api())
-		if(world.GetConfig("env", "RUSTDREAM_TEST_PLANET") == "1")
+		if(world.GetConfig("env", "RUSTYOND_BRIDGE") == "1" || world.GetConfig("env", "RUSTDREAM_TEST_PLANET") == "1")
 			TEST_FAIL("The fast route check requires the RustDream bridge.")
 		return
 	var/list/exceptions = list(

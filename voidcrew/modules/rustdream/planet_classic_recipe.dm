@@ -403,10 +403,6 @@
 	)
 
 	var/list/classes = spec["tile_classes"]
-	for(var/list/dcfg as anything in resolved_depths)
-		var/turf/lt = dcfg["landing_turf"]
-		if(lt && !classes[lt])
-			classes[lt] = rd_tile_class_spec(lt, env_air)
 	if(use_images)
 		for(var/turf/open/path as anything in rd_reviewed_turfs())
 			if(classes[path])
