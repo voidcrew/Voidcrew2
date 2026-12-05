@@ -35,6 +35,7 @@
 		if(key == "mycelial")
 			site.zone_band = ZONE_RED
 		site.preserve_level = TRUE
+		site.worldgen_seed = base_seed
 		response_target = key
 		response_mark("quiet")
 		sleep(30 SECONDS)
@@ -61,6 +62,11 @@
 		response_mark("after_unload")
 		sleep(10 SECONDS)
 	response_mark("done")
+
+/// Preserve completed windows even if a later survey or the final unload times out.
+/datum/controller/subsystem/rustdream_bench/proc/save_response_trace()
+	if(!response_ticks)
+		return
 	rustg_file_write(json_encode(response_ticks), "[out_dir]/response_ticks.json")
 	rustg_file_write(json_encode(response_moves), "[out_dir]/response_moves.json")
 
@@ -86,7 +92,7 @@
 /// Include rejected moves in the trace so an input into a wall cannot become a later step.
 /client/Move(new_loc, direct)
 	var/datum/controller/subsystem/rustdream_bench/bench = SSrustdream_bench
-	if(!rd_load_seated || !bench?.response_phase || bench.response_phase == "done")
+	if(!rd_load_seated || !bench?.connected_active || !bench.response_phase || bench.response_phase == "done")
 		return ..()
 	var/slot = rd_load_slot
 	var/phase = bench.response_phase

@@ -263,6 +263,7 @@
 		report["error"] = "[load_cycle_error ? load_cycle_error : "[error.name]\n[error.desc]"] ([error.file]:[error.line])"
 	connected_active = FALSE
 	rdprof_end_sample()
+	save_response_trace()
 	add_round_helper_counters(report)
 	tick_monitor_active = FALSE
 	landing_subsystem_ms = null

@@ -108,7 +108,7 @@
 
 /datum/rd_planet_plan/New()
 	. = ..()
-	if(SSticker?.HasRoundStarted() && SSrd_planet_tiles?.ready)
+	if(SSticker?.HasRoundStarted() && length(GLOB.clients) && SSrd_planet_tiles?.ready)
 		playing_share = RD_PLANET_PLAYING_SHARE
 #ifdef RUSTDREAM_BENCH
 		if(SSrustdream_bench?.response_legacy_budget)
@@ -479,10 +479,11 @@
 #endif
 	var/spent_ms = Master.rd_service_ms + now_ms - Master.rd_service_start_ms
 	var/share_ms = playing_share * world.tick_lag
-	// A synchronous callback sometimes needs more than a whole slice. Admit
-	// one on a fresh slice only, with headroom for its conservative estimate.
+	// A reserve describes worst-case cost, including post-dispatch publication.
+	// Charge actual service. Keep the full headroom check for a large callback,
+	// even when several cheap calls carrying that estimate fit in one slice.
 	if(reserve_ms >= share_ms)
-		return spent_ms > 0.25 || now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2) || now_ms >= 50 * world.tick_lag
+		return spent_ms >= share_ms * 0.5 || now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2) || now_ms >= 50 * world.tick_lag
 	var/ceiling_ms = min(TICK_LIMIT_MC, TICK_LIMIT_RUNNING - playing_share) * world.tick_lag
 	return spent_ms + reserve_ms >= share_ms || now_ms + reserve_ms >= ceiling_ms
 
