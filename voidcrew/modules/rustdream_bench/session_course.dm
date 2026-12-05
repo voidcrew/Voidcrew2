@@ -1,0 +1,340 @@
+#ifdef RUSTDREAM_BENCH
+/**
+ * Scripted play session (job config "session_course", mode "connected_round"): one hull, one player, and
+ * nothing happens until the player's script asks for it. The engine's `tools/vc/client_diff.py` plays the same
+ * script against stock DreamDaemon and against RustDream and compares what each server sent the player.
+ *
+ * The script asks for a step with a topic, "?rdsession=<step>". The step is answered with a mark, an output()
+ * to the control "rdmark" reading "RD_MARK <step> <world.time>", which the load client waits for
+ * (`wait-mark <step>`). So the script runs at the pace each server allows, and the marks sit in the client's
+ * frame record at the place the step finished. A step that fails ends the round with its reason in
+ * summary.json. Steps that start something long (a survey, a landing, a launch) answer at once and send a
+ * second mark when the thing is done: "charted", "landed", "aloft".
+ *
+ * The steps only put the player where a player would walk to, and fly the hull the way the helm would: every
+ * frame the client receives still comes from the game's ordinary code.
+ */
+/datum/controller/subsystem/rustdream_bench
+	var/session_course = FALSE
+	var/obj/structure/overmap/ship/session_ship
+	var/obj/structure/overmap/planet/session_site
+	var/session_ended = FALSE
+	var/session_error
+	/// The step being carried out and when it began (wall milliseconds on the "load_window" clock)
+	var/session_busy
+	var/session_busy_since = 0
+	var/list/session_steps
+	/// The last client object greeted in the player's slot, to tell a return from the first visit
+	var/client/session_seen
+	var/obj/item/session_item
+
+/// One hull and no residents, mice or second ship: nothing moves that the script did not ask for
+/datum/controller/subsystem/rustdream_bench/proc/session_prepare_round(list/report)
+	var/obj/structure/overmap/ship/phalanx = SSovermap.initial_ship
+	if(!findtext(phalanx?.name, "Phalanx"))
+		phalanx = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/phalanx)
+	rand_seed(base_seed)
+	schedule_ships = list(phalanx)
+	report["ships"] = list(phalanx.name)
+	report["residents"] = list()
+	return list(phalanx, null, list())
+
+/datum/controller/subsystem/rustdream_bench/proc/session_player()
+	for(var/client/player as anything in GLOB.clients)
+		if(player.rd_load_slot == 1)
+			return player
+
+/datum/controller/subsystem/rustdream_bench/proc/session_mark(label, list/detail)
+	busy_mark("session_[label]", detail)
+	session_steps += list(list("step" = label, "wt" = world.time, "ms" = rustg_time_milliseconds("load_window")))
+	var/client/player = session_player()
+	if(player)
+		player << output("RD_MARK [label] [world.time]", "rdmark")
+
+/datum/controller/subsystem/rustdream_bench/proc/session_fail(step, reason)
+	if(!session_error)
+		session_error = "Session step [step] failed: [reason]"
+	session_mark("[step]_failed", list("reason" = "[reason]"))
+
+/datum/controller/subsystem/rustdream_bench/proc/session_run(list/report, obj/structure/overmap/ship/phalanx)
+	report["complete"] = FALSE
+	report["session_course"] = TRUE
+	report["expected_players"] = load_players
+	report["requested_seconds"] = load_seconds
+	if(load_players != 1)
+		throw EXCEPTION("The session course takes one player")
+	load_actions = list()
+	load_movers = list()
+	load_camps = list()
+	load_ground_counts = list("ice" = list("native" = 0, "fallback" = 0), "lava" = list("native" = 0, "fallback" = 0))
+	session_steps = list()
+	report["steps"] = session_steps
+	session_ship = phalanx
+	flight_ship = phalanx
+	session_site = busy_contact("lava", base_seed + 4)
+	if(!session_site)
+		throw EXCEPTION("Missing cold lava contact")
+	RegisterSignal(session_site, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(busy_ready))
+	rand_seed(base_seed)
+	rustg_time_reset("load_window")
+	rustg_file_write("ready", "[out_dir]/load_ready.txt")
+	busy_mark("load_ready")
+	var/limit_ms = load_seconds * 1000
+	while(!session_ended)
+		sleep(world.tick_lag)
+		var/client/player = session_player()
+		if(player && player != session_seen && player.fully_created)
+			session_seen = player
+			session_mark(isnewplayer(player.mob) ? "lobby" : "returned", list("mob" = "[player.mob?.type]", "seated" = player.rd_load_seated))
+		if(session_error)
+			throw EXCEPTION(session_error)
+		var/elapsed = rustg_time_milliseconds("load_window")
+		if(session_busy && elapsed - session_busy_since > 60000)
+			throw EXCEPTION("Session step [session_busy] did not answer within 60 s")
+		if(elapsed > limit_ms)
+			throw EXCEPTION("The session script did not reach its end within [load_seconds] s (last step [length(session_steps) ? session_steps[length(session_steps)]["step"] : "none"])")
+	connected_active = FALSE
+	report["complete"] = TRUE
+	report["elapsed_ms"] = rustg_time_milliseconds("load_window")
+	report["actions"] = load_actions
+	report["moves_by_slot"] = load_movers
+	report["ground_installations"] = load_ground_counts
+
+/client/Topic(href, href_list, hsrc, hsrc_command)
+	if(!rd_load_slot || !href_list["rdsession"] || !SSrustdream_bench?.session_course)
+		return ..()
+	if(usr != mob)
+		return
+	SSrustdream_bench.session_step(src, href_list["rdsession"])
+
+/datum/controller/subsystem/rustdream_bench/proc/session_step(client/player, step)
+	set waitfor = FALSE
+	if(session_ended)
+		return
+	if(session_busy)
+		session_fail(step, "step [session_busy] is still running")
+		return
+	session_busy = step
+	session_busy_since = rustg_time_milliseconds("load_window")
+	// No try here: a runtime under a try abandons the whole call, where the game would only log it.
+	// A step that dies leaves session_busy set and the round ends on its 60 s limit.
+	var/result = session_do(player, step)
+	session_busy = null
+	if(result == TRUE)
+		session_mark(step)
+	else
+		session_fail(step, result)
+
+/datum/controller/subsystem/rustdream_bench/proc/session_clear_floor(turf/tile, obj/docking_port/mobile/port)
+	return isfloorturf(tile) && port.shuttle_areas[tile.loc] && !tile.is_blocked_turf(TRUE) && tile.return_air()?.return_pressure() > 60
+
+/// The first floor tile of the hull, in the docking port's own order, with clear floor on all eight sides:
+/// the same tile on both servers and before and after a flight, whatever berth the latejoin gave.
+/datum/controller/subsystem/rustdream_bench/proc/session_walk_spot()
+	var/obj/docking_port/mobile/port = session_ship.shuttle
+	for(var/turf/tile as anything in port.return_ordered_turfs(port.x, port.y, port.z, port.dir))
+		if(!tile || !session_clear_floor(tile, port))
+			continue
+		var/clear = TRUE
+		for(var/turf/beside as anything in RANGE_TURFS(1, tile))
+			if(!session_clear_floor(beside, port))
+				clear = FALSE
+				break
+		if(clear)
+			return tile
+	return null
+
+/// Stands the player at the hull's helm console, facing it, as a pilot would walk up to it
+/datum/controller/subsystem/rustdream_bench/proc/session_helm_stand(mob/living/body)
+	var/obj/docking_port/mobile/port = session_ship.shuttle
+	for(var/turf/tile as anything in port.return_ordered_turfs(port.x, port.y, port.z, port.dir))
+		if(!tile || !port.shuttle_areas[tile.loc])
+			continue
+		for(var/obj/machinery/computer/helm/console in tile)
+			if(console.viewer)
+				continue
+			for(var/direction in list(console.dir, SOUTH, NORTH, EAST, WEST))
+				var/turf/stand = get_step(console, direction)
+				if(!session_clear_floor(stand, port))
+					continue
+				body.forceMove(stand)
+				body.setDir(get_dir(stand, console))
+				return TRUE
+	return "No helm console with clear floor beside it"
+
+/datum/controller/subsystem/rustdream_bench/proc/session_clear_ground(turf/tile, obj/docking_port/mobile/port)
+	return isopenturf(tile) && !islava(tile) && !ischasm(tile) && !isopenspaceturf(tile) && !port.shuttle_areas[tile.loc] && !tile.is_blocked_turf(TRUE)
+
+/// Open ground beside the landed hull, clear on all eight sides, nearest ring first and in a fixed order
+/datum/controller/subsystem/rustdream_bench/proc/session_ground_spot()
+	var/obj/docking_port/mobile/port = session_ship.shuttle
+	var/datum/map_footprint/ground = session_site.footprint
+	if(!ground)
+		return null
+	var/list/corners = port.return_coords()
+	var/low_x = min(corners[1], corners[3])
+	var/high_x = max(corners[1], corners[3])
+	var/low_y = min(corners[2], corners[4])
+	var/high_y = max(corners[2], corners[4])
+	for(var/reach in 2 to 8)
+		for(var/x in (low_x - reach) to (high_x + reach))
+			for(var/y in (low_y - reach) to (high_y + reach))
+				if(x != low_x - reach && x != high_x + reach && y != low_y - reach && y != high_y + reach)
+					continue
+				var/turf/tile = locate(x, y, port.z)
+				if(!tile || !ground.contains_turf(tile) || !session_clear_ground(tile, port))
+					continue
+				var/clear = TRUE
+				for(var/turf/beside as anything in RANGE_TURFS(1, tile))
+					if(!session_clear_ground(beside, port))
+						clear = FALSE
+						break
+				if(clear)
+					return tile
+	return null
+
+/// TRUE, or the reason the step could not be done
+/datum/controller/subsystem/rustdream_bench/proc/session_do(client/player, step)
+	var/mob/living/carbon/human/body = player.mob
+	if(step == "join")
+		if(!isnewplayer(player.mob))
+			return "the player is not in the lobby"
+		var/seated = connected_seat(player, list(session_ship))
+		if(seated != TRUE)
+			return seated
+		body = player.mob
+		var/turf/spot = session_walk_spot()
+		if(!spot)
+			return "no clear floor in the hull"
+		body.forceMove(spot)
+		body.setDir(SOUTH)
+		connected_active = TRUE
+		return TRUE
+	if(!istype(body) || !player.rd_load_seated)
+		return "the player has no body yet"
+	switch(step)
+		if("spot")
+			var/turf/spot = session_walk_spot()
+			if(!spot)
+				return "no clear floor in the hull"
+			body.forceMove(spot)
+			body.setDir(SOUTH)
+			return TRUE
+		if("item")
+			QDEL_NULL(session_item)
+			for(var/direction in list(EAST, WEST, NORTH, SOUTH))
+				var/turf/place = get_step(body, direction)
+				if(isopenturf(place) && !place.is_blocked_turf(TRUE))
+					session_item = new /obj/item/wrench(place)
+					return TRUE
+			return "no clear tile beside the player for an item"
+		if("effects")
+			// The game's own helpers for the animation targets a client is sent besides movable atoms:
+			// the client itself (camera shake, colour flash), a filter and a turf.
+			shake_camera(body, 1 SECONDS, 1)
+			flash_color(body, flash_color = "#960000", flash_time = 2 SECONDS)
+			var/atom/movable/target = session_item || body
+			target.add_filter("rdsession", 1, gauss_blur_filter(0))
+			target.transition_filter("rdsession", list("size" = 2), 1 SECONDS)
+			addtimer(CALLBACK(target, TYPE_PROC_REF(/datum, remove_filter), "rdsession"), 2 SECONDS)
+			var/turf/floor = get_step(body, NORTH)
+			if(floor)
+				animate(floor, color = "#ff8080", time = 0.5 SECONDS)
+				animate(color = null, time = 0.5 SECONDS)
+			return TRUE
+		if("helm")
+			return session_helm_stand(body)
+		if("chart")
+			if(session_site.loaded || session_site.loading)
+				return "the contact is already charted"
+			if(get_turf(session_ship) == get_turf(session_site))
+				return "the hull is already over the contact"
+			session_ship.request_site_load(session_site, null)
+			session_follow_chart()
+			return TRUE
+		if("approach")
+			if(!session_site.loaded)
+				return "the contact is not charted"
+			session_ship.forceMove(get_turf(session_site))
+			session_ship.full_stop()
+			return TRUE
+		if("land")
+			if(get_turf(session_ship) != get_turf(session_site))
+				return "the hull is not over the contact"
+			session_ship.overmap_object_act(null, session_site)
+			session_follow_landing()
+			return TRUE
+		if("ground")
+			if(session_ship.loc != session_site)
+				return "the hull is not down"
+			var/turf/ground = session_ground_spot()
+			if(!ground)
+				return "no clear ground beside the landed hull"
+			body.forceMove(ground)
+			body.setDir(SOUTH)
+			return TRUE
+		if("takeoff")
+			if(session_ship.loc != session_site)
+				return "the hull is not down"
+			COOLDOWN_RESET(session_ship, undock_cooldown)
+			var/refusal = session_ship.undock()
+			if(refusal)
+				return "[refusal]"
+			session_follow_takeoff()
+			return TRUE
+		if("away")
+			var/turf/away = SSovermap.get_unused_overmap_square()
+			if(!away)
+				return "no free overmap square"
+			session_ship.forceMove(away)
+			session_ship.full_stop()
+			return TRUE
+		if("end")
+			session_ended = TRUE
+			return TRUE
+	return "unknown step"
+
+/datum/controller/subsystem/rustdream_bench/proc/session_follow_chart()
+	set waitfor = FALSE
+	var/obj/structure/overmap/planet/site = session_site
+	var/deadline = world.time + 6 MINUTES
+	while((!site.loaded || site.loading || site.rd_build) && world.time < deadline && !session_ended)
+		sleep(world.tick_lag)
+	if(!site.loaded || site.loading || site.rd_build)
+		session_fail("charted", "the lava survey did not finish")
+		return
+	site.cancel_despawn_timer()
+	site.preserve_level = TRUE
+	load_ground_counts["lava"][site.rd_native_ground ? "native" : "fallback"]++
+	session_mark("charted", list("worker_built" = site.rd_built, "native_ground" = site.rd_native_ground,
+		"slot" = site.footprint?.slot_index, "z" = site.footprint?.z_value))
+
+/datum/controller/subsystem/rustdream_bench/proc/session_follow_landing()
+	set waitfor = FALSE
+	var/obj/structure/overmap/ship/ship = session_ship
+	var/obj/structure/overmap/planet/site = session_site
+	var/deadline = world.time + 3 MINUTES
+	while((ship.loc != site || ship.state != OVERMAP_SHIP_IDLE) && world.time < deadline && !session_ended)
+		sleep(world.tick_lag)
+	if(ship.loc != site || ship.state != OVERMAP_SHIP_IDLE || ship.shuttle_is_in_transit())
+		session_fail("landed", "incomplete landing: [json_encode(flight_state(ship, site, site))]")
+		return
+	var/obj/docking_port/stationary/berth = ship.shuttle.get_docked()
+	if(!berth || (berth != site.reserve_dock && berth != site.reserve_dock_secondary))
+		session_fail("landed", "the hull did not reach the lava berth")
+		return
+	session_mark("landed")
+
+/datum/controller/subsystem/rustdream_bench/proc/session_follow_takeoff()
+	set waitfor = FALSE
+	var/obj/structure/overmap/ship/ship = session_ship
+	var/obj/structure/overmap/planet/site = session_site
+	var/deadline = world.time + 3 MINUTES
+	while((ship.loc == site || ship.state != OVERMAP_SHIP_FLYING || !ship.shuttle_is_in_transit()) && world.time < deadline && !session_ended)
+		sleep(world.tick_lag)
+	if(ship.loc == site || !ship.shuttle_is_in_transit())
+		session_fail("aloft", "the hull did not return to transit")
+		return
+	return_stranded_crew(site)
+	session_mark("aloft")
+#endif

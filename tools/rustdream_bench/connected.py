@@ -24,13 +24,19 @@ class ConnectedRound:
         # Optional: the load client's own script instead of the walking square, and its
         # per-visit frame record and wire pictures for the first player (reconnect checks).
         self.script = config.get("load_script")
-        if self.script is not None and not (isinstance(self.script, list) and 0 < len(self.script) <= 400
+        if self.script is not None and not (isinstance(self.script, list) and 0 < len(self.script) <= 6000
                                             and all(isinstance(line, str) and line.isprintable() for line in self.script)):
-            raise ValueError("load_script must be a list of 1 to 400 one-line strings")
+            raise ValueError("load_script must be a list of 1 to 6000 one-line strings")
         self.sequence = bool(config.get("load_sequence"))
         self.picture = bool(config.get("load_picture"))
         if self.picture and self.players != 1:
             raise ValueError("load_picture needs load_players 1")
+        # Optional, for load client builds that have the flags: every received body in the frame
+        # record, and the answers a page's own script would send (tgui "ready", asset arrival).
+        self.bodies = bool(config.get("load_bodies"))
+        self.page_scripts = bool(config.get("load_page_scripts"))
+        if self.bodies and not self.sequence:
+            raise ValueError("load_bodies needs load_sequence")
         # Optional: another engine build in the engine's folder drives the players,
         # per-second message timelines, and one rejoin of every player.
         client = config.get("load_client")
@@ -84,7 +90,8 @@ class ConnectedRound:
             [str(self.client_exe), "load-client", "--connect", f"127.0.0.1:{self.port}",
              "--clients", str(self.players), "--ramp", str(self.ramp),
              "--duration", str(self.seconds + 225), "--script", str(walk), "--stop-file", str(stop)]
-            + (["--timeline"] if self.timeline else []) + records,
+            + (["--timeline"] if self.timeline else []) + records
+            + (["--bodies"] if self.bodies else []) + (["--page-scripts"] if self.page_scripts else []),
             stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
             stdout=self.files.enter_context((self.dest / f"client{suffix}.ndjson").open("wb")),
             stderr=self.files.enter_context((self.dest / f"client{suffix}-stderr.log").open("wb")))
