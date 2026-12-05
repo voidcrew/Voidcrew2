@@ -506,57 +506,124 @@
 			"type" = "[upper_ladder.type]",
 			"fallback" = !use_ladder,
 		))
+	return TRUE
 
-/// Stock BYOND has no link planner. Use walkable, unreserved pairs and the same
-/// stairs/ladder installer as worker plans. Collect candidates before choosing so
-/// links are spread over the footprint, including on a packed level.
-/obj/structure/overmap/planet/proc/place_classic_dm_links(list/rows)
+/// Choose the same material the classic worker would excavate. A declared
+/// landing overrides even dry ground. Otherwise keep dry ground or use the
+/// first non-dense open biome class distinct from the configured river.
+/obj/structure/overmap/planet/proc/classic_link_floor(turf/tile, turf/custom, turf/river_type)
+	if(!tile?.generating_biome || !istype(tile.loc, /area/overmap_encounter/planetoid))
+		return null
+	// A mapped ruin or the dock owns a newly reserved cell. Some natural turf
+	// types are intrinsically reserved and can still carry a link.
+	if((tile.turf_flags & NO_RUINS) && !(initial(tile.turf_flags) & NO_RUINS))
+		return null
+	for(var/atom/movable/member in tile)
+		if(member != tile.lighting_object && !rd_is_nonphysical_occupant(member))
+			return null
+	if(custom)
+		return custom
+	if(!tile.density && !tile.planet_river)
+		return tile.type
+	for(var/turf/floor_type as anything in tile.generating_biome.open_turf_types)
+		if(ispath(floor_type, /turf/open) && !initial(floor_type.density) && floor_type != river_type)
+			return floor_type
+	return null
+
+/// Live terrain uses ChangeTurf so lighting and atmos keep their normal hooks.
+/obj/structure/overmap/planet/proc/excavate_classic_link(turf/tile, turf/floor_type)
+	if(tile.type != floor_type)
+		var/datum/biome/biome = tile.generating_biome
+		var/flags = tile.turf_flags & (RESERVATION_TURF | UNUSED_RESERVATION_TURF | NO_RUINS)
+		tile = tile.ChangeTurf(floor_type, flags = CHANGETURF_IGNORE_AIR)
+		if(!tile)
+			return null
+		tile.assemble_baseturfs(initial(tile.baseturfs) || tile.type)
+		tile.turf_flags |= flags
+		tile.generating_biome = biome
+	tile.planet_river = FALSE
+	return tile
+
+/// Plan before population. Natural pairs are cheapest, then one excavation,
+/// then two. The actual dock and any previously placed links are never touched.
+/obj/structure/overmap/planet/proc/place_classic_dm_links(list/rows, list/landings, datum/planet_river_build/build, datum/planet/definition)
 	var/datum/rd_planet_plan/links = new
 	links.site = footprint
 	links.stack_placed_links = list()
 	var/list/layers = footprint.get_stack_footprints()
 	var/datum/wg2_rng/rng = new(isnull(worldgen_seed) ? rand(1, 16777215) : worldgen_seed)
+	var/datum/planet_rivers/rivers = definition.river_settings
+	var/river_type = rivers && initial(rivers.enabled) ? initial(rivers.turf_type) : null
+	var/success = TRUE
 	for(var/depth in 1 to length(layers) - 1)
 		var/list/row = LAZYACCESS(rows, depth)
+		var/list/next_row = LAZYACCESS(rows, depth + 1)
 		var/count = isnull(row?["links_down"]) ? 2 : row["links_down"]
 		if(!count)
 			continue
 		var/spacing = isnull(row?["link_spacing"]) ? 12 : row["link_spacing"]
 		var/datum/map_footprint/layer = layers[depth]
-		var/list/candidates = list()
-		var/list/reserved_candidates = list()
+		var/datum/map_footprint/next_layer = layers[depth + 1]
+		var/list/pools = list(list(), list(), list(), list(), list(), list())
+		var/dock_top = depth == 1 ? get_dock_strip_top_y(layer.level) : 0
 		for(var/turf/upper as anything in layer.get_block())
 			SSovermap.worldgen_yield()
-			var/turf/lower = locate(upper.x, upper.y, upper.z - 1)
-			if(!links.is_clear_stair_neighbor(upper, layer) || !links.is_clear_stair_neighbor(lower, layers[depth + 1]) || !upper.generating_biome || !lower.generating_biome)
+			if(build.cancelled())
+				success = FALSE
+				break
+			if(upper.y <= dock_top || landings[upper])
 				continue
-			if(depth == 1 && upper.y <= get_dock_strip_top_y(layer.level))
+			var/turf/lower = locate(upper.x, upper.y, next_layer.z_value)
+			if(!next_layer.contains_turf(lower) || landings[lower])
 				continue
-			if((upper.turf_flags | lower.turf_flags) & NO_RUINS)
-				reserved_candidates += upper
-			else
-				candidates += upper
+			if(!classic_link_floor(upper, row?["landing_turf"], river_type) || !classic_link_floor(lower, next_row?["landing_turf"], river_type))
+				continue
+			var/cost = !!(upper.density || upper.planet_river) + !!(lower.density || lower.planet_river)
+			var/reserved = (upper.turf_flags | lower.turf_flags) & NO_RUINS
+			var/list/pool = pools[1 + (reserved ? 3 : 0) + cost]
+			pool += upper
 		var/list/chosen = list()
-		while((length(candidates) || length(reserved_candidates)) && length(chosen) < count)
-			SSovermap.worldgen_yield()
-			var/list/pool = length(candidates) ? candidates : reserved_candidates
-			var/index = rng.rand_range(1, length(pool))
-			var/turf/upper = pool[index]
-			pool[index] = pool[length(pool)]
-			pool.len--
-			var/fits = TRUE
-			for(var/turf/previous as anything in chosen)
-				if(get_dist(upper, previous) < spacing)
-					fits = FALSE
+		for(var/list/pool as anything in pools)
+			while(success && length(pool) && length(chosen) < count)
+				SSovermap.worldgen_yield()
+				if(build.cancelled())
+					success = FALSE
 					break
-			if(!fits)
-				continue
-			links.place_stack_link(upper.x - layer.low_x, upper.y - layer.low_y, depth, row?["link_type"])
-			chosen += upper
+				var/index = rng.rand_range(1, length(pool))
+				var/turf/upper = pool[index]
+				pool[index] = pool[length(pool)]
+				pool.len--
+				var/fits = TRUE
+				for(var/turf/previous as anything in chosen)
+					if(get_dist(upper, previous) < spacing)
+						fits = FALSE
+						break
+				if(!fits)
+					continue
+				var/turf/lower = locate(upper.x, upper.y, next_layer.z_value)
+				var/upper_type = classic_link_floor(upper, row?["landing_turf"], river_type)
+				var/lower_type = classic_link_floor(lower, next_row?["landing_turf"], river_type)
+				if(!upper_type || !lower_type)
+					continue
+				upper = excavate_classic_link(upper, upper_type)
+				lower = excavate_classic_link(lower, lower_type)
+				if(!upper || !lower || !links.place_stack_link(upper.x - layer.low_x, upper.y - layer.low_y, depth, row?["link_type"]))
+					success = FALSE
+					break
+				landings[upper] = TRUE
+				landings[lower] = TRUE
+				chosen += upper
+		if(!success || !length(chosen))
+			if(!build.cancelled())
+				rd_last_refusal_detail = "Cannot install traversable links at depth [depth]."
+				log_mapping("Planet [name]: [rd_last_refusal_detail]")
+			success = FALSE
+			break
 		if(length(chosen) < count)
 			log_mapping("Planet [name] could place only [length(chosen)] of [count] links at depth [depth].")
 	links.site = null
 	qdel(links)
+	return success
 
 /// Opt-in three-level frozen planet definition: surface (depth 1) with plasma rivers and
 /// three stone-ledge shafts down into dark subterranean caverns (depth 2), and two shafts

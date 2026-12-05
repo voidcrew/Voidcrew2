@@ -16,7 +16,11 @@
 		return "Classic planets support 1 to [PLANET_STACK_DEPTH] levels."
 	if((!islist(rows) && !isnull(rows)) || length(rows) > planet_levels)
 		return "Classic level settings must be an ordered list with at most [planet_levels] rows."
-	for(var/depth in 1 to length(rows))
+	for(var/depth in 1 to planet_levels)
+		if(depth > length(rows))
+			if(depth > 1 && !length(cave_biomes))
+				return "Level [depth] needs a cave biome table."
+			continue
 		var/list/row = rows[depth]
 		if(!islist(row))
 			return "Level [depth] settings must be a list."
@@ -69,11 +73,13 @@
 					if(!ispath(row[field], /obj/structure/stairs) && !ispath(row[field], /obj/structure/ladder))
 						return "Level [depth] link_type must be stairs or a ladder."
 				if("landing_turf")
-					if(!ispath(row[field], /turf/open))
-						return "Level [depth] landing_turf must be open."
+					var/turf/landing = row[field]
+					var/datum/planet_rivers/rivers = river_settings
+					if(!ispath(landing, /turf/open) || initial(landing.density) || (rivers && initial(rivers.enabled) && landing == initial(rivers.turf_type)))
+						return "Level [depth] landing_turf must be open, non-dense and distinct from the river turf."
 				if("dock_strip_rows")
-					if(!isnull(row[field]) && (!isnum(row[field]) || row[field] != round(row[field]) || row[field] < 0))
-						return "Level [depth] dock_strip_rows must be a nonnegative integer."
+					if(!isnull(row[field]) && (!isnum(row[field]) || row[field] != round(row[field]) || row[field] < 0 || row[field] > 65535))
+						return "Level [depth] dock_strip_rows must be an integer from 0 to 65535."
 				if("area_type", "cave_area_type")
 					continue
 				else

@@ -19,10 +19,8 @@ GLOBAL_VAR(rd_export_reason)
 	seen[text] = TRUE
 	rd_route_log("declined: [text]")
 
-/// Report the route actually taken on a live survey. Ignore ordinary stock worlds.
+/// Accepted stock surveys use the normal route. Report each actual fallback or refusal.
 /obj/structure/overmap/planet/proc/rd_report_survey_route(action, reason)
-	if(!rd_api())
-		return
 	var/message = "Planet [display_name || name] ([initial(planet.planet_template)]) [action]: [reason || "worker unavailable"]."
 	log_admin(message)
 	message_admins(message)

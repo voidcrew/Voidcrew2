@@ -22,10 +22,12 @@
 			"links_down" = 1, "link_type" = /obj/structure/ladder),
 		list("area_type" = /area/overmap_encounter/planetoid/cave/level_fixture,
 			"cave_only" = TRUE, "cave_biomes" = uniform_table(GLOB.planet_cave_heat_bands, /datum/biome/cave/level_fixture),
+			"landing_turf" = /turf/open/misc/asteroid/sand/beach/level_fixture,
 			"initial_closed_chance" = 0, "smoothing_iterations" = 0, "rivers" = FALSE,
 			"links_down" = 1, "link_type" = /obj/structure/ladder),
 		list("area_type" = /area/overmap_encounter/planetoid/cave/level_fixture/deep,
 			"cave_only" = TRUE, "cave_biomes" = uniform_table(GLOB.planet_cave_heat_bands, /datum/biome/cave/level_fixture/deep),
+			"landing_turf" = /turf/open/misc/asteroid/sand/beach/level_fixture/deep,
 			"initial_closed_chance" = 100, "smoothing_iterations" = 0, "rivers" = FALSE),
 	)
 
@@ -45,6 +47,9 @@
 
 /turf/open/misc/asteroid/sand/beach/level_fixture/deep
 
+/turf/open/misc/asteroid/sand/beach/level_fixture/deep/bedrock
+	density = TRUE
+
 /datum/biome/level_fixture
 	open_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture = 1)
 
@@ -54,7 +59,7 @@
 
 /datum/biome/cave/level_fixture/deep
 	open_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/mid = 1)
-	closed_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/deep = 1)
+	closed_turf_types = list(/turf/open/misc/asteroid/sand/beach/level_fixture/deep/bedrock = 1)
 
 /area/overmap_encounter/planetoid/beach/level_fixture
 	use_environment_daylight = FALSE
@@ -142,13 +147,18 @@
 				for(var/x in level.low_x to level.high_x)
 					var/turf/tile = locate(x, y, level.z_value)
 					var/area/home = tile.loc
-					if(tile.type != floors[depth] || tile.generating_biome?.type != biomes[depth] || home.type != areas[depth])
+					var/ladder_here = !!(locate(/obj/structure/ladder) in tile)
+					var/expected_floor = floors[depth]
+					if(depth == 2 && ladder_here)
+						expected_floor = floors[1]
+					if(depth == 3 && !ladder_here)
+						expected_floor = /turf/open/misc/asteroid/sand/beach/level_fixture/deep/bedrock
+					if(tile.type != expected_floor || tile.generating_biome?.type != biomes[depth] || home.type != areas[depth])
 						return TEST_FAIL("Cycle [cycle], depth [depth], ([x],[y]): got [tile.type], [tile.generating_biome?.type], [home.type]")
 					if(depth == 1 && (home.base_lighting_alpha != 92 || home.base_lighting_color != "#7297AA"))
 						return TEST_FAIL("The surface lost its authored lighting")
 					if(home.ambient_buzz != loops[depth] || length(home.ambientsounds) != 1 || home.ambientsounds[1] != shots[depth])
 						return TEST_FAIL("Depth [depth] did not retain its declared loop and one-shot")
-					var/ladder_here = !!(locate(/obj/structure/ladder) in tile)
 					ladder_count += ladder_here
 					cells += "[tile.type]|[tile.generating_biome.type]|[home.type]|[tile.icon_state]|[ladder_here]"
 				rows += md5(jointext(cells, "\n"))
