@@ -101,7 +101,7 @@
 			var/list/record = recipe_args[3]["surface"]["classes"][floor_type]
 			var/list/variants = record["icon_variants"]
 			if(!(SSrd_planet_tiles.certified_classes[floor_type]))
-				return TEST_FAIL("Expected automatic image certification for [floor_type]")
+				return TEST_FAIL("Expected automatic image certification for [floor_type]: [SSrd_planet_tiles.discovered_classes[floor_type] || "discovery never ran"]; ready=[SSrd_planet_tiles.ready] parent=[initial(floor_type.parent_type)]")
 			if(!(record["image"] || variants?[1]?[1]))
 				return TEST_FAIL("Expected a real image handle for [floor_type]")
 	contact = allocate(/obj/structure/overmap/planet/beach/level_fixture, SSovermap.get_unused_overmap_square())

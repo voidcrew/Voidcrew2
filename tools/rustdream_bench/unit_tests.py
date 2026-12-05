@@ -25,7 +25,8 @@ def run(spec, game, memory, terminate):
     result = game / "data/unit_tests.json"
     before = result.stat().st_mtime_ns if result.exists() else None
     log_root = game / "data/logs"
-    previous = {p: p.stat().st_size for p in log_root.rglob("runtime.log")}
+    log_names = ("runtime.log", "worldgen.log", "mapping.log")
+    previous = {p: p.stat().st_size for name in log_names for p in log_root.rglob(name)}
     timeout = int(spec["timeout_sec"])
     limit = min(int(spec["max_rss_mib"]), int(config.get("max_rss_mib", 8192)))
     stock = config.get("stock_unit_tests", False)
@@ -95,17 +96,18 @@ def run(spec, game, memory, terminate):
                 terminate(proc)
     # A crash before the end can still leave individual verdicts in runtime.log.
     # Also collect logs from engines that ignored the log-directory option.
-    logs = []
-    for path in sorted(log_root.rglob("runtime.log")):
-        offset = previous.get(path, 0)
-        if path.stat().st_size == offset:
-            continue
-        if path.stat().st_size < offset:
-            offset = 0
-        with path.open("rb") as stream:
-            stream.seek(offset)
-            logs.append(stream.read())
-    (out / "unit_runtime.log").write_bytes(b"\n".join(logs))
+    for name in log_names:
+        logs = []
+        for path in sorted(log_root.rglob(name)):
+            offset = previous.get(path, 0)
+            if path.stat().st_size == offset:
+                continue
+            if path.stat().st_size < offset:
+                offset = 0
+            with path.open("rb") as stream:
+                stream.seek(offset)
+                logs.append(stream.read())
+        (out / f"unit_{name}").write_bytes(b"\n".join(logs))
     if results is not None:
         shutil.copy2(result, out / "unit_tests.json")
     if not isinstance(results, dict) or not results:
@@ -116,6 +118,8 @@ def run(spec, game, memory, terminate):
         reason = "excluded test appeared in results"
     elif any(not any(name == p or name.startswith(p + "/") for name in results) for p in focus):
         reason = "requested focus missing from results"
+    elif failures := [name for name, row in results.items() if row.get("status") == 1]:
+        reason = "failed tests: " + ", ".join(failures)
     summary = dict(focus=focus, skip=skip, server="dd" if stock else "rustdream", strict=env.get("RUSTYOND_STRICT_GAME"), boot_s=boot, result_s=completed, wall_s=round(time.monotonic()-started, 2),
                    peak_rss_mib=round(peak / 1024**2, 1), pid=proc.pid, exit_code=proc.returncode,
                    reason=reason, rows=len(results) if isinstance(results, dict) else 0)

@@ -104,22 +104,28 @@
 	var/list/groups = rd_class_declarations()
 	if(groups[path] || (path in discovered_classes))
 		return
-	discovered_classes[path] = TRUE
+	discovered_classes[path] = "checking"
 	if(!ispath(path, /turf/open) || !initial(path.planetary_atmos) || initial(path.blocks_air) || initial(path.density) || initial(path.requires_activation))
+		discovered_classes[path] = "requires an inactive, passable open planetary floor"
 		return
 	if(initial(path.opacity) || initial(path.space_lit) || initial(path.uses_integrity))
+		discovered_classes[path] = "has opacity, starlight or integrity"
 		return
 	if((initial(path.smoothing_flags) & USES_SMOOTHING) || (initial(path.light_range) && initial(path.light_power)) || (vertical_classes?[path] && vertical_classes[path] != "solid"))
+		discovered_classes[path] = "needs lighting, smoothing or a vertical handler"
 		return
 	var/turf/base = initial(path.parent_type)
 	while(ispath(base, /turf/open) && !groups[base] && base != /turf/open/misc)
 		base = initial(base.parent_type)
 	if(!ispath(base, /turf/open))
+		discovered_classes[path] = "no compatible open base"
 		return
 	var/datum/rd_certified_class/parent_group = groups[base]
 	if(parent_group && (!certified_classes[base] || length(parent_group.emitting) || parent_group.smoothed_appearance(base) || parent_group.vertical != "solid"))
+		discovered_classes[path] = "base [base] lacks an ordinary certified image"
 		return
 	if(!RD_CALL("rd_image_inherits_code")(path, base))
+		discovered_classes[path] = "adds methods or a compiled field initializer below [base]"
 		return
 	var/list/states = list()
 	for(var/list/ticket as anything in recipe["icon_variants"])
@@ -127,6 +133,7 @@
 	var/datum/rd_certified_class/claim = new(list(path), length(states) ? states : null)
 	var/result = claim.certify(path)
 	if(result != TRUE)
+		discovered_classes[path] = result
 		rd_route_decline("terrain class [path] not certified, initialised one at a time: [result]")
 		qdel(claim)
 		return
@@ -135,6 +142,7 @@
 		vertical_classes[path] = "solid"
 	groups[path] = claim
 	certified_classes[path] = TRUE
+	discovered_classes[path] = "certified"
 
 /proc/rd_v2_image_classes()
 	var/static/list/paths

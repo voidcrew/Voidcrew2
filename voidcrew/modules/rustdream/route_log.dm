@@ -121,5 +121,7 @@ GLOBAL_VAR(rd_export_reason)
 	var/list/certified = rd_local_image_classes()
 	for(var/path in class_users)
 		var/list/users = class_users[path]
-		rd_route_log("class [path] [(path in certified) ? "certified" : "not certified (initialised one at a time)"] planets=[users.Join(",")]")
+		var/why = SSrd_planet_tiles.discovered_classes[path]
+		var/status = (path in certified) ? "certified" : "not certified (initialised one at a time)"
+		rd_route_log("class [path] [status] planets=[users.Join(",")][why && !(path in certified) ? " why=[why]" : ""]")
 	rd_route_log("table end")
