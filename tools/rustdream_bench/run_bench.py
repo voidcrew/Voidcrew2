@@ -186,6 +186,7 @@ def exec_single_run(spec_path: Path) -> int:
     max_rss_mib = int(spec["max_rss_mib"])
     timeout_sec = int(spec["timeout_sec"])
     job_config = spec["job_config"]
+    max_rss_mib = min(max_rss_mib, int(job_config.get("max_rss_mib", max_rss_mib)))
     extra_env = spec.get("extra_env", {})
     # Keep the server comparison inside the same leased loopback course. The
     # RustDream executable is also the protocol load client for stock DD.

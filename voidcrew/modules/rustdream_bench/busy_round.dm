@@ -549,7 +549,10 @@
 	rustg_file_write("started", "[out_dir]/load_started.txt")
 	busy_mark("load_started", start)
 	spawn(0)
-		connected_flights(phalanx, other)
+		if(length(response_planets))
+			response_course(report)
+		else
+			connected_flights(phalanx, other)
 	spawn(0)
 		connected_site_work()
 	var/next_sample_ms = 30000
@@ -559,6 +562,11 @@
 		var/elapsed = rustg_time_milliseconds("load_window")
 		if(load_cycle_error)
 			throw EXCEPTION(load_cycle_error)
+		if(response_phase == "done")
+			connected_sample()
+			break
+		if(response_planets && elapsed >= limit_ms)
+			throw EXCEPTION("Survey course timed out during [response_target] [response_phase]")
 		if(elapsed < min(next_sample_ms, limit_ms))
 			continue
 		var/list/row = connected_sample()

@@ -7867,6 +7867,7 @@
 #include "voidcrew\modules\rustdream_bench\mycelial_recipe.dm"
 #include "voidcrew\modules\rustdream_bench\mycelial_vertical.dm"
 #include "voidcrew\modules\rustdream_bench\planet_preview.dm"
+#include "voidcrew\modules\rustdream_bench\responsiveness.dm"
 #include "voidcrew\modules\rustdream_bench\ruins.dm"
 #include "voidcrew\modules\rustdream_bench\stack_retry.dm"
 #include "voidcrew\modules\rustdream_bench\viewport.dm"

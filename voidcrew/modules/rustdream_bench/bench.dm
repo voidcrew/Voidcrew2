@@ -111,6 +111,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"ice" = /obj/structure/overmap/planet/ice,
 		"ice_deep" = /obj/structure/overmap/planet/ice/deep,
 		"ice_deep_full" = /obj/structure/overmap/planet/ice/deep/full,
+		"mycelial" = /obj/structure/overmap/planet/mycelial_abyss,
 		"beach" = /obj/structure/overmap/planet/beach,
 		"jungle" = /obj/structure/overmap/planet/jungle,
 		"wasteland" = /obj/structure/overmap/planet/wasteland,
@@ -156,6 +157,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	air_scenario = !!cfg["air_scenario"]
 	stock_connected = !!cfg["stock_connected"] && cfg["mode"] == "connected_round"
 	measure_connected_subsystems = !!cfg["measure_connected_subsystems"]
+	response_planets = cfg["response_planets"]
 	viewport_ghost_levels = !!cfg["ghost_levels"]
 	viewport_ghost_lifecycle = cfg["ghost_levels"] == "lifecycle"
 	if(!isnull(cfg["load_planet"]))
@@ -330,6 +332,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	rustg_time_reset("bench_tick_wall")
 	if(connected_active)
 		load_tick_wall += wall_ms
+		if(response_ticks && response_phase != "done")
+			response_tick(wall_ms)
 		return
 	var/tu = world.tick_usage
 	var/cpu = world.cpu
@@ -374,6 +378,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 		landing_meter_owner = null
 
 /datum/controller/subsystem/rustdream_bench/proc/on_worldgen_slice_start()
+	if(response_phase && stock_connected)
+		response_stock_tick = world.time
+		response_stock_start = world.tick_usage
 	if(!measuring_active || (landing_records && !build_turns) || meter_all_plans)
 		return
 	if(build_turns)
@@ -388,6 +395,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 	rustg_time_reset("bench_slice")
 
 /datum/controller/subsystem/rustdream_bench/proc/on_worldgen_slice_yield()
+	if(response_phase && stock_connected && response_stock_tick == world.time)
+		cur_tick_build_ms += (world.tick_usage - response_stock_start) * world.tick_lag
+		response_stock_tick = null
 	if(!measuring_active || !slice_active)
 		return
 	var/dt_ms = rustg_time_milliseconds("bench_slice")
@@ -433,6 +443,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	current_stage = "post_settle"
 
 /datum/controller/subsystem/rustdream_bench/proc/on_worldgen_begin(datum/worldgen_probe/probe)
+	if(response_phase && probe?.event_type == "stage")
+		response_stage = probe.label
 	if(preview_contact && probe?.event_type == "stage" && preview_contact.footprint)
 		if(probe.label == "ruins")
 			preview_grids["before_ruins"] = rd_preview_grid(preview_contact.footprint)

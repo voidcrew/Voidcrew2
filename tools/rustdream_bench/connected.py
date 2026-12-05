@@ -13,6 +13,7 @@ class ConnectedRound:
         self.port = port
         self.players = config["load_players"]
         self.seconds = config["load_seconds"]
+        self.trace_walks = bool(config.get("response_planets"))
         if type(self.players) is not int or not 0 <= self.players <= 80:
             raise ValueError("load_players must be an integer from 0 to 80")
         if type(self.seconds) is not int or not 1 <= self.seconds <= 10800:
@@ -48,7 +49,8 @@ class ConnectedRound:
     def poll(self, wall_s, mem):
         if self.players and self.client is None and (self.run / "load_ready.txt").is_file():
             walk = self.dest / "walk.txt"
-            walk.write_text("".join(f"walk {d}\nidle 0.6\n" for d in ("east", "north", "west", "south")))
+            command = "timed-walk" if self.trace_walks else "walk"
+            walk.write_text("".join(f"{command} {d}\nidle 0.6\n" for d in ("east", "north", "west", "south")))
             self.client = subprocess.Popen(
                 [str(self.engine), "load-client", "--connect", f"127.0.0.1:{self.port}",
                  "--clients", str(self.players), "--ramp", str(self.ramp),

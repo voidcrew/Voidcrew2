@@ -654,6 +654,13 @@ ADMIN_VERB(cmd_controller_view_ui, R_SERVER|R_DEBUG, "Controller Overview", "Vie
 		var/newdrift = ((REALTIMEOFDAY - init_timeofday) - (world.time - init_time)) / world.tick_lag
 		tickdrift = max(0, MC_AVERAGE_FAST(tickdrift, newdrift))
 		var/starting_tick_usage = TICK_USAGE
+		// VOIDCREW EDIT ADDITION START - sample the real MC decision for the responsiveness bench.
+#ifdef RUSTDREAM_BENCH
+		if(SSrustdream_bench?.response_phase)
+			SSrustdream_bench.response_mc_entry = starting_tick_usage
+			SSrustdream_bench.response_mc_sleep = sleep_delta
+#endif
+		// VOIDCREW EDIT ADDITION END
 
 		if(newdrift - olddrift >= CONFIG_GET(number/drift_dump_threshold))
 			AttemptProfileDump(CONFIG_GET(number/drift_profile_delay))
@@ -755,6 +762,19 @@ ADMIN_VERB(cmd_controller_view_ui, R_SERVER|R_DEBUG, "Controller Overview", "Vie
 
 		iteration++
 		last_run = world.time
+		// VOIDCREW EDIT ADDITION START - record unfinished dispatches for the responsiveness bench.
+#ifdef RUSTDREAM_BENCH
+		if(SSrustdream_bench?.response_phase)
+			SSrustdream_bench.response_mc_end = TICK_USAGE_REAL
+			SSrustdream_bench.response_mc_sleep = sleep_delta
+			var/remaining = 0
+			var/datum/controller/subsystem/pending = queue_head
+			while(pending)
+				remaining++
+				pending = pending.queue_next
+			SSrustdream_bench.response_waiting = remaining
+#endif
+		// VOIDCREW EDIT ADDITION END
 		if (skip_ticks)
 			skip_ticks--
 		src.sleep_delta = MC_AVERAGE_FAST(src.sleep_delta, sleep_delta)
@@ -892,6 +912,9 @@ ADMIN_VERB(cmd_controller_view_ui, R_SERVER|R_DEBUG, "Controller Overview", "Vie
 			// VOIDCREW EDIT ADDITION START: measure synchronous subsystem service in the concurrent landing fixture.
 #ifdef RUSTDREAM_BENCH
 			var/rd_build_before
+			if(SSrustdream_bench?.response_phase)
+				SSrustdream_bench.response_mc_dispatches++
+				SSrustdream_bench.response_max_late = max(SSrustdream_bench.response_max_late, (world.time - queue_node.next_fire) / world.tick_lag)
 			if(SSrustdream_bench?.landing_subsystem_ms)
 				SSrustdream_bench.landing_meter_owner = null
 				rd_build_before = SSrustdream_bench.cur_tick_build_ms
