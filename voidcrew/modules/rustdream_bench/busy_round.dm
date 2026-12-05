@@ -410,14 +410,17 @@
 	var/list/slots = list()
 	var/living = 0
 	var/with_hud = 0
-	for(var/client/player as anything in GLOB.clients)
+	// Count each connected client once. On stock, GLOB.clients was seen holding every client twice
+	// after the first landing (trial4_stock40); keep the listed length beside the distinct count.
+	var/list/distinct = unique_list(GLOB.clients)
+	for(var/client/player as anything in distinct)
 		var/mob/living/carbon/human/body = player.mob
 		if(!player.rd_load_seated || !istype(body) || body.client != player)
 			continue
 		slots["[player.rd_load_slot]"] = TRUE
 		living += body.stat != DEAD
 		with_hud += !!body.hud_used
-	return list("humans" = length(slots), "living" = living, "hud" = with_hud, "clients" = length(GLOB.clients))
+	return list("humans" = length(slots), "living" = living, "hud" = with_hud, "clients" = length(distinct), "clients_listed" = length(GLOB.clients))
 
 /datum/controller/subsystem/rustdream_bench/proc/connected_sample()
 	var/list/row = connected_census()
