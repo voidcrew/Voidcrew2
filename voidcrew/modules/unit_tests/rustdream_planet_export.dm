@@ -59,6 +59,15 @@
 			TEST_FAIL("Undeclared turf initializer was not refused: [appearance_error]")
 		if(!rd_planet_icon_error(/turf/open/misc/dust/rd_test_wrong_rule))
 			TEST_FAIL("A data-only subtype cannot switch to an icon rule its inherited constructor never uses.")
+		var/percent_error = rd_planet_icon_error(/turf/open/misc/dust/rd_test_percent)
+		if(!findtext(percent_error, "overrides percent"))
+			TEST_FAIL("A custom probability that branches on a live turf must be refused: [percent_error]")
+		var/base_error = rd_planet_icon_error(/turf/open/misc/dust/rd_test_base)
+		if(!findtext(base_error, "overrides base_state"))
+			TEST_FAIL("A custom base state that branches on a live turf must be refused: [base_error]")
+		var/data_error = rd_planet_icon_error(/turf/open/misc/dust/rd_test_data)
+		if(data_error)
+			TEST_FAIL("A data-only subtype of the constructor's icon rule must export: [data_error]")
 		var/drift_error = rd_planet_icon_error(/turf/open/misc/dust/rd_test_drift)
 		if(!findtext(drift_error, "Initialize changed"))
 			TEST_FAIL("A changed constructor with the original proc owner must decline: [drift_error]")
@@ -234,3 +243,21 @@
 
 /datum/map_generator/planet_generator/rd_test_override/build_noise_field(seed, min_x, min_y, grid_w, grid_h)
 	return ..()
+
+/datum/planet_icon_rule/dust/rd_test_percent/percent(turf/path)
+	return ispath(path) ? 100 : 0
+
+/datum/planet_icon_rule/dust/rd_test_base/base_state(turf/path)
+	return ispath(path) ? "dust" : "other"
+
+/datum/planet_icon_rule/dust/rd_test_data
+	suffixes = list("2", "1")
+
+/turf/open/misc/dust/rd_test_percent
+	planet_icon_rule = /datum/planet_icon_rule/dust/rd_test_percent
+
+/turf/open/misc/dust/rd_test_base
+	planet_icon_rule = /datum/planet_icon_rule/dust/rd_test_base
+
+/turf/open/misc/dust/rd_test_data
+	planet_icon_rule = /datum/planet_icon_rule/dust/rd_test_data

@@ -87,7 +87,20 @@
 		return
 	var/suffix
 	if(rule.suffixes)
-		suffix = length(rule.suffixes) == 1 ? rule.suffixes[1] : pick(rule.suffixes)
+		var/list/states = rule.suffixes
+		// BYOND's variadic pick and list pick produce different results from the
+		// same seed. Keep the original variadic draws for the existing palettes.
+		switch(length(states))
+			if(1)
+				suffix = states[1]
+			if(2)
+				suffix = pick(states[1], states[2])
+			if(4)
+				suffix = pick(states[1], states[2], states[3], states[4])
+			if(9)
+				suffix = pick(states[1], states[2], states[3], states[4], states[5], states[6], states[7], states[8], states[9])
+			else
+				suffix = pick(states)
 	else
 		suffix = rand(rule.first, rule.last)
 	icon_state = "[rule.base_state(src)][suffix]"

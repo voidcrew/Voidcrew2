@@ -95,11 +95,15 @@
 	var/static/shared_proc_error
 	if(!checked_shared_procs)
 		var/list/contracts = list(
+			list('voidcrew/turfs/planet_icons.dm', /datum/planet_icon_rule, "base_state", "501e4180d9be72cc78a6ee2009fef24d"),
+			list('voidcrew/turfs/planet_icons.dm', /datum/planet_icon_rule, "percent", "1cedc3f2ef70dcff91b35e7701936cdd"),
+			list('voidcrew/turfs/planet_icons.dm', /datum/planet_icon_rule/asteroid, "percent", "5986c3e16817153a7c3ab8a2626d89a5"),
+			list('voidcrew/turfs/planet_icons.dm', /datum/planet_icon_rule/cracked_earth, "percent", "8672a3b9fb4eaaafd2cb163e69878033"),
 			list('voidcrew/datums/mapgen/biomes/_biome.dm', null, "pickweight", "d75d578989a1ad53e7ad12563fbb7361"),
 			list('voidcrew/datums/mapgen/biomes/_biome.dm', /datum/biome, "generate_features", "b0038abc50c301b9a405037c57bfe2fe"),
 			list('voidcrew/datums/mapgen/biomes/_biome.dm', /datum/biome, "generate_overworld", "d145790bb1d9a40d97fea39b56161219"),
 			list('voidcrew/datums/mapgen/biomes/_biome.dm', /datum/biome/cave, "generate_caves", "cbfae0ff8132e41dda1c4171062137d2"),
-			list('voidcrew/turfs/planet_icons.dm', /turf, "roll_planet_icon", "499cc703dab8430ef2b27d11678d5f98"),
+			list('voidcrew/turfs/planet_icons.dm', /turf, "roll_planet_icon", "213a0a6ddc56a469e97a3726653b1da0"),
 		)
 		for(var/list/contract as anything in contracts)
 			if(rd_planet_method_digest(contract[1], contract[2], contract[3]) != contract[4])
@@ -467,6 +471,14 @@
 	var/datum/planet_icon_rule/rule = planet_icon_rule_for(rule_type)
 	if(!rule)
 		return rule_type ? "[path] has an invalid planet_icon_rule" : null
+	if(rd_has("proc_owner", 2))
+		// Export calls these on the typepath; stock passes a live turf. Only
+		// the reviewed implementations agree on the initial state of that turf.
+		if(RD_CALL("rd_proc_owner")(rule_type, "base_state", 1) != /datum/planet_icon_rule)
+			return "[path] icon rule [rule_type] overrides base_state, which the classic engine cannot run"
+		var/static/list/percent_owners = list(/datum/planet_icon_rule, /datum/planet_icon_rule/asteroid, /datum/planet_icon_rule/cracked_earth)
+		if(!(RD_CALL("rd_proc_owner")(rule_type, "percent", 1) in percent_owners))
+			return "[path] icon rule [rule_type] overrides percent, which the classic engine cannot run"
 	var/chance = rule.percent(path)
 	if(!isnum(chance) || round(chance) != chance || chance < -1 || chance > 100)
 		return "[path] has an invalid icon variance [chance]"
