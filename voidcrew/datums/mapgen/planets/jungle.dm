@@ -1,4 +1,5 @@
 /datum/planet/jungle
+	classic_recipe = TRUE
 	terrain_generator = /datum/map_generator/planet_generator
 	environment = /datum/planet_environment/jungle
 	ruin_settings = /datum/planet_ruins/jungle

@@ -45,6 +45,23 @@
 	if(signature)
 		SET_SMOOTHING_GROUPS(signature, row["canSmoothWith"])
 
+/// Use the same canonical mixtures for image registration and its probe. Warm
+/// these two one-time tables before the store barrier. A subsequent cache write
+/// by a turf constructor is an ordinary external effect and refuses its image.
+/proc/rd_image_shared_air(gas)
+	var/datum/gas_mixture/immutable/planetary/shared_turf/shared = GLOB.planetary_shared_turf_air[gas]
+	if(!shared)
+		shared = new
+		shared.parse_string_immutable(gas)
+		GLOB.planetary_shared_turf_air[gas] = shared
+	return shared
+
+/proc/rd_prepare_image_atmosphere(gas)
+	if(!SSair.planetary[gas])
+		var/datum/gas_mixture/immutable/planetary/above = new
+		above.parse_string_immutable(gas)
+		SSair.planetary[gas] = above
+
 /proc/rd_define_image_states(turf/path, list/recipe, is_wall)
 	var/base = rd_image_baseturfs(path)
 	if(!base)
@@ -84,18 +101,11 @@
 	// default mix of a nonplanetary class: that recipe can require private air.
 	if(!initial(open_path.planetary_atmos) && gas == initial(path.initial_gas_mix))
 		return
-	var/datum/gas_mixture/immutable/planetary/shared_turf/shared = GLOB.planetary_shared_turf_air[gas]
-	if(!shared)
-		shared = new
-		shared.parse_string_immutable(gas)
-		GLOB.planetary_shared_turf_air[gas] = shared
+	var/datum/gas_mixture/immutable/planetary/shared_turf/shared = rd_image_shared_air(gas)
 	var/turf/parent = path.parent_type
 	if(initial(path.temperature) != initial(parent.temperature) && initial(path.temperature) != shared.temperature)
 		return
-	if(!SSair.planetary[gas])
-		var/datum/gas_mixture/immutable/planetary/above = new
-		above.parse_string_immutable(gas)
-		SSair.planetary[gas] = above
+	rd_prepare_image_atmosphere(gas)
 	row["initial_gas_mix"] = gas
 	row["air"] = shared
 	var/list/states = list()
@@ -235,7 +245,9 @@
 			continue
 		var/list/variants = recipe["icon_variants"]
 		if(!length(variants))
-			TEST_FAIL("Missing rolled states for [path].")
+			if(!recipe["image"])
+				TEST_FAIL("No static image for [path].")
+			continue
 		var/list/states = list()
 		for(var/list/ticket as anything in variants)
 			if(!ticket[1] || (states[ticket[2]] && ticket[1] != states[ticket[2]]))

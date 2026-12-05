@@ -138,6 +138,7 @@
 /obj/structure/overmap/planet
 	var/datum/rd_planet_plan/rd_prewarm
 	var/datum/rd_planet_plan/rd_build
+	var/rd_plan_route_reason
 	var/rd_last_refusal_detail
 	var/rd_expiry
 	var/rd_approach_poll
@@ -157,6 +158,7 @@
 	if(!is_terrain_planet())
 		return
 	if(!rd_has("planet", 2) || !rd_has("job"))
+		rd_plan_route_reason = "native planet bridge unavailable"
 		rd_route_decline("native planet bridge unavailable; every planet uses the DM generator")
 		return
 	var/datum/planet/recipe = initial(planet.planet_template)
@@ -168,11 +170,13 @@
 			if(handle)
 				return rd_prepare_recipe(recipe, handle, isnull(worker_seed) ? worldgen_seed : worker_seed)
 			block = "recipe [definition] was not defined (see mapping.log)"
+		rd_plan_route_reason = block
 		rd_route_decline("planet [recipe] uses the DM generator: [block]")
 		rd_drop_prewarm()
 		return
 	var/levels = initial(recipe.planet_levels)
 	if(levels > 1 && !rd_can_commit_planet())
+		rd_plan_route_reason = "native level commit unavailable for [levels] depths"
 		rd_route_decline("planet [recipe] has [levels] levels and native level commit is unavailable")
 		return
 	var/size = initial(recipe.planet_size)
@@ -180,16 +184,20 @@
 		if(size == PLANET_LARGE_SIZE)
 			// Prewarming uses the recipe dimensions. The first live survey grows the map.
 			if(!SSmapping.rd_original_maxx || type != rd_large_planet_marker() || !rd_can_commit_planet() || !rd_has("level_cleanup") || SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT)
-				rd_route_decline("large planet [type] has no plan: [!SSmapping.rd_original_maxx ? "large planets not enabled" : type != rd_large_planet_marker() ? "not the configured large planet" : SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT ? "lease limit reached" : "native level commit or cleanup unavailable"]")
+				rd_plan_route_reason = !SSmapping.rd_original_maxx ? "large planets not enabled" : type != rd_large_planet_marker() ? "not the configured large planet" : SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT ? "lease limit reached" : "native level commit or cleanup unavailable"
+				rd_route_decline("large planet [type] has no plan: [rd_plan_route_reason]")
 				return
 		else
 			var/list/rect = map_slot_rect(MAP_TENANT_CLASS_WHOLE_PLANET)
 			if(size != rect[3] || size != rect[4])
-				rd_route_decline("planet [recipe] size [size] does not match the whole-planet slot [rect[3]]x[rect[4]]")
+				rd_plan_route_reason = "size [size] does not match the whole-planet slot [rect[3]]x[rect[4]]"
+				rd_route_decline("planet [recipe]: [rd_plan_route_reason]")
 				return
 	else
 		size = min(size, MAP_SLOT_SIDE)
 	var/band = clamp(get_effective_zone_band() - ZONE_GREEN, 0, 2)
+	if(isnull(worker_seed))
+		worker_seed = worldgen_seed
 	var/want_classic = CONFIG_GET(flag/rustdream_classic_recipes) && rd_has("recipe") && rd_planet_classic_recipe_supported(recipe)
 	if(rd_prewarm && rd_prewarm.recipe == recipe && rd_prewarm.size == size && rd_prewarm.band == band && rd_prewarm.use_classic_recipe == want_classic && (isnull(worker_seed) || rd_prewarm.seed == worker_seed))
 		return rd_prewarm
@@ -199,11 +207,13 @@
 	var/handle = use_classic ? definition.rd_classic_recipe_handle() : 0
 	if(!handle)
 		if(want_classic)
+			rd_plan_route_reason = GLOB.rd_export_reason || "classic recipe unavailable"
 			rd_route_decline("planet [recipe] classic recipe unavailable, trying the engine generator")
 		use_classic = FALSE
 		handle = definition.rd_type_handle(2)
 	qdel(definition)
 	if(!handle)
+		rd_plan_route_reason = GLOB.rd_export_reason || rd_plan_route_reason
 		rd_route_decline("planet [recipe] uses the DM generator (reason logged above)")
 		return
 	var/datum/rd_planet_plan/plan = new
@@ -217,8 +227,9 @@
 	plan.recipe_headroom = size == PLANET_LARGE_SIZE
 	if(plan.recipe_headroom)
 		plan.mob_reserve_ms = 25
-	plan.seed = worker_seed || rand(1, 16777215)
+	plan.seed = isnull(worker_seed) ? rand(1, 16777215) : worker_seed
 	if(!plan.submit_worker())
+		rd_plan_route_reason = plan.refused_detail || "worker rejected submission"
 		qdel(plan)
 		return
 	rd_prewarm = plan
@@ -234,6 +245,7 @@
 		var/result = RD_CALL("rd_recipe_submit")(recipe_handle, request)
 		job = isnum(result) && result > 0 ? result : 0
 		if(!job && istext(result))
+			refused_detail = result
 			log_mapping("Classic recipe submission declined for [recipe]: [result]")
 	else
 		if(stack_levels > 1)
@@ -289,18 +301,22 @@
 	rd_prewarm = null
 	rd_drop_prewarm()
 	if(plan.size == PLANET_LARGE_SIZE && !SSmapping.rd_grow_large_planet_world(plan))
+		rd_plan_route_reason = "could not grow the world to the requested size"
 		qdel(plan)
 		return
 	if(!plan.await_worker())
+		rd_plan_route_reason = plan.job ? RD_CALL("rd_job_error")(plan.job) : "worker returned no job"
 		qdel(plan)
 		return
 	try
 		plan.info = RD_CALL("rd_planet_info")(plan.job)
 	catch(var/exception/error)
+		rd_plan_route_reason = "could not read worker plan: [error]"
 		log_mapping("Could not read worker plan for [name]: [error]")
 		qdel(plan)
 		return
 	if(!islist(plan.info) || plan.info["width"] != plan.size || plan.info["height"] != plan.size || plan.info["levels"] != plan.stack_levels || plan.info["tiles"] != plan.size * plan.size * plan.stack_levels)
+		rd_plan_route_reason = "worker returned inconsistent planet dimensions"
 		log_mapping("Worker returned inconsistent planet dimensions for [name].")
 		qdel(plan)
 		return
@@ -582,14 +598,16 @@
 	if(ispath(generator))
 		generator = new generator
 		surface.map_generator = generator
+	var/datum/planet/definition = surface.planet_type
+	var/list/level_rows = definition.rd_level_specs()
+	var/list/area_pair = definition.classic_level_areas(1, LAZYACCESS(level_rows, 1), surface.type)
+	var/cave_type = area_pair[2]
 	if(use_level_commit)
 		if(stack_levels > 1 || site.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET)
 			return install_stack_terrain()
 		var/eligible = rd_can_commit_planet() && prepare_dense_substrate(site)
 		if(eligible)
-			cave = new
-			cave.planet_type = surface.planet_type
-			cave.prepare_planet_definition()
+			cave = new cave_type(null, GET_Z_PLANE_OFFSET(site.z_value), FALSE, definition)
 			cave.map_generator = generator
 		check_budget(RD_PLANET_NATIVE_RESERVE_MS)
 		if(!eligible || !can_replace_substrate())
@@ -607,9 +625,7 @@
 		return decline_build("Worker terrain plan has no terrain rows")
 	else
 		if(info["cave_tiles"])
-			cave = new
-			cave.planet_type = surface.planet_type
-			cave.prepare_planet_definition()
+			cave = new cave_type(null, GET_Z_PLANE_OFFSET(site.z_value), FALSE, definition)
 			cave.map_generator = generator
 		var/installed = 0
 		while(installed < info["terrain"])
