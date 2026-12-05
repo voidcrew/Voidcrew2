@@ -170,6 +170,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	landing_course = !!cfg["landing_course"] && cfg["mode"] == "connected_round"
 	if(!isnull(cfg["landing_stay"]))
 		landing_stay = clamp(text2num("[cfg["landing_stay"]]"), 1, 120) SECONDS
+	session_course = !!cfg["session_course"] && cfg["mode"] == "connected_round"
 	wide_residents = !!cfg["wide_residents"]
 	mycelial_after_wide = !!cfg["mycelial_after_wide"]
 	wide_after_idle = cfg["wide_after_idle"]

@@ -80,10 +80,13 @@
 	return list(phalanx, other, residents)
 
 /datum/controller/subsystem/rustdream_bench/proc/busy_course(list/report)
-	var/list/setup = landing_course ? landing_prepare_round(report) : busy_prepare_round(report)
+	var/list/setup = landing_course ? landing_prepare_round(report) : (session_course ? session_prepare_round(report) : busy_prepare_round(report))
 	var/obj/structure/overmap/ship/phalanx = setup[1]
 	var/obj/structure/overmap/ship/other = setup[2]
 	var/list/residents = setup[3]
+	if(session_course)
+		session_run(report, phalanx)
+		return
 	if(mode == "connected_round")
 		connected_course(report, phalanx, other, residents)
 		return
@@ -293,6 +296,8 @@
 		return
 	var/list/slots = list()
 	for(var/client/player as anything in unique_list(GLOB.clients))
+		if(!player)
+			continue
 		var/mob/body = player.mob
 		var/turf/home = get_turf(player.rd_load_home)
 		if(!player.rd_load_seated || !body || !home || !ground.contains_turf(get_turf(body)))
