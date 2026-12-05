@@ -34,9 +34,9 @@ DEFAULT_ENGINES = ["dd", "rustdream"]
 DEFAULT_MODES = ["unthrottled", "throttled"]
 
 DEFAULT_BYOND_BIN = Path("C:/Program Files (x86)/BYOND/bin")
-DEFAULT_RUSTDREAM_BIN = Path("C:/Users/isaac/code/RustDream/target/release/byond-dmb.exe")
-DEFAULT_HEAVY_SCRIPT = Path("C:/Users/isaac/code/tg-tools/rdheavy/heavy.py")
-DEFAULT_OUT_DIR = Path("C:/Users/isaac/code/tg-voidcrew/data/rustdream/bench")
+DEFAULT_RUSTDREAM_BIN = Path.home() / "code/RustDream/target/release/byond-dmb.exe"
+DEFAULT_HEAVY_SCRIPT = Path.home() / "code/tg-tools/rdheavy/heavy.py"
+DEFAULT_OUT_DIR = Path.home() / "code/tg-voidcrew/data/rustdream/bench"
 
 GAME_ROOT = Path(__file__).resolve().parents[2]
 SCRATCH_STEM = "bench_check"

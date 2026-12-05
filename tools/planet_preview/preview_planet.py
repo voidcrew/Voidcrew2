@@ -41,11 +41,11 @@ DEFAULT_BYOND_BIN = Path(os.environ.get("BYOND_BIN", "C:/Program Files (x86)/BYO
 DEFAULT_ENGINE = Path(
     os.environ.get(
         "RUSTDREAM_EXE",
-        "C:/Users/isaac/code/tg-voidcrew/data/rustdream/base/byond-dmb-next-0774984.exe",
+        str(Path.home() / "code/tg-voidcrew/data/rustdream/base/byond-dmb-next-0774984.exe"),
     )
 )
-DEFAULT_HEAVY = Path(os.environ.get("RD_HEAVY", "C:/Users/isaac/code/tg-tools/rdheavy/heavy.py"))
-DEFAULT_REMOTE = Path(os.environ.get("RD_REMOTE", "C:/Users/isaac/code/tg-tools/rdheavy/remote.py"))
+DEFAULT_HEAVY = Path(os.environ.get("RD_HEAVY", str(Path.home() / "code/tg-tools/rdheavy/heavy.py")))
+DEFAULT_REMOTE = Path(os.environ.get("RD_REMOTE", str(Path.home() / "code/tg-tools/rdheavy/remote.py")))
 DEFAULT_OWNER = os.environ.get("RD_OWNER", "wp220")
 DEFAULT_STEM = "planet_preview_bench"
 

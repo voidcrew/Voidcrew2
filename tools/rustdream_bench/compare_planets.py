@@ -32,9 +32,9 @@ CREATE_NO_WINDOW = 0x08000000
 GAME_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PLANETS = ["lava", "ice", "beach", "jungle", "wasteland"]
 DEFAULT_BYOND_BIN = Path("C:/Program Files (x86)/BYOND/bin")
-DEFAULT_RUSTDREAM_BIN = Path("C:/Users/isaac/code/tg-voidcrew/data/rustdream/base/byond-dmb-m1.exe")
-DEFAULT_HEAVY_SCRIPT = Path("C:/Users/isaac/code/tg-tools/rdheavy/heavy.py")
-DEFAULT_OUT_DIR = Path("C:/Users/isaac/code/tg-voidcrew/data/rustdream/wp10/distributions")
+DEFAULT_RUSTDREAM_BIN = Path.home() / "code/tg-voidcrew/data/rustdream/base/byond-dmb-m1.exe"
+DEFAULT_HEAVY_SCRIPT = Path.home() / "code/tg-tools/rdheavy/heavy.py"
+DEFAULT_OUT_DIR = Path.home() / "code/tg-voidcrew/data/rustdream/wp10/distributions"
 
 PROBE_DM_SOURCE = r"""
 #ifdef RUSTDREAM_DIST_PROBE
