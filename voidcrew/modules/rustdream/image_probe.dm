@@ -274,7 +274,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	if(ismovable(created) && !QDELETED(created))
 		qdel(created, force = TRUE)
 
-/proc/rd_probe_class_at(atom/atom_type, samples, area_type, mapload, datum/rd_certified_class/claim)
+/proc/rd_probe_class_at(atom/atom_type, samples, area_type, mapload, datum/rd_certified_class/claim, turf/probe_corner)
 	var/datum/rd_probe_evidence/evidence = new
 	var/list/domain = list()
 	if(!ispath(atom_type, /turf) && !ispath(atom_type, /atom/movable))
@@ -314,13 +314,20 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		evidence.reasons += "source: creates a translated matrix and copies it into this turf's transform"
 	if(initial(atom_type.light_range) && initial(atom_type.light_power))
 		evidence.reasons += "source: Initialize can construct a per-instance light"
-	var/datum/turf_reservation/pad = SSmapping.request_turf_block_reservation(5, 5, turf_type_override = /turf/open/space/basic, requester = "RustDream image probe")
-	if(!pad)
-		evidence.reasons += "scratch reservation unavailable"
-		return evidence.finish(atom_type, samples, area_type, mapload, domain)
+	var/datum/turf_reservation/pad
+	var/list/pad_turfs
+	var/turf/corner = probe_corner
+	if(corner)
+		pad_turfs = block(corner.x, corner.y, corner.z, corner.x + 4, corner.y + 4, corner.z)
+	else
+		pad = SSmapping.request_turf_block_reservation(5, 5, turf_type_override = /turf/open/space/basic, requester = "RustDream image probe")
+		if(!pad)
+			evidence.reasons += "scratch reservation unavailable"
+			return evidence.finish(atom_type, samples, area_type, mapload, domain)
+		corner = pad.bottom_left_turfs[1]
+		pad_turfs = pad.reserved_turfs
 	var/list/prior_areas = list()
 	var/area/scratch = new area_type
-	var/turf/corner = pad.bottom_left_turfs[1]
 	var/is_turf = ispath(atom_type, /turf)
 	var/can_prepare = claim && (atom_type in claim.paths) && ispath(atom_type, /turf/open)
 	if(can_prepare)
@@ -346,7 +353,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		var/previous_baseturfs = corner.baseturfs
 		corner.assemble_baseturfs(initial(turf_type.baseturfs))
 		corner.baseturfs = previous_baseturfs
-	for(var/turf/tile as anything in pad.reserved_turfs)
+	for(var/turf/tile as anything in pad_turfs)
 		prior_areas[tile] = tile.loc
 		tile.change_area(tile.loc, scratch)
 	for(var/i in 1 to samples)
@@ -397,10 +404,11 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		rd_probe_time(atom_type, tile, mapload, evidence)
 		rd_probe_clean(tile)
 		CHECK_TICK
-	for(var/turf/tile as anything in pad.reserved_turfs)
+	for(var/turf/tile as anything in pad_turfs)
 		rd_probe_clean(tile)
 		tile.change_area(tile.loc, prior_areas[tile])
-	qdel(pad)
+	if(pad)
+		qdel(pad)
 	qdel(scratch)
 	return evidence.finish(atom_type, samples, area_type, mapload, domain)
 

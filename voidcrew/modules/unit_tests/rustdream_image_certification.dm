@@ -306,12 +306,33 @@
 		if(!findtext("[bad_result]", "plane"))
 			return TEST_FAIL("Expected plane-specific certification refusal for [bad_type], got: [bad_result]")
 
+	// 4b. Non-zero plane-offset certification (depth 2, offset 1: /turf/Initialize
+	//     writes plane = plane - PLANE_RANGE even with offset-0 no-op skipping),
+	//     offset-0/offset-1 declaration parity, and forged plane_samples controls.
 	var/turf/tamper_type = /turf/open/misc/asteroid/sand/beach/plane_tamper_fixture
 	var/datum/rd_certified_class/tamper_claim = new(list(tamper_type))
-	var/list/base_probe = rd_probe_class(tamper_type, 2, tamper_claim)
-	qdel(tamper_claim)
+	var/turf/offset_corner = locate(engine_x, patch_y, stack_z[2])
+	committed_rects += list(list(stack_z[2], engine_x, patch_y, 5, 5))
+	var/list/base_probe = rd_probe_class_at(tamper_type, 2, /area/overmap_encounter/planetoid/beach, FALSE, tamper_claim, offset_corner)
+	RD_CALL("rd_level_release")(stack_z[2], engine_x, patch_y, 5, 5, /turf/open/space/basic, space_area)
+	committed_rects.Cut()
+	space_area.rd_refresh_turfs(stack_z[2])
+	var/expected_offset1_plane = GET_NEW_PLANE(initial(tamper_type.plane), 1)
 	if(!islist(base_probe) || !islist(base_probe["plane_samples"]) || length(base_probe["plane_samples"]) != 2)
-		return TEST_FAIL("Expected 2 plane_samples from probe of [tamper_type]")
+		qdel(tamper_claim)
+		return TEST_FAIL("Expected 2 plane_samples from offset-1 probe of [tamper_type]")
+	if(base_probe["row"]?["plane"] != expected_offset1_plane || base_probe["plane_samples"][1]["z"] != stack_z[2])
+		qdel(tamper_claim)
+		return TEST_FAIL("Unexpected offset-1 probe plane=[base_probe["row"]?["plane"]] z=[base_probe["plane_samples"][1]["z"]]")
+	var/offset1_cert = RD_CALL("rd_class_certify")(tamper_type, list("evidence" = "probe", "probe" = base_probe))
+	if(offset1_cert != TRUE)
+		qdel(tamper_claim)
+		return TEST_FAIL("Non-zero plane-offset certification refused [tamper_type] on depth 2: [offset1_cert]")
+	var/list/flat_probe = rd_probe_class(tamper_type, 2, tamper_claim)
+	var/flat_cert = RD_CALL("rd_class_certify")(tamper_type, list("evidence" = "probe", "probe" = flat_probe))
+	qdel(tamper_claim)
+	if(flat_cert != TRUE)
+		return TEST_FAIL("Offset-0 re-certification disagreed with offset-1 certification for [tamper_type]: [flat_cert]")
 
 	var/list/missing_samples = base_probe.Copy()
 	missing_samples -= "plane_samples"
@@ -344,7 +365,7 @@
 
 	var/list/wrong_z = base_probe.Copy()
 	var/list/zs1 = base_probe["plane_samples"][1].Copy()
-	zs1["z"] = stack_z[2]
+	zs1["z"] = stack_z[1]
 	wrong_z["plane_samples"] = list(zs1, base_probe["plane_samples"][2])
 	if(RD_CALL("rd_class_certify")(tamper_type, list("evidence" = "probe", "probe" = wrong_z)) == TRUE)
 		return TEST_FAIL("rd_class_certify accepted plane value inconsistent with sample z offset")
