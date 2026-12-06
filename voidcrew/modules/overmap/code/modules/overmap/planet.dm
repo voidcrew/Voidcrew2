@@ -1298,7 +1298,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		generated_turfs = ruin_area.get_turfs_from_all_zlevels()
 	if(!length(generated_turfs))
 		return
-	var/datum/rd_planet_plan/guard = rd_build?.active_ruin ? rd_build : null
+	var/datum/rd_planet_plan/guard = (rd_build?.active_ruin || rd_build?.use_playing_budget()) ? rd_build : null
 	for(var/turf/tile as anything in generated_turfs)
 		tile.lighting_clear_overlay()
 		SSovermap.worldgen_yield(guard || FALSE)

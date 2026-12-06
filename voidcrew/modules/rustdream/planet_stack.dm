@@ -311,7 +311,7 @@
 			site.rd_failed_at = refused_at
 			return decline_build("Occupied stack substrate on z[layer.z_value]")
 		var/reserve_ms = layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS
-		if(recipe_headroom && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+		if((recipe_headroom || use_playing_budget()) && layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
 			reserve_ms = 2
 		if(!claim_stack_commit_tick(reserve_ms))
 			return FALSE

@@ -38,6 +38,7 @@
 	qdel(budget)
 
 /datum/rd_planet_plan/release_budget
+	playing_share_limit = RD_PLANET_RELEASE_SHARE
 
 /datum/rd_planet_plan/var/require_checked_release = FALSE
 

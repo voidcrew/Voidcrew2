@@ -92,6 +92,9 @@
 			var/list/step = RD_CALL("rd_level_band")(handle, 8, 2000)
 #ifdef RUSTDREAM_BENCH
 			max_band_ms = max(max_band_ms, (TICK_USAGE_REAL - start) * world.tick_lag)
+			if(SSrustdream_bench?.response_phase)
+				SSrustdream_bench.response_band_ms += (TICK_USAGE_REAL - start) * world.tick_lag
+				SSrustdream_bench.response_bands++
 			bands++
 #endif
 			if(!conflict && length(step["conflicts"]))
@@ -193,7 +196,7 @@
 
 /datum/rd_planet_plan/proc/commit_claimed_terrain(depth, datum/map_footprint/layer, list/areas, list/parked, turf/holding)
 	var/list/receipt
-	if((stack_levels > 1 || layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+	if((((stack_levels > 1 || layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && layer.is_whole_level()) || use_playing_budget()) && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
 		receipt = commit_terrain_bands(depth, layer, areas, null, parked, holding)
 		if(!islist(receipt) && !isnull(receipt))
 			return null
@@ -201,7 +204,7 @@
 			if(!prepare_dense_substrate(layer))
 				site.rd_failed_at = refused_at
 				return null
-			if(!claim_stack_commit_tick(RD_PLANET_FULL_INSTALL_RESERVE_MS))
+			if(!claim_stack_commit_tick(layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS))
 				return null
 			if(!can_replace_stack_layer(layer))
 				site.rd_failed_at = refused_at
@@ -285,14 +288,14 @@
 	if(receipt["areas_published"])
 		return TRUE
 	for(var/area/previous as anything in receipt["previous_areas"])
-		if(stack_levels > 1 || size == PLANET_LARGE_SIZE)
+		if(stack_levels > 1 || size == PLANET_LARGE_SIZE || use_playing_budget())
 			check_budget()
 			if(!build_owner_valid())
 				return FALSE
 		if(!previous.rd_refresh_turfs(z_level))
 			return FALSE
 	for(var/area/region as anything in receipt["area_tiles"])
-		if(stack_levels > 1 || size == PLANET_LARGE_SIZE)
+		if(stack_levels > 1 || size == PLANET_LARGE_SIZE || use_playing_budget())
 			check_budget()
 			if(!build_owner_valid())
 				return FALSE

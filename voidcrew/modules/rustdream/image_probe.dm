@@ -50,19 +50,48 @@ GLOBAL_VAR(rd_baked_appearance_target)
 			return "native smoothing queue"
 	return null
 
-/// Only the first sample may intern its baseturf class/stack. The installed
-/// row must point to that same canonical value. All subsequent writes fail.
+/// Only the first sample may intern its baseturf class/stack or (when not
+/// already warmed) first-use canonical planetary air. The installed row must
+/// point to that same canonical value. All subsequent writes fail.
 /proc/rd_probe_cache_effect(list/entry, turf/open/subject, cold)
-	if(!cold || length(entry) != 4 || !istype(subject) || entry[1] != "/list" || entry[2] != "list")
+	if(!cold || length(entry) != 4 || !istype(subject))
 		return null
+	var/target = entry[1]
+	var/field = entry[2]
 	var/proc_path = entry[3]
 	var/line = entry[4]
-	var/list/stack = subject.baseturfs
-	if(islist(stack) && GLOB.string_lists[stack.Join("-")] == stack)
-		if((proc_path == "/proc/string_list" && line == 14) || (proc_path == "/turf/proc/assemble_baseturfs" && (line == 518 || line == 520)))
-			return "first use: intern this baseturf stack"
-	if(ispath(stack, /turf) && stack == initial(subject.baseturfs) && proc_path == "/turf/proc/assemble_baseturfs" && line == 501)
-		return "first use: intern this baseturf path"
+	var/list/cold_info = islist(cold) ? cold : null
+	var/gas = subject.initial_gas_mix
+	var/shared = cold_info && cold_info["gas"] == gas && cold_info["shared"] && istype(subject.air, /datum/gas_mixture/immutable/planetary/shared_turf) && subject.air == GLOB.planetary_shared_turf_air[gas]
+	var/datum/gas_mixture/above = SSair.planetary[gas]
+	var/above_new = cold_info && cold_info["gas"] == gas && cold_info["above"] && above?.type == /datum/gas_mixture/immutable/planetary
+	if(target == "/list" && field == "list")
+		if(shared && proc_path == "/turf/open/proc/planetary_shared_air" && line == 125)
+			return "first use: intern shared planetary air"
+		if(above_new && proc_path == "/turf/open/Initialize" && line == 79)
+			return "first use: register planetary mix"
+		var/list/stack = subject.baseturfs
+		if(islist(stack) && GLOB.string_lists[stack.Join("-")] == stack)
+			if((proc_path == "/proc/string_list" && line == 14) || (proc_path == "/turf/proc/assemble_baseturfs" && (line == 518 || line == 520)))
+				return "first use: intern this baseturf stack"
+		if(ispath(stack, /turf) && stack == initial(subject.baseturfs) && proc_path == "/turf/proc/assemble_baseturfs" && line == 501)
+			return "first use: intern this baseturf path"
+		return null
+	if(!(shared && target == "/datum/gas_mixture/immutable/planetary/shared_turf") && !(above_new && target == "/datum/gas_mixture/immutable/planetary"))
+		return null
+	if(field == "<new>" || field == "type")
+		if((target == "/datum/gas_mixture/immutable/planetary/shared_turf" && proc_path == "/turf/open/proc/planetary_shared_air" && line == 123) || (target == "/datum/gas_mixture/immutable/planetary" && proc_path == "/turf/open/Initialize" && line == 77))
+			return "first use: construct canonical gas mixture"
+	else if(!proc_path && field == "initial_gas" && line == 59)
+		return "first use: construct canonical gas mixture"
+	else if(proc_path == "/datum/gas_mixture/New" && ((line == 42 && field == "gases") || (line == 47 && field == "reaction_results")))
+		return "first use: construct canonical gas mixture"
+	else if(proc_path == "/datum/gas_mixture/immutable/garbage_collect" && ((line == 13 && field == "temperature") || (line == 14 && field == "temperature_archived")))
+		return "first use: construct canonical gas mixture"
+	else if(proc_path == "/datum/gas_mixture/immutable/planetary/proc/parse_string_immutable" && ((line == 75 && field == "initial_temperature") || (line == 76 && field == "temperature_archived") || (line == 77 && field == "temperature")))
+		return "first use: parse canonical gas mixture"
+	else if(proc_path == "/datum/gas_mixture/immutable/planetary/shared_turf/parse_string_immutable" && ((line == 71 && field == "initial_temperature") || (line == 72 && field == "temperature") || (line == 73 && field == "temperature_archived")))
+		return "first use: initialize shared temperature"
 	return null
 
 /// Hold unique evidence rows, counts and actual row values independently. Serializing
@@ -347,7 +376,12 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		// Cycle over the nine interior cells. Keep a one-tile neighbour ring.
 		var/turf/tile = locate(corner.x + 1 + (i - 1) % 3, corner.y + 1 + FLOOR((i - 1) / 3, 1) % 3, corner.z)
 		rd_probe_ground(tile, is_turf)
-		var/cold = i == 1 && can_prepare
+		var/list/cold
+		if(i == 1 && can_prepare)
+			var/turf/open/open_path = atom_type
+			var/area/overmap_encounter/planetoid/planet_area = scratch
+			var/gas = (istype(planet_area) ? planet_area.planet_environment?.atmosphere : null) || initial(open_path.initial_gas_mix)
+			cold = list("gas" = gas, "shared" = (gas && isnull(GLOB.planetary_shared_turf_air[gas])), "above" = (gas && isnull(SSair.planetary[gas])))
 		var/errors_before = GLOB.total_runtimes
 		var/list/report
 		var/atom/subject
