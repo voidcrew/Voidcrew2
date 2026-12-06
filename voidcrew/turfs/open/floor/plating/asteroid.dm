@@ -80,7 +80,7 @@
 
 /turf/open/misc/asteroid/sand/Initialize(mapload, inherited_virtual_z)
 	. = ..()
-	icon_state = "[base_icon_state][rand(0,5)]"
+	roll_planet_icon(/datum/planet_icon_rule/sand)
 
 /turf/open/misc/asteroid/sand/lit
 	light_range = 2
@@ -104,7 +104,7 @@
 
 /turf/open/misc/asteroid/sand/dark/Initialize(mapload, inherited_virtual_z)
 	. = ..()
-	icon_state = "[base_icon_state][rand(6,8)]"
+	roll_planet_icon(/datum/planet_icon_rule/dark_sand)
 
 /turf/open/misc/asteroid/sand/dark/lit
 	light_range = 2
@@ -125,7 +125,7 @@
 
 /turf/open/misc/asteroid/sand/beach/Initialize(mapload, inherited_virtual_z)
 	. = ..()
-	icon_state = "[base_icon_state]"
+	roll_planet_icon(/datum/planet_icon_rule/beach)
 
 /turf/open/misc/asteroid/sand/beach/lit
 	light_range = 2

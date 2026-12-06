@@ -1,4 +1,5 @@
 /datum/planet/beach
+	classic_recipe = TRUE
 	terrain_generator = /datum/map_generator/planet_generator/beach
 	environment = /datum/planet_environment/beach
 	ruin_settings = /datum/planet_ruins/beach

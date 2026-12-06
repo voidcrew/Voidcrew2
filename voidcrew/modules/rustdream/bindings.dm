@@ -7,6 +7,8 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 	dependencies = list(/datum/controller/subsystem/air, /datum/controller/subsystem/mapping)
 	var/ready = FALSE
 	var/list/certified_classes = list()
+	/// Attempt each new terrain class once, including refusals.
+	var/list/discovered_classes = list()
 	/// Exact class tables for the DM portion of a native commit receipt.
 	var/list/eager_image_classes
 	var/list/horizontal_air_classes
@@ -51,7 +53,7 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 	for(var/turf/path as anything in rd_reviewed_turfs())
 		rd_register_image_context(path, rd_tile_class_spec(path, null))
 	// Older engines finish additional reviewed classes on the DM side.
-	eager_image_classes = rd_local_image_classes()
+	eager_image_classes = rd_local_image_classes().Copy()
 	horizontal_air_classes = rd_simple_air_classes()
 	region_all_type = rd_has("region_all_type")
 	if(CONFIG_GET(flag/enable_stacked_planets))

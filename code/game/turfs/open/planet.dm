@@ -58,8 +58,7 @@
 
 /turf/open/misc/dirt/jungle/wasteland/Initialize(mapload)
 	.=..()
-	if(prob(floor_variance))
-		icon_state = "[initial(icon_state)][rand(0,12)]"
+	roll_planet_icon(/datum/planet_icon_rule/cracked_earth) // VOIDCREW EDIT: share the constructor roll with classic planet export.
 
 /turf/open/misc/dirt/jungle/wasteland/break_tile()
 	. = ..()

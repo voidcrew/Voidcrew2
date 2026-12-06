@@ -402,7 +402,7 @@ GLOBAL_LIST_EMPTY(overmap_planets)
 		turfs += T
 	map_generator.generate_terrain(turfs, planet_type, FALSE, TRUE)
 
-/area/overmap_encounter/planetoid/RunTerrainPopulation()
+/area/overmap_encounter/planetoid/RunTerrainPopulation(list/landings)
 	// A typepath here is an area that never generated terrain: the planet-surface yard a
 	// ruin maps around itself, minted by the loader after the planet's own ground was laid.
 	// Roundstart instantiates every generator before populating; a dynamic planet populates
@@ -411,6 +411,8 @@ GLOBAL_LIST_EMPTY(overmap_planets)
 		var/list/turfs = list()
 		for(var/turf/T in contents)
 			turfs += T
+		if(length(landings))
+			turfs -= landings
 		map_generator.populate_terrain(turfs, src, zone_band)
 
 /**
