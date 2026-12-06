@@ -77,6 +77,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	var/list/clock_costs = list()
 	var/list/hints = list()
 	var/list/appearance_samples
+	var/list/plane_samples
 	var/completed = 0
 
 /datum/rd_probe_evidence/proc/record(atom/subject, atom/atom_type, list/report, list/domain, cold)
@@ -86,6 +87,9 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		reasons |= "missing or malformed write-barrier report"
 		return
 	completed++
+	var/list/plane_write = report["plane_write"]
+	if(islist(plane_write))
+		LAZYADD(plane_samples, list(plane_write))
 	if(!subject || subject.type != atom_type || QDELETED(subject))
 		reasons |= "constructor deleted or replaced the subject"
 	else if(!(subject.flags_1 & INITIALIZED_1))
@@ -166,6 +170,8 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		"clock_pair_us" = clock_costs, "initialize_hints" = hints)
 	if(appearance_samples)
 		result["appearance_samples"] = appearance_samples
+	if(plane_samples)
+		result["plane_samples"] = plane_samples
 	return result
 
 /proc/rd_probe_ground(turf/tile, is_turf)
@@ -358,6 +364,10 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		var/turf/previous_target = GLOB.rd_baked_appearance_target
 		if(evidence.appearance_samples)
 			GLOB.rd_baked_appearance_target = tile
+#ifdef RUSTDREAM_BENCH
+		var/previous_counting = GLOB.rustdream_bench_counting
+		GLOB.rustdream_bench_counting = FALSE
+#endif
 		try
 			token = RD_CALL("rd_probe_begin")(atom_type)
 		catch(var/exception/error)
@@ -368,6 +378,9 @@ GLOBAL_VAR(rd_baked_appearance_target)
 				report = RD_CALL("rd_probe_end")(token)
 			catch(var/exception/end_error)
 				evidence.reasons |= "end failed: [end_error]"
+#ifdef RUSTDREAM_BENCH
+		GLOB.rustdream_bench_counting = previous_counting
+#endif
 		if(evidence.appearance_samples)
 			GLOB.rd_baked_appearance_target = previous_target
 		if(mapload)
