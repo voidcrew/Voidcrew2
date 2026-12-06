@@ -19,6 +19,12 @@ GLOBAL_VAR(rd_export_reason)
 	seen[text] = TRUE
 	rd_route_log("declined: [text]")
 
+/// Accepted stock surveys use the normal route. Report each actual fallback or refusal.
+/obj/structure/overmap/planet/proc/rd_report_survey_route(action, reason)
+	var/message = "Planet [display_name || name] ([initial(planet.planet_template)]) [action]: [reason || "worker unavailable"]."
+	log_admin(message)
+	message_admins(message)
+
 /// Null when the authored recipe route is open, otherwise why it is not.
 /proc/rd_recipe_route_block(datum/planet_recipe/definition)
 	if(!CONFIG_GET(flag/rustdream_recipe_planets))
@@ -64,19 +70,28 @@ GLOBAL_VAR(rd_export_reason)
 	var/datum/planet/definition = new template_type
 	var/list/spec = definition.rd_spec(2)
 	var/reason = GLOB.rd_export_reason
-	qdel(definition)
 	if(isnull(spec))
+		qdel(definition)
 		route["route"] = levels > 1 ? "none" : "dm"
 		route["why"] = "cannot export: [reason || "unknown reason"]"
 		return route
 	var/list/classes = spec["tile_classes"]
 	route["classes"] = classes
 	if(CONFIG_GET(flag/rustdream_classic_recipes) && rd_has("recipe") && rd_planet_classic_recipe_supported(template_type))
-		route["route"] = "recipe"
-		route["why"] = "classic recipe (falls back to the engine generator if the engine refuses it)"
+		if(definition.rd_classic_recipe_handle())
+			route["route"] = "recipe"
+			route["why"] = "classic recipe"
+		else
+			var/recipe_error = GLOB.rd_export_reason || "classic recipe rejected by the engine"
+			route["route"] = (!spec["requires_level_recipe"] && definition.rd_type_handle(2)) ? "engine" : (levels > 1 ? "none" : "dm")
+			route["why"] = recipe_error
+	else if(spec["requires_level_recipe"])
+		route["route"] = levels > 1 ? "none" : "dm"
+		route["why"] = "per-level terrain settings require an enabled classic recipe"
 	else
-		route["route"] = "engine"
-		route["why"] = "engine generator[CONFIG_GET(flag/rustdream_classic_recipes) ? "" : "; rustdream_classic_recipes is off"]"
+		route["route"] = definition.rd_type_handle(2) ? "engine" : (levels > 1 ? "none" : "dm")
+		route["why"] = GLOB.rd_export_reason || "engine generator[CONFIG_GET(flag/rustdream_classic_recipes) ? "" : "; rustdream_classic_recipes is off"]"
+	qdel(definition)
 	return route
 
 /// One table at boot: every planet template with the route it will take, then every biome turf
@@ -101,8 +116,10 @@ GLOBAL_VAR(rd_export_reason)
 			if(!class_users[path])
 				class_users[path] = list()
 			class_users[path] += "[template]"
-	var/list/certified = SSrd_planet_tiles.eager_image_classes || list()
+	var/list/certified = rd_local_image_classes()
 	for(var/path in class_users)
 		var/list/users = class_users[path]
-		rd_route_log("class [path] [(path in certified) ? "certified" : "not certified (initialised one at a time)"] planets=[users.Join(",")]")
+		var/why = SSrd_planet_tiles.discovered_classes[path]
+		var/status = (path in certified) ? "certified" : "not certified (initialised one at a time)"
+		rd_route_log("class [path] [status] planets=[users.Join(",")][why && !(path in certified) ? " why=[why]" : ""]")
 	rd_route_log("table end")

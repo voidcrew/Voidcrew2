@@ -53,8 +53,7 @@
 #endif
 // VOIDCREW EDIT ADDITION END
 	name = proper_name
-	if(has_floor_variance && prob(floor_variance))
-		icon_state = "[base_icon_state][rand(0,12)]"
+	roll_planet_icon(/datum/planet_icon_rule/asteroid) // VOIDCREW EDIT: share the constructor roll with classic planet export.
 
 /turf/open/misc/asteroid/MakeSlippery(wet_setting, min_wet_time, wet_time_to_add, max_wet_time, permanent)
 	return

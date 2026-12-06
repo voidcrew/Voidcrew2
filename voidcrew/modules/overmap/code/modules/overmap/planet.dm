@@ -47,7 +47,7 @@
 	var/designation
 	/// Key identifying this planet's SSplanet_mobs tracker while it is loaded
 	var/planet_key
-	/// Optional seed for an authored DM stack.
+	/// Optional survey seed for authored stacks, classic workers and stock vertical links.
 	var/worldgen_seed
 	/// Stoppable timer id for the unload countdown
 	var/despawn_timer_id
@@ -216,6 +216,7 @@
 	if(is_terrain_planet())
 		// Detach a ready worker plan before the slot is claimed. A declined job
 		// still follows the original queued build.
+		rd_plan_route_reason = null
 		rd_last_refusal_detail = null
 		rd_planned_ruins = 0
 		rd_stamped_ruins = 0
@@ -225,16 +226,19 @@
 #endif
 		rd_build = rd_acquire_plan()
 		var/datum/planet/requested_recipe = initial(planet.planet_template)
-		if(initial(requested_recipe.planet_size) == PLANET_LARGE_SIZE && !rd_build)
+		var/wide_refusal = !rd_build && initial(requested_recipe.planet_size) == PLANET_LARGE_SIZE
+		var/deep_refusal = !rd_build && rd_api() && get_planet_levels() > 1 && !ispath(requested_recipe, /datum/planet/multiz)
+		if(wide_refusal || deep_refusal)
+			rd_report_survey_route("survey refused", rd_plan_route_reason || "a native terrain plan is required")
 			loading = FALSE
-			worldgen_end(load_probe, "no-large-plan")
+			worldgen_end(load_probe, wide_refusal ? "no-large-plan" : "no-stack-plan")
 			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
-			return "The wide-area planetary survey is unavailable."
-		if(!rd_build && get_planet_levels() > 1 && !ispath(initial(planet.planet_template), /datum/planet/multiz))
-			loading = FALSE
-			worldgen_end(load_probe, "no-stack-plan")
-			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
-			return "The deep survey is unavailable."
+			return wide_refusal ? "The wide-area planetary survey is unavailable." : "The deep survey is unavailable."
+		if(rd_api() && (!rd_build || (!ispath(requested_recipe, /datum/planet/multiz) && !rd_build.use_classic_recipe)))
+			if(!rd_plan_route_reason)
+				var/list/route = rd_planet_route(requested_recipe)
+				rd_plan_route_reason = route["why"]
+			rd_report_survey_route(rd_build ? "using the engine generator" : "using the DM generator", rd_plan_route_reason)
 		// Terrain generation is the heaviest job there is - see worldgen_queue.dm.
 		var/datum/rd_planet_plan/authored/recipe_build = rd_build
 		var/needs_worldgen_claim = !rd_build || istype(recipe_build)
@@ -260,7 +264,11 @@
 			SSovermap.worldgen_recipe_budget = recipe_build
 			recipe_build.recipe_ticket = build_ticket
 		var/build_result = build_planet(load_probe)
+		if(!build_result && !rd_build)
+			rd_report_survey_route("terrain generation refused", rd_last_refusal_detail || "could not claim or build the terrain")
 		if(rd_build)
+			if(!build_result)
+				rd_report_survey_route("terrain installation refused", rd_build.refused_detail || rd_build.refused_reason)
 			if(!build_result && rd_build.refused_detail)
 				rd_last_refusal_detail = rd_build.refused_detail
 			if(!build_result && footprint)
@@ -279,6 +287,13 @@
 				rd_deferred_at_ready = length(rd_build.pending_ruins)
 			else
 				QDEL_NULL(rd_build)
+		else if(!build_result && footprint?.owner == src && get_planet_levels() > 1 && !ispath(initial(planet.planet_template), /datum/planet/multiz) && SSovermap.worldgen_owner == src && SSovermap.worldgen_active_ticket == build_ticket)
+			// A stock stack may fail after reserving terrain and registering fauna.
+			if(planet_key)
+				SSplanet_mobs.unregister_planet(planet_key)
+				planet_key = null
+			remove_docks()
+			remove_mapzone()
 		if(build_result == PLANET_BUILD_CANCELLED)
 			// The watchdog already notified waiters if it took this claim away.
 			// A new job, even for this same planet, owns its own flags and signals.
@@ -419,6 +434,7 @@
 	var/datum/worldgen_probe/build_probe = worldgen_begin("planet-build", "[display_name || name]", parent_probe?.id)
 	var/datum/overmap/planet/planet_info = new planet
 	if(planet_info.planet_definition_error)
+		rd_last_refusal_detail = planet_info.planet_definition_error
 		log_mapping("Planet '[name]' was not generated: [planet_info.planet_definition_error]")
 		qdel(planet_info)
 		worldgen_end(build_probe)
@@ -460,7 +476,9 @@
 	var/datum/planet/multiz/authored
 	if(ispath(planet_type, /datum/planet/multiz))
 		authored = new planet_type
-	var/stack_levels = authored?.planet_levels || rd_build?.stack_levels || 1
+	var/stack_levels = get_planet_levels()
+	var/datum/planet/classic = authored ? null : new planet_type
+	var/list/classic_rows = classic?.rd_level_specs()
 	var/stacked = stack_levels > 1
 	if(planet_size == PLANET_LARGE_SIZE)
 		if(!rd_build?.use_level_commit || type != rd_large_planet_marker() || stacked || world.maxx != planet_size || world.maxy != planet_size)
@@ -575,10 +593,17 @@
 			footprint,
 		)
 	var/area/overmap_encounter/planetoid/surface_area
-	if(rd_build?.use_level_commit || rd_build?.info?["terrain"])
+	if(authored)
 		surface_area = new surface_area_type
 	else
-		surface_area = surface_level.fill_in(area_override = surface_area_type, throttled = rd_build || TRUE, footprint = footprint)
+		var/fill_type = surface_area_type
+		var/list/first_row = LAZYACCESS(classic_rows, 1)
+		if(!rd_build && first_row?["cave_only"])
+			var/list/pair = classic.classic_level_areas(1, first_row, surface_area_type)
+			fill_type = pair[2]
+		surface_area = new fill_type(null, GET_Z_PLANE_OFFSET(surface_level.z_value), FALSE, classic)
+	if(!rd_build?.use_level_commit && !rd_build?.info?["terrain"])
+		surface_level.fill_in(area_override = surface_area, throttled = rd_build || TRUE, footprint = footprint)
 	// Scope the weather site to our surface the moment that surface exists, rather than
 	// waiting for the full owned-areas list further down. Until this line the site owns
 	// nothing, and an area-scoped site that owns nothing is held out of the scheduler
@@ -639,7 +664,25 @@
 			return FALSE
 	else
 		if(rd_has("planet", 2) && rd_has("job")) rd_route_log("planet [display_name || name] ([planet_type]) built by the DM generator: no worker plan")
-		surface_area?.RunTerrainGeneration()
+		if(stacked || length(classic_rows))
+			for(var/depth in 1 to stack_levels)
+				var/datum/map_footprint/layer = footprint.footprint_for_depth(depth)
+				var/list/row = LAZYACCESS(classic_rows, depth)
+				var/list/area_pair = classic.classic_level_areas(depth, row, surface_area.planet_environment.area_type)
+				var/cave_only = isnull(row?["cave_only"]) ? depth > 1 : row["cave_only"]
+				var/datum/planet/level_planet = depth == 1 ? classic : new planet_type
+				var/datum/map_generator/planet_generator/generator = new level_planet.terrain_generator
+				level_planet.configure_classic_generator(generator, depth, row, area_pair[2])
+				var/area/overmap_encounter/planetoid/region = surface_area
+				if(depth > 1)
+					var/region_type = area_pair[cave_only ? 2 : 1]
+					region = new region_type(null, GET_Z_PLANE_OFFSET(layer.z_value), FALSE, level_planet)
+					layer.level.fill_in(area_override = region, footprint = layer)
+				region.map_generator = generator
+				region.zone_band = zone_band
+				generator.generate_terrain(layer.get_block(), level_planet, cave_only, TRUE)
+		else
+			surface_area.RunTerrainGeneration()
 	worldgen_end(stage_probe)
 
 	// Reserve the landing strip before ANYTHING is placed on the ground. Both readers of the
@@ -648,7 +691,10 @@
 	// generation is already done, so nothing below ChangeTurfs these tiles out from under the
 	// flag. See reserve_dock_strip().
 	if(!rd_build?.committed_areas) // The worker already populated NO_RUINS in the landing strip.
-		reserve_dock_strip(surface_level)
+		for(var/depth in 1 to stack_levels)
+			var/list/row = LAZYACCESS(classic_rows, depth)
+			if(depth == 1 || ("dock_strip_rows" in row))
+				reserve_dock_strip(zone.z_levels[depth], row?["dock_strip_rows"])
 
 	// Register before populating - population hands its mob spawn turfs to SSplanet_mobs.
 	// The footprint has already been narrowed to planet_size by set_bounds() above, so the
@@ -681,7 +727,11 @@
 
 	stage_probe = worldgen_begin("stage", "rivers", build_probe.id)
 	if(!rd_build && !river_build.cancelled())
-		spawn_planet_rivers_for(surface_level, planet_type, surface_area_type, build = river_build)
+		for(var/depth in 1 to stack_levels)
+			var/list/row = LAZYACCESS(classic_rows, depth)
+			if(isnull(row?["rivers"]) ? depth == 1 : row["rivers"])
+				var/list/pair = classic.classic_level_areas(depth, row, surface_area.planet_environment.area_type)
+				spawn_planet_rivers_for(zone.z_levels[depth], planet_type, pair[1], build = river_build)
 	if(!rd_build && river_build.cancelled())
 		worldgen_end(stage_probe, "cancelled")
 		worldgen_end(build_probe, "cancelled")
@@ -702,7 +752,16 @@
 			rd_stack_last_metrics = rd_build.stack_metrics()
 		rd_build.finish_lighting()
 	else
-		populate_planet_level(surface_level)
+		var/list/landings
+		if(stacked)
+			landings = list()
+			if(!place_classic_dm_links(classic_rows, landings, river_build, classic))
+				var/cancelled = river_build.cancelled()
+				worldgen_end(stage_probe, cancelled ? "cancelled" : "invalid-links")
+				worldgen_end(build_probe, cancelled ? "cancelled" : "invalid-links")
+				return cancelled ? PLANET_BUILD_CANCELLED : FALSE
+		for(var/depth in 1 to stack_levels)
+			populate_planet_level(zone.z_levels[depth], footprint.footprint_for_depth(depth), landings)
 	worldgen_end(stage_probe)
 
 	// Mapped ruin mobs normally inherited during Initialize(). This post-load pass also
@@ -854,8 +913,8 @@
  * worst - would stamp OUR zone_band onto THEIR area instance, re-tiering their loot, their
  * ore yields and their storm severity to our danger rating.
  */
-/obj/structure/overmap/planet/proc/populate_planet_level(datum/space_level/level)
-	var/list/block_turfs = footprint?.get_block() || level?.get_block()
+/obj/structure/overmap/planet/proc/populate_planet_level(datum/space_level/level, datum/map_footprint/layer = footprint, list/landings)
+	var/list/block_turfs = layer?.get_block() || level?.get_block()
 	if(!block_turfs)
 		return
 	var/list/areas_on_level = list()
@@ -871,6 +930,9 @@
 		if(istype(planet_area, /area/overmap_encounter/planetoid))
 			var/area/overmap_encounter/planetoid/planetoid_area = planet_area
 			planetoid_area.zone_band = zone_band
+			if(length(landings))
+				planetoid_area.RunTerrainPopulation(landings)
+				continue
 		planet_area.RunTerrainPopulation()
 
 /**
@@ -925,13 +987,15 @@
  * would leave our own berths open to ruins (the bug this proc exists to stop) while sterilising
  * a band across a neighbour's world that has no berths in it.
  */
-/obj/structure/overmap/planet/proc/reserve_dock_strip(datum/space_level/surface_level)
+/obj/structure/overmap/planet/proc/reserve_dock_strip(datum/space_level/surface_level, rows)
 	var/has_footprint = !isnull(footprint?.low_x)
 	var/strip_low_x = has_footprint ? footprint.low_x : surface_level.low_x
 	var/strip_low_y = has_footprint ? footprint.low_y : surface_level.low_y
 	var/strip_high_x = has_footprint ? footprint.high_x : surface_level.high_x
 	var/strip_high_y = has_footprint ? footprint.high_y : surface_level.high_y
-	var/strip_top = get_dock_strip_top_y(surface_level)
+	if(!isnull(rows) && rows <= 0)
+		return
+	var/strip_top = isnull(rows) ? get_dock_strip_top_y(surface_level) : strip_low_y + rows - 1
 	if(isnull(strip_top) || isnull(strip_low_x))
 		return
 	var/strip_top_y = min(strip_top, strip_high_y)

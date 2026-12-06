@@ -167,6 +167,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["load_join_timeout"]))
 		load_join_timeout = clamp(text2num("[cfg["load_join_timeout"]]"), 1, 900)
 	pirate_at_contact = !!cfg["pirate_at_contact"]
+	landing_course = !!cfg["landing_course"] && cfg["mode"] == "connected_round"
+	if(!isnull(cfg["landing_stay"]))
+		landing_stay = clamp(text2num("[cfg["landing_stay"]]"), 1, 120) SECONDS
 	wide_residents = !!cfg["wide_residents"]
 	mycelial_after_wide = !!cfg["mycelial_after_wide"]
 	wide_after_idle = cfg["wide_after_idle"]
@@ -215,6 +218,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 		client_wait_sec = text2num("[cfg["client_wait_sec"]]")
 	if(!isnull(cfg["rustdream_classic_recipes"]))
 		CONFIG_SET(flag/rustdream_classic_recipes, !!cfg["rustdream_classic_recipes"])
+	if(!isnull(cfg["dump_verify_images"]))
+		dump_verify_images = !!cfg["dump_verify_images"]
+	if(!isnull(cfg["dump_unload"]))
+		dump_unload = !!cfg["dump_unload"]
 
 /// Waits for a real client and puts it in the round as an observer over a ship or
 /// outpost floor, so the measured build runs with map updates going to a player.
@@ -324,6 +331,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	return total_ms
 
 /datum/controller/subsystem/rustdream_bench/proc/on_world_tick()
+	if(landing_marks)
+		landing_tick()
 	if(!tick_monitor_active)
 		return
 	var/wall_ms = rustg_time_milliseconds("bench_tick_wall")
@@ -972,6 +981,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 		return
 	if(mode == "planet_preview")
 		run_planet_preview()
+		return
+	if(mode == "planet_dump")
+		run_planet_dump()
 		return
 	if(mode == "wide_idle" || mode == "wide_planet")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)

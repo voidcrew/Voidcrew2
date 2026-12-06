@@ -71,6 +71,7 @@
 	/// spawn_dynamic_encounter() clears it on the instances it drives - by design
 	/// rule, a survey must never slow the loading of a ruin or empty space.
 	var/throttled = TRUE
+	var/cave_area_type = /area/overmap_encounter/planetoid/cave
 	var/mountain_height = 0.85
 	var/perlin_zoom = 65
 	/// Each climate band's share of the map, coldest to hottest and driest to
@@ -147,7 +148,8 @@
 			if(istype(invoking_area, /area/overmap_encounter/planetoid/cave))
 				cave_area = invoking_area
 		if(isnull(cave_area))
-			cave_area = new
+			var/turf/sample = length(turfs) ? turfs[1] : null
+			cave_area = new cave_area_type(null, sample ? GET_Z_PLANE_OFFSET(sample.z) : 0, FALSE, planet_type)
 			minted_cave_area = TRUE
 		cave_area.planet_type = planet_type
 		cave_area.prepare_planet_definition()
@@ -240,7 +242,10 @@
 	// Register cave areas - only ones this call minted; a borrowed cave area is already
 	// registered, and reg_in_areas_in_z() appends without dedup.
 	if(caves && minted_cave_area)
-		cave_area.reg_in_areas_in_z()
+		if(cave_area.has_contained_turfs())
+			cave_area.reg_in_areas_in_z()
+		else
+			qdel(cave_area) // A wholly surface level never transfers any tiles to this instance.
 
 	// Logged, not announced: planets regenerate mid-round, and a world-wide bold
 	// line every time one builds is a debug leftover from bring-up.

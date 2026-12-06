@@ -189,7 +189,7 @@ def exec_single_run(spec_path: Path) -> int:
     run_out_rel = spec["run_out_rel"]
     run_out_dir = GAME_ROOT / run_out_rel
     dest_raw_dir = Path(spec["dest_raw_dir"])
-    max_rss_mib = int(spec["max_rss_mib"])
+    max_rss_mib = min(int(spec["max_rss_mib"]), int(spec["job_config"].get("max_rss_mib", spec["max_rss_mib"])))
     timeout_sec = int(spec["timeout_sec"])
     job_config = spec["job_config"]
     extra_env = spec.get("extra_env", {})

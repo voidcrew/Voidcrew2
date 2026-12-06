@@ -2,13 +2,9 @@
 /datum/config_entry/flag/rustdream_classic_recipes
 	default = TRUE
 
-/// Classic planet types proved byte-equal to rd_planet_define through the recipe route.
-/proc/rd_planet_classic_recipe_supported(planet_type)
-	return ispath(planet_type, /datum/planet/lava) \
-		|| ispath(planet_type, /datum/planet/snow) \
-		|| ispath(planet_type, /datum/planet/beach) \
-		|| ispath(planet_type, /datum/planet/jungle) \
-		|| ispath(planet_type, /datum/planet/wasteland)
+/// Families opt in on their own planet definitions. All declarations still pass rd_spec().
+/proc/rd_planet_classic_recipe_supported(datum/planet/planet_type)
+	return ispath(planet_type, /datum/planet) && initial(planet_type.classic_recipe)
 
 /datum/planet/proc/rd_classic_recipe_supported()
 	return rd_planet_classic_recipe_supported(type)
@@ -59,7 +55,10 @@
 		return null
 
 	var/datum/planet_environment/env = new environment
-	var/area/surface_area = env.area_type
+	var/list/level_rows = spec["level_specs"]
+	var/list/surface_pair = classic_level_areas(1, LAZYACCESS(level_rows, 1), env.area_type)
+	var/area/surface_area = surface_pair[1]
+	var/area/surface_cave = surface_pair[2]
 	var/env_air = env.atmosphere
 	var/turf/env_baseturf = env.baseturf || /turf/open/space/basic
 	qdel(env)
@@ -86,10 +85,10 @@
 
 	var/list/areas = list(
 		"surface" = "[surface_area]",
-		"cave" = "[/area/overmap_encounter/planetoid/cave]",
+		"cave" = "[surface_cave]",
 	)
 	palette["[surface_area]"] = surface_area
-	palette["[/area/overmap_encounter/planetoid/cave]"] = /area/overmap_encounter/planetoid/cave
+	palette["[surface_cave]"] = surface_cave
 
 	var/list/biome_ids = list()
 	var/list/used_ids = list()
@@ -122,7 +121,6 @@
 	var/list/cave_table = length(spec["caves"]) ? rd_classic_biome_matrix(spec["caves"], biome_ids) : null
 
 	var/list/ca = spec["ca"]
-	var/list/custom_level_specs = spec["level_specs"]
 	var/list/resolved_depths = list()
 	for(var/d in 1 to length(level_ids))
 		var/list/depth_cfg = list(
@@ -136,8 +134,8 @@
 			"link_spacing" = 12,
 			"link_type" = null,
 		)
-		if(islist(custom_level_specs) && d <= length(custom_level_specs))
-			var/list/override = custom_level_specs[d]
+		if(islist(level_rows) && d <= length(level_rows))
+			var/list/override = level_rows[d]
 			for(var/k in override)
 				if(k == "dock_strip_rows" && isnull(override[k]))
 					depth_cfg[k] = spec["dock_strip_rows"]
@@ -292,25 +290,27 @@
 		var/lv = level_ids[d]
 		var/cave_only = !!dcfg["cave_only"]
 
+		var/list/level_overworld = ("overworld_biomes" in dcfg) ? rd_classic_biome_matrix(dcfg["overworld_biomes"], biome_ids) : overworld_table
+		var/list/level_caves = ("cave_biomes" in dcfg) ? rd_classic_biome_matrix(dcfg["cave_biomes"], biome_ids) : cave_table
 		var/list/terrain_stage = list(
 			"stage" = "terrain",
 			"level" = lv,
-			"zoom" = spec["perlin_zoom"],
-			"mountain_height" = "mountain_height",
-			"heat_shares" = spec["heat_shares"].Copy(),
-			"cave_heat_shares" = spec["cave_heat_shares"].Copy(),
-			"humidity_shares" = spec["humidity_shares"].Copy(),
+			"zoom" = dcfg["perlin_zoom"] || spec["perlin_zoom"],
+			"mountain_height" = isnull(dcfg["mountain_height"]) ? "mountain_height" : dcfg["mountain_height"],
+			"heat_shares" = dcfg["heat_shares"] || spec["heat_shares"].Copy(),
+			"cave_heat_shares" = dcfg["cave_heat_shares"] || spec["cave_heat_shares"].Copy(),
+			"humidity_shares" = dcfg["humidity_shares"] || spec["humidity_shares"].Copy(),
 			"ca" = list(
 				"fill" = dcfg["initial_closed_chance"],
-				"iterations" = ca[2],
-				"birth" = ca[3],
-				"death" = ca[4],
+				"iterations" = isnull(dcfg["smoothing_iterations"]) ? ca[2] : dcfg["smoothing_iterations"],
+				"birth" = isnull(dcfg["birth_limit"]) ? ca[3] : dcfg["birth_limit"],
+				"death" = isnull(dcfg["death_limit"]) ? ca[4] : dcfg["death_limit"],
 			),
 		)
-		if(overworld_table && !(cave_only && cave_table))
-			terrain_stage["overworld"] = overworld_table
-		if(cave_table)
-			terrain_stage["caves"] = cave_table
+		if(length(level_overworld) && !(cave_only && length(level_caves)))
+			terrain_stage["overworld"] = level_overworld
+		if(length(level_caves))
+			terrain_stage["caves"] = level_caves
 		if(cave_only)
 			terrain_stage["cave_only"] = TRUE
 		stages += list(terrain_stage)
@@ -403,10 +403,6 @@
 	)
 
 	var/list/classes = spec["tile_classes"]
-	for(var/list/dcfg as anything in resolved_depths)
-		var/turf/lt = dcfg["landing_turf"]
-		if(lt && !classes[lt])
-			classes[lt] = rd_tile_class_spec(lt, env_air)
 	if(use_images)
 		for(var/turf/open/path as anything in rd_reviewed_turfs())
 			if(classes[path])
@@ -434,6 +430,7 @@
 	if(isnum(result) && result > 0)
 		cache[type] = result
 		return result
+	rd_export_fail("classic recipe rejected by the engine: [result]")
 	log_mapping("Classic recipe rejected for [type]: [result]")
 	rd_route_decline("planet [type] classic recipe refused by the engine: [result]")
 	return 0

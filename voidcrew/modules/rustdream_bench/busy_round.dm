@@ -80,7 +80,7 @@
 	return list(phalanx, other, residents)
 
 /datum/controller/subsystem/rustdream_bench/proc/busy_course(list/report)
-	var/list/setup = busy_prepare_round(report)
+	var/list/setup = landing_course ? landing_prepare_round(report) : busy_prepare_round(report)
 	var/obj/structure/overmap/ship/phalanx = setup[1]
 	var/obj/structure/overmap/ship/other = setup[2]
 	var/list/residents = setup[3]
@@ -313,7 +313,13 @@
 			var/index = text2num(copytext(id, 7))
 			if(index >= 1 && index <= SSrustdream_bench.load_players && id == "rdload[add_leading("[index]", 3, "0")]")
 				rd_load_slot = index
-	return ..()
+	. = ..()
+	// A seated bench player that reconnects logs back in to the body it was given. Its new
+	// client keeps the seat, so the crew census and the survey recall still count it.
+	if(. && rd_load_slot && ishuman(mob) && SSrustdream_bench.load_seats?["[rd_load_slot]"] == mob)
+		rd_load_seated = TRUE
+		rd_load_home = SSrustdream_bench.load_homes["[rd_load_slot]"]
+		SSrustdream_bench.busy_mark("crew_reconnected", list("slot" = rd_load_slot))
 
 /client/Topic(href, href_list, hsrc, hsrc_command)
 	if(!rd_load_seated || !href_list["rdload_action"])
@@ -355,6 +361,9 @@
 	var/list/load_camps
 	var/load_air_pulses = 0
 	var/list/load_ground_counts
+	/// The body and the home cryopod of each seated slot, for a bench player that reconnects.
+	var/list/load_seats
+	var/list/load_homes
 
 /datum/controller/subsystem/rustdream_bench/proc/connected_moved(mob/living/carbon/human/source)
 	SIGNAL_HANDLER
@@ -392,6 +401,8 @@
 	if(istype(pod))
 		pod.open_machine()
 		player.rd_load_home = pod
+	LAZYSET(load_seats, "[slot]", body)
+	LAZYSET(load_homes, "[slot]", player.rd_load_home)
 	var/location = ship.name
 	if(site > length(ships))
 		var/obj/effect/abstract/rd_loaded_site/camp = load_camps[site - length(ships)]
@@ -414,7 +425,7 @@
 
 /datum/controller/subsystem/rustdream_bench/proc/connected_flights(obj/structure/overmap/ship/phalanx, obj/structure/overmap/ship/other)
 	while(connected_active)
-		var/result = busy_flight(phalanx, other)
+		var/result = landing_course ? landing_flight(phalanx) : busy_flight(phalanx, other)
 		if(result != TRUE)
 			load_cycle_error = "Flight [load_cycles + 1] failed: [result]"
 			return
@@ -505,7 +516,7 @@
 	rustg_file_write("ready", "[out_dir]/load_ready.txt")
 	busy_mark("load_ready")
 	rustg_time_reset("load_join")
-	var/list/ships = list(phalanx, other)
+	var/list/ships = other ? list(phalanx, other) : list(phalanx)
 	var/list/seated = list()
 	var/next_join_status = 10000
 	while(length(seated) < load_players)
