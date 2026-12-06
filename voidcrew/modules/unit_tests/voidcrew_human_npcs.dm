@@ -511,3 +511,129 @@
 	ally.faction = npc.faction.Copy()
 	SEND_SIGNAL(npc, COMSIG_ATOM_WAS_ATTACKED, ally, ATTACKER_DAMAGING_ATTACK)
 	TEST_ASSERT_NULL(npc.ai_controller.blackboard[BB_BASIC_MOB_CURRENT_TARGET], "An ally's stray shot made the NPC target them")
+
+/// Prepared planet corpses with direct-buildable species construct the target species once instead of
+/// building a human and swapping, and produce the same corpse state as the stock spawner path.
+/datum/unit_test/voidcrew_corpse_direct_species
+
+/datum/unit_test/voidcrew_corpse_direct_species/Run()
+	var/turf/spot = run_loc_floor_bottom_left
+	var/list/spawner_types = list(
+		/obj/effect/mob_spawn/corpse/human/skeleton/cultist,
+		/obj/effect/mob_spawn/corpse/human/charredskeleton,
+		/obj/effect/mob_spawn/corpse/human/plasmaman,
+		/obj/effect/mob_spawn/corpse/human/zombie,
+		/obj/effect/mob_spawn/corpse/human/syndicatesoldier,
+	)
+	for(var/spawner_type in spawner_types)
+		var/obj/effect/mob_spawn/corpse/human/stock_marker = new spawner_type(spot, TRUE)
+		var/mob/living/carbon/human/stock_corpse = stock_marker.create()
+		TEST_ASSERT_NOTNULL(stock_corpse, "[spawner_type] stock create() returned null")
+		allocated += stock_corpse
+
+		var/obj/effect/mob_spawn/corpse/human/direct_marker = new spawner_type(spot, TRUE)
+		var/datum/human_spawn_anatomy/anatomy = direct_marker.new_prepared_anatomy()
+		direct_marker.prepared_anatomy = anatomy
+		while(!anatomy.prepare_step())
+			continue
+		var/expected_species = direct_marker.mob_species || /datum/species/human
+		var/datum/species/proto = GLOB.species_prototypes[expected_species]
+		var/expected_head_type = proto.bodypart_overrides[BODY_ZONE_HEAD]
+		var/obj/item/bodypart/head/prepared_head = anatomy.limbs[expected_head_type]
+		var/obj/item/organ/brain/prepared_brain = anatomy.organs[proto.get_mutant_organ_type_for_slot(ORGAN_SLOT_BRAIN)]
+		TEST_ASSERT_NOTNULL(prepared_head, "[spawner_type] did not prepare [expected_head_type]")
+		TEST_ASSERT_NOTNULL(prepared_brain, "[spawner_type] did not prepare brain")
+		if(direct_marker.mob_species)
+			TEST_ASSERT_EQUAL(anatomy.initial_species, direct_marker.mob_species, "[spawner_type] should use direct initial_species")
+			TEST_ASSERT_NULL(anatomy.limbs[/obj/item/bodypart/head], "[spawner_type] must not prepare throwaway human limbs")
+
+		var/mob/living/carbon/human/direct_corpse = direct_marker.create()
+		TEST_ASSERT_NOTNULL(direct_corpse, "[spawner_type] prepared create() returned null")
+		allocated += direct_corpse
+
+		// Prepared parts were consumed directly with zero throwaways left over.
+		TEST_ASSERT_EQUAL(direct_corpse.get_bodypart(BODY_ZONE_HEAD), prepared_head, "[spawner_type] did not attach prepared head directly")
+		TEST_ASSERT_EQUAL(direct_corpse.get_organ_slot(ORGAN_SLOT_BRAIN), prepared_brain, "[spawner_type] did not insert prepared brain directly")
+		TEST_ASSERT_EQUAL(length(anatomy.limbs), 0, "[spawner_type] left unconsumed limbs")
+		TEST_ASSERT_EQUAL(length(anatomy.organs), 0, "[spawner_type] left unconsumed organs")
+		TEST_ASSERT(!direct_corpse.preparing_spawn_look, "[spawner_type] left preparing_spawn_look set")
+
+		// Core identity, species, status, damage and visual state match the stock corpse.
+		TEST_ASSERT_EQUAL(direct_corpse.type, stock_corpse.type, "[spawner_type] type mismatch")
+		TEST_ASSERT_EQUAL(direct_corpse.dna.species.type, stock_corpse.dna.species.type, "[spawner_type] species mismatch")
+		TEST_ASSERT(direct_corpse.dna.species.properly_gained, "[spawner_type] species not properly_gained")
+		TEST_ASSERT_EQUAL(direct_corpse.stat, stock_corpse.stat, "[spawner_type] stat mismatch")
+		TEST_ASSERT_EQUAL(direct_corpse.color, stock_corpse.color, "[spawner_type] color mismatch")
+		// take_overall_damage splits large brute/burn randomly across capped bodyparts, so exact
+		// totals match when 0 and both stay above the same limb-cap floor when > 0.
+		if(initial(direct_marker.brute_damage))
+			TEST_ASSERT(direct_corpse.getBruteLoss() > 0 && stock_corpse.getBruteLoss() > 0, "[spawner_type] missing brute damage")
+		else
+			TEST_ASSERT_EQUAL(direct_corpse.getBruteLoss(), stock_corpse.getBruteLoss(), "[spawner_type] brute mismatch")
+		if(initial(direct_marker.burn_damage))
+			TEST_ASSERT(direct_corpse.getFireLoss() > 0 && stock_corpse.getFireLoss() > 0, "[spawner_type] missing fire damage")
+		else
+			TEST_ASSERT_EQUAL(direct_corpse.getFireLoss(), stock_corpse.getFireLoss(), "[spawner_type] fire mismatch")
+		TEST_ASSERT_EQUAL(direct_corpse.getOxyLoss(), stock_corpse.getOxyLoss(), "[spawner_type] oxy mismatch")
+		TEST_ASSERT_EQUAL(direct_corpse.mob_biotypes, stock_corpse.mob_biotypes, "[spawner_type] biotypes mismatch")
+		TEST_ASSERT_EQUAL(direct_corpse.mob_respiration_type, stock_corpse.mob_respiration_type, "[spawner_type] respiration mismatch")
+		TEST_ASSERT_EQUAL(direct_corpse.death_sound, stock_corpse.death_sound, "[spawner_type] death_sound mismatch")
+		TEST_ASSERT_EQUAL(direct_corpse.underwear, stock_corpse.underwear, "[spawner_type] underwear mismatch")
+		TEST_ASSERT_EQUAL(direct_corpse.undershirt, stock_corpse.undershirt, "[spawner_type] undershirt mismatch")
+		TEST_ASSERT_EQUAL(direct_corpse.socks, stock_corpse.socks, "[spawner_type] socks mismatch")
+		TEST_ASSERT_NOTNULL(direct_corpse.overlays_standing[BODYPARTS_LAYER], "[spawner_type] missing bodyparts overlay")
+		TEST_ASSERT_EQUAL(length(direct_corpse.overlays), length(stock_corpse.overlays), "[spawner_type] overlay count mismatch")
+
+		// Non-human species retain no leftover human traits and hold all species traits.
+		if(expected_species != /datum/species/human)
+			TEST_ASSERT(!HAS_TRAIT(direct_corpse, TRAIT_USES_SKINTONES), "[spawner_type] kept human TRAIT_USES_SKINTONES")
+			TEST_ASSERT_EQUAL(direct_corpse.gender, stock_corpse.gender, "[spawner_type] gender mismatch")
+		for(var/trait in proto.inherent_traits)
+			TEST_ASSERT(HAS_TRAIT(direct_corpse, trait), "[spawner_type] missing inherent trait [trait]")
+
+		// Bodyparts match zone-for-zone and head.real_name stays synced.
+		TEST_ASSERT_EQUAL(length(direct_corpse.bodyparts), length(stock_corpse.bodyparts), "[spawner_type] bodypart count mismatch")
+		TEST_ASSERT_EQUAL(length(direct_corpse.hand_bodyparts), length(stock_corpse.hand_bodyparts), "[spawner_type] hand_bodyparts count mismatch")
+		for(var/obj/item/bodypart/stock_part as anything in stock_corpse.bodyparts)
+			var/obj/item/bodypart/direct_part = direct_corpse.get_bodypart(stock_part.body_zone)
+			TEST_ASSERT_NOTNULL(direct_part, "[spawner_type] missing bodypart [stock_part.body_zone]")
+			TEST_ASSERT_EQUAL(direct_part.type, stock_part.type, "[spawner_type] bodypart type mismatch for [stock_part.body_zone]")
+			TEST_ASSERT_EQUAL(direct_part.max_damage, stock_part.max_damage, "[spawner_type] bodypart max_damage mismatch for [stock_part.body_zone]")
+		var/obj/item/bodypart/head/direct_head = direct_corpse.get_bodypart(BODY_ZONE_HEAD)
+		TEST_ASSERT_EQUAL(direct_head.real_name, direct_corpse.real_name, "[spawner_type] head real_name out of sync")
+
+		// Organs match slot-for-slot and attach to matching bodyparts.
+		TEST_ASSERT_EQUAL(length(direct_corpse.organs), length(stock_corpse.organs), "[spawner_type] organ count mismatch")
+		for(var/obj/item/organ/stock_organ as anything in stock_corpse.organs)
+			var/obj/item/organ/direct_organ = direct_corpse.get_organ_slot(stock_organ.slot)
+			TEST_ASSERT_NOTNULL(direct_organ, "[spawner_type] missing organ slot [stock_organ.slot]")
+			TEST_ASSERT_EQUAL(direct_organ.type, stock_organ.type, "[spawner_type] organ type mismatch for [stock_organ.slot]")
+			TEST_ASSERT_EQUAL(direct_organ.bodypart_owner?.body_zone, stock_organ.bodypart_owner?.body_zone, "[spawner_type] organ bodypart_owner mismatch for [stock_organ.slot]")
+
+		// Languages match stock (stringify typepath keys before sorting).
+		var/datum/language_holder/stock_lang = stock_corpse.get_language_holder()
+		var/datum/language_holder/direct_lang = direct_corpse.get_language_holder()
+		var/list/stock_spoken = list()
+		var/list/direct_spoken = list()
+		var/list/stock_understood = list()
+		var/list/direct_understood = list()
+		for(var/lang in stock_lang.spoken_languages)
+			stock_spoken += "[lang]"
+		for(var/lang in direct_lang.spoken_languages)
+			direct_spoken += "[lang]"
+		for(var/lang in stock_lang.understood_languages)
+			stock_understood += "[lang]"
+		for(var/lang in direct_lang.understood_languages)
+			direct_understood += "[lang]"
+		TEST_ASSERT_EQUAL(jointext(sort_list(direct_spoken), ","), jointext(sort_list(stock_spoken), ","), "[spawner_type] spoken languages mismatch")
+		TEST_ASSERT_EQUAL(jointext(sort_list(direct_understood), ","), jointext(sort_list(stock_understood), ","), "[spawner_type] understood languages mismatch")
+
+		// Equipped items match slot-for-slot (e.g. cultist outfit, plasmaman envirosuit, syndie gear).
+		var/list/stock_items = stock_corpse.get_equipped_items(INCLUDE_POCKETS)
+		var/list/direct_items = direct_corpse.get_equipped_items(INCLUDE_POCKETS)
+		TEST_ASSERT_EQUAL(length(direct_items), length(stock_items), "[spawner_type] equipped item count mismatch")
+		for(var/obj/item/stock_item as anything in stock_items)
+			var/slot_flag = stock_corpse.get_slot_by_item(stock_item)
+			var/obj/item/direct_item = direct_corpse.get_item_by_slot(slot_flag)
+			TEST_ASSERT_NOTNULL(direct_item, "[spawner_type] missing equipped item in slot [slot_flag]")
+			TEST_ASSERT_EQUAL(direct_item.type, stock_item.type, "[spawner_type] equipped item mismatch in slot [slot_flag]")
