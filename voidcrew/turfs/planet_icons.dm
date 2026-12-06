@@ -71,7 +71,7 @@
 	var/turf/planet_icon_initializer = /turf
 	/// Embedded file and normalized body digest of the Initialize that declares this contract.
 	var/planet_icon_source = 'code/game/turfs/turf.dm'
-	var/planet_icon_digest = "e36594732442c17a497042ac573d0ac0"
+	var/planet_icon_digest = "8bc8dc32f25c507cde95a108ed5cf71c"
 
 /// Each parent constructor still spends its original RNG draws before the more specific
 /// one rolls. A subtype of a rule customizes that constructor without replacing Initialize.
