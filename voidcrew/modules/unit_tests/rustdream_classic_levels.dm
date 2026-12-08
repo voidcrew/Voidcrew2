@@ -139,6 +139,9 @@
 		var/list/rectangles = list()
 		for(var/depth in 1 to length(layers))
 			var/datum/map_footprint/level = layers[depth]
+			var/expected_offset = depth - 1
+			if(GET_Z_PLANE_OFFSET(level.z_value) != expected_offset)
+				return TEST_FAIL("Cycle [cycle], depth [depth]: z [level.z_value] has plane offset [GET_Z_PLANE_OFFSET(level.z_value)], expected [expected_offset]")
 			rectangles += list(list(level.low_x, level.low_y, level.high_x, level.high_y, level.z_value))
 			var/list/rows = list()
 			var/ladder_count = 0
@@ -148,19 +151,23 @@
 					var/turf/tile = locate(x, y, level.z_value)
 					var/area/home = tile.loc
 					var/ladder_here = !!(locate(/obj/structure/ladder) in tile)
-					var/expected_floor = floors[depth]
+					var/turf/expected_floor = floors[depth]
 					if(depth == 2 && ladder_here)
 						expected_floor = floors[1]
 					if(depth == 3 && !ladder_here)
 						expected_floor = /turf/open/misc/asteroid/sand/beach/level_fixture/deep/bedrock
+					var/expected_plane = GET_NEW_PLANE(initial(expected_floor.plane), expected_offset)
+					var/expected_layer = initial(expected_floor.layer)
 					if(tile.type != expected_floor || tile.generating_biome?.type != biomes[depth] || home.type != areas[depth])
 						return TEST_FAIL("Cycle [cycle], depth [depth], ([x],[y]): got [tile.type], [tile.generating_biome?.type], [home.type]")
+					if(tile.plane != expected_plane || tile.layer != expected_layer)
+						return TEST_FAIL("Cycle [cycle], depth [depth], ([x],[y]) [tile.type]: plane [tile.plane] (expected [expected_plane]), layer [tile.layer] (expected [expected_layer])")
 					if(depth == 1 && (home.base_lighting_alpha != 92 || home.base_lighting_color != "#7297AA"))
 						return TEST_FAIL("The surface lost its authored lighting")
 					if(home.ambient_buzz != loops[depth] || length(home.ambientsounds) != 1 || home.ambientsounds[1] != shots[depth])
 						return TEST_FAIL("Depth [depth] did not retain its declared loop and one-shot")
 					ladder_count += ladder_here
-					cells += "[tile.type]|[tile.generating_biome.type]|[home.type]|[tile.icon_state]|[ladder_here]"
+					cells += "[tile.type]|[tile.generating_biome.type]|[home.type]|[tile.icon_state]|[tile.plane]|[tile.layer]|[ladder_here]"
 				rows += md5(jointext(cells, "\n"))
 				CHECK_TICK
 			if(ladder_count != (depth == 2 ? 2 : 1))
