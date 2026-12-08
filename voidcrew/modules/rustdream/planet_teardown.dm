@@ -270,9 +270,21 @@
 	// across the atomic release, which requires a vacant rectangle.
 	if(banded)
 		// A peer may be finishing its install. Wait before the final live snapshot.
-		budget.check_budget(2)
-		while(Master.rd_band_handle)
-			budget.yield_budget(2, next_tick = TRUE)
+		while(TRUE)
+			if(Master.rd_band_handle)
+				if(budget.use_playing_budget())
+					if(Master.rd_service_owner == budget)
+						Master.rd_end_service()
+					sleep(world.tick_lag)
+					if(!budget.build_owner_valid())
+						return budget.decline_release("Lost release claim")
+				else if(!budget.yield_budget(2, next_tick = TRUE))
+					return budget.decline_release("Lost release claim")
+				continue
+			if(!budget.check_budget(2))
+				return budget.decline_release("Lost release claim")
+			if(!Master.rd_band_handle)
+				break
 		if(Master.rd_unclosed_band)
 			return budget.decline_release("unclosed native band [Master.rd_unclosed_band]")
 	else if(w * h >= MAP_SLOT_SIDE * MAP_SLOT_SIDE)

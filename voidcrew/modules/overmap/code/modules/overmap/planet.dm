@@ -285,6 +285,8 @@
 			rd_authored_recipe_ground = rd_native_ground && istype(recipe_build)
 			if(rd_built && length(rd_build.pending_ruins))
 				rd_deferred_at_ready = length(rd_build.pending_ruins)
+				if(Master.rd_service_owner == rd_build)
+					Master.rd_end_service()
 			else
 				QDEL_NULL(rd_build)
 		else if(!build_result && footprint?.owner == src && get_planet_levels() > 1 && !ispath(initial(planet.planet_template), /datum/planet/multiz) && SSovermap.worldgen_owner == src && SSovermap.worldgen_active_ticket == build_ticket)
@@ -1227,7 +1229,10 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 			SSovermap.worldgen_yield()
 	for(var/area/ruin_area as anything in ruin_area_turfs)
 		generate_one_ruin_area(ruin_area, ruin_area_turfs[ruin_area])
-		CHECK_TICK
+		if(rd_build)
+			rd_build.check_budget()
+		else
+			CHECK_TICK
 	fill_orphaned_genturf(block_turfs)
 
 /**

@@ -8,6 +8,8 @@
 
 /// Plans with a waiting CPU continuation. Readers waiting on the preloader do not take a turn.
 /datum/controller/master/var/list/rd_budget_waiters = list()
+/// FIFO turn queue for plans sharing the playing-tick allowance.
+/datum/controller/master/var/list/rd_playing_queue = list()
 
 /datum/controller/master
 	var/rd_budget_tick = -1
@@ -18,6 +20,7 @@
 	var/rd_playing_charge_ds = 0
 	var/rd_playing_output_tick = -1
 	var/rd_playing_output_ms = 0
+	var/rd_indivisible_tick = -1
 	var/datum/rd_planet_plan/rd_service_owner
 	var/rd_service_start_ms
 
@@ -45,13 +48,17 @@
 #endif
 	rd_service_owner = null
 
-/datum/controller/master/proc/rd_begin_service(datum/rd_planet_plan/owner, now_ms)
+/datum/controller/master/proc/rd_advance_playing_clock()
 	if(rd_service_tick != world.time)
 		// Normalizing to game time keeps build and release continuations on one
 		// allowance. Quiet ticks repay debt without banking spare time.
 		rd_playing_charge_ds = max(0, rd_playing_charge_ds - (world.time - rd_service_tick))
 		rd_service_tick = world.time
 		rd_service_ms = 0
+		rd_service_owner = null
+
+/datum/controller/master/proc/rd_begin_service(datum/rd_planet_plan/owner, now_ms)
+	rd_advance_playing_clock()
 	rd_service_owner = owner
 	rd_service_start_ms = now_ms
 
@@ -122,6 +129,7 @@
 #endif
 	var/turn_tick = -1
 	var/turn_end_ms
+	var/playing_wait_tick = -1
 	var/waiting_since
 	var/waiting_reserve_ms
 
@@ -147,6 +155,7 @@
 /datum/rd_planet_plan/Destroy()
 	finish_cleanup_index()
 	Master.rd_budget_waiters -= src
+	Master.rd_playing_queue -= src
 	if(Master.rd_service_owner == src)
 		Master.rd_end_service()
 #ifdef RUSTDREAM_BENCH
@@ -519,38 +528,58 @@
 	// Never steal the tick ahead of the Master Controller or a backlogged MC queue.
 	if(RUNNING_BEFORE_MASTER || Master.queue_head)
 		return TRUE
+	Master.rd_advance_playing_clock()
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 	var/tick_ms = world.tick_lag * 100
 	var/output_ms = Master.rd_update_playing_output()
 	// Leave at least 55% of the tick (and 25% margin plus recent map/lighting output)
 	// for SendMaps, lighting publication, and between-tick player input dispatch.
 	var/ceiling_ms = min(TICK_LIMIT_MC * world.tick_lag, tick_ms * 0.45, tick_ms - max(10, tick_ms * 0.25) - output_ms)
-	if(Master.rd_service_owner != src || Master.rd_service_tick != world.time)
-		Master.rd_end_service()
-		Master.rd_begin_service(src, now_ms)
-#ifdef RUSTDREAM_BENCH
-		SSrustdream_bench?.landing_budget_sample(src, now_ms)
-#endif
-	var/spent_ms = Master.rd_playing_charge_ds * playing_share + now_ms - Master.rd_service_start_ms
+	var/continuing = Master.rd_service_owner == src && Master.rd_service_tick == world.time
+	if(!continuing)
+		if(Master.rd_service_owner)
+			Master.rd_end_service()
+		// Share playing ticks round-robin across waiting plans so one build cannot
+		// starve peers or concurrent teardowns.
+		while(length(Master.rd_playing_queue))
+			var/datum/rd_planet_plan/head = Master.rd_playing_queue[1]
+			if(QDELETED(head) || !head.build_owner_valid() || (head != src && world.time > head.playing_wait_tick + 2 * world.tick_lag))
+				Master.rd_playing_queue.Cut(1, 2)
+				continue
+			break
+		if(length(Master.rd_playing_queue) && Master.rd_playing_queue[1] != src)
+			return TRUE
+	var/active_ms = continuing ? (now_ms - Master.rd_service_start_ms) : 0
+	var/spent_ms = Master.rd_playing_charge_ds * playing_share + active_ms
 	var/share_ms = playing_share * world.tick_lag
 	// A reserve describes worst-case cost, including post-dispatch publication.
 	// Charge actual service. Wait for a quiet tick before launching an indivisible
 	// step larger than one slice, relaxing gradually to prevent starvation.
+	var/due
 	if(reserve_ms >= share_ms)
-		if(spent_ms >= share_ms * 0.5)
-			return TRUE
-		var/due
-		if(headroom_waits < 10)
+		if(spent_ms >= share_ms * 0.5 || Master.rd_indivisible_tick == world.time)
+			due = TRUE
+		else if(headroom_waits < 10)
 			var/quiet_entry_ms = min(ceiling_ms, max(12, tick_ms * 0.24) + headroom_waits * 2)
 			due = now_ms > quiet_entry_ms || now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2)
 		else
 			due = now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2) || now_ms >= 50 * world.tick_lag
+	else
+		due = spent_ms + reserve_ms >= share_ms || now_ms + reserve_ms >= ceiling_ms
+	if(due)
+		return TRUE
+	if(!continuing)
+		Master.rd_begin_service(src, now_ms)
 #ifdef RUSTDREAM_BENCH
-		if(!due && SSrustdream_bench?.response_phase)
+		SSrustdream_bench?.landing_budget_sample(src, now_ms)
+#endif
+	if(reserve_ms >= share_ms)
+		Master.rd_indivisible_tick = world.time
+#ifdef RUSTDREAM_BENCH
+		if(SSrustdream_bench?.response_phase)
 			SSrustdream_bench.record_indivisible(src, reserve_ms, now_ms, spent_ms)
 #endif
-		return due
-	return spent_ms + reserve_ms >= share_ms || now_ms + reserve_ms >= ceiling_ms
+	return FALSE
 
 /datum/rd_planet_plan/proc/yield_playing_tick(reserve_ms, next_tick = FALSE)
 	var/headroom_waits = 0
@@ -559,8 +588,10 @@
 			Master.rd_end_service()
 		sleep(0)
 		if(!build_owner_valid() || (active_ruin && !check_ruin_turn()))
+			Master.rd_playing_queue -= src
 			return FALSE
 		if(!playing_budget_due(reserve_ms, headroom_waits))
+			Master.rd_playing_queue -= src
 			return TRUE
 	while(TRUE)
 		if(Master.rd_service_owner == src)
@@ -568,14 +599,25 @@
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_budget_stop(src, "playing share")
 #endif
+		playing_wait_tick = world.time
+		Master.rd_playing_queue |= src
 		sleep(world.tick_lag)
 		if(RUNNING_BEFORE_MASTER)
 			sleep(0)
-		if(!build_owner_valid() || (active_ruin && !check_ruin_turn()))
+		if(!build_owner_valid())
+			Master.rd_playing_queue -= src
 			return FALSE
+		if(active_ruin)
+			var/ruin_tick = world.time
+			if(!check_ruin_turn())
+				Master.rd_playing_queue -= src
+				return FALSE
+			if(world.time != ruin_tick)
+				Master.rd_playing_queue -= src
 		if(!playing_budget_due(reserve_ms, headroom_waits))
+			Master.rd_playing_queue -= src
 			return TRUE
-		if(Master.rd_playing_charge_ds <= world.tick_lag * 0.5)
+		if(length(Master.rd_playing_queue) && Master.rd_playing_queue[1] == src && Master.rd_playing_charge_ds <= world.tick_lag * 0.5)
 			headroom_waits++
 
 /datum/rd_planet_plan/proc/budget_due(reserve_ms = 0)
@@ -722,7 +764,12 @@
 		if(eligible)
 			cave = new cave_type(null, GET_Z_PLANE_OFFSET(site.z_value), FALSE, definition)
 			cave.map_generator = generator
-		check_budget(RD_PLANET_NATIVE_RESERVE_MS)
+		if(use_playing_budget() && can_use_level_bands(site))
+			if(!claim_stack_commit_tick(RD_PLANET_NATIVE_RESERVE_MS))
+				QDEL_NULL(cave)
+				return FALSE
+		else
+			check_budget(RD_PLANET_NATIVE_RESERVE_MS)
 		if(!eligible || !can_replace_substrate())
 			QDEL_NULL(cave)
 			use_level_commit = FALSE

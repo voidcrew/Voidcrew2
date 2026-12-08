@@ -41,12 +41,21 @@ SUBSYSTEM_DEF(rd_cleanup)
 /// A single rectangle can stay under its native write watch right up to publication.
 /datum/rd_planet_plan/var/single_wide_release = FALSE
 
+/datum/rd_planet_plan/proc/bounded_cleanup()
+	return recipe_headroom || use_playing_budget()
+
 /datum/rd_planet_plan/proc/wait_cleanup_index(index_advanced = FALSE)
 	if(world.time >= cleanup_deadline)
 		return decline_release("Cleanup index or band did not become ready before the lease deadline")
 	if(!build_owner_valid())
 		return decline_release("Lost release claim")
-	if(recipe_headroom && index_advanced)
+	if(!index_advanced && Master.rd_band_handle && use_playing_budget())
+		// Another planet owns the engine's single band cursor; wait without claiming a playing turn.
+		if(Master.rd_service_owner == src)
+			Master.rd_end_service()
+		sleep(world.tick_lag)
+		return build_owner_valid() ? TRUE : decline_release("Lost release claim")
+	if(bounded_cleanup() && index_advanced)
 		// The last sync did bounded work. Take another slice if it fits after due MC work.
 		check_budget(2)
 	else
@@ -57,7 +66,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 /// One checked handle at a time. The list of rectangles is frozen under the slot
 /// lease. On a shared z only the departing footprint is eligible.
 /datum/rd_planet_plan/proc/release_checked_stack(datum/map_zone/zone, datum/map_footprint/root, whole_level)
-	if(!recipe_headroom)
+	if(!bounded_cleanup())
 		return release_checked_regions(zone, root, whole_level)
 	// A shaft detach dirties the shared transparency element's registration map.
 	// Let successive changes accumulate until a real reader needs the new index.
@@ -158,14 +167,19 @@ SUBSYSTEM_DEF(rd_cleanup)
 	// Check all reset rectangles in one turn. A single wide region can yield
 	// because its native watch remains live through its final receipt.
 	single_wide_release = length(regions) == 1 && root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
-	var/read_only_seal = single_wide_release ? rd_has("level_cleanup_seal", 2) : (recipe_headroom && rd_has("level_cleanup_seal"))
+	var/read_only_seal = single_wide_release ? rd_has("level_cleanup_seal", 2) : (bounded_cleanup() && rd_has("level_cleanup_seal"))
 	for(var/attempt = 1; attempt <= 3; attempt++)
 		if(attempt == 3 && !single_wide_release)
 			read_only_seal = FALSE
 		while(TRUE)
+			if(Master.rd_band_handle)
+				if(!wait_cleanup_index(index_advanced = FALSE))
+					return FALSE
+				continue
 			if(read_only_seal)
 				// The complete three-depth seal can take 17 ms in one turn.
-				check_budget(single_wide_release ? 4 : min(18, 50 * world.tick_lag))
+				if(!check_budget(single_wide_release ? 4 : min(18, 50 * world.tick_lag)))
+					return decline_release("Lost release claim")
 			if(!Master.rd_band_handle && RD_CALL("rd_cleanup_sync")())
 				break
 			if(!wait_cleanup_index(index_advanced = !Master.rd_band_handle))
@@ -296,6 +310,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			var/reserve_ms = 0
 			if(budget.recipe_headroom)
 				reserve_ms = min(first_destroy_tick == world.time ? 12 : 6, 24 * world.tick_lag)
+			if(budget.bounded_cleanup())
 				if(ishuman(member))
 					reserve_ms = 26
 				else if(istype(member, /obj/structure/closet))
@@ -341,14 +356,15 @@ SUBSYSTEM_DEF(rd_cleanup)
 	if(!rd_clear_checked_contents(rect, budget, holding, observers))
 		return FALSE
 	var/width = rect[3] - rect[1] + 1
-	var/strip_height = max(1, round((budget.recipe_headroom ? 1024 : 4096) / width))
+	var/bounded = budget.bounded_cleanup()
+	var/strip_height = max(1, round((bounded ? 1024 : 4096) / width))
 	var/list/by_flags = list()
 	var/list/retiring = list()
 	var/list/registrations = list()
-	var/candidate_batch = budget.recipe_headroom ? 8 : 32
-	var/retirement_batch = budget.recipe_headroom ? 16 : 32
-	var/callback_reserve = budget.recipe_headroom ? 1 : 0
-	var/anonymous_holders = budget.recipe_headroom && SSlighting.rd_native && SSlighting.rd_renderer_owned
+	var/candidate_batch = bounded ? 8 : 32
+	var/retirement_batch = bounded ? 16 : 32
+	var/callback_reserve = bounded ? 1 : 0
+	var/anonymous_holders = bounded && SSlighting.rd_native && SSlighting.rd_renderer_owned
 #ifdef RUSTDREAM_BENCH
 	var/sync_ms = 0
 	var/rows_ms = 0
@@ -592,7 +608,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			continue
 		// Cordon strips generally keep their existing default area. A clean receipt
 		// with only that area changed no membership in the level's area lists.
-		if(!budget.recipe_headroom || !cert["clean"] || length(vacated) != 1 || vacated[1] != reset)
+		if(!budget.bounded_cleanup() || !cert["clean"] || length(vacated) != 1 || vacated[1] != reset)
 			rd_repair_release_areas(vacated, reset)
 		if(cert["clean"])
 #ifdef RUSTDREAM_BENCH
@@ -661,9 +677,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/width = rect[3] - rect[1] + 1
 	var/height = rect[4] - rect[2] + 1
 	var/can_yield = !atomic || budget.single_wide_release
-	var/bounded_finish = width > 255 || (budget.recipe_headroom && width * height > 2048)
+	var/bounded = budget.bounded_cleanup()
+	var/bounded_finish = width > 255 || (bounded && width * height > 2048)
 	var/verify_rows = can_yield && bounded_finish && rd_has("level_cleanup", 2) ? max(1, round(2048 / width)) : 0
-	var/recipe_rows = budget.recipe_headroom && width <= 255 ? clamp(round(512 / width), 1, height) : 0
+	var/recipe_rows = bounded && width <= 255 ? clamp(round(512 / width), 1, height) : 0
 #ifdef RUSTDREAM_BENCH
 	var/band_start = rustg_time_milliseconds("bench_build")
 	var/band_wait = budget.release_wait_ms
