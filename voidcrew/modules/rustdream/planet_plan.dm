@@ -556,7 +556,7 @@
 	// Charge actual service. Wait for a quiet tick before launching an indivisible
 	// step larger than one slice, relaxing gradually to prevent starvation.
 	var/due
-	if(reserve_ms >= share_ms)
+	if(reserve_ms > share_ms)
 		if(spent_ms >= share_ms * 0.5 || Master.rd_indivisible_tick == world.time)
 			due = TRUE
 		else if(headroom_waits < 10)
@@ -573,7 +573,7 @@
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_budget_sample(src, now_ms)
 #endif
-	if(reserve_ms >= share_ms)
+	if(reserve_ms > share_ms)
 		Master.rd_indivisible_tick = world.time
 #ifdef RUSTDREAM_BENCH
 		if(SSrustdream_bench?.response_phase)

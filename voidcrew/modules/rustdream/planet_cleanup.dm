@@ -82,7 +82,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		SSrd_cleanup.active_recipe_releases--
 
 /datum/rd_planet_plan/proc/release_checked_regions(datum/map_zone/zone, datum/map_footprint/root, whole_level)
-	cleanup_deadline = world.time + 4 MINUTES
+	cleanup_deadline = world.time + (use_playing_budget() ? 6 MINUTES : 4 MINUTES)
 	var/list/regions = list()
 	var/area/reset = GLOB.areas_by_type[world.area]
 	var/list/observers = list()
@@ -308,7 +308,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			// can recursively destroy their contents. Reserve their measured cost before
 			// rechecking the member's current location and evacuating any new occupants.
 			var/reserve_ms = 0
-			if(budget.recipe_headroom)
+			if(budget.recipe_headroom && !budget.use_playing_budget())
 				reserve_ms = min(first_destroy_tick == world.time ? 12 : 6, 24 * world.tick_lag)
 			if(budget.bounded_cleanup())
 				if(ishuman(member))
@@ -356,15 +356,14 @@ SUBSYSTEM_DEF(rd_cleanup)
 	if(!rd_clear_checked_contents(rect, budget, holding, observers))
 		return FALSE
 	var/width = rect[3] - rect[1] + 1
-	var/bounded = budget.bounded_cleanup()
-	var/strip_height = max(1, round((bounded ? 1024 : 4096) / width))
+	var/strip_height = max(1, round((budget.recipe_headroom ? 1024 : 4096) / width))
 	var/list/by_flags = list()
 	var/list/retiring = list()
 	var/list/registrations = list()
-	var/candidate_batch = bounded ? 8 : 32
-	var/retirement_batch = bounded ? 16 : 32
-	var/callback_reserve = bounded ? 1 : 0
-	var/anonymous_holders = bounded && SSlighting.rd_native && SSlighting.rd_renderer_owned
+	var/candidate_batch = budget.recipe_headroom ? 8 : 32
+	var/retirement_batch = budget.recipe_headroom ? 16 : 32
+	var/callback_reserve = budget.recipe_headroom ? 1 : 0
+	var/anonymous_holders = budget.bounded_cleanup() && SSlighting.rd_native && SSlighting.rd_renderer_owned
 #ifdef RUSTDREAM_BENCH
 	var/sync_ms = 0
 	var/rows_ms = 0
@@ -677,10 +676,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/width = rect[3] - rect[1] + 1
 	var/height = rect[4] - rect[2] + 1
 	var/can_yield = !atomic || budget.single_wide_release
-	var/bounded = budget.bounded_cleanup()
-	var/bounded_finish = width > 255 || (bounded && width * height > 2048)
+	var/bounded_finish = width > 255 || (budget.bounded_cleanup() && width * height > 2048)
 	var/verify_rows = can_yield && bounded_finish && rd_has("level_cleanup", 2) ? max(1, round(2048 / width)) : 0
-	var/recipe_rows = bounded && width <= 255 ? clamp(round(512 / width), 1, height) : 0
+	var/recipe_rows = budget.recipe_headroom && width <= 255 ? clamp(round(512 / width), 1, height) : 0
 #ifdef RUSTDREAM_BENCH
 	var/band_start = rustg_time_milliseconds("bench_build")
 	var/band_wait = budget.release_wait_ms
