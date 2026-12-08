@@ -27,6 +27,9 @@
 		budget = new /datum/rd_planet_plan/whole_release
 	else
 		budget = new /datum/rd_planet_plan/release_budget
+#ifdef RUSTDREAM_BENCH
+	budget.bench_label = "unload:[type]:[REF(src)]"
+#endif
 	var/checked_dm_stack = ispath(initial(planet.planet_template), /datum/planet/multiz) && CONFIG_GET(flag/rustdream_checked_unload) && rd_has("level_cleanup")
 	budget.require_checked_release = istype(rd_build, /datum/rd_planet_plan/authored) || (rd_native_ground && ispath(initial(planet.planet_template), /datum/planet/multiz))
 	budget.use_level_commit = rd_can_commit_planet() && (rd_native_ground || rd_build?.committed_areas || checked_dm_stack || budget.require_checked_release)

@@ -158,6 +158,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	stock_connected = !!cfg["stock_connected"] && cfg["mode"] == "connected_round"
 	measure_connected_subsystems = !!cfg["measure_connected_subsystems"]
 	response_planets = cfg["response_planets"]
+	response_concurrent = cfg["response_concurrent"]
 	response_legacy_budget = !!cfg["response_legacy_budget"]
 	viewport_ghost_levels = !!cfg["ghost_levels"]
 	viewport_ghost_lifecycle = cfg["ghost_levels"] == "lifecycle"

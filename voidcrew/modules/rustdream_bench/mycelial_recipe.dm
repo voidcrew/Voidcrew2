@@ -4,7 +4,7 @@
 	var/job_path = "data/rustdream_bench_job.json"
 	if(fexists(job_path))
 		var/list/job = json_decode(file2text(job_path))
-		if(islist(job) && ((job["mode"] in list("mycelial_dm", "mycelial_recipe", "viewport_tour")) || (job["mode"] == "connected_round" && length(job["response_planets"]) && !job["stock_connected"])))
+		if(islist(job) && ((job["mode"] in list("mycelial_dm", "mycelial_recipe", "viewport_tour")) || (job["mode"] == "connected_round" && (length(job["response_planets"]) || length(job["response_concurrent"])) && !job["stock_connected"])))
 			CONFIG_SET(number/rustdream_native_lighting, 1)
 			CONFIG_SET(flag/rustdream_checked_unload, TRUE)
 			CONFIG_SET(flag/rustdream_recipe_planets, job["mode"] != "mycelial_dm")

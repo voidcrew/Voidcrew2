@@ -13,7 +13,7 @@ class ConnectedRound:
         self.port = port
         self.players = config["load_players"]
         self.seconds = config["load_seconds"]
-        self.trace_walks = bool(config.get("response_planets"))
+        self.trace_walks = bool(config.get("response_planets") or config.get("response_concurrent"))
         if type(self.players) is not int or not 0 <= self.players <= 80:
             raise ValueError("load_players must be an integer from 0 to 80")
         if type(self.seconds) is not int or not 1 <= self.seconds <= 10800:

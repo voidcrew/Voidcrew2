@@ -118,6 +118,7 @@
 	var/recipe_output_ms = 0
 #ifdef RUSTDREAM_BENCH
 	var/legacy_masks_installed = 0
+	var/bench_label
 #endif
 	var/turn_tick = -1
 	var/turn_end_ms
@@ -277,6 +278,7 @@
 	rd_prewarm = plan
 	rd_set_prewarm_expiry(TRUE)
 #ifdef RUSTDREAM_BENCH
+	plan.bench_label = "[type]:[plan.seed]:[REF(src)]"
 	rd_last_classic_recipe = plan.use_classic_recipe
 #endif
 	return plan
@@ -537,10 +539,17 @@
 	if(reserve_ms >= share_ms)
 		if(spent_ms >= share_ms * 0.5)
 			return TRUE
+		var/due
 		if(headroom_waits < 10)
 			var/quiet_entry_ms = min(ceiling_ms, max(12, tick_ms * 0.24) + headroom_waits * 2)
-			return now_ms > quiet_entry_ms || now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2)
-		return now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2) || now_ms >= 50 * world.tick_lag
+			due = now_ms > quiet_entry_ms || now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2)
+		else
+			due = now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2) || now_ms >= 50 * world.tick_lag
+#ifdef RUSTDREAM_BENCH
+		if(!due && SSrustdream_bench?.response_phase)
+			SSrustdream_bench.record_indivisible(src, reserve_ms, now_ms, spent_ms)
+#endif
+		return due
 	return spent_ms + reserve_ms >= share_ms || now_ms + reserve_ms >= ceiling_ms
 
 /datum/rd_planet_plan/proc/yield_playing_tick(reserve_ms, next_tick = FALSE)
