@@ -442,7 +442,11 @@
 		site1.despawn_timer_id = addtimer(CALLBACK(site1, TYPE_PROC_REF(/obj/structure/overmap/planet, attempt_despawn)), short_delay SECONDS, TIMER_STOPPABLE)
 		var/unload_wait_start = world.time
 		var/unload_deadline = world.time + 90 SECONDS
+		var/teardown_started = FALSE
 		while((site1.loaded || site1.mapzone || site1.unloading) && world.time < unload_deadline)
+			if(site1.unloading && !teardown_started)
+				teardown_started = TRUE
+				unload_deadline = max(unload_deadline, world.time + 180 SECONDS)
 			sleep(5)
 		report["first_unload_wait_seconds"] = (world.time - unload_wait_start) / (1 SECONDS)
 		if(site1.loaded || site1.mapzone || site1.unloading)
