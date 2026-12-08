@@ -51,6 +51,7 @@ class ConnectedRound:
         if self.rejoin_after is not None and (type(self.rejoin_after) is not int
                                               or not 10 <= self.rejoin_after <= self.seconds):
             raise ValueError("load_rejoin_after must be an integer from 10 to load_seconds")
+        self.external_client = bool(config.get("external_client"))
         self.rejoined = False
         self.first_started = None
         self.request = dest / "store-request.json"
@@ -99,7 +100,7 @@ class ConnectedRound:
             stderr=self.files.enter_context((self.dest / f"client{suffix}-stderr.log").open("wb")))
 
     def poll(self, wall_s, mem):
-        if self.players and self.client is None and (self.run / "load_ready.txt").is_file():
+        if not self.external_client and self.players and self.client is None and (self.run / "load_ready.txt").is_file():
             first_stop = self.dest / "client-first.stop" if self.rejoin_after else self.stop
             self.client = self.start_client("", first_stop)
             self.first_started = time.monotonic()
