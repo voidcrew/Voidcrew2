@@ -315,6 +315,8 @@
 			var/index = text2num(copytext(id, 7))
 			if(index >= 1 && index <= SSrustdream_bench.load_players && id == "rdload[add_leading("[index]", 3, "0")]")
 				rd_load_slot = index
+	if(!rd_load_slot && SSrustdream_bench?.external_client && SSrustdream_bench.mode == "connected_round" && is_localhost() && SSrustdream_bench.load_players == 1)
+		rd_load_slot = 1
 	. = ..()
 	// A seated bench player that reconnects logs back in to the body it was given. Its new
 	// client keeps the seat, so the crew census and the survey recall still count it.
