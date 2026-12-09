@@ -117,4 +117,226 @@
 	log_world("wp245: COMPLETE, requesting shutdown")
 	sleep(2)
 	shutdown()
+
+/**
+ * The hand-over spike. A builder world builds one ruin on fresh planetary ground and the engine
+ * captures the result (`rd_ho_capture`). The live world installs that file natively
+ * (`rd_ho_install`), builds the same ruin the normal way next to it, and both pads are compared.
+ *
+ * Config: "planets" lists ruin map file names, "wp245_builder" picks where the builder runs:
+ * "thread" (a second world in this process, RUSTYOND_BUILDER_WORLD=1) or "self" (this world
+ * captures its own build: tests capture and install without a second world).
+ */
+
+/// A fresh block of reserved space turfs for one ruin with a one-tile ring: list(x, y, z, width, height).
+/datum/controller/subsystem/rustdream_bench/proc/wp245_pad(datum/map_template/ruin/ruin)
+	var/datum/turf_reservation/pad = SSmapping.request_turf_block_reservation(ruin.width + 2, ruin.height + 2,
+		turf_type_override = /turf/open/space/basic, requester = "wp245 spike")
+	if(!pad)
+		CRASH("wp245: no reservation for [ruin.suffix]")
+	wp245_pads += pad
+	var/turf/start = pad.bottom_left_turfs[1]
+	return list(start.x, start.y, start.z, ruin.width + 2, ruin.height + 2)
+
+/// Planetary ground and the ruin, in one synchronous call after rand_seed (as rd_compare_ruins does).
+/datum/controller/subsystem/rustdream_bench/proc/wp245_build(datum/map_template/ruin/ruin, list/rect, seed)
+	var/turf/start = locate(rect[1], rect[2], rect[3])
+	var/turf/corner = locate(rect[1] + 1, rect[2] + 1, rect[3])
+	var/runtimes = GLOB.total_runtimes
+	rand_seed(seed)
+	rustg_time_reset("wp245b")
+	var/area/overmap_encounter/planetoid/lava/surface = new
+	for(var/turf/tile as anything in block(start, locate(rect[1] + rect[4] - 1, rect[2] + rect[5] - 1, rect[3])))
+		tile.change_area(tile.loc, surface)
+		tile.ChangeTurf(/turf/open/misc/asteroid/basalt/lava_land_surface, flags = CHANGETURF_IGNORE_AIR)
+	var/ground_ms = rustg_time_milliseconds("wp245b")
+	planet_ruin_area_instancing_begin(corner.z)
+	var/list/bounds = ruin.load(corner)
+	planet_ruin_area_instancing_end(corner.z)
+	var/load_ms = rustg_time_milliseconds("wp245b") - ground_ms
+	var/settle_ds = wp245_settle()
+	return list("ground_ms" = ground_ms, "load_ms" = load_ms, "settle_ds" = settle_ds,
+		"settle_wall_ms" = rustg_time_milliseconds("wp245b") - ground_ms - load_ms,
+		"ok" = !!length(bounds), "runtimes" = GLOB.total_runtimes - runtimes)
+
+/datum/controller/subsystem/rustdream_bench/proc/wp245_dump_value(v, list/rect, depth = 0)
+	if(isnull(v) || isnum(v))
+		return v
+	if(islist(v))
+		if(depth >= 4)
+			return list("list", length(v))
+		var/list/items = list()
+		for(var/key in v)
+			var/assoc = isnum(key) || isnull(key) ? null : v[key]
+			items += list(list(wp245_dump_value(key, rect, depth + 1), wp245_dump_value(assoc, rect, depth + 1)))
+		return list("list", items)
+	if(ispath(v))
+		return list("path", "[v]")
+	if(isfile(v))
+		return list("file", "[v]")
+	if(istext(v))
+		return list("text", v)
+	if(isturf(v) || ismovable(v))
+		var/atom/thing = v
+		var/turf/where = get_turf(thing)
+		return list("atom", "[thing.type]", where ? where.x - rect[1] : null, where ? where.y - rect[2] : null, where ? where.z - rect[3] : null)
+	if(isdatum(v))
+		var/datum/thing = v
+		return list("datum", "[thing.type]")
+	return list("value", "[v]")
+
+/datum/controller/subsystem/rustdream_bench/proc/wp245_dump_atom(atom/thing, list/rect)
+	var/list/fields = list()
+	for(var/field in thing.vars)
+		if(field in wp245_dump_skip)
+			continue
+		fields[field] = wp245_dump_value(thing.vars[field], rect)
+	var/list/inside = list()
+	for(var/atom/movable/item as anything in thing.contents)
+		inside += list(wp245_dump_atom(item, rect))
+	return list("[thing.type]", fields, inside)
+
+/// What game code sees on a pad, cell by cell: every var of every turf and of everything on it.
+/// Reading vars makes the engine build lighting holders it had kept native, so this runs last.
+/datum/controller/subsystem/rustdream_bench/proc/wp245_dump_pad(list/rect, path)
+	var/list/cells = list()
+	var/list/area_ids = list()
+	for(var/dy in 0 to rect[5] - 1)
+		for(var/dx in 0 to rect[4] - 1)
+			var/turf/tile = locate(rect[1] + dx, rect[2] + dy, rect[3])
+			var/area/place = tile.loc
+			if(!(place in area_ids))
+				area_ids[place] = length(area_ids) + 1
+			cells += list(list(dx, dy, "[place.type]", area_ids[place], wp245_dump_atom(tile, rect)))
+			CHECK_TICK
+	rustg_file_write(json_encode(cells), path)
+	return length(cells)
+
+/datum/controller/subsystem/rustdream_bench
+	var/list/wp245_pads = list()
+	/// Position and view vars that differ by pad, and the var list itself.
+	var/list/wp245_dump_skip = list("vars", "x", "y", "z", "locs", "contents", "vis_locs", "appearance")
+
+/datum/controller/subsystem/rustdream_bench/proc/wp245_census(list/rect, path, label)
+	return RD_CALL("rd_ho_census")(list("rects" = list(rect), "out" = path, "label" = label, "no_follow" = wp245_no_follow, "detail" = 600))
+
+/// Builder side: build once to warm the world, then build again and capture.
+/datum/controller/subsystem/rustdream_bench/proc/wp245_builder_one(datum/map_template/ruin/ruin, name, seed, warm)
+	var/list/record = list("ruin" = name, "width" = ruin.width, "height" = ruin.height)
+	if(warm)
+		record["warm"] = wp245_build(ruin, wp245_pad(ruin), seed)
+	var/list/rect = wp245_pad(ruin)
+	record["rect"] = rect
+	record["marks"] = RD_CALL("rd_ho_mark")()
+	record["build"] = wp245_build(ruin, rect, seed)
+	record["world_time"] = world.time
+	record["capture"] = json_decode(RD_CALL("rd_ho_capture")(list("rects" = list(rect), "file" = "[out_dir]/[name].capture",
+		"label" = "[name] builder", "no_follow" = wp245_no_follow, "time" = world.time)))
+	record["census"] = wp245_census(rect, "[out_dir]/[name].builder.census.json", "[name] built in the builder world")
+	return record
+
+/// Live side: the normal build, then the install of the builder's capture beside it.
+/datum/controller/subsystem/rustdream_bench/proc/wp245_live_one(datum/map_template/ruin/ruin, name, seed, warm, list/options)
+	var/list/record = list("ruin" = name, "width" = ruin.width, "height" = ruin.height)
+	if(warm)
+		record["warm"] = wp245_build(ruin, wp245_pad(ruin), seed)
+	var/list/normal = wp245_pad(ruin)
+	record["normal_rect"] = normal
+	RD_CALL("rd_ho_mark")()
+	record["normal"] = wp245_build(ruin, normal, seed)
+	record["normal_census"] = wp245_census(normal, "[out_dir]/[name].normal.census.json", "[name] built normally in the live world")
+	var/file = "[out_dir]/[name].capture"
+	var/waited = 0
+	while(!rustg_file_exists(file) && waited < 15 MINUTES)
+		sleep(1 SECONDS)
+		waited += 1 SECONDS
+	record["waited_for_capture_ds"] = waited
+	if(!rustg_file_exists(file))
+		record["error"] = "no capture arrived"
+		return record
+	var/list/target = wp245_pad(ruin)
+	record["install_rect"] = target
+	var/runtimes = GLOB.total_runtimes
+	RD_CALL("rd_ho_mark")()
+	rustg_time_reset("wp245i")
+	var/list/spec = list("rects" = list(target), "file" = file, "time" = world.time)
+	for(var/key in options)
+		spec[key] = options[key]
+	var/result = RD_CALL("rd_ho_install")(spec)
+	record["install_wall_ms"] = rustg_time_milliseconds("wp245i")
+	record["install"] = istext(result) ? json_decode(result) : result
+	record["install_settle_ds"] = wp245_settle()
+	record["install_runtimes"] = GLOB.total_runtimes - runtimes
+	record["installed_census"] = wp245_census(target, "[out_dir]/[name].installed.census.json", "[name] installed from the capture")
+	// A few ticks of ordinary game time on both pads before game code reads them.
+	sleep(5 SECONDS)
+	record["runtimes_after_5s"] = GLOB.total_runtimes - runtimes
+	record["dump_normal_cells"] = wp245_dump_pad(normal, "[out_dir]/[name].normal.dump.json")
+	record["dump_installed_cells"] = wp245_dump_pad(target, "[out_dir]/[name].installed.dump.json")
+	record["runtimes_after_dump"] = GLOB.total_runtimes - runtimes
+	return record
+
+/datum/controller/subsystem/rustdream_bench/proc/wp245_ruins_by_file()
+	var/list/by_file = list()
+	for(var/key in SSmapping.ruins_templates)
+		var/datum/map_template/ruin/ruin = SSmapping.ruins_templates[key]
+		by_file[ruin.suffix] = ruin
+	return by_file
+
+/datum/controller/subsystem/rustdream_bench/proc/run_wp245_spike()
+	var/list/job = json_decode(rustg_file_read("data/rustdream_bench_job.json"))
+	var/role = rd_has("handover", 2) ? RD_CALL("rd_ho_role")() : "none"
+	var/builder_mode = "[job["wp245_builder"] || "self"]"
+	var/warm = isnull(job["wp245_warm"]) ? TRUE : !!job["wp245_warm"]
+	var/list/ss_init_ms = collect_subsystem_init_times()
+	var/list/summary = list("mode" = mode, "run_id" = run_id, "role" = role, "builder" = builder_mode, "warm" = warm,
+		"subsystem_init_total_ms" = subsystem_init_total_ms(ss_init_ms), "boot_runtimes" = GLOB.total_runtimes,
+		"native_lighting" = !!SSlighting.rd_native, "world_time_start" = world.time, "log_directory" = GLOB.log_directory)
+	var/list/by_file = wp245_ruins_by_file()
+	var/list/records = list()
+	if(role == "none")
+		summary["error"] = "engine has no handover system at version 2"
+	else if(role == "builder")
+		// The builder never shuts the process down; it stops when its ticks run out.
+		for(var/name in planets)
+			var/datum/map_template/ruin/ruin = by_file[name]
+			if(!ruin)
+				records += list(list("ruin" = name, "error" = "no such ruin file"))
+				continue
+			records += list(wp245_builder_one(ruin, name, base_seed, warm))
+		summary["records"] = records
+		summary["total_runtimes_end"] = GLOB.total_runtimes
+		summary["world_time_end"] = world.time
+		rustg_file_write(json_encode(summary), "[out_dir]/builder_summary.json")
+		log_world("wp245: builder world finished [length(records)] captures")
+		return
+	else
+		sleep(5 SECONDS)
+		summary["quiet_sec"] = wait_for_post_init_quiet(25)
+		if(builder_mode == "thread")
+			rustg_time_reset("wp245w")
+			summary["builder_start"] = RD_CALL("rd_ho_builder_start")(text2num("[job["wp245_builder_ticks"] || 60000]"))
+		for(var/name in planets)
+			var/datum/map_template/ruin/ruin = by_file[name]
+			if(!ruin)
+				records += list(list("ruin" = name, "error" = "no such ruin file"))
+				continue
+			var/list/record = list()
+			if(builder_mode == "self")
+				record["builder"] = wp245_builder_one(ruin, name, base_seed, warm)
+			var/list/live = wp245_live_one(ruin, name, base_seed, warm && builder_mode != "self", job["wp245_install"])
+			for(var/key in live)
+				record[key] = live[key]
+			records += list(record)
+			rustg_file_append("[json_encode(record)]\n", "[out_dir]/spike.ndjson")
+		if(builder_mode == "thread")
+			summary["builder_wall_ms_until_live_done"] = rustg_time_milliseconds("wp245w")
+	summary["records"] = records
+	summary["total_runtimes_end"] = GLOB.total_runtimes
+	summary["world_time_end"] = world.time
+	rustg_file_write(json_encode(summary), "[out_dir]/summary.json")
+	rustg_file_write("done", "[out_dir]/done.txt")
+	log_world("wp245: spike COMPLETE, requesting shutdown")
+	sleep(2)
+	shutdown()
 #endif

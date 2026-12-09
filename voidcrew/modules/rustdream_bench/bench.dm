@@ -983,6 +983,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_wp245_ties()
 		return
+	if(mode == "wp245_spike")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp245_spike()
+		return
 	if(mode == "planet_abandon")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_planet_abandon()
