@@ -180,6 +180,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 	overlay_levels = !!cfg["overlay_levels"] && cfg["mode"] == "connected_round"
 	if(!isnull(cfg["overlay_levels_moves"]))
 		overlay_levels_moves = clamp(round(text2num("[cfg["overlay_levels_moves"]]")), 1, 100)
+	if(!isnull(cfg["liquids_scenario"]) && cfg["mode"] == "connected_round")
+		liquids_scenario = "[cfg["liquids_scenario"]]"
+	if(!isnull(cfg["liquids_enabled"]))
+		liquids_enabled = !!cfg["liquids_enabled"]
 	if(!isnull(cfg["session_planet"]))
 		session_planet = "[cfg["session_planet"]]"
 	if(islist(cfg["session_residents"]) && length(cfg["session_residents"]))
@@ -364,6 +368,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 		load_tick_wall += wall_ms
 		if(response_ticks && response_phase != "done")
 			response_tick(wall_ms)
+	if(liquids_tick_sampling)
+		liquids_on_tick(wall_ms)
 		return
 	var/tu = world.tick_usage
 	var/cpu = world.cpu
@@ -1044,6 +1050,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 		return
 	if(mode == "busy_round" || mode == "connected_round")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		if(liquids_scenario)
+			run_liquids_bench()
+			return
 		if(overlay_levels)
 			run_wp248_overlay_levels()
 			return

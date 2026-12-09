@@ -36,3 +36,22 @@
 #define RD_PLANET_FULL_INSTALL_RESERVE_MS 68
 /// A synchronous ruin mob constructor has taken 70 ms. Start it before 25 ms of tick use.
 #define RD_PLANET_MOB_RESERVE_MS 50
+
+// Native liquids (system "liquids", version 1). See planets/liquids-api.md.
+#define RD_LIQUID_BAND_DRY 0
+#define RD_LIQUID_BAND_PUDDLE 1
+#define RD_LIQUID_BAND_WADING 2
+#define RD_LIQUID_BAND_DEEP 3
+#define RD_LIQUID_BAND_FULL 4
+
+#define RD_LIQUID_TILE_NONE 0
+#define RD_LIQUID_TILE_SOLID (1<<0)
+#define RD_LIQUID_TILE_OPEN_BELOW (1<<1)
+#define RD_LIQUID_TILE_SEA (1<<2)
+#define RD_LIQUID_TILE_NO_OVERLAY (1<<3)
+
+#define RD_LIQUID_BLOCK_CARDINALS (NORTH|SOUTH|EAST|WEST)
+#define RD_LIQUID_BLOCK_ALL (NORTH|SOUTH|EAST|WEST|UP|DOWN)
+
+#define RD_LIQUID_EVENT_BAND 1
+#define RD_LIQUID_EVENT_MIX 2
