@@ -327,7 +327,7 @@
 // VOIDCREW EDIT START: return the preloader and atom source before sleeping.
 // A cancelled planet reader has lost its slice: every enclosing loop stops at its next check.
 #define MAPLOADING_CHECK_TICK \
-	if(rd_budget ? (!loading || rd_budget.budget_due()) : TICK_CHECK) { if((rd_budget && !loading) || !rd_yield_slice()) { return null; } }
+	if(rd_budget ? (!loading || RD_BUDGET_DUE(rd_budget)) : TICK_CHECK) { if((rd_budget && !loading) || !rd_yield_slice()) { return null; } }
 // VOIDCREW EDIT END
 
 // Do not call except via load() above.
@@ -368,9 +368,10 @@
 			bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ],
 			bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ]
 		)
+		var/rd_after_stride = 0
 		for(var/turf/T as anything in turfs)
 			//we do this after we load everything in. if we don't, we'll have weird atmos bugs regarding atmos adjacent turfs
-			if(rd_budget && !rd_budget.check_budget()) // VOIDCREW EDIT: charge deferred turf changes to this ruin; stop if it was cancelled.
+			if(rd_budget && !(++rd_after_stride & 7) && !RD_CHECK_BUDGET(rd_budget)) // VOIDCREW EDIT: charge deferred turf changes to this ruin; stop if it was cancelled.
 #ifdef RUSTDREAM_BENCH
 				SSrustdream_bench?.wp244_ruin_step_end("after_change")
 #endif

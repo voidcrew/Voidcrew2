@@ -161,7 +161,7 @@ SUBSYSTEM_DEF(atoms)
 			// VOIDCREW EDIT: count already-initialized turfs too. Drop the mapload
 			// source while asleep and re-read the atom afterwards.
 			var/reserve_ms = rd_budget && isliving(A) && !(A.flags_1 & INITIALIZED_1) ? rd_budget.mob_reserve_ms : 0 // VOIDCREW EDIT: leave room for cold mob initializers.
-			if(rd_budget && rd_budget.budget_due(reserve_ms))
+			if(rd_budget && (reserve_ms ? rd_budget.budget_due(reserve_ms) : RD_BUDGET_DUE(rd_budget)))
 				clear_tracked_initalize(mapload_source)
 				if(!rd_budget.yield_budget(reserve_ms)) // VOIDCREW EDIT: the caller releases the receipt on cancellation.
 					return

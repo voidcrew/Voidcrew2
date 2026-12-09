@@ -338,19 +338,24 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/observer_wait = budget.release_wait_ms - wait_start
 #endif
 		var/first_destroy_tick = world.time
+		var/is_bounded = budget.bounded_cleanup()
+		var/is_recipe = budget.recipe_headroom && !budget.use_playing_budget()
 		for(var/atom/movable/member in members)
 			// Humans synchronously retire anatomy and equipped items. Full containers
 			// can recursively destroy their contents. Reserve their measured cost before
 			// rechecking the member's current location and evacuating any new occupants.
 			var/reserve_ms = 0
-			if(budget.recipe_headroom && !budget.use_playing_budget())
+			if(is_recipe)
 				reserve_ms = min(first_destroy_tick == world.time ? 12 : 6, 24 * world.tick_lag)
-			if(budget.bounded_cleanup())
+			if(is_bounded)
 				if(ishuman(member))
 					reserve_ms = 26
 				else if(istype(member, /obj/structure/closet))
 					reserve_ms = 16
-			budget.check_budget(reserve_ms)
+			if(reserve_ms)
+				budget.check_budget(reserve_ms)
+			else
+				RD_CHECK_BUDGET(budget)
 			var/turf/tile = member.loc
 			if(QDELETED(member) || !isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, rect[1], rect[3]) || !ISINRANGE(tile.y, rect[2], rect[4]))
 				continue

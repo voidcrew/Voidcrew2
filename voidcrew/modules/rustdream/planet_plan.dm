@@ -13,6 +13,7 @@
 
 /datum/controller/master
 	var/rd_budget_tick = -1
+	var/rd_budget_epoch = 0
 	var/rd_tick_end_ms
 	var/rd_service_tick = -1
 	var/rd_service_ms = 0
@@ -68,6 +69,7 @@
 	if(rd_service_owner)
 		rd_end_service()
 	rd_budget_tick = -1 // Reopen the shared window after ordinary dispatches.
+	rd_budget_epoch++
 	if(!length(rd_budget_waiters))
 		return 0
 	var/remaining_ms = max(0, RD_PLANET_GUARANTEE_MS - (rd_service_tick == world.time ? rd_service_ms : 0))
@@ -129,6 +131,10 @@
 #endif
 	var/turn_tick = -1
 	var/turn_end_ms
+	var/fast_budget = TRUE
+	var/fast_tick = -1
+	var/fast_epoch = -1
+	var/fast_end_pct = 0
 	var/playing_wait_tick = -1
 	var/waiting_since
 	var/waiting_reserve_ms
@@ -163,6 +169,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	finish_cleanup_index()
 	finish_deferred_areasize()
 	Master.rd_budget_waiters -= src
+	Master.rd_budget_epoch++
 	Master.rd_playing_queue -= src
 	if(Master.rd_service_owner == src)
 		Master.rd_end_service()
@@ -483,6 +490,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	if(Master.rd_budget_tick == world.time)
 		return
 	Master.rd_budget_tick = world.time
+	Master.rd_budget_epoch++
 	Master.rd_lighting_reserve_ms = SSlighting.rd_publication_timing ? RD_CALL("rd_light_publication_ms")() : 0
 	var/minimum_ms = max(0, RD_PLANET_GUARANTEE_MS - (Master.rd_service_tick == world.time ? Master.rd_service_ms : 0))
 	if(RUNNING_BEFORE_MASTER)
@@ -515,6 +523,12 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	recipe_end_ms = min(mc_limit * world.tick_lag, tick_ms - max(2, tick_ms * 0.08) - recipe_output_ms)
 	if(length(Master.rd_budget_waiters))
 		recipe_end_ms = min(recipe_end_ms, TICK_USAGE_REAL * world.tick_lag + RD_PLANET_QUANTUM_MS)
+	if(fast_budget && !active_ruin && !playing_share && !GLOB.rd_planet_pacing && !legacy_ruin_budget && !RUNNING_BEFORE_MASTER && !Master.queue_head && !length(Master.rd_budget_waiters))
+		fast_end_pct = recipe_end_ms / world.tick_lag
+		fast_tick = world.time
+		fast_epoch = Master.rd_budget_epoch
+	else
+		fast_tick = -1
 
 /datum/rd_planet_plan/proc/recipe_due(reserve_ms)
 	if(recipe_tick != world.time)
@@ -527,6 +541,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	return TICK_USAGE_REAL * world.tick_lag + reserve_ms >= recipe_end_ms
 
 /datum/rd_planet_plan/proc/yield_recipe_tick(reserve_ms, next_tick)
+	fast_tick = -1
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_budget_stop(src, "headroom")
 	SSrustdream_bench?.on_worldgen_slice_yield()
@@ -623,6 +638,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	return FALSE
 
 /datum/rd_planet_plan/proc/yield_playing_tick(reserve_ms, next_tick = FALSE)
+	fast_tick = -1
 	var/headroom_waits = 0
 	if(!next_tick && RUNNING_BEFORE_MASTER)
 		if(Master.rd_service_owner == src)
@@ -662,6 +678,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			headroom_waits++
 
 /datum/rd_planet_plan/proc/budget_due(reserve_ms = 0)
+	if(!reserve_ms && fast_tick == world.time && fast_epoch == Master.rd_budget_epoch && TICK_USAGE_REAL < fast_end_pct)
+		return FALSE
 	if(active_ruin && (cancel_ruins || ruin_guard_tick != world.time))
 		return TRUE
 	if(use_playing_budget())
@@ -702,9 +720,17 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		var/reserve_end_ms = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag ? RD_PLANET_WALL_CEILING_MS : end_ms
 		if(now_ms + reserve_ms >= reserve_end_ms)
 			return TRUE
-	return length(Master.rd_budget_waiters) && now_ms >= turn_end_ms
+	var/due = length(Master.rd_budget_waiters) && now_ms >= turn_end_ms
+	if(!due && !reserve_ms && fast_budget && !active_ruin && !playing_share && !GLOB.rd_planet_pacing && !legacy_ruin_budget)
+		var/fast_end_ms = length(Master.rd_budget_waiters) ? min(end_ms, turn_end_ms) : end_ms
+		fast_end_pct = fast_end_ms / world.tick_lag
+		fast_tick = world.time
+		fast_epoch = Master.rd_budget_epoch
+	return due
 
 /datum/rd_planet_plan/proc/check_budget(reserve_ms = 0)
+	if(!reserve_ms && fast_tick == world.time && fast_epoch == Master.rd_budget_epoch && TICK_USAGE_REAL < fast_end_pct)
+		return TRUE
 	if(budget_due(reserve_ms) || (legacy_ruin_budget && Master.map_loading))
 		return yield_budget(reserve_ms)
 	return TRUE
@@ -712,6 +738,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 /// Parsed readers and atom initializers have returned their globals before entering.
 /// sleep(0) puts this continuation behind the VM's other due tasks in the same tick.
 /datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, next_tick = FALSE)
+	fast_tick = -1
 	if(use_playing_budget())
 		return yield_playing_tick(reserve_ms, next_tick)
 	if(recipe_headroom && reserve_ms < min(RD_PLANET_FULL_INSTALL_RESERVE_MS, world.tick_lag * 70))
@@ -743,6 +770,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	waiting_since = start_tick
 	waiting_reserve_ms = reserve_ms
 	Master.rd_budget_waiters |= src
+	Master.rd_budget_epoch++
 	var/large_unit = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag
 	var/handoff = !next_tick && now_ms < min(100 * world.tick_lag, Master.rd_tick_end_ms) && now_ms + reserve_ms < (large_unit ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms)
 #ifdef RUSTDREAM_BENCH
@@ -755,6 +783,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	while(TRUE)
 		if(!build_owner_valid())
 			Master.rd_budget_waiters -= src
+			Master.rd_budget_epoch++
 #ifdef RUSTDREAM_BENCH
 			if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
 				SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
@@ -762,6 +791,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			return FALSE
 		if(active_ruin)
 			Master.rd_budget_waiters -= src
+			Master.rd_budget_epoch++
 			if(!check_ruin_turn())
 #ifdef RUSTDREAM_BENCH
 				if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
@@ -769,6 +799,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 #endif
 				return FALSE
 			Master.rd_budget_waiters |= src
+			Master.rd_budget_epoch++
 		now_ms = TICK_USAGE_REAL * world.tick_lag
 		open_budget_tick(now_ms)
 		var/reserve_end_ms = (large_unit || world.time != start_tick) ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms
@@ -783,6 +814,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		if(RUNNING_BEFORE_MASTER)
 			sleep(0)
 	Master.rd_budget_waiters -= src
+	Master.rd_budget_epoch++
 	turn_tick = world.time
 	turn_end_ms = now_ms + RD_PLANET_QUANTUM_MS
 	Master.rd_begin_service(src, now_ms)
@@ -853,7 +885,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			if(!length(rows))
 				return decline_build("Incomplete worker terrain")
 			for(var/list/row as anything in rows)
-				check_budget()
+				RD_CHECK_BUDGET(src)
 				if(!build_owner_valid())
 					return FALSE
 				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
@@ -908,7 +940,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				return FALSE
 			remaining -= length(rows)
 			for(var/list/row as anything in rows)
-				check_budget()
+				RD_CHECK_BUDGET(src)
 				var/depth = row[3]
 				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value - depth + 1)
 				if(!tile || !areas[tile.loc])
@@ -1014,6 +1046,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 #ifdef UNIT_TESTS
 /// Witness the actual parsed-map critical section on the gas-station fixture.
 /datum/rd_planet_plan/ruin_reader_test
+	fast_budget = FALSE
 	var/reader_slices = 0
 	var/took_map_loading = FALSE
 

@@ -559,9 +559,11 @@
 	ruin.loaded++
 	var/turf/placed_corner = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
 	var/turf/far_corner = locate(bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ])
+	var/no_ruins_stride = 0
 	for(var/turf/tile as anything in block(placed_corner, far_corner))
 		tile.turf_flags |= NO_RUINS
-		check_budget()
+		if(!(++no_ruins_stride & 63))
+			RD_CHECK_BUDGET(src)
 	var/turf/center = locate(placed_corner.x + round(ruin.width / 2), placed_corner.y + round(ruin.height / 2), placed_corner.z)
 	new /obj/effect/landmark/ruin(center, ruin)
 	owner.rd_stamped_ruins++
@@ -579,9 +581,11 @@
 /datum/rd_planet_plan/proc/stamp_guarded_ruin(datum/rd_ruin_site/placement)
 	var/datum/rd_ruin_site/interrupted = active_ruin
 	var/list/previous_turfs = ruin_turfs
+	fast_tick = -1
 	active_ruin = placement
 	ruin_turfs = list()
 	. = finish_guarded_stamp(placement)
+	fast_tick = -1
 	active_ruin = interrupted
 	ruin_turfs = previous_turfs
 

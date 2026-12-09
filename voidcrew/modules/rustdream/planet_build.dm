@@ -550,7 +550,7 @@
 		if(plane_offset && length(ground.lighting_effects) > plane_offset)
 			tile.luminosity = 1
 			tile.add_overlay(ground.lighting_effects[plane_offset + 1])
-		if(budget_due() || (legacy_ruin_budget && Master.map_loading))
+		if(RD_BUDGET_DUE(src) || (legacy_ruin_budget && Master.map_loading))
 #ifdef RUSTDREAM_BENCH
 			active_ms += rustg_time_milliseconds("bench_build") - slice_start
 #endif
@@ -799,7 +799,7 @@
 		var/list/source_rows = SSlighting.rd_native ? list() : null
 		for(var/list/row as anything in rows)
 			// Flush before any possible yield so a live edit cannot be overwritten.
-			if(budget_due() || (legacy_ruin_budget && Master.map_loading))
+			if(RD_BUDGET_DUE(src) || (legacy_ruin_budget && Master.map_loading))
 				if(length(source_rows))
 					rd_publish_terrain_sources(source_rows)
 					source_rows.Cut()

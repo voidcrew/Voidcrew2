@@ -86,8 +86,10 @@
 		if(islist(rd_init_atoms))
 			turfs_to_scan = null
 	// VOIDCREW EDIT ADDITION END
+	var/rd_collect_stride = 0
 	for(var/turf/current_turf as anything in turfs_to_scan) // VOIDCREW EDIT: legacy discovery.
-		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
+		if(rd_budget && !(++rd_collect_stride & 15)) // VOIDCREW EDIT: planet ruin eager phase.
+			RD_CHECK_BUDGET(rd_budget)
 		var/area/current_turfs_area = current_turf.loc
 		areas |= current_turfs_area
 		if(!SSatoms.initialized)
@@ -128,8 +130,10 @@
 	SSrustdream_bench?.wp244_ruin_step_begin("ruin_lighting")
 #endif
 	var/list/reused_lights = rd_init_atoms ? list() : null // VOIDCREW EDIT: wake edge lights once per source turf.
+	var/rd_light_stride = 0
 	for(var/turf/unlit as anything in turfs)
-		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
+		if(rd_budget && !(++rd_light_stride & 15)) // VOIDCREW EDIT: planet ruin eager phase.
+			RD_CHECK_BUDGET(rd_budget)
 		if(unlit.space_lit)
 			continue
 		var/area/loc_area = unlit.loc
@@ -173,8 +177,10 @@
 		bounds[MAP_MINX]-1, bounds[MAP_MINY]-1, bounds[MAP_MINZ],
 		bounds[MAP_MAXX]+1, bounds[MAP_MAXY]+1, bounds[MAP_MAXZ]
 	)
+	var/rd_border_stride = 0
 	for(var/turf/affected_turf as anything in template_and_bordering_turfs)
-		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
+		if(rd_budget && !(++rd_border_stride & 7)) // VOIDCREW EDIT: planet ruin eager phase.
+			RD_CHECK_BUDGET(rd_budget)
 		// VOIDCREW EDIT ADDITION START: settle the normal queued update now; preserve activation requests.
 		if(rd_init_atoms)
 			if(SSair.initialized && SSair.adjacent_rebuild[affected_turf] == NORMAL_TURF)
@@ -245,8 +251,10 @@
 #endif
 	var/list/to_rebuild = SSair.adjacent_rebuild
 	// iterate over turfs in the border and clear them from active atmos processing
+	var/rd_detach_stride = 0
 	for(var/turf/border_turf as anything in CORNER_BLOCK_OFFSET(T, width + 2, height + 2, -1, -1))
-		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
+		if(rd_budget && !(++rd_detach_stride & 15)) // VOIDCREW EDIT: planet ruin eager phase.
+			RD_CHECK_BUDGET(rd_budget)
 		SSair.remove_from_active(border_turf)
 		to_rebuild -= border_turf
 		for(var/turf/sub_turf as anything in border_turf.atmos_adjacent_turfs)
