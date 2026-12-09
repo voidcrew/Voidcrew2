@@ -364,12 +364,12 @@ SUBSYSTEM_DEF(rustdream_bench)
 		return
 	var/wall_ms = rustg_time_milliseconds("bench_tick_wall")
 	rustg_time_reset("bench_tick_wall")
+	if(liquids_tick_sampling)
+		liquids_on_tick(wall_ms)
 	if(connected_active)
 		load_tick_wall += wall_ms
 		if(response_ticks && response_phase != "done")
 			response_tick(wall_ms)
-	if(liquids_tick_sampling)
-		liquids_on_tick(wall_ms)
 		return
 	var/tu = world.tick_usage
 	var/cpu = world.cpu

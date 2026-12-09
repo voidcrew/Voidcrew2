@@ -565,18 +565,27 @@
 		rd_liquid_set_stack(z2, z3, z1, GET_Z_PLANE_OFFSET(z2))
 		rd_liquid_set_stack(z3, 0, z2, GET_Z_PLANE_OFFSET(z3))
 
-		// Sloping beach bands west of the sea line on z1 and z2.
+		// Inland plateau (elev 1200, above high tide 1100) + sloping beach bands + ocean on z1 and z2.
+		var/inland_w = max(1, sea_x - 6 - low_x)
 		for(var/zl in list(z1, z2))
-			rd_liquid_set_region(zl, sea_x, low_y, sea_w, h, RD_LIQUID_TILE_SEA, 0)
-			rd_liquid_set_region(zl, sea_x - 2, low_y, 2, h, 0, 150)
-			rd_liquid_set_region(zl, sea_x - 4, low_y, 2, h, 0, 450)
+			rd_liquid_set_region(zl, low_x, low_y, inland_w, h, 0, 1200)
 			rd_liquid_set_region(zl, sea_x - 6, low_y, 2, h, 0, 800)
+			rd_liquid_set_region(zl, sea_x - 4, low_y, 2, h, 0, 450)
+			rd_liquid_set_region(zl, sea_x - 2, low_y, 2, h, 0, 150)
+			rd_liquid_set_region(zl, sea_x, low_y, sea_w, h, RD_LIQUID_TILE_SEA, 0)
 			sea_tiles += sea_w * h
 
-		// 4 waterfall springs feeding the openspace drops on z1.
+		// Carve 4 waterfall gorges on z1 -> sea-cave channels on z2 draining out to sea, plus bounded catch basins on z3.
+		rd_liquid_set_region(z3, low_x, low_y, w, h, 0, 1200)
 		for(var/i in 1 to 4)
 			var/dx = clamp(drop_xs[i], low_x + 4, sea_x - 8)
 			var/dy = clamp(drop_ys[i], low_y + 4, f1.high_y - 4)
+			// z1 gorge channel from spring to openspace drop
+			rd_liquid_set_region(z1, dx - 3, dy - 1, 6, 3, 0, 400)
+			// z2 sea cave channel from under waterfall east to sea
+			rd_liquid_set_region(z2, dx - 2, dy - 1, max(4, sea_x - (dx - 2)), 4, 0, 250)
+			// z3 underground catch pool directly under z2 drop
+			rd_liquid_set_region(z3, dx - 3, dy, 7, 5, 0, 0)
 			var/turf/src_t = locate(dx - 2, dy, z1)
 			if(src_t)
 				if(!isopenturf(src_t))
