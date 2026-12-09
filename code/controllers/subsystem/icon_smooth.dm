@@ -27,6 +27,11 @@ SUBSYSTEM_DEF(icon_smooth)
 		smooth_queue_cache.len--
 		if(QDELETED(smoothing_atom) || !(smoothing_atom.smoothing_flags & SMOOTH_QUEUED))
 			continue
+		// VOIDCREW EDIT ADDITION START - a ruin loaded mid-round can queue something stored inside another object (a food cart's table); Initialize() already skips those.
+		if(!smoothing_atom.z)
+			smoothing_atom.smoothing_flags &= ~SMOOTH_QUEUED
+			continue
+		// VOIDCREW EDIT ADDITION END
 		// VOIDCREW EDIT ADDITION START - each unfinished terrain or ruin footprint owns its smoothers.
 		if(length(GLOB.rd_initializing_planets))
 			var/datum/hold = rd_pending_smoothing(smoothing_atom)
