@@ -207,7 +207,15 @@
 			var/area/place = tile.loc
 			if(!(place in area_ids))
 				area_ids[place] = length(area_ids) + 1
-			cells += list(list(dx, dy, "[place.type]", area_ids[place], wp245_dump_atom(tile, rect)))
+			var/list/row = wp245_dump_atom(tile, rect)
+			// What no var holds: the light the engine computed for the tile and the air it returns.
+			var/list/seen = row[2]
+			seen["#lumcount"] = round(tile.get_lumcount(), 0.001)
+			var/datum/gas_mixture/air = tile.return_air()
+			if(air)
+				seen["#air_moles"] = round(air.total_moles(), 0.01)
+				seen["#air_temperature"] = round(air.temperature, 0.01)
+			cells += list(list(dx, dy, "[place.type]", area_ids[place], row))
 			CHECK_TICK
 	rustg_file_write(json_encode(cells), path)
 	return length(cells)
