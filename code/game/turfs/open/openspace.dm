@@ -28,7 +28,8 @@
 // I am so sorry
 /turf/open/openspace/Initialize(mapload) // handle plane and layer here so that they don't cover other obs/turfs in Dream Maker
 	. = ..()
-	if(PERFORM_ALL_TESTS(focus_only/openspace_clear) && !GET_TURF_BELOW(src))
+	// VOIDCREW EDIT - skip openspace_clear stack_trace during single-z class certification probe / table roll.
+	if(PERFORM_ALL_TESTS(focus_only/openspace_clear) && !GET_TURF_BELOW(src) && !GLOB.rd_probing_class)
 		stack_trace("[src] was inited as openspace with nothing below it at ([x], [y], [z])")
 	// VOIDCREW EDIT CHANGE START - lazy_openspace_init handles spawn fall in InitAtom, and engine see-through replaces ADD_TURF_TRANSPARENCY.
 	if(!lazy_openspace_init)

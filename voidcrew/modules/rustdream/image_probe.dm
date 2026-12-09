@@ -6,6 +6,7 @@
 /// Scope the constructor's image-only shortcut to the traced substrate. A second,
 /// ordinary Initialize supplies the real appearance for independent comparison.
 GLOBAL_VAR(rd_baked_appearance_target)
+GLOBAL_VAR_INIT(rd_probing_class, FALSE)
 
 /// Encode only for the evidence file. The live interface keeps the original DM values.
 /proc/rd_probe_value(value)
@@ -391,6 +392,8 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	for(var/turf/tile as anything in pad_turfs)
 		prior_areas[tile] = tile.loc
 		tile.change_area(tile.loc, scratch)
+	var/previous_probing = GLOB.rd_probing_class
+	GLOB.rd_probing_class = TRUE
 	for(var/i in 1 to samples)
 		// Cycle over the nine interior cells. Keep a one-tile neighbour ring.
 		var/turf/tile = locate(corner.x + 1 + (i - 1) % 3, corner.y + 1 + FLOOR((i - 1) / 3, 1) % 3, corner.z)
@@ -444,6 +447,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		rd_probe_time(atom_type, tile, mapload, evidence)
 		rd_probe_clean(tile)
 		CHECK_TICK
+	GLOB.rd_probing_class = previous_probing
 	for(var/turf/tile as anything in pad_turfs)
 		rd_probe_clean(tile)
 		tile.change_area(tile.loc, prior_areas[tile])
