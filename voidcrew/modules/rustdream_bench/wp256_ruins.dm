@@ -204,6 +204,19 @@
 	var/load_ms = rustg_time_milliseconds("wp256b")
 	var/genturf_areas = wp256_generate_ruin_genturfs(rect)
 	var/genturf_ms = rustg_time_milliseconds("wp256b") - load_ms
+	// Drain any queued SShuman_npcs spawn orders targeting turfs inside this ruin so NPCs finish spawning before capture.
+	if(SShuman_npcs && length(SShuman_npcs.queue))
+		for(var/tries in 1 to 20)
+			var/pending_here = FALSE
+			for(var/datum/human_npc_order/ord as anything in SShuman_npcs.queue)
+				var/turf/ow = ord?.where
+				if(ow && ow.z == rect[3] && ow.x >= rect[1] && ow.x < rect[1] + rect[4] && ow.y >= rect[2] && ow.y < rect[2] + rect[5])
+					pending_here = TRUE
+					break
+			if(!pending_here)
+				break
+			SShuman_npcs.process_spawns(25, FALSE)
+			sleep(world.tick_lag)
 	var/settle_ds = wp245_settle()
 	var/settle_wall_ms = rustg_time_milliseconds("wp256b") - load_ms - genturf_ms
 	return list(
@@ -264,7 +277,7 @@
 	if(role == "none")
 		summary["error"] = "engine has no handover system at version 3"
 	else if(role == "builder")
-		var/counter_txt = rd_ho_init_builder_counters(500000)
+		var/counter_txt = rd_ho_prepare_builder(500000)
 		summary["counters_offset"] = istext(counter_txt) ? json_decode(counter_txt) : counter_txt
 		var/snap = RD_CALL("rd_ho_globals_snapshot")()
 		var/list/cap_defaults = rd_ho_capture_defaults()
@@ -723,7 +736,7 @@
 	if(role == "none")
 		summary["error"] = "engine has no handover system at version 3"
 	else if(role == "builder")
-		rd_ho_init_builder_counters(500000)
+		rd_ho_prepare_builder(500000)
 		var/list/cap_defaults = rd_ho_capture_defaults()
 		for(var/idx in 1 to length(selected))
 			var/list/row = selected[idx]

@@ -33,8 +33,17 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		"camera_id" = base,
 		"next_area_id" = base,
 		"uid_counter" = base,
+		"process_id" = base,
 	)
 	return RD_CALL("rd_ho_offset_counters")(counters)
+
+/// Prepare a builder world for clean ruin captures: offset numeric counters into a disjoint range
+/// and disable SSwardrobe pre-boot pooling so every built item has fresh post-mark sub-datums.
+/proc/rd_ho_prepare_builder(base = 500000)
+	if(SSwardrobe)
+		SSwardrobe.preloaded_stock?.Cut()
+		SSwardrobe.can_fire = FALSE
+	return rd_ho_init_builder_counters(base)
 
 /// Extract 0-based list(dx, dy) offsets of every /turf/template_noop tile inside a ruin.
 /proc/rd_ho_template_noop_offsets(datum/map_template/ruin/ruin)
@@ -78,7 +87,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 			"/obj/machinery/telecomms.links",
 			"/obj/machinery/telecomms.links_by_telecomms_type",
 		),
-		"strip_out_classes" = list("/datum/spatial_grid_cell"),
+		"strip_out_classes" = list("/datum/spatial_grid_cell", "/datum/turf_reservation"),
 		"exclude_singletons" = TRUE,
 		"border_radius" = 3,
 	)
@@ -121,10 +130,65 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		"next_process",
 	)
 
-/// Positional paths explicitly permitted because their indices are fixed structural tuple slots.
+/// Positional paths explicitly permitted because their indices are fixed boot-time singleton tables
+/// or fixed structural tuple slots identical in every world.
 /proc/rd_ho_allow_positional()
 	return list(
-		"g:shared_particles/k/i",
+		"g:shared_particles/k/i/i",
+		"g:SSmaterials/f:base_stack_recipes/i",
+		"g:SSmaterials/f:rigid_stack_recipes/i",
+		"g:SSeconomy/f:departmental_accounts/i",
+		"g:SSresearch/f:techwebs/i",
+		"g:orion_events/i",
+		"g:paintable_decals/i",
+		"g:metal_recipes/i",
+		"g:plasteel_recipes/i",
+		"g:glass_recipes/i",
+		"g:pglass_recipes/i",
+		"g:reinforced_glass_recipes/i",
+		"g:prglass_recipes/i",
+		"g:titaniumglass_recipes/i",
+		"g:plastitaniumglass_recipes/i",
+		"g:rod_recipes/i",
+		"g:wood_recipes/i",
+		"g:bamboo_recipes/i",
+		"g:cloth_recipes/i",
+		"g:durathread_recipes/i",
+		"g:cardboard_recipes/i",
+		"g:bronze_recipes/i",
+		"g:plastic_recipes/i",
+		"g:paperframe_recipes/i",
+		"g:pizza_sheet_recipes/i",
+		"g:sandstone_recipes/i",
+		"g:sandbag_recipes/i",
+		"g:diamond_recipes/i",
+		"g:uranium_recipes/i",
+		"g:plasma_recipes/i",
+		"g:gold_recipes/i",
+		"g:silver_recipes/i",
+		"g:bananium_recipes/i",
+		"g:titanium_recipes/i",
+		"g:plastitanium_recipes/i",
+		"g:snow_recipes/i",
+		"g:adamantine_recipes/i",
+		"g:abductor_recipes/i",
+		"g:metalhydrogen_recipes/i",
+		"g:zaukerite_recipes/i",
+		"g:runed_metal_recipes/i",
+		"g:sand_recipes/i",
+		"g:cargo_shelf_recipes/i",
+		"g:human_recipes/i",
+		"g:gondola_recipes/i",
+		"g:corgi_recipes/i",
+		"g:monkey_recipes/i",
+		"g:xeno_recipes/i",
+		"g:carp_recipes/i",
+		"g:leather_recipes/i",
+		"g:sinew_recipes/i",
+		"g:bear_pelt_recipes/i",
+		"g:atmos_pipe_recipes/i",
+		"g:disposal_pipe_recipes/i",
+		"g:transit_tube_recipes/i",
 	)
 
 /// Complete fail-closed rule table for planet ruin hand-over.
@@ -150,9 +214,13 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "merge_hud_sig", "kind" = "sig_procs", "holder_class" = "/datum/atom_hud", "action" = "signal_merge"),
 		list("name" = "merge_outpost_pvp_listen", "kind" = "listen", "holder_class" = "/datum/outpost_pvp_enforcement", "action" = "signal_merge"),
 		list("name" = "merge_outpost_pvp_sig", "kind" = "sig_procs", "holder_class" = "/datum/outpost_pvp_enforcement", "action" = "signal_merge"),
+		list("name" = "merge_obj_item_handler_listen", "kind" = "listen", "holder_class" = "/datum/objective_item_handler", "action" = "signal_merge"),
+		list("name" = "merge_obj_item_handler_sig", "kind" = "sig_procs", "holder_class" = "/datum/objective_item_handler", "action" = "signal_merge"),
+		list("name" = "merge_fish_trait_listen", "kind" = "listen", "holder_class" = "/datum/fish_trait", "action" = "signal_merge"),
+		list("name" = "merge_fish_trait_sig", "kind" = "sig_procs", "holder_class" = "/datum/fish_trait", "action" = "signal_merge"),
 
 		// --- 2. Semantic joins handled in DM after install (skip raw replay) ---
-		list("name" = "skip_timer_ss", "kind" = "any", "path_prefix" = "g:SStimer", "action" = "skip_semantic"),
+		list("name" = "skip_timer_ss", "kind" = "any", "holder_class" = "/datum/controller/subsystem/timer", "action" = "skip_semantic"),
 		list("name" = "skip_timedevent_links", "kind" = "any", "holder_class" = "/datum/timedevent", "action" = "skip_semantic"),
 		list("name" = "skip_spatial_grid_ss", "kind" = "any", "path_prefix" = "g:SSspatial_grid", "action" = "skip_semantic"),
 		list("name" = "skip_spatial_cell", "kind" = "any", "holder_class" = "/datum/spatial_grid_cell", "action" = "skip_semantic"),
@@ -161,6 +229,8 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "skip_telecomms_links", "kind" = "list", "holder_class" = "/obj/machinery/telecomms", "field" = "links", "action" = "skip_semantic"),
 		list("name" = "skip_telecomms_links_by_type", "kind" = "list", "holder_class" = "/obj/machinery/telecomms", "field" = "links_by_telecomms_type", "action" = "skip_semantic"),
 		list("name" = "skip_shared_particles", "kind" = "any", "path_prefix" = "g:shared_particles", "action" = "skip_semantic"),
+		list("name" = "skip_vis_locs", "kind" = "list", "field" = "vis_locs", "action" = "skip_semantic"),
+		list("name" = "skip_alarm_listener", "kind" = "list", "holder_class" = "/datum/alarm_listener", "field" = "alarms", "action" = "skip_semantic"),
 
 		// Mapping reservation bookkeeping and area z-level turf/area tables (rebuilt by semantic join).
 		list("name" = "skip_turf_reservations", "kind" = "any", "path_prefix" = "g:SSmapping/f:turf_reservations", "action" = "skip_semantic"),
@@ -193,6 +263,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		// --- 3. Z-level indexed registries (rewritten from builder z to live target z) ---
 		list("name" = "z_ai_controllers", "kind" = "list", "path_prefix" = "g:ai_controllers_by_zlevel", "action" = "z_indexed_append_unique"),
 		list("name" = "z_hud_atoms", "kind" = "list", "holder_class" = "/datum/atom_hud", "field" = "hud_atoms", "action" = "z_indexed_append_unique"),
+		list("name" = "z_hud_users", "kind" = "list", "holder_class" = "/datum/atom_hud", "field" = "hud_users", "action" = "z_indexed_append_unique"),
 
 		// --- 4. Processing lists & subsystem registries ---
 		list("name" = "ss_currentrun_skip", "kind" = "list", "holder_class" = "/datum/controller/subsystem", "field" = "currentrun", "action" = "skip_semantic"),
@@ -209,7 +280,16 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "ss_air_pipenets", "kind" = "list", "path_prefix" = "g:SSair/f:pipenets", "action" = "append_unique"),
 		list("name" = "ss_ai_active", "kind" = "list", "path_prefix" = "g:SSai_controllers/f:active_ai_controllers", "action" = "append_unique"),
 		list("name" = "ss_ai_idle", "kind" = "list", "path_prefix" = "g:SSai_controllers/f:idle_ai_controllers", "action" = "append_unique"),
-		list("name" = "ss_human_npc", "kind" = "list", "path_prefix" = "g:SShuman_npc", "action" = "append_unique"),
+		list("name" = "ss_human_npcs_corpses", "kind" = "list", "path_prefix" = "g:SShuman_npcs/f:corpses", "action" = "append_unique"),
+		list("name" = "ss_human_npcs_leavers", "kind" = "list", "path_prefix" = "g:SShuman_npcs/f:leavers", "action" = "append_unique"),
+		list("name" = "ss_human_npcs_queue", "kind" = "list", "path_prefix" = "g:SShuman_npcs/f:queue", "action" = "append_unique"),
+		list("name" = "ss_research_techwebs", "kind" = "list", "path_prefix" = "g:SSresearch/f:techwebs", "action" = "append_unique"),
+		list("name" = "ss_mapping_nuke_tiles", "kind" = "list", "path_prefix" = "g:SSmapping/f:nuke_tiles", "action" = "append_unique"),
+		list("name" = "ss_vis_overlay_cache", "kind" = "list", "path_prefix" = "g:SSvis_overlays/f:vis_overlay_cache", "action" = "set_if_empty"),
+		list("name" = "ss_radio_devices_k", "kind" = "list", "path_prefix" = "g:SSradio/f:frequencies/k/f:devices/k", "action" = "append_unique"),
+		list("name" = "ss_radio_devices", "kind" = "list", "holder_class" = "/datum/radio_frequency", "field" = "devices", "action" = "merge_assoc_list"),
+		list("name" = "steal_item_obj_k", "kind" = "list", "path_prefix" = "g:steal_item_handler/f:objectives_by_path/k", "action" = "append_unique"),
+		list("name" = "steal_item_obj", "kind" = "list", "holder_class" = "/datum/objective_item_handler", "field" = "objectives_by_path", "action" = "merge_assoc_list"),
 		list("name" = "ss_poi_list", "kind" = "list", "path_prefix" = "g:SSpoints_of_interest/f:points_of_interest", "action" = "append_unique"),
 		list("name" = "ss_poi_by_ref", "kind" = "list", "path_prefix" = "g:SSpoints_of_interest/f:points_of_interest_by_target_ref", "action" = "set_if_empty"),
 		list("name" = "ss_poi_mob", "kind" = "list", "path_prefix" = "g:SSpoints_of_interest/f:mob_points_of_interest", "action" = "append_unique"),
@@ -232,7 +312,12 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "elem_footstep_override", "kind" = "list", "holder_class" = "/datum/element/footstep_override", "field" = "occupied_turfs", "action" = "merge_assoc_list"),
 		list("name" = "elem_give_turf_traits", "kind" = "list", "holder_class" = "/datum/element/give_turf_traits", "field" = "trait_sources", "action" = "merge_assoc_list"),
 		list("name" = "elem_movetype_attached", "kind" = "list", "holder_class" = "/datum/element/movetype_handler", "field" = "attached_atoms", "action" = "set_if_empty"),
+		list("name" = "elem_immerse_attached", "kind" = "list", "holder_class" = "/datum/element/immerse", "field" = "attached_turfs_and_movables", "action" = "merge_assoc_list"),
+		list("name" = "elem_immerse_overlays", "kind" = "list", "holder_class" = "/datum/element/immerse", "field" = "generated_visual_overlays", "action" = "set_if_empty"),
+		list("name" = "elem_immerse_movables", "kind" = "list", "holder_class" = "/datum/element/immerse", "field" = "immersed_movables", "action" = "set_if_empty"),
 		list("name" = "hud_atoms_all_z", "kind" = "list", "holder_class" = "/datum/atom_hud", "field" = "hud_atoms_all_z_levels", "action" = "append_unique"),
+		list("name" = "hud_users_all_z", "kind" = "list", "holder_class" = "/datum/atom_hud", "field" = "hud_users_all_z_levels", "action" = "append_unique"),
+		list("name" = "hud_next_time", "kind" = "list", "holder_class" = "/datum/atom_hud", "field" = "next_time_allowed", "action" = "set_if_empty", "shift_time_value" = TRUE),
 
 		// --- 7. Global entity registries ---
 		list("name" = "glob_machines", "kind" = "list", "global" = "machines", "action" = "append_unique"),
@@ -274,6 +359,22 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "glob_telecomms_list", "kind" = "list", "global" = "telecomms_list", "action" = "append_unique"),
 		list("name" = "glob_turrets", "kind" = "list", "global" = "turrets_list", "action" = "append_unique"),
 		list("name" = "glob_machinery_power", "kind" = "list", "global" = "apcs", "action" = "append_unique"),
+		list("name" = "glob_sniffable_sheets", "kind" = "list", "global" = "sniffable_sheets", "action" = "append_unique"),
+		list("name" = "glob_vending_restock", "kind" = "list", "global" = "vending_machines_to_restock", "action" = "append_unique"),
+		list("name" = "glob_janitor_devices", "kind" = "list", "global" = "janitor_devices", "action" = "append_unique"),
+		list("name" = "glob_starlight", "kind" = "list", "global" = "starlight", "action" = "append_unique"),
+		list("name" = "glob_hostile_machines", "kind" = "list", "global" = "hostile_machines", "action" = "append_unique"),
+		list("name" = "glob_intercoms", "kind" = "list", "global" = "intercoms_list", "action" = "append_unique"),
+		list("name" = "glob_bots", "kind" = "list", "global" = "bots_list", "action" = "append_unique"),
+		list("name" = "glob_autounlock_techwebs", "kind" = "list", "global" = "autounlock_techwebs", "action" = "append_unique"),
+		list("name" = "glob_scanned_fish", "kind" = "list", "global" = "scanned_fish_by_techweb", "action" = "set_if_empty"),
+		list("name" = "glob_rd_overlay_watchers", "kind" = "list", "global" = "rd_overlay_watchers", "action" = "merge_assoc_list"),
+		list("name" = "glob_all_radios_k", "kind" = "list", "path_prefix" = "g:all_radios/k", "action" = "append_unique"),
+		list("name" = "glob_all_radios", "kind" = "list", "global" = "all_radios", "action" = "merge_assoc_list"),
+		list("name" = "glob_conveyors_k", "kind" = "list", "path_prefix" = "g:conveyors_by_id/k", "action" = "append_unique"),
+		list("name" = "glob_conveyors", "kind" = "list", "global" = "conveyors_by_id", "action" = "merge_assoc_list"),
+		list("name" = "glob_navbeacons_k", "kind" = "list", "path_prefix" = "g:navbeacons/k", "action" = "append_unique"),
+		list("name" = "glob_navbeacons", "kind" = "list", "global" = "navbeacons", "action" = "merge_assoc_list"),
 
 		// --- 8. Area-owned lists when ruin atoms live inside an existing singleton area ---
 		list("name" = "area_vents", "kind" = "list", "holder_class" = "/area", "field" = "air_vents", "action" = "set_if_empty"),
@@ -403,7 +504,9 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 	var/list/created_elements = list()
 	if(prep["needs_dm_singletons"])
 		created_elements = rd_ho_prepare_singletons(prep["missing_singletons"])
-		prep_txt = RD_CALL("rd_ho_prepare")(prep_spec)
+		var/list/prep2_spec = prep_spec.Copy()
+		prep2_spec["coa_new_elements"] = created_elements
+		prep_txt = RD_CALL("rd_ho_prepare")(prep2_spec)
 		prep = istext(prep_txt) ? json_decode(prep_txt) : null
 		if(!islist(prep) || prep["refused"])
 			return list("ok" = FALSE, "refused" = TRUE, "stage" = "prepare_post_coa", "prepare" = prep)
