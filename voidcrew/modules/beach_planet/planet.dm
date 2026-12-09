@@ -67,14 +67,14 @@
 	base_lighting_color = "#3D5A66"
 	base_lighting_alpha = 40
 
-/// The water under the sea on the cave level. Lit from above, dimly.
+/// The water under the sea on the cave level. Dim, but lamps and flares light it.
 /area/overmap_encounter/planetoid/tidal_sea
 	name = "\improper Open Water"
 	sound_environment = SOUND_ENVIRONMENT_UNDERWATER
 	planet_type = /datum/planet/multiz/beach
 	outdoors = FALSE
-	static_lighting = FALSE
-	ambient_lighting = TRUE
+	static_lighting = TRUE
+	ambient_lighting = FALSE
 	base_lighting_color = "#3C7FA6"
 	base_lighting_alpha = 110
 
@@ -83,8 +83,8 @@
 	sound_environment = SOUND_ENVIRONMENT_UNDERWATER
 	planet_type = /datum/planet/multiz/beach
 	outdoors = FALSE
-	static_lighting = FALSE
-	ambient_lighting = TRUE
+	static_lighting = TRUE
+	ambient_lighting = FALSE
 	base_lighting_color = "#2C5E7A"
 	base_lighting_alpha = 70
 
