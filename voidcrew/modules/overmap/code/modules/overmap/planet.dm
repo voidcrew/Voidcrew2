@@ -263,7 +263,19 @@
 		if(istype(recipe_build))
 			SSovermap.worldgen_recipe_budget = recipe_build
 			recipe_build.recipe_ticket = build_ticket
-		var/build_result = build_planet(load_probe)
+		var/paused_cleanup = FALSE
+		if(SSrd_cleanup)
+			SSrd_cleanup.active_builds++
+			paused_cleanup = TRUE
+		var/build_result
+		try
+			build_result = build_planet(load_probe)
+		catch(var/exception/err)
+			if(paused_cleanup)
+				SSrd_cleanup.active_builds--
+			throw err
+		if(paused_cleanup)
+			SSrd_cleanup.active_builds--
 		if(!build_result && !rd_build)
 			rd_report_survey_route("terrain generation refused", rd_last_refusal_detail || "could not claim or build the terrain")
 		if(rd_build)

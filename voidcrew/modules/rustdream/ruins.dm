@@ -679,19 +679,31 @@
 	SSrustdream_bench?.wp244_phase_begin("ruins_deferred")
 #endif
 	plan.late_running = TRUE
-	rd_begin_ruins()
-	while(length(plan.pending_ruins) && plan.build_owner_valid())
-		var/datum/rd_ruin_site/placement = plan.pending_ruins[1]
-		var/stamped = plan.stamp_guarded_ruin(placement)
-		plan.urgent_ruin = null
-		if(!stamped)
-			if(!plan.cancel_ruins)
-				log_mapping("Planet [name] retained [length(plan.pending_ruins)] closed ruin yards after [placement.ruin.name] failed.")
-			break
-	if(!length(plan.pending_ruins) && plan.build_owner_valid())
-		footprint.add_planetary_faction_to_existing_mobs()
-	if(rd_ruin_budget == plan)
-		rd_end_ruins()
+	var/paused_cleanup = FALSE
+	if(SSrd_cleanup)
+		SSrd_cleanup.active_builds++
+		paused_cleanup = TRUE
+	try
+		rd_begin_ruins()
+		while(length(plan.pending_ruins) && plan.build_owner_valid())
+			var/datum/rd_ruin_site/placement = plan.pending_ruins[1]
+			var/stamped = plan.stamp_guarded_ruin(placement)
+			plan.urgent_ruin = null
+			if(!stamped)
+				if(!plan.cancel_ruins)
+					log_mapping("Planet [name] retained [length(plan.pending_ruins)] closed ruin yards after [placement.ruin.name] failed.")
+				break
+		if(!length(plan.pending_ruins) && plan.build_owner_valid())
+			footprint.add_planetary_faction_to_existing_mobs()
+		if(rd_ruin_budget == plan)
+			rd_end_ruins()
+	catch(var/exception/err)
+		if(paused_cleanup)
+			SSrd_cleanup.active_builds--
+		plan.late_running = FALSE
+		throw err
+	if(paused_cleanup)
+		SSrd_cleanup.active_builds--
 	plan.late_running = FALSE
 	if(rd_build == plan && !length(plan.pending_ruins) && !plan.cancel_ruins)
 		QDEL_NULL(rd_build)

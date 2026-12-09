@@ -22,13 +22,15 @@ SUBSYSTEM_DEF(rd_cleanup)
 	dependencies = list(/datum/controller/subsystem/rd_planet_tiles)
 	/// Checked recipe releases drive this same journal to readiness at every read.
 	var/active_recipe_releases = 0
+	/// Planet builds mutate shared registration singletons every tick; coalesce until build finishes.
+	var/active_builds = 0
 
 /datum/controller/subsystem/rd_cleanup/Initialize()
 	can_fire = CONFIG_GET(flag/rustdream_checked_unload) && rd_can_commit_planet() && rd_has("level_cleanup")
 	return SS_INIT_SUCCESS
 
 /datum/controller/subsystem/rd_cleanup/fire()
-	if(active_recipe_releases || !CONFIG_GET(flag/rustdream_checked_unload) || !rd_can_commit_planet() || !rd_has("level_cleanup"))
+	if(active_recipe_releases || active_builds || !CONFIG_GET(flag/rustdream_checked_unload) || !rd_can_commit_planet() || !rd_has("level_cleanup"))
 		return
 	// At most three two-millisecond slices; stop as soon as the journal drains.
 	for(var/slice in 1 to 3)
@@ -66,20 +68,20 @@ SUBSYSTEM_DEF(rd_cleanup)
 /// One checked handle at a time. The list of rectangles is frozen under the slot
 /// lease. On a shared z only the departing footprint is eligible.
 /datum/rd_planet_plan/proc/release_checked_stack(datum/map_zone/zone, datum/map_footprint/root, whole_level)
-	if(!bounded_cleanup())
-		return release_checked_regions(zone, root, whole_level)
-	// A shaft detach dirties the shared transparency element's registration map.
-	// Let successive changes accumulate until a real reader needs the new index.
+	// Checked teardown drives rd_cleanup_sync() explicitly before every read.
+	// Let deletion and shaft-detach writes accumulate until a reader needs the index.
 	// Other checked readers can still sync it themselves during a budget yield.
-	driving_cleanup_index = TRUE
-	SSrd_cleanup.active_recipe_releases++
+	if(SSrd_cleanup)
+		driving_cleanup_index = TRUE
+		SSrd_cleanup.active_recipe_releases++
 	. = release_checked_regions(zone, root, whole_level)
 	finish_cleanup_index()
 
 /datum/rd_planet_plan/proc/finish_cleanup_index()
 	if(driving_cleanup_index)
 		driving_cleanup_index = FALSE
-		SSrd_cleanup.active_recipe_releases--
+		if(SSrd_cleanup)
+			SSrd_cleanup.active_recipe_releases--
 
 /datum/rd_planet_plan/proc/release_checked_regions(datum/map_zone/zone, datum/map_footprint/root, whole_level)
 	cleanup_deadline = world.time + (use_playing_budget() ? 6 MINUTES : 4 MINUTES)
