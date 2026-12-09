@@ -190,3 +190,23 @@
 			return TEST_FAIL("native see-through tile must not carry RD_CLEAN_SHAFT obligation (flags=[flags])")
 		if(flags & (1<<3))
 			return TEST_FAIL("native see-through tile must not carry RD_CLEAN_SIGNAL obligation (flags=[flags])")
+
+	// 9. Abstract effects (e.g. z_holder) must not register watery_tile signals or trigger immerse,
+	// while real movables in water still receive immersion.
+	var/turf/water_spot = locate(cx + 2, cy, top_layer.z_value)
+	water_spot.ChangeTurf(/turf/open/water/beach)
+	var/turf/open/water/beach/water_turf = locate(cx + 2, cy, top_layer.z_value)
+	var/obj/effect/abstract/z_holder/holder = new(water_turf)
+	spawned += holder
+	if(length(holder._listen_lookup))
+		return TEST_FAIL("abstract z_holder entering water must not acquire watery_tile signals")
+	if(water_turf.immerse_added)
+		return TEST_FAIL("abstract z_holder entering water must not trigger immerse element")
+	qdel(holder)
+	var/obj/item/wrench/real_item = new(water_turf)
+	spawned += real_item
+	if(!water_turf.immerse_added)
+		return TEST_FAIL("real item entering water must still trigger immerse element")
+	if(!HAS_TRAIT(real_item, TRAIT_IMMERSED))
+		return TEST_FAIL("real item in water must receive TRAIT_IMMERSED")
+	qdel(real_item)
