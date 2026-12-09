@@ -7878,6 +7878,7 @@
 #include "voidcrew\modules\rustdream_bench\viewport.dm"
 #include "voidcrew\modules\rustdream_bench\wide_planet.dm"
 #include "voidcrew\modules\rustdream_bench\wp244_breakdown.dm"
+#include "voidcrew\modules\rustdream_bench\wp255_verify.dm"
 #include "voidcrew\modules\rustdream_bench\wp248_overlay_levels.dm"
 #include "voidcrew\modules\ship_combat\_console_ambience.dm"
 #include "voidcrew\modules\ship_combat\_realtime_sound.dm"

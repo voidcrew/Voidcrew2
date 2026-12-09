@@ -16,7 +16,7 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		return !ispath(path, /obj/effect/decal/cleanable) && !ispath(path, /obj/effect/turf_decal)
 	return FALSE
 
-/proc/rd_certify_region_movables(z_value, list/rect)
+/proc/rd_certify_region_movables(z_value, list/rect, datum/rd_planet_plan/budget)
 	if(!rd_has("level_cleanup_movables") || !rd_has("probe"))
 		return 0
 	if(SSatoms.initialized != INITIALIZATION_INNEW_REGULAR)
@@ -44,10 +44,15 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 	var/certified = 0
 #ifdef RUSTDREAM_BENCH
 	var/saved_detail = SSrustdream_bench?.wp244_detail_timers
+	var/saved_counting = GLOB.rustdream_bench_counting
+	var/saved_active = SSrustdream_bench?.wp244_active
+	GLOB.rustdream_bench_counting = FALSE
 	if(SSrustdream_bench)
 		SSrustdream_bench.wp244_detail_timers = FALSE
+		SSrustdream_bench.wp244_active = FALSE
 #endif
 	for(var/path in to_probe)
+		budget?.check_budget(4)
 		var/token = RD_CALL("rd_probe_begin")(path)
 		var/atom/movable/inst = new path(scratch)
 		var/list/ctor_report = RD_CALL("rd_probe_end")(token)
@@ -75,8 +80,10 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 			WRITE_LOG(GLOB.worldgen_log, "RD_MOVABLE_CERT_REFUSED path=[path] reason=[result]")
 #endif
 #ifdef RUSTDREAM_BENCH
+	GLOB.rustdream_bench_counting = saved_counting
 	if(SSrustdream_bench)
 		SSrustdream_bench.wp244_detail_timers = saved_detail
+		SSrustdream_bench.wp244_active = saved_active
 #endif
 	pad.Release()
 	return certified

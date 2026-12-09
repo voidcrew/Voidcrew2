@@ -355,7 +355,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/bulk_skipped = 0
 #endif
 		budget.check_budget(2)
-		rd_certify_region_movables(z_value, rect)
+		rd_certify_region_movables(z_value, rect, budget)
 		var/bulk_w = rect[3] - rect[1] + 1
 		var/bulk_y = rect[2]
 		var/bulk_end = rect[4]
@@ -376,6 +376,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 			bulk_y = next_y
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_phase_end("td_bulk_delete_movables")
+		if(SSrustdream_bench)
+			SSrustdream_bench.wp255_bulk_deleted += bulk_deleted
+			SSrustdream_bench.wp255_bulk_skipped += bulk_skipped
 		WRITE_LOG(GLOB.worldgen_log, "RD_BULK_MOVABLES z=[z_value] deleted=[bulk_deleted] skipped=[bulk_skipped]")
 #endif
 	// Destructors publish map and lighting changes after DM dispatch. The first
@@ -477,6 +480,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 #endif
 
 /datum/space_level/proc/rd_prepare_checked(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers, inspect_registrations = FALSE)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench)
+		SSrustdream_bench.wp255_checked_unload_ran = TRUE
+		SSrustdream_bench.wp255_bounded_cleanup = budget.bounded_cleanup()
+#endif
 	if(!rd_clear_checked_contents(rect, budget, holding, observers))
 		return FALSE
 	var/width = rect[3] - rect[1] + 1
@@ -530,7 +538,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 #endif
 		var/scrub_y = rect[2]
 		var/scrub_end = rect[4]
-		var/scrub_strip = max(16, round(32768 / width))
+		var/scrub_strip = max(64, round(65536 / width))
 		while(scrub_y <= scrub_end)
 			budget.check_budget(2)
 			var/scrub_h = min(scrub_strip, scrub_end - scrub_y + 1)
@@ -575,7 +583,13 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/native_mode = 0
 	if(rd_has("level_cleanup", 3) && SSlighting.rd_native)
 		var/whole_rect = rect[1] == 1 && rect[2] == 1 && rect[3] == world.maxx && rect[4] == world.maxy
-		native_mode = (whole_rect && !length(SSlighting.rd_overlay_watchers)) ? 2 : 1
+		var/z_has_overlay_watcher = FALSE
+		if(whole_rect && SSlighting.rd_overlay_watchers)
+			for(var/turf/cell as anything in SSlighting.rd_overlay_watchers)
+				if(cell?.z == z_value)
+					z_has_overlay_watcher = TRUE
+					break
+		native_mode = (whole_rect && !z_has_overlay_watcher) ? 2 : 1
 	for(var/y = rect[2]; y <= rect[4]; y += strip_height)
 		var/height = min(strip_height, rect[4] - y + 1)
 		var/offset = 0
