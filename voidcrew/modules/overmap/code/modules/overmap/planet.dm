@@ -267,13 +267,9 @@
 		if(SSrd_cleanup)
 			SSrd_cleanup.active_builds++
 			paused_cleanup = TRUE
-		var/build_result
-		try
-			build_result = build_planet(load_probe)
-		catch(var/exception/err)
-			if(paused_cleanup)
-				SSrd_cleanup.active_builds--
-			throw err
+		// No try/catch here: it would turn one runtime in any atom of the build into an aborted planet.
+		// A runtime inside build_planet() ends that proc only, so the count below is still given back.
+		var/build_result = build_planet(load_probe)
 		if(paused_cleanup)
 			SSrd_cleanup.active_builds--
 		if(!build_result && !rd_build)
