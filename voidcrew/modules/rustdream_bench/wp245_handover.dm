@@ -393,12 +393,13 @@
 	else
 		sleep(5 SECONDS)
 		summary["quiet_sec"] = wait_for_post_init_quiet(25)
+		// The live world idles through the same two windows in both arms. With "thread" a builder
+		// world boots during the second, so the difference between the arms is what that costs it.
+		summary["idle_before_builder"] = wp245_cpu_samples(15)
 		if(builder_mode == "thread")
-			// The live world idles through both windows, so the second shows what a booting builder costs it.
-			summary["idle_before_builder"] = wp245_cpu_samples(15)
 			rustg_time_reset("wp245w")
 			summary["builder_start"] = RD_CALL("rd_ho_builder_start")(text2num("[job["wp245_builder_ticks"] || 60000]"))
-			summary["idle_while_builder_boots"] = wp245_cpu_samples(35)
+		summary["idle_while_builder_boots"] = wp245_cpu_samples(35)
 		for(var/name in planets)
 			var/datum/map_template/ruin/ruin = by_file[name]
 			if(!ruin)
