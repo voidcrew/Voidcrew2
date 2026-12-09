@@ -1201,11 +1201,11 @@
 
 /// Helper to place a turf cleanly while rebuilding baseturfs (never leaves space beneath planet ground!).
 /datum/worldgen_v2/mycelial_abyss/proc/place_planned_turf(turf/target, turf_path, depth)
-	// The recipe already placed this coordinate. Normal ChangeTurf queues
-	// AfterChange's air rebuild here, bottom-up in the author's y/x order.
-	// LINDA later activates neighbours in the order these reciprocal links form.
+	// The recipe already placed this coordinate. When queues_terrain_air is set,
+	// replay ChangeTurf's bottom-up air queueing; otherwise native air finish already
+	// published horizontal and vertical adjacency.
 	if(rd_terrain_job)
-		if(target.type == turf_path)
+		if(rd_queues_terrain_air && target.type == turf_path)
 			// New normally publishes a shaft's downward edge after its gas exists
 			// and before AfterChange queues the horizontal rebuild.
 			if(turf_path == /turf/open/openspace/mycelial)
@@ -1264,6 +1264,7 @@
 		SSrustdream_bench.wp244_init_tag = "mycelial_abyss_scenery"
 #endif
 	// --- LAYER 1 (Z1 MYCELIAL ABYSS + SOVEREIGN SANCTUM + BRANCHING VEINS) ---
+	var/native_terrain = rd_terrain_job && !rd_queues_terrain_air
 	var/area/overmap_encounter/planetoid/mycelial_sanctum/sanctum_area
 	if(!rd_terrain_job)
 		sanctum_area = new(null, GET_Z_PLANE_OFFSET(z1_val))
@@ -1271,31 +1272,41 @@
 
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
+		if(native_terrain && throttled)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 		for(var/lx in 1 to size)
-			if(throttled && !(lx % 8))
-				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 			var/idx = row + lx
-			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z1_val)
 			var/cell = z1_grid[idx]
-			var/turf_path = /turf/open/misc/mycelial/abyss_basalt
-			switch(cell)
-				if(WG2_Z1_WALL)
-					var/hash = (lx * 17 + ly * 31 + plan_seed) % 29
-					if(hash == 0)
-						turf_path = /turf/closed/mineral/mycelial/abyss/amethyst
-					else if(hash == 1)
-						turf_path = /turf/closed/mineral/mycelial/abyss/amber
-					else if(hash == 2)
-						turf_path = /turf/closed/mineral/mycelial/abyss/fungi
-					else
-						turf_path = /turf/closed/mineral/mycelial/abyss
-				if(WG2_Z1_CARPET)
-					turf_path = /turf/open/misc/mycelial/spore_carpet
-				if(WG2_Z1_SANCTUM)
-					turf_path = /turf/open/misc/mycelial/sanctum_floor
-				if(WG2_Z1_WATER)
-					turf_path = /turf/open/water/mycelial
-			var/turf/placed = place_planned_turf(tile, turf_path, 3)
+			var/turf/placed
+			if(native_terrain)
+				if(cell != WG2_Z1_SANCTUM && !z1_vein[idx] && !wf_z1_kind[idx])
+					continue
+				if(throttled && !(lx % 8))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				placed = locate(ox + lx - 1, oy + ly - 1, z1_val)
+			else
+				if(throttled && !(lx % 8))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z1_val)
+				var/turf_path = /turf/open/misc/mycelial/abyss_basalt
+				switch(cell)
+					if(WG2_Z1_WALL)
+						var/hash = (lx * 17 + ly * 31 + plan_seed) % 29
+						if(hash == 0)
+							turf_path = /turf/closed/mineral/mycelial/abyss/amethyst
+						else if(hash == 1)
+							turf_path = /turf/closed/mineral/mycelial/abyss/amber
+						else if(hash == 2)
+							turf_path = /turf/closed/mineral/mycelial/abyss/fungi
+						else
+							turf_path = /turf/closed/mineral/mycelial/abyss
+					if(WG2_Z1_CARPET)
+						turf_path = /turf/open/misc/mycelial/spore_carpet
+					if(WG2_Z1_SANCTUM)
+						turf_path = /turf/open/misc/mycelial/sanctum_floor
+					if(WG2_Z1_WATER)
+						turf_path = /turf/open/water/mycelial
+				placed = place_planned_turf(tile, turf_path, 3)
 			if(cell == WG2_Z1_SANCTUM && !istype(placed.loc, /area/overmap_encounter/planetoid/mycelial_sanctum))
 				if(!sanctum_area)
 					sanctum_area = new(null, GET_Z_PLANE_OFFSET(z1_val))
@@ -1328,29 +1339,39 @@
 	// --- LAYER 2 (Z2 ROOT TERRACES + RIVER & CHASM BRIDGES + CUSHION-CAPS) ---
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
+		if(native_terrain && throttled)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 		for(var/lx in 1 to size)
-			if(throttled && !(lx % 8))
-				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 			var/idx = row + lx
-			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z2_val)
 			var/cell = z2_grid[idx]
-			var/turf_path = /turf/open/misc/mycelial/humus_loam
-			switch(cell)
-				if(WG2_OPEN)
-					turf_path = /turf/open/openspace/mycelial
-				if(WG2_Z2_LICHEN)
-					turf_path = /turf/open/misc/mycelial/gloom_lichen
-				if(WG2_Z2_CRYSTAL)
-					turf_path = /turf/open/misc/mycelial/crystal_terrace
-				if(WG2_Z2_WATER)
-					turf_path = /turf/open/water/mycelial
-				if(WG2_Z2_WALL)
-					turf_path = /turf/closed/mineral/mycelial/terrace
-				if(WG2_Z2_BRIDGE_WATER)
-					turf_path = /turf/open/misc/mycelial/root_bridge/water
-				if(WG2_Z2_BRIDGE_OPEN)
-					turf_path = /turf/open/misc/mycelial/root_bridge/chasm
-			var/turf/placed = place_planned_turf(tile, turf_path, 2)
+			var/turf/placed
+			if(native_terrain)
+				if(cell != WG2_OPEN && !wf_z2_kind[idx])
+					continue
+				if(throttled && !(lx % 8))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				placed = locate(ox + lx - 1, oy + ly - 1, z2_val)
+			else
+				if(throttled && !(lx % 8))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z2_val)
+				var/turf_path = /turf/open/misc/mycelial/humus_loam
+				switch(cell)
+					if(WG2_OPEN)
+						turf_path = /turf/open/openspace/mycelial
+					if(WG2_Z2_LICHEN)
+						turf_path = /turf/open/misc/mycelial/gloom_lichen
+					if(WG2_Z2_CRYSTAL)
+						turf_path = /turf/open/misc/mycelial/crystal_terrace
+					if(WG2_Z2_WATER)
+						turf_path = /turf/open/water/mycelial
+					if(WG2_Z2_WALL)
+						turf_path = /turf/closed/mineral/mycelial/terrace
+					if(WG2_Z2_BRIDGE_WATER)
+						turf_path = /turf/open/misc/mycelial/root_bridge/water
+					if(WG2_Z2_BRIDGE_OPEN)
+						turf_path = /turf/open/misc/mycelial/root_bridge/chasm
+				placed = place_planned_turf(tile, turf_path, 2)
 			if(cell == WG2_OPEN && !wf_z2_kind[idx])
 				place_chasm_cliff_edges(placed, z2_grid, lx, ly, size, "z2", WG2_Z2_WATER)
 			if(wf_z2_kind[idx])
@@ -1366,25 +1387,35 @@
 	// --- LAYER 3 (Z3 CANOPY SHELF + LAGOONS + WATERFALLS) ---
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
+		if(native_terrain && throttled)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 		for(var/lx in 1 to size)
-			if(throttled && !(lx % 8))
-				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 			var/idx = row + lx
-			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z3_val)
 			var/cell = z3_grid[idx]
-			var/turf_path = /turf/open/misc/mycelial/canopy_loam
-			switch(cell)
-				if(WG2_OPEN)
-					turf_path = /turf/open/openspace/mycelial
-				if(WG2_Z3_MOSS)
-					turf_path = /turf/open/misc/mycelial/canopy_moss
-				if(WG2_Z3_AMBER)
-					turf_path = /turf/open/misc/mycelial/amber_meadow
-				if(WG2_Z3_STONE)
-					turf_path = /turf/open/misc/mycelial/canopy_stone
-				if(WG2_Z3_WATER)
-					turf_path = /turf/open/water/mycelial
-			var/turf/placed = place_planned_turf(tile, turf_path, 1)
+			var/turf/placed
+			if(native_terrain)
+				if(cell != WG2_OPEN && !wf_z3_kind[idx])
+					continue
+				if(throttled && !(lx % 8))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				placed = locate(ox + lx - 1, oy + ly - 1, z3_val)
+			else
+				if(throttled && !(lx % 8))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z3_val)
+				var/turf_path = /turf/open/misc/mycelial/canopy_loam
+				switch(cell)
+					if(WG2_OPEN)
+						turf_path = /turf/open/openspace/mycelial
+					if(WG2_Z3_MOSS)
+						turf_path = /turf/open/misc/mycelial/canopy_moss
+					if(WG2_Z3_AMBER)
+						turf_path = /turf/open/misc/mycelial/amber_meadow
+					if(WG2_Z3_STONE)
+						turf_path = /turf/open/misc/mycelial/canopy_stone
+					if(WG2_Z3_WATER)
+						turf_path = /turf/open/water/mycelial
+				placed = place_planned_turf(tile, turf_path, 1)
 			if(cell == WG2_OPEN && !wf_z3_kind[idx])
 				place_chasm_cliff_edges(placed, z3_grid, lx, ly, size, "z3", WG2_Z3_WATER)
 			if(wf_z3_kind[idx])
