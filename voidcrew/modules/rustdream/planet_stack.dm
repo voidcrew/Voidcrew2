@@ -337,6 +337,10 @@
 		if(prepared_wash)
 			deep.base_lighting_alpha = initial(deep.base_lighting_alpha)
 			deep.update_base_lighting()
+#ifdef RUSTDREAM_BENCH
+		if(SSrustdream_bench?.wp244_active)
+			SSrustdream_bench.wp250_depth_prep["[depth]"] = list("z" = layer.z_value, "prepared_wash" = !!prepared_wash)
+#endif
 		var/list/receipt = commit_terrain_level(depth, layer, areas_by_depth[depth], parked, holding)
 		if(!islist(receipt))
 			return decline_build("Missing terrain receipt for depth [depth]")

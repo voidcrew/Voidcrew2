@@ -339,9 +339,11 @@
 		// would never see the bottom of it.
 		if(needs_worldgen_claim)
 #ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_begin("wait_lighting_settle")
 			SSrustdream_bench?.on_lighting_settle_begin()
 			var/bench_settle_ok = SSovermap.wait_for_lighting_settle(cap = 90 SECONDS, wait_footprint = footprint)
 			SSrustdream_bench?.on_lighting_settle_end(bench_settle_ok)
+			SSrustdream_bench?.wp244_phase_end("wait_lighting_settle")
 #else
 			SSovermap.wait_for_lighting_settle(cap = 90 SECONDS, wait_footprint = footprint)
 #endif
@@ -627,7 +629,13 @@
 			fill_type = pair[2]
 		surface_area = new fill_type(null, GET_Z_PLANE_OFFSET(surface_level.z_value), FALSE, classic)
 	if(!rd_build?.use_level_commit && !rd_build?.info?["terrain"])
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_begin("dm_fill_in_surface")
+#endif
 		surface_level.fill_in(area_override = surface_area, throttled = rd_build || TRUE, footprint = footprint)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("dm_fill_in_surface")
+#endif
 	// Scope the weather site to our surface the moment that surface exists, rather than
 	// waiting for the full owned-areas list further down. Until this line the site owns
 	// nothing, and an area-scoped site that owns nothing is held out of the scheduler
@@ -656,6 +664,9 @@
 			generator = new authored.worldgen_type
 			var/list/layer_areas = list(surface_area)
 			surface_area.zone_band = zone_band
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_begin("dm_fill_in_underground")
+#endif
 			for(var/depth in 2 to stack_levels)
 				var/datum/map_footprint/layer_site = footprint.footprint_for_depth(depth)
 				var/datum/planet_layer/layer = authored.layer_for_depth(depth)
@@ -664,8 +675,15 @@
 				layer_site.level.fill_in(area_override = area, footprint = layer_site)
 				area.zone_band = zone_band
 				layer_areas += area
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("dm_fill_in_underground")
+			SSrustdream_bench?.wp244_phase_begin("authored_dm_generate_stack")
+#endif
 			var/seed = isnull(worldgen_seed) ? rand(1, 999999) : worldgen_seed
 			success = generator.generate_stack(footprint, zone.z_levels, layer_areas, seed, zone_band)
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("authored_dm_generate_stack")
+#endif
 		qdel(generator)
 		qdel(authored)
 		if(!success)
@@ -674,7 +692,13 @@
 			rd_teardown()
 			worldgen_end(build_probe, "generation-failed")
 			return FALSE
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_begin("reserve_dock_strip")
+#endif
 		reserve_dock_strip(surface_level)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("reserve_dock_strip")
+#endif
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_phase_begin("faction_and_docks")
 		var/wp244_prev_tag = SSrustdream_bench?.wp244_init_tag

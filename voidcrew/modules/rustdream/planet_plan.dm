@@ -375,10 +375,21 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		return
 	rd_prewarm = null
 	rd_drop_prewarm()
-	if(plan.size == PLANET_LARGE_SIZE && !SSmapping.rd_grow_large_planet_world(plan))
-		rd_plan_route_reason = "could not grow the world to the requested size"
-		qdel(plan)
-		return
+	if(plan.size == PLANET_LARGE_SIZE)
+#ifdef RUSTDREAM_BENCH
+		var/wp250_need_grow = world.maxx < PLANET_LARGE_SIZE || world.maxy < PLANET_LARGE_SIZE
+		if(wp250_need_grow)
+			SSrustdream_bench?.wp244_phase_begin("world_grow_255_to_510")
+#endif
+		var/grew_ok = SSmapping.rd_grow_large_planet_world(plan)
+#ifdef RUSTDREAM_BENCH
+		if(wp250_need_grow)
+			SSrustdream_bench?.wp244_phase_end("world_grow_255_to_510")
+#endif
+		if(!grew_ok)
+			rd_plan_route_reason = "could not grow the world to the requested size"
+			qdel(plan)
+			return
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_phase_begin("acquire_await_worker")
 #endif

@@ -206,6 +206,10 @@
 	var/list/receipt
 	if((((stack_levels > 1 || layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && layer.is_whole_level()) || use_playing_budget()) && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
 		receipt = commit_terrain_bands(depth, layer, areas, null, parked, holding)
+#ifdef RUSTDREAM_BENCH
+		if(islist(receipt))
+			receipt["wp250_used_bands"] = TRUE
+#endif
 		if(!islist(receipt) && !isnull(receipt))
 			return null
 		if(!receipt)
@@ -628,6 +632,42 @@
 		" lighting_candidates=[length(lighting)] lighting_only=[receipt["lighting_built"]] sources=[length(receipt["source_tiles"])] air_boundary=[length(receipt["air_boundary"])]" + \
 		" native_air=[receipt["air_finished"]] air_rejected=[rejected_count] source_ms=[receipt["source_ms"]] lighting_wall_ms=[light_end-eager_end] lighting_active_ms=[light_end-eager_end-receiver_wait_ms] lighting_wait_ms=[receiver_wait_ms] air_wall_ms=[air_end-light_end] bleed_wall_ms=[end-air_end]")
 	WRITE_LOG(GLOB.worldgen_log, "RD_LIGHT_PHASES depth=[depth] terrain_holders=[SSlighting.rd_terrain_holders] holder_ms=[SSlighting.rd_terrain_holder_ms] region_plans=[SSrustdream_bench.terrain_receiver_runs] legacy_masks=[legacy_masks_installed] region_ms=[SSlighting.rd_receiver_run_ms] drain_rows=[SSlighting.rd_render_rows] render_ms=[SSlighting.rd_render_ms]")
+	if(SSrustdream_bench?.wp244_active)
+		var/list/prep = SSrustdream_bench.wp250_depth_prep?["[depth]"]
+		SSrustdream_bench.wp250_depth_routes += list(list(
+			"depth" = depth,
+			"z" = z_level,
+			"width" = layer.get_width(),
+			"height" = layer.get_height(),
+			"tiles" = receipt["tiles"],
+			"used_bands" = !!receipt["wp250_used_bands"],
+			"prepared_wash" = prep ? !!prep["prepared_wash"] : null,
+			"images" = receipt["tiles"] - length(eager),
+			"eager" = length(eager),
+			"local_images" = local_images,
+			"init_calls" = init_calls,
+			"planned_light" = !!planned_light,
+			"cave_only" = !!cave_only,
+			"ambient_surface" = !!ambient_surface,
+			"bulk_receivers" = !!SSrustdream_bench.wp250_last_bulk_receivers,
+			"unregistered_light" = !!SSrustdream_bench.wp250_last_unregistered,
+			"lighting_candidates" = length(lighting),
+			"lighting_built" = receipt["lighting_built"],
+			"sources" = length(receipt["source_tiles"]),
+			"ordinary_air" = !!ordinary_air,
+			"native_air" = !!native_air,
+			"air_boundary" = length(receipt["air_boundary"]),
+			"air_finished" = receipt["air_finished"],
+			"air_rejected" = rejected_count,
+			"convert_ms" = receipt["convert_ms"],
+			"install_ms" = receipt["ms"],
+			"eager_active_ms" = round(active_ms, 0.01),
+			"eager_wall_ms" = round(eager_end - start, 0.01),
+			"lighting_active_ms" = round(light_end - eager_end - receiver_wait_ms, 0.01),
+			"lighting_wall_ms" = round(light_end - eager_end, 0.01),
+			"air_wall_ms" = round(air_end - light_end, 0.01),
+			"bleed_wall_ms" = round(end - air_end, 0.01),
+		))
 #endif
 	return TRUE
 
@@ -655,6 +695,11 @@
 	// Legacy mode installs real holders with private masks. It has no native receiver registry.
 	var/legacy_batch = layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && !SSlighting.rd_native && planned_light && use_terrain_light_cursor
 	var/bulk_receivers = SSlighting.initialized && rd_has("lighting") && ((unregistered && rd_has("terrain_holder_batches")) || (legacy_batch && rd_has("legacy_terrain_holder_batches")))
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp250_last_bulk_receivers = !!bulk_receivers
+		SSrustdream_bench.wp250_last_unregistered = !!unregistered
+#endif
 	var/batch_size = bulk_receivers ? 96 : (unregistered ? RD_NATIVE_RECEIVER_BATCH : RD_TERRAIN_BATCH)
 	for(var/offset = 1; offset <= length(lighting); offset += batch_size)
 		check_receiver_budget()

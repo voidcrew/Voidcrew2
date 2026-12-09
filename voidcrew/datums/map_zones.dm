@@ -256,8 +256,19 @@
 		root.rd_cleanup_pending = TRUE
 		if(budget.release_checked_stack(src, root, whole_level))
 			root.rd_cleanup_pending = FALSE
+#ifdef RUSTDREAM_BENCH
+			if(SSrustdream_bench?.wp244_active)
+				SSrustdream_bench.wp250_unload_info["route"] = "checked_stack"
+				SSrustdream_bench.wp250_unload_info["certified"] = TRUE
+#endif
 		else
 			var/reason = budget.release_fallback_reason || "missing release certificate"
+#ifdef RUSTDREAM_BENCH
+			if(SSrustdream_bench?.wp244_active)
+				SSrustdream_bench.wp250_unload_info["route"] = "checked_stack_retained"
+				SSrustdream_bench.wp250_unload_info["certified"] = FALSE
+				SSrustdream_bench.wp250_unload_info["reason"] = reason
+#endif
 			log_mapping("Retained uncertified planet slot [root.describe()]: [reason]")
 			WRITE_LOG(GLOB.worldgen_log, "RD_RELEASE_RETAINED [root.describe()] reason=[reason]")
 		rd_clearing_last_slot = whole_level && root.rd_cleanup_pending
@@ -274,6 +285,10 @@
 		if(budget)
 			budget.release_fallback_reason = null
 		if(budget?.use_level_commit && layer_footprint && zlevel.rd_release_planet(layer_footprint, whole_level, budget))
+#ifdef RUSTDREAM_BENCH
+			if(SSrustdream_bench?.wp244_active)
+				SSrustdream_bench.wp250_unload_info["route"] = "rd_release_planet"
+#endif
 			continue
 		var/whole_plane_sweep = whole_level && !zlevel.can_sweep_by_slot(layer_footprint)
 		if(budget || whole_plane_sweep)
@@ -281,6 +296,11 @@
 			if(!reason)
 				reason = !budget ? "ordinary map-zone teardown" : (layer_footprint ? "no committed native terrain or release bridge" : "missing layer footprint")
 			WRITE_LOG(GLOB.worldgen_log, "RD_RELEASE_SWEEP z=[zlevel.z_value] whole_plane=[whole_plane_sweep] reason=[reason]")
+#ifdef RUSTDREAM_BENCH
+			if(SSrustdream_bench?.wp244_active)
+				SSrustdream_bench.wp250_unload_info["route"] = "legacy_sweep"
+				SSrustdream_bench.wp250_unload_info["reason"] = reason
+#endif
 		zlevel.clear_reservation(throttled, layer_footprint, whole_level)
 		// The wipe above ends every turf as an INITIALIZED /turf/open/space:
 		// empty(RESERVED_TURF_TYPE) is a full ChangeTurf, and on a live encounter level
