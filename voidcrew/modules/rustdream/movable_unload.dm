@@ -1,0 +1,82 @@
+/// Probed certification and native bulk deletion of unmodified simple movables
+/// during checked planet unload. Classes are probed once per round (constructor
+/// and destructor write-barrier captures) before native deletion is enabled.
+GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
+
+/proc/rd_is_probable_simple_movable(path)
+	if(ispath(path, /obj/structure/flora))
+		return !ispath(path, /obj/structure/flora/tree)
+	if(ispath(path, /obj/structure/fluff))
+		return TRUE
+	if(ispath(path, /obj/structure/grille) || ispath(path, /obj/structure/fake_stairs))
+		return TRUE
+	if(ispath(path, /obj/item/stack/ore) || ispath(path, /obj/item/toy/seashell))
+		return TRUE
+	if(ispath(path, /obj/effect/decal))
+		return !ispath(path, /obj/effect/decal/cleanable) && !ispath(path, /obj/effect/turf_decal)
+	return FALSE
+
+/proc/rd_certify_region_movables(z_value, list/rect)
+	if(!rd_has("level_cleanup_movables") || !rd_has("probe"))
+		return 0
+	if(SSatoms.initialized != INITIALIZATION_INNEW_REGULAR)
+		return 0
+	var/width = rect[3] - rect[1] + 1
+	var/height = rect[4] - rect[2] + 1
+	var/list/raw_candidates = RD_CALL("rd_region_movable_candidates")(z_value, rect[1], rect[2], width, height)
+	if(!islist(raw_candidates) || !length(raw_candidates))
+		return 0
+	var/list/to_probe = list()
+	for(var/path in raw_candidates)
+		if(GLOB.rd_movable_unload_checked[path])
+			continue
+		GLOB.rd_movable_unload_checked[path] = TRUE
+		if(rd_is_probable_simple_movable(path))
+			to_probe += path
+	if(!length(to_probe))
+		return 0
+	var/datum/turf_reservation/pad = SSmapping.request_turf_block_reservation(1, 1, turf_type_override = /turf/open/space/basic, requester = "RustDream movable unload probe")
+	if(!pad || !length(pad.reserved_turfs))
+		for(var/path in to_probe)
+			GLOB.rd_movable_unload_checked -= path
+		return 0
+	var/turf/scratch = pad.reserved_turfs[1]
+	var/certified = 0
+#ifdef RUSTDREAM_BENCH
+	var/saved_detail = SSrustdream_bench?.wp244_detail_timers
+	if(SSrustdream_bench)
+		SSrustdream_bench.wp244_detail_timers = FALSE
+#endif
+	for(var/path in to_probe)
+		var/token = RD_CALL("rd_probe_begin")(path)
+		var/atom/movable/inst = new path(scratch)
+		var/list/ctor_report = RD_CALL("rd_probe_end")(token)
+		var/result
+		if(inst && !QDELETED(inst) && inst.type == path && (inst.flags_1 & INITIALIZED_1) && inst.loc == scratch && !length(inst.contents) && !length(inst.light_sources))
+			var/dtoken = RD_CALL("rd_probe_begin")(inst)
+			inst.Destroy()
+			var/list/dtor_report = RD_CALL("rd_probe_end")(dtoken)
+			result = RD_CALL("rd_movable_unload_certify")(path, list(
+				"evidence" = "probe",
+				"ctor_probe" = ctor_report,
+				"dtor_probe" = dtor_report,
+			))
+		else
+			result = "constructor did not leave a clean initialized instance on scratch turf"
+		if(inst && !QDELETED(inst))
+			qdel(inst, force = TRUE)
+		for(var/atom/movable/leftover in scratch.contents.Copy())
+			if(!QDELETED(leftover))
+				qdel(leftover, force = TRUE)
+		if(result == TRUE)
+			certified++
+#ifdef RUSTDREAM_BENCH
+		else
+			WRITE_LOG(GLOB.worldgen_log, "RD_MOVABLE_CERT_REFUSED path=[path] reason=[result]")
+#endif
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench)
+		SSrustdream_bench.wp244_detail_timers = saved_detail
+#endif
+	pad.Release()
+	return certified

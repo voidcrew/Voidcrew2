@@ -345,6 +345,39 @@ SUBSYSTEM_DEF(rd_cleanup)
 	return TRUE
 
 /datum/space_level/proc/rd_clear_checked_contents(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers)
+	// Natively bulk-delete unmodified, sole-referenced simple movables (flora,
+	// rocks, bushes, fluff, ore, inert decals) before building the DM members
+	// list so they never enter DM qdel or SSgarbage.
+	if(rd_has("level_cleanup_movables"))
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_begin("td_bulk_delete_movables")
+		var/bulk_deleted = 0
+		var/bulk_skipped = 0
+#endif
+		budget.check_budget(2)
+		rd_certify_region_movables(z_value, rect)
+		var/bulk_w = rect[3] - rect[1] + 1
+		var/bulk_y = rect[2]
+		var/bulk_end = rect[4]
+		var/bulk_strip = max(16, round(32768 / bulk_w))
+		while(bulk_y <= bulk_end)
+			budget.check_budget(2)
+			var/bulk_h = min(bulk_strip, bulk_end - bulk_y + 1)
+			var/list/bulk = RD_CALL("rd_region_bulk_delete_movables")(z_value, rect[1], bulk_y, bulk_w, bulk_h, 2000)
+			if(!islist(bulk))
+				break
+#ifdef RUSTDREAM_BENCH
+			bulk_deleted += bulk["deleted"]
+			bulk_skipped += bulk["skipped"]
+#endif
+			var/next_y = bulk["done"] ? (bulk_y + bulk_h) : bulk["next_y"]
+			if(!isnum(next_y) || next_y <= bulk_y)
+				break
+			bulk_y = next_y
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("td_bulk_delete_movables")
+		WRITE_LOG(GLOB.worldgen_log, "RD_BULK_MOVABLES z=[z_value] deleted=[bulk_deleted] skipped=[bulk_skipped]")
+#endif
 	// Destructors publish map and lighting changes after DM dispatch. The first
 	// burst on a quiet map is the largest; subsequent bursts have measured output.
 	for(var/pass in 1 to 5)
@@ -859,6 +892,8 @@ SUBSYSTEM_DEF(rd_cleanup)
 			var/list/step
 			if(done)
 				step = verify_rows ? RD_CALL("rd_level_finish")(handle, verify_rows) : RD_CALL("rd_level_finish")(handle)
+			else if(recipe_rows)
+				step = RD_CALL("rd_level_band")(handle, recipe_rows)
 			else
 				step = RD_CALL("rd_level_band")(handle, height, 2000)
 			if(!step["ready"])
