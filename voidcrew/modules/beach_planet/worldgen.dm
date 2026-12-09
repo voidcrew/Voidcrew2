@@ -46,6 +46,8 @@
 	var/list/ladders
 	/// Reef columns that are coral rubble.
 	var/list/rubble
+	/// The rock placed on each surface column of a rocky coast, if any.
+	var/list/rocks
 
 /datum/worldgen_v2/tidal/plan(seed, size = 123, throttled = FALSE)
 	..()
@@ -132,6 +134,7 @@
 	plan_caves(size, seed, throttled)
 	connect_gorges_to_sea(size, throttled)
 	place_ladders(size)
+	plan_rocks(size, rng)
 
 	var/list/reef_noise = build_smooth_noise(size, 9, seed + 1907, throttled)
 	rubble = new /list(count)
@@ -746,6 +749,40 @@
 		cave_open[idx] = TRUE
 
 /// One ladder beside each gorge: a dry surface tile next to it, with cave floor below.
+/// Rocky coasts are boulders with gaps of loose rock, and loose rock spills a little way inland.
+/datum/worldgen_v2/tidal/proc/plan_rocks(size, datum/wg2_rng/rng)
+	var/count = size * size
+	var/static/list/boulders = list(
+		/obj/structure/flora/rock/tidal_boulder,
+		/obj/structure/flora/rock/tidal_boulder/style_2,
+		/obj/structure/flora/rock/tidal_boulder/style_3,
+		/obj/structure/flora/rock/tidal_boulder/style_4,
+	)
+	var/static/list/loose = list(
+		/obj/structure/flora/rock/pile/tidal_rubble,
+		/obj/structure/flora/rock/pile/tidal_rubble/style_2,
+	)
+	var/list/ladder_at = list()
+	for(var/idx in ladders)
+		ladder_at["[idx]"] = TRUE
+	rocks = new /list(count)
+	for(var/idx in 1 to count)
+		if(!land[idx] || canyon[idx] || stream[idx] || lake[idx] || ladder_at["[idx]"])
+			continue
+		if(cliff[idx])
+			if(rng.next_float() < 0.6)
+				rocks[idx] = boulders[rng.rand_range(0, 3) + 1]
+			else
+				rocks[idx] = loose[rng.rand_range(0, 1) + 1]
+			continue
+		if(land_depth[idx] > 4)
+			continue
+		for(var/nidx in neighbours8(idx, size))
+			if(cliff[nidx])
+				if(rng.next_float() < 0.2)
+					rocks[idx] = loose[rng.rand_range(0, 1) + 1]
+				break
+
 /datum/worldgen_v2/tidal/proc/place_ladders(size)
 	ladders = list()
 	var/list/seen = new /list(size * size)
@@ -834,7 +871,13 @@
 			if(throttled && !(lx % 16))
 				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 			var/idx = row + lx
-			place(locate(ox + lx - 1, oy + ly - 1, surface_z), surface_turf(idx, size))
+			var/turf/surface = place(locate(ox + lx - 1, oy + ly - 1, surface_z), surface_turf(idx, size))
+			var/rock_path = rocks[idx]
+			if(rock_path)
+				var/obj/structure/flora/rock/rock = new rock_path(surface)
+				if(istype(rock, /obj/structure/flora/rock/tidal_boulder))
+					var/obj/structure/flora/rock/tidal_boulder/boulder = rock
+					boulder.ore_zone = zone_band
 
 	// Lower ladder first: the upper one links to it as it initializes.
 	for(var/idx in ladders)
@@ -856,7 +899,7 @@
 	if(canyon[idx])
 		return /turf/open/openspace/tidal_canyon
 	if(cliff[idx])
-		return /turf/closed/mineral/random/beach
+		return /turf/open/misc/asteroid/sand/beach/dense
 	if(lake[idx])
 		return /turf/open/water/beach/tidal_pond
 	if(stream[idx])
