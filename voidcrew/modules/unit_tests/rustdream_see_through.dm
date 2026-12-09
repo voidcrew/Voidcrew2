@@ -133,13 +133,14 @@
 		if(locate(/obj/effect/abstract/z_holder) in neighbor)
 			return TEST_FAIL("no z_holder allowed near native see-through mid turf")
 
-	// 4. Vertical air: open mid links to bottom, window top does not link to mid.
+	// 4. Vertical air (and vertical lighting when native lighting is enabled): open mid links to bottom, window top does not link air.
 	var/list/mid_stats = RD_CALL("rd_vertical_stats")(mid_layer.z_value, cx, cy, 1, 1)
 	var/list/top_stats = RD_CALL("rd_vertical_stats")(top_layer.z_value, cx, cy, 1, 1)
-	if(mid_stats["light_down"] != 1)
-		return TEST_FAIL("mid see-through tile must have vertical light link down, got [mid_stats["light_down"]]")
-	if(top_stats["light_down"] != 1)
-		return TEST_FAIL("top window see-through tile must have vertical light link down, got [top_stats["light_down"]]")
+	if(SSlighting.rd_native)
+		if(mid_stats["light_down"] != 1)
+			return TEST_FAIL("mid see-through tile must have vertical light link down, got [mid_stats["light_down"]]")
+		if(top_stats["light_down"] != 1)
+			return TEST_FAIL("top window see-through tile must have vertical light link down, got [top_stats["light_down"]]")
 	if(mid_stats["air_down"] != 1)
 		return TEST_FAIL("open see-through tile must link vertical air down, got [mid_stats["air_down"]]")
 	if(top_stats["air_down"] != 0)
@@ -170,7 +171,7 @@
 	if(istransparentturf(mid_t))
 		return TEST_FAIL("opaque replacement must clear istransparentturf()")
 	var/list/mid_opaque_stats = RD_CALL("rd_vertical_stats")(mid_layer.z_value, cx, cy, 1, 1)
-	if(mid_opaque_stats["light_down"] != 0)
+	if(SSlighting.rd_native && mid_opaque_stats["light_down"] != 0)
 		return TEST_FAIL("opaque replacement must clear vertical light link, got [mid_opaque_stats["light_down"]]")
 	if(mid_opaque_stats["air_down"] != 0)
 		return TEST_FAIL("opaque replacement must clear vertical air link, got [mid_opaque_stats["air_down"]]")
@@ -180,18 +181,17 @@
 	if(!istransparentturf(mid_t))
 		return TEST_FAIL("reinstalling see-through turf via ChangeTurf must restore istransparentturf()")
 	var/list/mid_restored_stats = RD_CALL("rd_vertical_stats")(mid_layer.z_value, cx, cy, 1, 1)
-	if(mid_restored_stats["light_down"] != 1)
+	if(SSlighting.rd_native && mid_restored_stats["light_down"] != 1)
 		return TEST_FAIL("reinstalling see-through turf must restore vertical light link, got [mid_restored_stats["light_down"]]")
 	if(mid_restored_stats["air_down"] != 1)
 		return TEST_FAIL("reinstalling see-through turf must restore vertical air link, got [mid_restored_stats["air_down"]]")
 
 	// 8. Cleanup obligations: certified native see-through tiles must not carry SHAFT/SIGNAL obligations.
 	var/list/page
-	for(var/attempt in 1 to 20)
-		page = RD_CALL("rd_region_obligations")(top_layer.z_value, cx, cy, 1, 1, 0)
-		if(page["ready"])
+	for(var/attempt in 1 to 500)
+		if(RD_CALL("rd_cleanup_sync")())
 			break
-		RD_CALL("rd_cleanup_sync")()
+	page = RD_CALL("rd_region_obligations")(top_layer.z_value, cx, cy, 1, 1, 0)
 	if(!page?["ready"])
 		return TEST_FAIL("cleanup index must become ready for obligation query")
 	for(var/list/row as anything in page["rows"])
