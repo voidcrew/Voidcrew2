@@ -256,6 +256,8 @@
 	RD_CALL("rd_ho_mark")()
 	record["normal"] = wp245_build(ruin, normal, seed)
 	record["normal_census"] = wp245_census(normal, "[out_dir]/[name].normal.census.json", "[name] built normally in the live world")
+	// Every pad is read at the same age: right after its build (or install) and the engine's count.
+	record["dump_normal_cells"] = wp245_dump_pad(normal, "[out_dir]/[name].normal.dump.json")
 	var/file = "[out_dir]/[name].capture"
 	var/waited = 0
 	while(!rustg_file_exists(file) && waited < 15 MINUTES)
@@ -288,8 +290,6 @@
 	// Ordinary game time on the installed pad: anything half-registered shows up as a runtime.
 	sleep(10 SECONDS)
 	record["runtimes_after_10s"] = GLOB.total_runtimes - runtimes
-	record["dump_normal_cells"] = wp245_dump_pad(normal, "[out_dir]/[name].normal.dump.json")
-	record["runtimes_after_dump"] = GLOB.total_runtimes - runtimes
 	return record
 
 /datum/controller/subsystem/rustdream_bench/proc/wp245_ruins_by_file()
