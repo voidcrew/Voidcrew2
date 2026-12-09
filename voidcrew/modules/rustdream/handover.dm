@@ -652,6 +652,10 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 				if(istype(mat) && isnull(mc.materials[mat]))
 					mc.materials[mat] = 0
 
+	for(var/obj/machinery/air_sensor/sensor as anything in res["air_sensors"])
+		if(!QDELETED(sensor) && sensor.chamber_id && sensor.id_tag && !GLOB.map_loaded_sensors[sensor.chamber_id])
+			GLOB.map_loaded_sensors[sensor.chamber_id] = sensor.id_tag
+
 	// --- Post-install border work (air, smoothing, lighting edge wakeups, levelupdate, ceiling) ---
 	var/list/reused_lights = list()
 	for(var/turf/rt as anything in res["replaced_turfs"])
