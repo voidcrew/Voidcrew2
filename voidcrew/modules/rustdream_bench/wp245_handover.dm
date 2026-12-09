@@ -197,7 +197,8 @@
 	return list("[thing.type]", fields, inside)
 
 /// What game code sees on a pad, cell by cell: every var of every turf and of everything on it.
-/// Reading vars makes the engine build lighting holders it had kept native, so this runs last.
+/// Reading vars makes the engine build lighting holders it had kept native, so this runs after the
+/// engine's own count of the pad. It holds the game thread for seconds on a large ruin: bench only.
 /datum/controller/subsystem/rustdream_bench/proc/wp245_dump_pad(list/rect, path)
 	var/list/cells = list()
 	var/list/area_ids = list()
@@ -216,7 +217,7 @@
 				seen["#air_moles"] = round(air.total_moles(), 0.01)
 				seen["#air_temperature"] = round(air.temperature, 0.01)
 			cells += list(list(dx, dy, "[place.type]", area_ids[place], row))
-			CHECK_TICK
+			// No yield: the pad must not live on while it is being read.
 	rustg_file_write(json_encode(cells), path)
 	return length(cells)
 
