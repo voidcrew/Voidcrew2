@@ -16,6 +16,10 @@
  */
 /datum/controller/subsystem/rustdream_bench
 	var/session_course = FALSE
+	var/session_planet = "lava"
+	var/list/session_residents
+	var/external_client = FALSE
+	var/external_end_after_return_sec = 0
 	var/obj/structure/overmap/ship/session_ship
 	var/obj/structure/overmap/planet/session_site
 	var/session_ended = FALSE
@@ -28,7 +32,7 @@
 	var/client/session_seen
 	var/obj/item/session_item
 
-/// One hull and no residents, mice or second ship: nothing moves that the script did not ask for
+/// One hull and optional residents: nothing moves that the script did not ask for
 /datum/controller/subsystem/rustdream_bench/proc/session_prepare_round(list/report)
 	var/obj/structure/overmap/ship/phalanx = SSovermap.initial_ship
 	if(!findtext(phalanx?.name, "Phalanx"))
@@ -37,7 +41,20 @@
 	schedule_ships = list(phalanx)
 	report["ships"] = list(phalanx.name)
 	report["residents"] = list()
-	return list(phalanx, null, list())
+	var/list/residents = list()
+	if(islist(session_residents) && length(session_residents))
+		for(var/key in session_residents)
+			var/seed = base_seed + 1 + length(residents)
+			var/obj/structure/overmap/planet/site = busy_contact(key, seed)
+			site.preserve_level = TRUE
+			rand_seed(seed)
+			if(site.load_level() || !site.loaded)
+				throw EXCEPTION("Session resident [key] could not load")
+			residents += site
+			var/list/resident = list("key" = key, "seed" = seed, "slot" = site.footprint.slot_index, "z" = site.footprint.z_value, "levels" = site.footprint.get_stack_z_values())
+			report["residents"] += list(resident)
+			busy_mark("session_resident", resident)
+	return list(phalanx, null, residents)
 
 /datum/controller/subsystem/rustdream_bench/proc/session_player()
 	for(var/client/player as anything in GLOB.clients)
@@ -67,25 +84,37 @@
 	load_movers = list()
 	load_camps = list()
 	load_ground_counts = list("ice" = list("native" = 0, "fallback" = 0), "lava" = list("native" = 0, "fallback" = 0))
+	if(!load_ground_counts[session_planet])
+		load_ground_counts[session_planet] = list("native" = 0, "fallback" = 0)
 	session_steps = list()
 	report["steps"] = session_steps
+	report["session_planet"] = session_planet
 	session_ship = phalanx
 	flight_ship = phalanx
-	session_site = busy_contact("lava", base_seed + 4)
+	session_site = busy_contact(session_planet, base_seed + 4)
 	if(!session_site)
-		throw EXCEPTION("Missing cold lava contact")
+		throw EXCEPTION("Missing cold [session_planet] contact")
 	RegisterSignal(session_site, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(busy_ready))
 	rand_seed(base_seed)
 	rustg_time_reset("load_window")
 	rustg_file_write("ready", "[out_dir]/load_ready.txt")
 	busy_mark("load_ready")
 	var/limit_ms = load_seconds * 1000
+	var/returned_at_ms = 0
 	while(!session_ended)
 		sleep(world.tick_lag)
 		var/client/player = session_player()
 		if(player && player != session_seen && player.fully_created)
 			session_seen = player
-			session_mark(isnewplayer(player.mob) ? "lobby" : "returned", list("mob" = "[player.mob?.type]", "seated" = player.rd_load_seated))
+			var/is_return = !isnewplayer(player.mob)
+			session_mark(is_return ? "returned" : "lobby", list("mob" = "[player.mob?.type]", "seated" = player.rd_load_seated))
+			if(is_return && external_end_after_return_sec > 0 && !returned_at_ms)
+				returned_at_ms = rustg_time_milliseconds("load_window")
+		if(returned_at_ms && external_end_after_return_sec > 0)
+			if(rustg_time_milliseconds("load_window") - returned_at_ms >= external_end_after_return_sec * 1000)
+				session_mark("auto_end")
+				session_ended = TRUE
+				break
 		if(session_error)
 			throw EXCEPTION(session_error)
 		var/elapsed = rustg_time_milliseconds("load_window")
@@ -106,6 +135,13 @@
 	if(usr != mob)
 		return
 	SSrustdream_bench.session_step(src, href_list["rdsession"])
+
+/client/verb/rd_session_step(step as text)
+	set name = "rdsession"
+	set hidden = TRUE
+	if(!rd_load_slot || !SSrustdream_bench?.session_course)
+		return
+	SSrustdream_bench.session_step(src, step)
 
 /datum/controller/subsystem/rustdream_bench/proc/session_step(client/player, step)
 	set waitfor = FALSE
@@ -143,6 +179,37 @@
 		if(clear)
 			return tile
 	return null
+
+/datum/controller/subsystem/rustdream_bench/proc/session_lane_tile(turf/tile, obj/docking_port/mobile/port)
+	if(!tile || !session_clear_floor(tile, port))
+		return FALSE
+	if((locate(/obj/machinery/door) in tile) || (locate(/obj/structure/window) in tile) || (locate(/obj/structure/railing) in tile))
+		return FALSE
+	return TRUE
+
+/// Longest clear east-west floor corridor in the hull, returning its west start tile
+/datum/controller/subsystem/rustdream_bench/proc/session_walk_lane()
+	var/obj/docking_port/mobile/port = session_ship.shuttle
+	var/turf/best_start = null
+	var/best_len = 0
+	for(var/turf/tile as anything in port.return_ordered_turfs(port.x, port.y, port.z, port.dir))
+		if(!session_lane_tile(tile, port))
+			continue
+		var/turf/west = get_step(tile, WEST)
+		if(west && session_lane_tile(west, port))
+			continue
+		var/run_len = 1
+		var/turf/cur = get_step(tile, EAST)
+		while(cur && run_len < 20 && session_lane_tile(cur, port))
+			run_len++
+			cur = get_step(cur, EAST)
+		if(run_len > best_len)
+			best_len = run_len
+			best_start = tile
+	if(best_len < 5)
+		return null
+	busy_mark("session_hallway_info", list("x" = best_start.x, "y" = best_start.y, "z" = best_start.z, "length" = best_len))
+	return best_start
 
 /// Stands the player at the hull's helm console, facing it, as a pilot would walk up to it
 /datum/controller/subsystem/rustdream_bench/proc/session_helm_stand(mob/living/body)
@@ -220,6 +287,18 @@
 			body.forceMove(spot)
 			body.setDir(SOUTH)
 			return TRUE
+		if("hallway")
+			var/turf/lane = session_walk_lane()
+			if(!lane)
+				return "no clear east-west hallway in the hull"
+			body.forceMove(lane)
+			body.setDir(EAST)
+			return TRUE
+		if("close_popups")
+			GLOB.tutorial_checklist_hidden |= player.ckey
+			var/datum/tgui/ui = SStgui.get_open_ui(body, GLOB.tutorial_checklist)
+			ui?.close()
+			return TRUE
 		if("item")
 			QDEL_NULL(session_item)
 			for(var/direction in list(EAST, WEST, NORTH, SOUTH))
@@ -289,6 +368,10 @@
 			session_ship.forceMove(away)
 			session_ship.full_stop()
 			return TRUE
+		if("world_info")
+			busy_mark("session_world_info", list("maxx" = world.maxx, "maxy" = world.maxy, "maxz" = world.maxz,
+				"x" = body.x, "y" = body.y, "z" = body.z, "orig_maxx" = SSmapping.rd_original_maxx, "orig_maxy" = SSmapping.rd_original_maxy))
+			return TRUE
 		if("end")
 			session_ended = TRUE
 			return TRUE
@@ -301,13 +384,14 @@
 	while((!site.loaded || site.loading || site.rd_build) && world.time < deadline && !session_ended)
 		sleep(world.tick_lag)
 	if(!site.loaded || site.loading || site.rd_build)
-		session_fail("charted", "the lava survey did not finish")
+		session_fail("charted", "the [session_planet] survey did not finish")
 		return
 	site.cancel_despawn_timer()
 	site.preserve_level = TRUE
-	load_ground_counts["lava"][site.rd_native_ground ? "native" : "fallback"]++
-	session_mark("charted", list("worker_built" = site.rd_built, "native_ground" = site.rd_native_ground,
-		"slot" = site.footprint?.slot_index, "z" = site.footprint?.z_value))
+	load_ground_counts[session_planet][site.rd_native_ground ? "native" : "fallback"]++
+	session_mark("charted", list("planet" = session_planet, "worker_built" = site.rd_built, "native_ground" = site.rd_native_ground,
+		"slot" = site.footprint?.slot_index, "z" = site.footprint?.z_value,
+		"maxx" = world.maxx, "maxy" = world.maxy, "maxz" = world.maxz))
 
 /datum/controller/subsystem/rustdream_bench/proc/session_follow_landing()
 	set waitfor = FALSE

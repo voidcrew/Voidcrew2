@@ -12,3 +12,10 @@
 #define RD_INSTALL_BAKED_JUNCTION (1<<4)
 /// Wide river lava: reuse the overlays of an identical river turf.
 #define RD_INSTALL_WIDE_RIVER (1<<5)
+
+/// Inline fast-path for /datum/rd_planet_plan/proc/budget_due() with reserve_ms == 0.
+#define RD_BUDGET_DUE(B) \
+	(((B).fast_tick != world.time || (B).fast_epoch != Master.rd_budget_epoch || TICK_USAGE_REAL >= (B).fast_end_pct) && (B).budget_due())
+/// Inline fast-path for /datum/rd_planet_plan/proc/check_budget() with reserve_ms == 0.
+#define RD_CHECK_BUDGET(B) \
+	(((B).fast_tick == world.time && (B).fast_epoch == Master.rd_budget_epoch && TICK_USAGE_REAL < (B).fast_end_pct) ? TRUE : (B).check_budget())

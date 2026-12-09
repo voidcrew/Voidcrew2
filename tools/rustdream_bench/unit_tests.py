@@ -28,7 +28,7 @@ def run(spec, game, memory, terminate):
     log_names = ("runtime.log", "worldgen.log", "mapping.log")
     previous = {p: p.stat().st_size for name in log_names for p in log_root.rglob(name)}
     timeout = int(spec["timeout_sec"])
-    limit = min(int(spec["max_rss_mib"]), int(config.get("max_rss_mib", 8192)))
+    limit = min(int(spec["max_rss_mib"]), int(config.get("max_rss_mib", 8192)), 8192)
     stock = config.get("stock_unit_tests", False)
     if stock:
         limit = min(limit, 3500)

@@ -13,6 +13,13 @@
 			CONFIG_SET(flag/rustdream_checked_unload, TRUE)
 			if(job["mycelial_after_wide"])
 				CONFIG_SET(flag/rustdream_recipe_planets, FALSE)
+		if(islist(job) && !isnull(job["boot_world_size"]))
+			var/boot_side = round(text2num("[job["boot_world_size"]]"))
+			if(boot_side > world.maxx && boot_side <= PLANET_LARGE_SIZE)
+				SSmapping.rd_original_maxx = world.maxx
+				SSmapping.rd_original_maxy = world.maxy
+				world.maxx = boot_side
+				world.maxy = boot_side
 	return ..()
 
 /datum/controller/subsystem/rustdream_bench

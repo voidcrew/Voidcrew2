@@ -27,6 +27,9 @@
 		budget = new /datum/rd_planet_plan/whole_release
 	else
 		budget = new /datum/rd_planet_plan/release_budget
+#ifdef RUSTDREAM_BENCH
+	budget.bench_label = "unload:[type]:[REF(src)]"
+#endif
 	var/checked_dm_stack = ispath(initial(planet.planet_template), /datum/planet/multiz) && CONFIG_GET(flag/rustdream_checked_unload) && rd_has("level_cleanup")
 	budget.require_checked_release = istype(rd_build, /datum/rd_planet_plan/authored) || (rd_native_ground && ispath(initial(planet.planet_template), /datum/planet/multiz))
 	budget.use_level_commit = rd_can_commit_planet() && (rd_native_ground || rd_build?.committed_areas || checked_dm_stack || budget.require_checked_release)
@@ -38,6 +41,7 @@
 	qdel(budget)
 
 /datum/rd_planet_plan/release_budget
+	playing_share_limit = RD_PLANET_RELEASE_SHARE
 
 /datum/rd_planet_plan/var/require_checked_release = FALSE
 
@@ -104,14 +108,20 @@
 			rects = list(list(1, 1, world.maxx, world.maxy))
 	var/area/reset_area = GLOB.areas_by_type[world.area]
 	var/list/vacated = list()
+	var/list/air_regions = list()
+	for(var/list/rect as anything in rects)
+		air_regions += list(list(src, rect))
+	budget.begin_release_air(air_regions)
 	for(var/list/rect as anything in rects)
 		if(!rd_release_rect(rect, reset_area, vacated, budget))
+			budget.finish_release_air()
 			// Reconcile successful strips before handing the live plane to the normal sweep.
 			for(var/area/region as anything in vacated)
 				region.rd_refresh_turfs(z_value)
 			reap_emptied_areas(vacated - reset_area)
 			return FALSE
 		budget.check_budget()
+	budget.finish_release_air()
 	// Floor and wall refs follow their coordinate across a raw replacement.
 	// Match the legacy teardown's register cleanup, including older map state.
 	var/list/stale_station_turfs = list()
@@ -266,9 +276,21 @@
 	// across the atomic release, which requires a vacant rectangle.
 	if(banded)
 		// A peer may be finishing its install. Wait before the final live snapshot.
-		budget.check_budget(2)
-		while(Master.rd_band_handle)
-			budget.yield_budget(2, next_tick = TRUE)
+		while(TRUE)
+			if(Master.rd_band_handle)
+				if(budget.use_playing_budget())
+					if(Master.rd_service_owner == budget)
+						Master.rd_end_service()
+					sleep(world.tick_lag)
+					if(!budget.build_owner_valid())
+						return budget.decline_release("Lost release claim")
+				else if(!budget.yield_budget(2, next_tick = TRUE))
+					return budget.decline_release("Lost release claim")
+				continue
+			if(!budget.check_budget(2))
+				return budget.decline_release("Lost release claim")
+			if(!Master.rd_band_handle)
+				break
 		if(Master.rd_unclosed_band)
 			return budget.decline_release("unclosed native band [Master.rd_unclosed_band]")
 	else if(w * h >= MAP_SLOT_SIDE * MAP_SLOT_SIDE)
@@ -484,6 +506,11 @@
 			SSair.active_super_conductivity -= sc_tile
 			if(SSair.currentpart == SSAIR_SUPERCONDUCTIVITY)
 				SSair.currentrun -= sc_tile
+	for(var/obj/machinery/atmospherics/remake as anything in SSair.rebuild_queue.Copy())
+		var/turf/where = remake ? get_turf(remake) : null
+		if(where && where.z == z_value && ISINRANGE(where.x, x1, rect[3]) && ISINRANGE(where.y, y1, rect[4]))
+			remake.rebuilding = FALSE
+			SSair.rebuild_queue -= remake
 
 /// The v2 bridge unlinks horizontal boundary air. Until the next depth is released,
 /// the floor below each shaft still exists and must forget its former upstairs neighbour.
