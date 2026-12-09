@@ -130,7 +130,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		// These isolated loopback worlds admit regular guest players without local admin powers.
 		CONFIG_SET(flag/guest_ban, FALSE)
 		CONFIG_SET(flag/enable_localhost_rank, FALSE)
-	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical")) || findtext(mode, "wp245_") == 1)
+	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe")) || findtext(mode, "wp245_") == 1)
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -177,6 +177,13 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["landing_stay"]))
 		landing_stay = clamp(text2num("[cfg["landing_stay"]]"), 1, 120) SECONDS
 	session_course = !!cfg["session_course"] && cfg["mode"] == "connected_round"
+	overlay_levels = !!cfg["overlay_levels"] && cfg["mode"] == "connected_round"
+	if(!isnull(cfg["overlay_levels_moves"]))
+		overlay_levels_moves = clamp(round(text2num("[cfg["overlay_levels_moves"]]")), 1, 100)
+	if(!isnull(cfg["session_planet"]))
+		session_planet = "[cfg["session_planet"]]"
+	if(islist(cfg["session_residents"]) && length(cfg["session_residents"]))
+		session_residents = cfg["session_residents"]
 	external_client = !!cfg["external_client"] && cfg["mode"] == "connected_round"
 	if(!isnull(cfg["external_end_after_return_sec"]))
 		external_end_after_return_sec = clamp(text2num("[cfg["external_end_after_return_sec"]]"), 0, 600)
@@ -232,6 +239,12 @@ SUBSYSTEM_DEF(rustdream_bench)
 		dump_verify_images = !!cfg["dump_verify_images"]
 	if(!isnull(cfg["dump_unload"]))
 		dump_unload = !!cfg["dump_unload"]
+	wp244_detail_timers = !!cfg["wp244_detail_timers"]
+	wp244_round_profile = !!cfg["wp244_round_profile"]
+	wp244_world_profile = !!cfg["wp244_world_profile"]
+	wp244_do_census = !!cfg["wp244_do_census"]
+	if(islist(cfg["wp244_probe_classes"]))
+		wp244_probe_classes = cfg["wp244_probe_classes"]
 
 /// Waits for a real client and puts it in the round as an observer over a ship or
 /// outpost floor, so the measured build runs with map updates going to a player.
@@ -371,6 +384,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"tu" = round(tu, 0.01),
 		"wall_ms" = round(wall_ms, 0.01),
 		"cpu" = round(cpu, 0.01),
+		"map_cpu_ms" = round(world.map_cpu * world.tick_lag, 0.01),
 		"build_tu" = round(build_tu, 0.01),
 		"build_ms" = round(build_ms, 0.01),
 		"yields" = yields,
@@ -987,6 +1001,14 @@ SUBSYSTEM_DEF(rustdream_bench)
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_wp245_spike()
 		return
+	if(mode == "wp244_breakdown")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		wp244_run_breakdown()
+		return
+	if(mode == "wp244_probe")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		wp244_run_probe()
+		return
 	if(mode == "planet_abandon")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_planet_abandon()
@@ -1030,6 +1052,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 		return
 	if(mode == "busy_round" || mode == "connected_round")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		if(overlay_levels)
+			run_wp248_overlay_levels()
+			return
 		run_busy_round()
 		return
 	if(mode == "loaded_round")

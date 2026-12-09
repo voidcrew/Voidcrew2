@@ -263,7 +263,15 @@
 		if(istype(recipe_build))
 			SSovermap.worldgen_recipe_budget = recipe_build
 			recipe_build.recipe_ticket = build_ticket
+		var/paused_cleanup = FALSE
+		if(SSrd_cleanup)
+			SSrd_cleanup.active_builds++
+			paused_cleanup = TRUE
+		// No try/catch here: it would turn one runtime in any atom of the build into an aborted planet.
+		// A runtime inside build_planet() ends that proc only, so the count below is still given back.
 		var/build_result = build_planet(load_probe)
+		if(paused_cleanup)
+			SSrd_cleanup.active_builds--
 		if(!build_result && !rd_build)
 			rd_report_survey_route("terrain generation refused", rd_last_refusal_detail || "could not claim or build the terrain")
 		if(rd_build)
@@ -522,6 +530,9 @@
 	// carrying the PREVIOUS occupant's traits - including no ZTRAIT_MINING.
 	var/level_first_tenant = zone.used_slot_count() <= 1
 
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("slot_and_z_mint")
+#endif
 	while(zone.rd_minting)
 		sleep(world.tick_lag)
 	if(length(zone.z_levels))
@@ -537,6 +548,9 @@
 		// claim_free_slot() refuses to mint a zone at the ceiling, but a zone dealt from the
 		// recycled pool can still turn out to have no level yet. Hand the slot straight back
 		// rather than leaving it claimed against nothing - the caller retries.
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("slot_and_z_mint")
+#endif
 		log_mapping("SSovermap: planet '[display_name || name]' refused - world.maxz is at its configured ceiling and its zone has no level yet")
 		var/datum/map_footprint/unlevelled_footprint = footprint
 		footprint = null
@@ -552,6 +566,10 @@
 		zone.rd_minting = FALSE
 		fresh_level = TRUE
 	footprint.attach_level(surface_level)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("slot_and_z_mint")
+	SSrustdream_bench?.wp244_phase_begin("traits_areas_cordon")
+#endif
 
 	if(!apply_planet_level_traits(surface_level, surface_traits, weather_trait, level_first_tenant))
 		// The level is unusable (no level at all). A trait MISMATCH is no longer a failure:
@@ -617,6 +635,9 @@
 	// finds the band already painted and never repaints over live ground.
 	for(var/datum/space_level/layer as anything in zone.z_levels)
 		layer.place_cordon(rd_build || TRUE, fresh_level && rd_build?.use_level_commit)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("traits_areas_cordon")
+#endif
 
 	if(authored)
 		// One tracker indexes every z of a stack. Register before the generator submits fauna.
@@ -650,8 +671,19 @@
 			worldgen_end(build_probe, "generation-failed")
 			return FALSE
 		reserve_dock_strip(surface_level)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_begin("faction_and_docks")
+		var/wp244_prev_tag = SSrustdream_bench?.wp244_init_tag
+		if(SSrustdream_bench?.wp244_active)
+			SSrustdream_bench.wp244_init_tag = "dock"
+#endif
 		footprint.add_planetary_faction_to_existing_mobs()
 		create_docking_ports()
+#ifdef RUSTDREAM_BENCH
+		if(SSrustdream_bench?.wp244_active)
+			SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+		SSrustdream_bench?.wp244_phase_end("faction_and_docks")
+#endif
 		worldgen_end(build_probe)
 		return TRUE
 
@@ -717,15 +749,36 @@
 		weather_site.set_owned_areas(storm_areas)
 
 	stage_probe = worldgen_begin("stage", "ruins", build_probe.id)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("ruins_near")
+#endif
 	var/ruins_ok = seed_planet_ruins(surface_level, planet_type, surface_area_type, owned_planet_areas)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("ruins_near")
+#endif
 	if(!isnull(ruins_ok) && !ruins_ok)
 		worldgen_end(stage_probe, "ruin-load-failed")
 		worldgen_end(build_probe, "ruin-load-failed")
 		return FALSE
 	worldgen_end(stage_probe)
 	if(isnull(rd_build?.pending_ruins))
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_begin("ruin_post_generate")
+		var/wp244_prev_tag = SSrustdream_bench?.wp244_init_tag
+		if(SSrustdream_bench?.wp244_active)
+			SSrustdream_bench.wp244_init_tag = "ruin_gen"
+#endif
 		generate_ruin_terrain(surface_level)
+#ifdef RUSTDREAM_BENCH
+		if(SSrustdream_bench?.wp244_active)
+			SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+		SSrustdream_bench?.wp244_phase_end("ruin_post_generate")
+		SSrustdream_bench?.wp244_phase_begin("ruin_post_light")
+#endif
 		light_ruin_terrain(surface_level, surface_area)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("ruin_post_light")
+#endif
 
 	stage_probe = worldgen_begin("stage", "rivers", build_probe.id)
 	if(!rd_build && !river_build.cancelled())
@@ -766,11 +819,22 @@
 			populate_planet_level(zone.z_levels[depth], footprint.footprint_for_depth(depth), landings)
 	worldgen_end(stage_probe)
 
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("faction_and_docks")
+	var/wp244_dock_tag = SSrustdream_bench?.wp244_init_tag
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "dock"
+#endif
 	// Mapped ruin mobs normally inherited during Initialize(). This post-load pass also
 	// covers any loader or generator that initialized an occupant before registration.
 	footprint.add_planetary_faction_to_existing_mobs()
 
 	create_docking_ports()
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = wp244_dock_tag
+	SSrustdream_bench?.wp244_phase_end("faction_and_docks")
+#endif
 
 	log_mapping("SSovermap: Built planet '[name]' band [zone_band] on z [surface_level.z_value], [planet_size]x[planet_size]")
 	worldgen_end(build_probe)
@@ -1156,7 +1220,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	// footprint-local budget without fabricating a worker job.
 	var/datum/rd_planet_plan/load
 	if(footprint)
-		load = rd_begin_ruins()
+		load = rd_begin_ruins(owned_areas)
 	else
 		planet_ruin_area_instancing_begin(surface_level.z_value)
 	var/success = TRUE
@@ -1707,16 +1771,26 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		unloading = TRUE
 		concerned = TRUE //Prevent someone to act with this while it reloads
 
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("td_preamble")
+#endif
 	rd_stop_pending_ruins()
 	if(planet_key)
 		SSplanet_mobs.unregister_planet(planet_key)
 		planet_key = null
 
 	remove_docks()
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("td_preamble")
+	SSrustdream_bench?.wp244_phase_begin("td_mapzone_release")
+#endif
 	if(footprint && (rd_built || ispath(initial(planet.planet_template), /datum/planet/multiz)))
 		rd_teardown()
 	else
 		remove_mapzone(throttled = queue_teardown)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("td_mapzone_release")
+#endif
 
 	if(rd_build)
 		QDEL_NULL(rd_build)
@@ -1744,7 +1818,13 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	unloading = FALSE
 	concerned = FALSE //Now it can be raided again
 	if(queue_teardown && !footprint && rd_has("allocator_purge"))
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_begin("td_allocator_purge")
 		RD_CALL("rd_allocator_purge")()
+		SSrustdream_bench?.wp244_phase_end("td_allocator_purge")
+#else
+		RD_CALL("rd_allocator_purge")()
+#endif
 	worldgen_end(teardown_probe)
 	return TRUE
 

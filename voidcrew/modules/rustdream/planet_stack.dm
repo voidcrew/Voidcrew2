@@ -329,8 +329,7 @@
 		// Prepare the empty deep area's wash before the first band can publish a turf in it.
 		// A live replacement during a band then sees the correct policy on its first update.
 		var/area/overmap_encounter/planetoid/cave/stack_deep/deep = areas_by_depth[depth][2]
-		var/prepared_wash = SSlighting.rd_renderer_owned && recipe == /datum/planet/snow/deep/full && layer.is_whole_level() && \
-			deep.type == /area/overmap_encounter/planetoid/cave/stack_deep
+		var/prepared_wash = SSlighting.rd_renderer_owned && deep?.type == /area/overmap_encounter/planetoid/cave/stack_deep
 		if(prepared_wash)
 			prepared_wash = deep.static_lighting && !deep.ambient_lighting && !deep.base_lighting_alpha && !deep.area_has_base_lighting && \
 				deep.base_lighting_color == initial(deep.base_lighting_color) && !deep.get_highest_zlevel() && \
@@ -351,12 +350,12 @@
 		if(!build_owner_valid())
 			return FALSE
 		if(istype(deep) && receipt["area_tiles"][deep])
-			var/plane_tiles = world.maxx * world.maxy
-			// The full cave's eager and image-lighting cursors cover its whole area.
+			var/layer_tiles = layer.get_width() * layer.get_height()
+			// The deep cave's eager and image-lighting cursors cover its whole area.
 			// A partial install, different area, or policy edit still needs a live-area refresh.
-			if(!prepared_wash || receipt["preserved_partial"] || receipt["area_tiles"][deep] != plane_tiles || \
-				length(receipt["lighting_tiles"]) + length(receipt["eager_tiles"]) != plane_tiles || \
-				RD_CALL("rd_area_turf_count")(deep, layer.z_value) != plane_tiles || !deep.area_has_base_lighting || \
+			if(!prepared_wash || receipt["preserved_partial"] || receipt["area_tiles"][deep] != layer_tiles || \
+				length(receipt["lighting_tiles"]) + length(receipt["eager_tiles"]) != layer_tiles || \
+				RD_CALL("rd_area_turf_count")(deep, layer.z_value) != layer_tiles || !deep.area_has_base_lighting || \
 				deep.base_lighting_alpha != initial(deep.base_lighting_alpha) || deep.base_lighting_color != initial(deep.base_lighting_color) || \
 				!deep.static_lighting || deep.ambient_lighting)
 				deep.set_base_lighting(new_alpha = initial(deep.base_lighting_alpha))
@@ -435,14 +434,30 @@
  * requests a ladder path or when cardinal stair exit/approach geometry is pinched.
  */
 /datum/rd_planet_plan/proc/place_stack_links(obj/structure/overmap/planet/owner)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("stack_links")
+	var/wp244_prev_tag = SSrustdream_bench?.wp244_init_tag
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "stack_links"
+#endif
 	stack_placed_links = list()
 	var/remaining = info["links"]
 	if(!remaining)
+#ifdef RUSTDREAM_BENCH
+		if(SSrustdream_bench?.wp244_active)
+			SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+		SSrustdream_bench?.wp244_phase_end("stack_links")
+#endif
 		return TRUE
 
 	while(remaining > 0)
 		var/list/rows = RD_CALL("rd_planet_take")(job, "links", min(remaining, 32))
 		if(!length(rows))
+#ifdef RUSTDREAM_BENCH
+			if(SSrustdream_bench?.wp244_active)
+				SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+			SSrustdream_bench?.wp244_phase_end("stack_links")
+#endif
 			log_mapping("Incomplete stacked worker links plan for [owner].")
 			return FALSE
 		remaining -= length(rows)
@@ -450,6 +465,11 @@
 			check_budget()
 			if(row[3] >= 1 && row[3] < stack_levels)
 				place_stack_link(row[1], row[2], row[3], row[4])
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+	SSrustdream_bench?.wp244_phase_end("stack_links")
+#endif
 	return TRUE
 
 /datum/rd_planet_plan/proc/place_stack_link(dx, dy, k, obj_path)

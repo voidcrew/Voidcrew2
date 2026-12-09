@@ -1201,11 +1201,11 @@
 
 /// Helper to place a turf cleanly while rebuilding baseturfs (never leaves space beneath planet ground!).
 /datum/worldgen_v2/mycelial_abyss/proc/place_planned_turf(turf/target, turf_path, depth)
-	// The recipe already placed this coordinate. Normal ChangeTurf queues
-	// AfterChange's air rebuild here, bottom-up in the author's y/x order.
-	// LINDA later activates neighbours in the order these reciprocal links form.
+	// The recipe already placed this coordinate. When queues_terrain_air is set,
+	// replay ChangeTurf's bottom-up air queueing; otherwise native air finish already
+	// published horizontal and vertical adjacency.
 	if(rd_terrain_job)
-		if(target.type == turf_path)
+		if(rd_queues_terrain_air && target.type == turf_path)
 			// New normally publishes a shaft's downward edge after its gas exists
 			// and before AfterChange queues the horizontal rebuild.
 			if(turf_path == /turf/open/openspace/mycelial)
@@ -1258,39 +1258,59 @@
 
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.mycelial_realization_stage("abyss_scenery")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_abyss_scenery")
+	var/wp244_prev_tag = SSrustdream_bench?.wp244_init_tag
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "mycelial_abyss_scenery"
 #endif
 	// --- LAYER 1 (Z1 MYCELIAL ABYSS + SOVEREIGN SANCTUM + BRANCHING VEINS) ---
-	var/area/overmap_encounter/planetoid/mycelial_sanctum/sanctum_area = new(null, GET_Z_PLANE_OFFSET(z1_val))
-	sanctum_area.zone_band = zone_band
+	var/native_terrain = rd_terrain_job && !rd_queues_terrain_air
+	var/area/overmap_encounter/planetoid/mycelial_sanctum/sanctum_area
+	if(!rd_terrain_job)
+		sanctum_area = new(null, GET_Z_PLANE_OFFSET(z1_val))
+		sanctum_area.zone_band = zone_band
 
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
+		if(native_terrain && throttled)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 		for(var/lx in 1 to size)
-			if(throttled && !(lx % 8))
-				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 			var/idx = row + lx
-			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z1_val)
 			var/cell = z1_grid[idx]
-			var/turf_path = /turf/open/misc/mycelial/abyss_basalt
-			switch(cell)
-				if(WG2_Z1_WALL)
-					var/hash = (lx * 17 + ly * 31 + plan_seed) % 29
-					if(hash == 0)
-						turf_path = /turf/closed/mineral/mycelial/abyss/amethyst
-					else if(hash == 1)
-						turf_path = /turf/closed/mineral/mycelial/abyss/amber
-					else if(hash == 2)
-						turf_path = /turf/closed/mineral/mycelial/abyss/fungi
-					else
-						turf_path = /turf/closed/mineral/mycelial/abyss
-				if(WG2_Z1_CARPET)
-					turf_path = /turf/open/misc/mycelial/spore_carpet
-				if(WG2_Z1_SANCTUM)
-					turf_path = /turf/open/misc/mycelial/sanctum_floor
-				if(WG2_Z1_WATER)
-					turf_path = /turf/open/water/mycelial
-			var/turf/placed = place_planned_turf(tile, turf_path, 3)
-			if(cell == WG2_Z1_SANCTUM)
+			var/turf/placed
+			if(native_terrain)
+				if(cell != WG2_Z1_SANCTUM && !z1_vein[idx] && !wf_z1_kind[idx])
+					continue
+				if(throttled && !(lx % 8))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				placed = locate(ox + lx - 1, oy + ly - 1, z1_val)
+			else
+				if(throttled && !(lx % 8))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z1_val)
+				var/turf_path = /turf/open/misc/mycelial/abyss_basalt
+				switch(cell)
+					if(WG2_Z1_WALL)
+						var/hash = (lx * 17 + ly * 31 + plan_seed) % 29
+						if(hash == 0)
+							turf_path = /turf/closed/mineral/mycelial/abyss/amethyst
+						else if(hash == 1)
+							turf_path = /turf/closed/mineral/mycelial/abyss/amber
+						else if(hash == 2)
+							turf_path = /turf/closed/mineral/mycelial/abyss/fungi
+						else
+							turf_path = /turf/closed/mineral/mycelial/abyss
+					if(WG2_Z1_CARPET)
+						turf_path = /turf/open/misc/mycelial/spore_carpet
+					if(WG2_Z1_SANCTUM)
+						turf_path = /turf/open/misc/mycelial/sanctum_floor
+					if(WG2_Z1_WATER)
+						turf_path = /turf/open/water/mycelial
+				placed = place_planned_turf(tile, turf_path, 3)
+			if(cell == WG2_Z1_SANCTUM && !istype(placed.loc, /area/overmap_encounter/planetoid/mycelial_sanctum))
+				if(!sanctum_area)
+					sanctum_area = new(null, GET_Z_PLANE_OFFSET(z1_val))
+					sanctum_area.zone_band = zone_band
 				placed.change_area(get_area(placed), sanctum_area)
 			if(z1_vein[idx])
 				var/j = compute_vein_junction(lx, ly, size)
@@ -1301,7 +1321,7 @@
 					vein.set_light(2, 0.7, "#E87CF8")
 			if(wf_z1_kind[idx])
 				spawn_waterfall_overlay(placed, wf_z1_kind[idx], wf_z1_mode[idx])
-	sanctum_area.reg_in_areas_in_z()
+	sanctum_area?.reg_in_areas_in_z()
 
 	// Warm gilded Sanctum lanterns ringing the Sovereign Sanctum perimeter
 	for(var/list/off as anything in list(list(-6, 5), list(6, 5), list(-7, -2), list(7, -2), list(-4, -7), list(4, -7)))
@@ -1310,71 +1330,103 @@
 			new /obj/structure/mycelial_sanctum_lantern(lt)
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_abyss_scenery")
 	SSrustdream_bench?.mycelial_realization_stage("terrace_scenery")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_terrace_scenery")
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "mycelial_terrace_scenery"
 #endif
 	// --- LAYER 2 (Z2 ROOT TERRACES + RIVER & CHASM BRIDGES + CUSHION-CAPS) ---
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
+		if(native_terrain && throttled)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 		for(var/lx in 1 to size)
-			if(throttled && !(lx % 8))
-				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 			var/idx = row + lx
-			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z2_val)
 			var/cell = z2_grid[idx]
-			var/turf_path = /turf/open/misc/mycelial/humus_loam
-			switch(cell)
-				if(WG2_OPEN)
-					turf_path = /turf/open/openspace/mycelial
-				if(WG2_Z2_LICHEN)
-					turf_path = /turf/open/misc/mycelial/gloom_lichen
-				if(WG2_Z2_CRYSTAL)
-					turf_path = /turf/open/misc/mycelial/crystal_terrace
-				if(WG2_Z2_WATER)
-					turf_path = /turf/open/water/mycelial
-				if(WG2_Z2_WALL)
-					turf_path = /turf/closed/mineral/mycelial/terrace
-				if(WG2_Z2_BRIDGE_WATER)
-					turf_path = /turf/open/misc/mycelial/root_bridge/water
-				if(WG2_Z2_BRIDGE_OPEN)
-					turf_path = /turf/open/misc/mycelial/root_bridge/chasm
-			var/turf/placed = place_planned_turf(tile, turf_path, 2)
+			var/turf/placed
+			if(native_terrain)
+				if(cell != WG2_OPEN && !wf_z2_kind[idx])
+					continue
+				if(throttled && !(lx % 8))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				placed = locate(ox + lx - 1, oy + ly - 1, z2_val)
+			else
+				if(throttled && !(lx % 8))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z2_val)
+				var/turf_path = /turf/open/misc/mycelial/humus_loam
+				switch(cell)
+					if(WG2_OPEN)
+						turf_path = /turf/open/openspace/mycelial
+					if(WG2_Z2_LICHEN)
+						turf_path = /turf/open/misc/mycelial/gloom_lichen
+					if(WG2_Z2_CRYSTAL)
+						turf_path = /turf/open/misc/mycelial/crystal_terrace
+					if(WG2_Z2_WATER)
+						turf_path = /turf/open/water/mycelial
+					if(WG2_Z2_WALL)
+						turf_path = /turf/closed/mineral/mycelial/terrace
+					if(WG2_Z2_BRIDGE_WATER)
+						turf_path = /turf/open/misc/mycelial/root_bridge/water
+					if(WG2_Z2_BRIDGE_OPEN)
+						turf_path = /turf/open/misc/mycelial/root_bridge/chasm
+				placed = place_planned_turf(tile, turf_path, 2)
 			if(cell == WG2_OPEN && !wf_z2_kind[idx])
 				place_chasm_cliff_edges(placed, z2_grid, lx, ly, size, "z2", WG2_Z2_WATER)
 			if(wf_z2_kind[idx])
 				spawn_waterfall_overlay(placed, wf_z2_kind[idx], wf_z2_mode[idx])
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_terrace_scenery")
 	SSrustdream_bench?.mycelial_realization_stage("canopy_scenery")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_canopy_scenery")
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "mycelial_canopy_scenery"
 #endif
 	// --- LAYER 3 (Z3 CANOPY SHELF + LAGOONS + WATERFALLS) ---
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
+		if(native_terrain && throttled)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 		for(var/lx in 1 to size)
-			if(throttled && !(lx % 8))
-				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 			var/idx = row + lx
-			var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z3_val)
 			var/cell = z3_grid[idx]
-			var/turf_path = /turf/open/misc/mycelial/canopy_loam
-			switch(cell)
-				if(WG2_OPEN)
-					turf_path = /turf/open/openspace/mycelial
-				if(WG2_Z3_MOSS)
-					turf_path = /turf/open/misc/mycelial/canopy_moss
-				if(WG2_Z3_AMBER)
-					turf_path = /turf/open/misc/mycelial/amber_meadow
-				if(WG2_Z3_STONE)
-					turf_path = /turf/open/misc/mycelial/canopy_stone
-				if(WG2_Z3_WATER)
-					turf_path = /turf/open/water/mycelial
-			var/turf/placed = place_planned_turf(tile, turf_path, 1)
+			var/turf/placed
+			if(native_terrain)
+				if(cell != WG2_OPEN && !wf_z3_kind[idx])
+					continue
+				if(throttled && !(lx % 8))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				placed = locate(ox + lx - 1, oy + ly - 1, z3_val)
+			else
+				if(throttled && !(lx % 8))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				var/turf/tile = locate(ox + lx - 1, oy + ly - 1, z3_val)
+				var/turf_path = /turf/open/misc/mycelial/canopy_loam
+				switch(cell)
+					if(WG2_OPEN)
+						turf_path = /turf/open/openspace/mycelial
+					if(WG2_Z3_MOSS)
+						turf_path = /turf/open/misc/mycelial/canopy_moss
+					if(WG2_Z3_AMBER)
+						turf_path = /turf/open/misc/mycelial/amber_meadow
+					if(WG2_Z3_STONE)
+						turf_path = /turf/open/misc/mycelial/canopy_stone
+					if(WG2_Z3_WATER)
+						turf_path = /turf/open/water/mycelial
+				placed = place_planned_turf(tile, turf_path, 1)
 			if(cell == WG2_OPEN && !wf_z3_kind[idx])
 				place_chasm_cliff_edges(placed, z3_grid, lx, ly, size, "z3", WG2_Z3_WATER)
 			if(wf_z3_kind[idx])
 				spawn_waterfall_overlay(placed, wf_z3_kind[idx], wf_z3_mode[idx])
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_canopy_scenery")
 	SSrustdream_bench?.mycelial_realization_stage("traversal")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_traversal")
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "mycelial_traversal"
 #endif
 	// --- VERTICAL TRAVERSAL STRUCTURES ---
 	for(var/idx in ramps_21)
@@ -1415,19 +1467,27 @@
 			new /obj/structure/mycelial_updraft_chimney(t)
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_traversal")
 	SSrustdream_bench?.mycelial_realization_stage("flora_and_landmarks")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_flora_and_landmarks")
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "mycelial_flora"
 #endif
 	// --- INTERACTIVE ANIMATED FLORA, MICRO-POI LANDMARKS & 64x64 GIANT CANOPY TREES ---
 	populate_flora_stack(ox, oy, z1_val, z2_val, z3_val, size, zone_band, throttled)
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_flora_and_landmarks")
 	SSrustdream_bench?.mycelial_realization_stage("fauna_registration")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_fauna_reg")
 #endif
 	// --- PER-LAYER ECOLOGICAL FAUNA REGISTRATION (SSplanet_mobs) ---
 	register_fauna_spawns(ox, oy, z1_val, z2_val, z3_val, size, zone_band)
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_fauna_reg")
 	SSrustdream_bench?.mycelial_realization_stage("smoothing_queue")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_smoothing_queue")
 #endif
 	// Queue smoothing cleanly across all 3 realized footprints
 	for(var/stack_idx in 1 to PLANET_STACK_DEPTH)
@@ -1440,6 +1500,9 @@
 				SSovermap.worldgen_yield(TRUE)
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_smoothing_queue")
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = wp244_prev_tag
 	SSrustdream_bench?.mycelial_realization_stage(null)
 #endif
 	return TRUE
@@ -1516,7 +1579,18 @@
 			reserved_z1[idx] = TRUE
 
 	// 1B) Bespoke Multi-Z Micro-POI Landmarks & Z1 Sanctum Guardian (reserves 3x3 pads before flora scatter)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("mycelial_landmarks")
+	var/wp244_lm_tag = SSrustdream_bench?.wp244_init_tag
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "mycelial_landmark"
+#endif
 	placed_landmarks = populate_landmarks_stack(ox, oy, z1_val, z2_val, z3_val, size, zone_band, reserved_z1, reserved_z2, reserved_z3)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = wp244_lm_tag
+	SSrustdream_bench?.wp244_phase_end("mycelial_landmarks")
+#endif
 
 	// 2) Z3 Canopy Biomes: Emerald Fungal Forest (MOSS), Amber Spore-Meadow (AMBER), Slate Highlands (LOAM/STONE)
 	// Rich biome coverage (~18-26% non-blocking foliage/decals matching jungle/beach/snow feel!) clear of south dock!
