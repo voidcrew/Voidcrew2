@@ -35,7 +35,9 @@
 	while(world.time < start + cap)
 		var/busy = length(SSicon_smooth.smooth_queue) || length(SSicon_smooth.deferred)
 		busy ||= length(SSair.adjacent_rebuild) || length(SSair.rebuild_queue) || length(SSair.expansion_queue)
-		busy ||= SSlighting.rd_native && (SSlighting.rd_render_idle_tick < start || length(SSlighting.rd_dirty_overlay_cells) || length(SSlighting.rd_overlay_queue))
+		// The lighting drain must have come up short in a tick after this wait began: an idle
+		// drain earlier in the starting tick says nothing about work queued since.
+		busy ||= SSlighting.rd_native && (SSlighting.rd_render_idle_tick <= start || length(SSlighting.rd_dirty_overlay_cells) || length(SSlighting.rd_overlay_queue))
 		if(busy)
 			idle = 0
 		else if(++idle >= 2)
@@ -106,6 +108,9 @@
 	var/file = "[out_dir]/[name].capture"
 	record["capture"] = json_decode(RD_CALL("rd_ho_capture")(list("rects" = rects, "file" = file, "label" = name,
 		"no_follow" = wp245_no_follow, "time" = world.time)))
+	var/list/looks = list()
+	for(var/list/rect as anything in rects)
+		looks += wp245_looks(rect)
 	var/list/targets = list()
 	for(var/list/rect as anything in rects)
 		var/datum/turf_reservation/pad = SSmapping.request_turf_block_reservation(rect[4], rect[5],
@@ -127,6 +132,10 @@
 	var/result = RD_CALL("rd_ho_install")(spec)
 	record["install_wall_ms"] = rustg_time_milliseconds("wp245i")
 	record["install"] = istext(result) ? json_decode(result) : result
+	var/list/installed_looks = list()
+	for(var/list/rect as anything in targets)
+		installed_looks += wp245_looks(rect)
+	record["looks"] = wp245_compare_looks(looks, installed_looks)
 	record["installed_census"] = RD_CALL("rd_ho_census")(list("rects" = targets, "out" = "[out_dir]/[name].installed.census.json",
 		"label" = "[name] installed from its capture", "no_follow" = wp245_no_follow, "detail" = 600))
 	record["install_runtimes"] = GLOB.total_runtimes - runtimes
@@ -269,7 +278,42 @@
 	rustg_file_write(json_encode(cells), path)
 	return length(cells)
 
+/**
+ * The look of every atom on the pad in a fixed order, as type and interned appearance. Two
+ * appearances are equal only when every visual var, overlay and underlay is: this sees what
+ * the var dump cannot (the contents of overlay lists, the engine's direction bits).
+ * Only comparable inside one world.
+ */
+/datum/controller/subsystem/rustdream_bench/proc/wp245_looks(list/rect)
+	var/list/looks = list()
+	for(var/dy in 0 to rect[5] - 1)
+		for(var/dx in 0 to rect[4] - 1)
+			wp245_looks_of(locate(rect[1] + dx, rect[2] + dy, rect[3]), looks)
+	return looks
+
+/datum/controller/subsystem/rustdream_bench/proc/wp245_looks_of(atom/thing, list/looks)
+	looks[++looks.len] = thing.type
+	looks[++looks.len] = thing.appearance
+	for(var/atom/movable/inside as anything in thing.contents)
+		wp245_looks_of(inside, looks)
+
+/datum/controller/subsystem/rustdream_bench/proc/wp245_compare_looks(list/a, list/b)
+	var/list/result = list("atoms_a" = length(a) / 2, "atoms_b" = length(b) / 2, "same" = 0, "different" = 0, "type_mismatch" = 0)
+	var/list/by_type = list()
+	for(var/i in 1 to min(length(a), length(b)) step 2)
+		if(a[i] != b[i])
+			result["type_mismatch"]++
+		else if(a[i + 1] == b[i + 1])
+			result["same"]++
+		else
+			result["different"]++
+			by_type["[a[i]]"]++
+	result["different_by_type"] = by_type
+	return result
+
 /datum/controller/subsystem/rustdream_bench
+	/// Looks of the builder's pads at capture time, by ruin (same-world arm).
+	var/list/wp245_builder_looks = list()
 	var/list/wp245_pads = list()
 	/// Position and view vars that differ by pad, and the var list itself.
 	var/list/wp245_dump_skip = list("vars", "x", "y", "z", "locs", "contents", "vis_locs", "appearance")
@@ -291,6 +335,7 @@
 	record["capture"] = json_decode(RD_CALL("rd_ho_capture")(list("rects" = list(rect), "file" = "[out_dir]/[name].capture",
 		"label" = "[name] builder", "no_follow" = wp245_no_follow, "time" = world.time)))
 	record["census"] = wp245_census(rect, "[out_dir]/[name].builder.census.json", "[name] built in the builder world")
+	wp245_builder_looks[name] = wp245_looks(rect)
 	if(dump)
 		record["dump_cells"] = wp245_dump_pad(rect, "[out_dir]/[name].builder.dump.json")
 	return record
@@ -330,10 +375,14 @@
 	var/result = RD_CALL("rd_ho_install")(spec)
 	record["install_wall_ms"] = rustg_time_milliseconds("wp245i")
 	record["install"] = istext(result) ? json_decode(result) : result
-	// The engine's count first (it reads nothing through game code). The engine casts the installed
-	// light sources at its next tick boundary, so the pad is read by game code after one settle,
-	// as the builder's pad was.
+	// Same world as the builder's pad: every atom's look must be the builder's, appearance for appearance.
+	if(wp245_builder_looks[name])
+		record["looks"] = wp245_compare_looks(wp245_builder_looks[name], wp245_looks(target))
+	// The engine's count (it reads nothing through game code), then what game code sees before the
+	// pad has lived. The engine casts the installed light sources at its next tick boundary, so
+	// the light level is only comparable in the second read, after one settle.
 	record["installed_census"] = wp245_census(target, "[out_dir]/[name].installed.census.json", "[name] installed from the capture")
+	record["dump_installed0_cells"] = wp245_dump_pad(target, "[out_dir]/[name].installed0.dump.json")
 	rustg_time_reset("wp245i")
 	record["install_settle_ds"] = wp245_settle()
 	record["install_settle_wall_ms"] = rustg_time_milliseconds("wp245i")
