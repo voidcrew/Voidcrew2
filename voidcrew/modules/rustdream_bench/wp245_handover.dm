@@ -293,6 +293,16 @@
 	record["runtimes_after_10s"] = GLOB.total_runtimes - runtimes
 	return record
 
+/// world.cpu and world.map_cpu once a second: how busy this world's game thread is.
+/datum/controller/subsystem/rustdream_bench/proc/wp245_cpu_samples(seconds)
+	var/list/cpu = list()
+	var/list/map_cpu = list()
+	for(var/i in 1 to seconds)
+		sleep(1 SECONDS)
+		cpu += world.cpu
+		map_cpu += world.map_cpu
+	return list("cpu" = cpu, "map_cpu" = map_cpu)
+
 /datum/controller/subsystem/rustdream_bench/proc/wp245_ruins_by_file()
 	var/list/by_file = list()
 	for(var/key in SSmapping.ruins_templates)
@@ -333,8 +343,11 @@
 		sleep(5 SECONDS)
 		summary["quiet_sec"] = wait_for_post_init_quiet(25)
 		if(builder_mode == "thread")
+			// The live world idles through both windows, so the second shows what a booting builder costs it.
+			summary["idle_before_builder"] = wp245_cpu_samples(15)
 			rustg_time_reset("wp245w")
 			summary["builder_start"] = RD_CALL("rd_ho_builder_start")(text2num("[job["wp245_builder_ticks"] || 60000]"))
+			summary["idle_while_builder_boots"] = wp245_cpu_samples(35)
 		for(var/name in planets)
 			var/datum/map_template/ruin/ruin = by_file[name]
 			if(!ruin)
