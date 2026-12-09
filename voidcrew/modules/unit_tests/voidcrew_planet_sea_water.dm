@@ -181,3 +181,41 @@
 	if(shared)
 		TEST_ASSERT_EQUAL(shared.total_moles(), shared_moles_before, "Airlock breach mutated the shared planetary air mix")
 		TEST_ASSERT_NULL(shared.gases[/datum/gas/carbon_dioxide], "Airlock breach leaked CO2 into the shared planetary air mix")
+
+/datum/unit_test/voidcrew_planet_sea_base/lighting
+
+/datum/unit_test/voidcrew_planet_sea_base/lighting/Run()
+	save_room()
+
+	var/turf/open/water/beach/shared_shallow = room_turf(0, 0).ChangeTurf(/turf/open/water/beach, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/deep/shared_deep = room_turf(1, 0).ChangeTurf(/turf/open/water/beach/deep, flags = CHANGETURF_IGNORE_AIR)
+	TEST_ASSERT_EQUAL(shared_shallow.light_range, 2, "Shared /turf/open/water/beach lost its light_range")
+	TEST_ASSERT_EQUAL(shared_shallow.light_power, 0.80, "Shared /turf/open/water/beach lost its light_power")
+	TEST_ASSERT_EQUAL(shared_shallow.light_color, LIGHT_COLOR_BLUE, "Shared /turf/open/water/beach lost its light_color")
+	TEST_ASSERT_EQUAL(shared_deep.light_range, 2, "Shared /turf/open/water/beach/deep lost its light_range")
+	TEST_ASSERT_EQUAL(shared_deep.light_color, LIGHT_COLOR_DARK_BLUE, "Shared /turf/open/water/beach/deep lost its light_color")
+
+	var/turf/open/water/beach/planet/planet_shallow = room_turf(0, 2).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/deep/planet/planet_deep = room_turf(1, 2).ChangeTurf(/turf/open/water/beach/deep/planet, flags = CHANGETURF_IGNORE_AIR)
+	for(var/turf/tile in list(planet_shallow, planet_deep))
+		TEST_ASSERT_EQUAL(tile.light_range, 0, "[tile.type] still emits light_range")
+		TEST_ASSERT_EQUAL(tile.light_power, 0, "[tile.type] still emits light_power")
+		TEST_ASSERT_NULL(tile.light_color, "[tile.type] still has light_color")
+		TEST_ASSERT_NULL(tile.light, "[tile.type] created a DM light source")
+		TEST_ASSERT(!tile.rd_light_registered, "[tile.type] registered a native light source")
+
+	// Under an ambient-lit beach planet surface area, planet sea skips lighting objects while shared beach water demands one.
+	var/area/orig_area = planet_shallow.loc
+	var/area/overmap_encounter/planetoid/beach/beach_area = allocate(/area/overmap_encounter/planetoid/beach)
+	beach_area.ambient_lighting = TRUE
+	beach_area.static_lighting = FALSE
+	beach_area.base_lighting_alpha = 255
+	beach_area.base_lighting_color = LIGHT_COLOR_TUNGSTEN
+	for(var/turf/tile in list(shared_shallow, shared_deep, planet_shallow, planet_deep))
+		tile.change_area(orig_area, beach_area)
+	TEST_ASSERT(planet_shallow.skips_lighting_object(), "Planet shallow sea did not skip lighting_object in beach ambient area")
+	TEST_ASSERT(planet_deep.skips_lighting_object(), "Planet deep sea did not skip lighting_object in beach ambient area")
+	TEST_ASSERT(!shared_shallow.skips_lighting_object(), "Shared shallow beach water unexpectedly skipped lighting_object")
+	TEST_ASSERT(!shared_deep.skips_lighting_object(), "Shared deep beach water unexpectedly skipped lighting_object")
+	for(var/turf/tile in list(shared_shallow, shared_deep, planet_shallow, planet_deep))
+		tile.change_area(beach_area, orig_area)
