@@ -1264,8 +1264,10 @@
 		SSrustdream_bench.wp244_init_tag = "mycelial_abyss_scenery"
 #endif
 	// --- LAYER 1 (Z1 MYCELIAL ABYSS + SOVEREIGN SANCTUM + BRANCHING VEINS) ---
-	var/area/overmap_encounter/planetoid/mycelial_sanctum/sanctum_area = new(null, GET_Z_PLANE_OFFSET(z1_val))
-	sanctum_area.zone_band = zone_band
+	var/area/overmap_encounter/planetoid/mycelial_sanctum/sanctum_area
+	if(!rd_terrain_job)
+		sanctum_area = new(null, GET_Z_PLANE_OFFSET(z1_val))
+		sanctum_area.zone_band = zone_band
 
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
@@ -1294,7 +1296,10 @@
 				if(WG2_Z1_WATER)
 					turf_path = /turf/open/water/mycelial
 			var/turf/placed = place_planned_turf(tile, turf_path, 3)
-			if(cell == WG2_Z1_SANCTUM)
+			if(cell == WG2_Z1_SANCTUM && !istype(placed.loc, /area/overmap_encounter/planetoid/mycelial_sanctum))
+				if(!sanctum_area)
+					sanctum_area = new(null, GET_Z_PLANE_OFFSET(z1_val))
+					sanctum_area.zone_band = zone_band
 				placed.change_area(get_area(placed), sanctum_area)
 			if(z1_vein[idx])
 				var/j = compute_vein_junction(lx, ly, size)
@@ -1305,7 +1310,7 @@
 					vein.set_light(2, 0.7, "#E87CF8")
 			if(wf_z1_kind[idx])
 				spawn_waterfall_overlay(placed, wf_z1_kind[idx], wf_z1_mode[idx])
-	sanctum_area.reg_in_areas_in_z()
+	sanctum_area?.reg_in_areas_in_z()
 
 	// Warm gilded Sanctum lanterns ringing the Sovereign Sanctum perimeter
 	for(var/list/off as anything in list(list(-6, 5), list(6, 5), list(-7, -2), list(7, -2), list(-4, -7), list(4, -7)))

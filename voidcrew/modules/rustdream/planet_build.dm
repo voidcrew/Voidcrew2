@@ -393,7 +393,12 @@
 	var/list/air_tiles = native_air ? list() : null
 	var/list/area_tiles = receipt["area_tiles"]
 	var/ambient_surface = layer_surface?.ambient_lighting && !layer_surface.static_lighting && layer_surface.base_lighting_alpha
-	var/cave_only = length(area_tiles) == 1 && layer_cave?.static_lighting && !layer_cave.ambient_lighting && area_tiles[layer_cave]
+	var/cave_only = length(area_tiles) && layer_cave?.static_lighting && !layer_cave.ambient_lighting && area_tiles[layer_cave]
+	if(cave_only && length(area_tiles) > 1)
+		for(var/area/region as anything in area_tiles)
+			if(!region.static_lighting || region.ambient_lighting)
+				cave_only = FALSE
+				break
 	var/planned_light = supported_plane && ((ambient_surface && !isnull(info["bleed"])) || cave_only)
 	for(var/path as anything in info["turf_types"])
 		if(ispath(path, /turf/open/space))
@@ -476,7 +481,7 @@
 				direct_air++
 #endif
 		var/area/ground = tile.loc
-		var/planned_interior = planned_light && interior && (ground == layer_surface || ground == layer_cave)
+		var/planned_interior = planned_light && interior && (cave_only ? area_tiles[ground] : (ground == layer_surface || ground == layer_cave))
 		if(eager_receivers && planned_interior)
 			eager_receivers += tile
 		else
