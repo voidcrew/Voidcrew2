@@ -32,8 +32,7 @@
 	ambient_lighting = TRUE
 
 /datum/planet/multiz/beach
-	planet_size = PLANET_FULL_SIZE
-	whole_level = TRUE
+	planet_size = PLANET_MIN_SIZE
 	environment = /datum/planet_environment/tidal
 	ruin_settings = null
 	river_settings = null

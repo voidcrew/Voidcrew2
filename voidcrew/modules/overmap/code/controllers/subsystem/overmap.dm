@@ -780,6 +780,11 @@ SUBSYSTEM_DEF(overmap)
  * anything a round will actually visit - none of it is generated until somebody flies there.
  */
 /datum/controller/subsystem/overmap/proc/setup_planets()
+#ifdef PLANET_TEST
+	// Planet test builds chart only the planet under test (voidcrew/modules/beach_planet/test_build.dm).
+	setup_test_planet()
+	return
+#endif
 	if(!spawn_planets)
 		log_mapping("SSovermap: planets disabled (spawn_planets = FALSE) - no planet contacts this round")
 		return

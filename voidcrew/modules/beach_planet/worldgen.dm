@@ -25,7 +25,10 @@
 /datum/worldgen_v2/tidal/plan(seed, size = 123, throttled = FALSE)
 	..()
 	var/count = size * size
-	var/list/height = build_warped_fbm(size, seed, 44, 14, throttled)
+	// Ships berth along the south edge, in the bottom rows.
+	var/dry_rows = 46
+	var/edge_band = round(size / 10)
+	var/list/height = build_warped_fbm(size, seed, round(size / 6), round(size / 18), throttled)
 	land = new /list(count)
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
@@ -33,12 +36,14 @@
 			var/idx = row + lx
 			var/value = height[idx]
 			// The docks sit along the south edge: keep it dry.
-			if(ly < 80)
-				value += (80 - ly) / 80 * 0.6
+			if(ly <= dry_rows)
+				value += 1
+			else if(ly <= dry_rows + 12)
+				value += (dry_rows + 12 - ly) / 12 * 0.4
 			// Sea all round the other three edges.
 			var/edge = min(lx - 1, size - lx, size - ly)
-			if(edge < 24)
-				value -= (24 - edge) / 24 * 0.35
+			if(edge < edge_band)
+				value -= (edge_band - edge) / edge_band * 0.35
 			land[idx] = value > 0.56 ? TIDAL_LAND : TIDAL_SEA
 	land = smooth_bool_mask(land, size, 3, throttled)
 
@@ -46,19 +51,19 @@
 	sea_depth = distance_field(size, FALSE, throttled)
 
 	// Gorges: narrow ridges of a second noise field, inland, away from the docks.
-	var/list/gorge_noise = build_smooth_noise(size, 22, seed + 707, throttled)
+	var/list/gorge_noise = build_smooth_noise(size, 16, seed + 707, throttled)
 	canyon = new /list(count)
 	for(var/idx in 1 to count)
 		var/ly = round((idx - 1) / size) + 1
-		if(land[idx] && land_depth[idx] >= 6 && ly > 66 && abs(gorge_noise[idx] - 0.5) < 0.03)
+		if(land[idx] && land_depth[idx] >= 5 && ly > dry_rows + 6 && abs(gorge_noise[idx] - 0.5) < 0.045)
 			canyon[idx] = TRUE
 	canyon = smooth_bool_mask(canyon, size, 1, throttled)
 	for(var/idx in 1 to count)
-		if(canyon[idx] && (!land[idx] || land_depth[idx] < 5))
+		if(canyon[idx] && (!land[idx] || land_depth[idx] < 4))
 			canyon[idx] = FALSE
 
 	// Caves under the land. More of them near the coast, so they open onto the water.
-	var/list/cave_noise = build_warped_fbm(size, seed + 1301, 16, 6, throttled)
+	var/list/cave_noise = build_warped_fbm(size, seed + 1301, 12, 5, throttled)
 	cave_open = new /list(count)
 	for(var/idx in 1 to count)
 		if(!land[idx])

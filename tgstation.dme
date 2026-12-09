@@ -7129,6 +7129,7 @@
 #include "voidcrew\modules\autotranslate\translated_speech.dm"
 #include "voidcrew\modules\beach_planet\planet.dm"
 #include "voidcrew\modules\beach_planet\turfs.dm"
+#include "voidcrew\modules\beach_planet\test_build.dm"
 #include "voidcrew\modules\beach_planet\worldgen.dm"
 #include "voidcrew\modules\bounties\bounty_activities.dm"
 #include "voidcrew\modules\bounties\bounty_admin.dm"
