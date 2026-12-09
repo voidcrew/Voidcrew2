@@ -748,7 +748,6 @@
 	if(land[idx])
 		cave_open[idx] = TRUE
 
-/// One ladder beside each gorge: a dry surface tile next to it, with cave floor below.
 /// Rocky coasts are boulders with gaps of loose rock, and loose rock spills a little way inland.
 /datum/worldgen_v2/tidal/proc/plan_rocks(size, datum/wg2_rng/rng)
 	var/count = size * size
@@ -783,6 +782,7 @@
 					rocks[idx] = loose[rng.rand_range(0, 1) + 1]
 				break
 
+/// One ladder beside each gorge: a dry surface tile next to it, with cave floor below.
 /datum/worldgen_v2/tidal/proc/place_ladders(size)
 	ladders = list()
 	var/list/seen = new /list(size * size)
