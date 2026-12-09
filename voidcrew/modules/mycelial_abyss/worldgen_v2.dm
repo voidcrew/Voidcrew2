@@ -57,8 +57,8 @@
 			rd_z_by_depth[depth] = level.z_value
 	return plan(seed, size, throttled) && realize_stack(primary_fp, levels, layer_areas, zone_band, throttled)
 
-/// Smooth bilinear value noise over a 1-based flat list [1 .. size*size].
-/datum/worldgen_v2/proc/build_smooth_noise(size, period, seed, throttled = FALSE)
+/// Reference DM implementation of smooth bilinear value noise over a 1-based flat list [1 .. size*size].
+/datum/worldgen_v2/proc/dm_build_smooth_noise(size, period, seed, throttled = FALSE)
 	var/datum/wg2_rng/rng = new(seed)
 	var/gw = round(size / period) + 4
 	var/gh = round(size / period) + 4
@@ -88,15 +88,22 @@
 			var/bot_v = v01 + (v11 - v01) * sx
 			out[out_row + lx] = top_v + (bot_v - top_v) * sy
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 	return out
 
-/// Domain-warped 2-octave fBm matching our Python Worldgen v2 prototype.
-/datum/worldgen_v2/proc/build_warped_fbm(size, seed, scale = 24, warp_amp = 8, throttled = FALSE)
-	var/list/wx = build_smooth_noise(size, 32, seed + 101, throttled)
-	var/list/wy = build_smooth_noise(size, 32, seed + 202, throttled)
-	var/list/b1 = build_smooth_noise(size, scale, seed + 303, throttled)
-	var/list/b2 = build_smooth_noise(size, max(4, scale * 0.48), seed + 404, throttled)
+/// Smooth bilinear value noise over a 1-based flat list [1 .. size*size].
+/datum/worldgen_v2/proc/build_smooth_noise(size, period, seed, throttled = FALSE)
+	var/list/native = rd_grid_smooth_noise(size, period, seed, throttled)
+	if(native)
+		return native
+	return dm_build_smooth_noise(size, period, seed, throttled)
+
+/// Reference DM implementation of domain-warped 2-octave fBm.
+/datum/worldgen_v2/proc/dm_build_warped_fbm(size, seed, scale = 24, warp_amp = 8, throttled = FALSE)
+	var/list/wx = dm_build_smooth_noise(size, 32, seed + 101, throttled)
+	var/list/wy = dm_build_smooth_noise(size, 32, seed + 202, throttled)
+	var/list/b1 = dm_build_smooth_noise(size, scale, seed + 303, throttled)
+	var/list/b2 = dm_build_smooth_noise(size, max(4, scale * 0.48), seed + 404, throttled)
 	var/list/out = new /list(size * size)
 	for(var/ly in 1 to size)
 		var/row_base = (ly - 1) * size
@@ -107,11 +114,18 @@
 			var/sidx = (sy - 1) * size + sx
 			out[idx] = clamp(0.68 * b1[sidx] + 0.32 * b2[sidx], 0, 1)
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 	return out
 
-/// Majority-rule smoothing pass on a flat boolean mask (eliminates 1-tile pinholes).
-/datum/worldgen_v2/proc/smooth_bool_mask(list/mask, size, passes = 2, throttled = FALSE)
+/// Domain-warped 2-octave fBm matching our Python Worldgen v2 prototype.
+/datum/worldgen_v2/proc/build_warped_fbm(size, seed, scale = 24, warp_amp = 8, throttled = FALSE)
+	var/list/native = rd_grid_warped_fbm(size, seed, scale, warp_amp, throttled)
+	if(native)
+		return native
+	return dm_build_warped_fbm(size, seed, scale, warp_amp, throttled)
+
+/// Reference DM implementation of majority-rule smoothing on a flat boolean mask.
+/datum/worldgen_v2/proc/dm_smooth_bool_mask(list/mask, size, passes = 2, throttled = FALSE)
 	var/list/cur = mask
 	for(var/p in 1 to passes)
 		var/list/nxt = cur.Copy()
@@ -125,9 +139,217 @@
 				else if(nb <= 1)
 					nxt[idx] = FALSE
 			if(throttled)
-				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				SSovermap.worldgen_yield(throttled, min_iterations = 1)
 		cur = nxt
 	return cur
+
+/// Majority-rule smoothing pass on a flat boolean mask (eliminates 1-tile pinholes).
+/datum/worldgen_v2/proc/smooth_bool_mask(list/mask, size, passes = 2, throttled = FALSE)
+	if(passes <= 0 || size <= 2)
+		return mask
+	var/list/native = rd_grid_smooth_mask(mask, size, passes, throttled)
+	if(native)
+		return native
+	return dm_smooth_bool_mask(mask, size, passes, throttled)
+
+/// Reference DM implementation of 4-connected Manhattan distance field.
+/// When from_truthy is TRUE, measures steps on truthy mask cells to the nearest falsy cell (and vice versa).
+/datum/worldgen_v2/proc/dm_build_distance_field(list/mask, size, from_truthy = TRUE, throttled = FALSE)
+	var/count = size * size
+	var/target = !!from_truthy
+	var/list/dist = new /list(count)
+	var/list/queue = new /list(count)
+	var/tail = 0
+	for(var/idx in 1 to count)
+		if(!!mask[idx] == target)
+			dist[idx] = -1
+		else
+			dist[idx] = 0
+			queue[++tail] = idx
+	var/head = 1
+	while(head <= tail)
+		var/idx = queue[head++]
+		if(throttled && !(head % 2048))
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
+		var/lx = (idx - 1) % size + 1
+		var/ly = round((idx - 1) / size) + 1
+		var/next_dist = dist[idx] + 1
+		if(lx < size && dist[idx + 1] == -1)
+			dist[idx + 1] = next_dist
+			queue[++tail] = idx + 1
+		if(lx > 1 && dist[idx - 1] == -1)
+			dist[idx - 1] = next_dist
+			queue[++tail] = idx - 1
+		if(ly < size && dist[idx + size] == -1)
+			dist[idx + size] = next_dist
+			queue[++tail] = idx + size
+		if(ly > 1 && dist[idx - size] == -1)
+			dist[idx - size] = next_dist
+			queue[++tail] = idx - size
+	for(var/idx in 1 to count)
+		if(dist[idx] == -1)
+			dist[idx] = size
+	return dist
+
+/// 4-connected Manhattan distance field over a flat mask [1 .. size*size].
+/datum/worldgen_v2/proc/build_distance_field(list/mask, size, from_truthy = TRUE, throttled = FALSE)
+	var/list/native = rd_grid_distance_field(mask, size, from_truthy, throttled)
+	if(native)
+		return native
+	return dm_build_distance_field(mask, size, from_truthy, throttled)
+
+/// Reference DM implementation of 4-connected flood reachability over walkable cells.
+/// When seed_truthy is null, seeds is a list of 1-based cell indices; otherwise seeds is a flat mask
+/// where cells matching !!seeds[idx] == !!seed_truthy act as initial seeds.
+/datum/worldgen_v2/proc/dm_build_flood_reach(list/walkable, list/seeds, size, seed_truthy = null, throttled = FALSE)
+	var/count = size * size
+	var/list/reached = new /list(count)
+	var/list/queue = new /list(count)
+	var/tail = 0
+	if(isnull(seed_truthy))
+		for(var/idx in seeds)
+			if(idx >= 1 && idx <= count && !reached[idx])
+				reached[idx] = TRUE
+				queue[++tail] = idx
+	else
+		var/want = !!seed_truthy
+		for(var/idx in 1 to count)
+			if(!!seeds[idx] == want)
+				reached[idx] = TRUE
+				queue[++tail] = idx
+	var/head = 1
+	while(head <= tail)
+		var/idx = queue[head++]
+		if(throttled && !(head % 2048))
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
+		var/lx = (idx - 1) % size + 1
+		var/ly = round((idx - 1) / size) + 1
+		if(lx < size && !reached[idx + 1] && walkable[idx + 1])
+			reached[idx + 1] = TRUE
+			queue[++tail] = idx + 1
+		if(lx > 1 && !reached[idx - 1] && walkable[idx - 1])
+			reached[idx - 1] = TRUE
+			queue[++tail] = idx - 1
+		if(ly < size && !reached[idx + size] && walkable[idx + size])
+			reached[idx + size] = TRUE
+			queue[++tail] = idx + size
+		if(ly > 1 && !reached[idx - size] && walkable[idx - size])
+			reached[idx - size] = TRUE
+			queue[++tail] = idx - size
+	return reached
+
+/// 4-connected flood reachability over walkable cells from seed indices or a seed mask.
+/datum/worldgen_v2/proc/build_flood_reach(list/walkable, list/seeds, size, seed_truthy = null, throttled = FALSE)
+	var/list/native = rd_grid_flood_reach(walkable, seeds, size, seed_truthy, throttled)
+	if(native)
+		return native
+	return dm_build_flood_reach(walkable, seeds, size, seed_truthy, throttled)
+
+/// Reference DM implementation of 4-connected weighted Dijkstra shortest path
+/// using a 1-based binary min-heap and +x/-x/+y/-y neighbor order.
+/// Positive entries in `costs` are step costs; null or <= 0 entries are impassable.
+/// Returns a 1-based list of cell indices from dst_idx back to src_idx, or empty if unreachable.
+/datum/worldgen_v2/proc/dm_build_weighted_path(list/costs, size, src_idx, dst_idx, min_x = 1, max_x = size, min_y = 1, max_y = size, throttled = FALSE)
+	var/total = size * size
+	var/list/dist_map = new /list(total)
+	var/list/prev_map = new /list(total)
+	var/list/heap_k = list(0)
+	var/list/heap_v = list(src_idx)
+	dist_map[src_idx] = 0
+	var/found = FALSE
+	var/steps = 0
+
+	while(length(heap_k))
+		var/cur_d = heap_k[1]
+		var/cur_idx = heap_v[1]
+		var/last = length(heap_k)
+		if(last == 1)
+			heap_k.len = 0
+			heap_v.len = 0
+		else
+			heap_k[1] = heap_k[last]
+			heap_v[1] = heap_v[last]
+			heap_k.len = last - 1
+			heap_v.len = last - 1
+			var/p = 1
+			var/n = last - 1
+			while(TRUE)
+				var/l = p * 2
+				var/r = l + 1
+				var/sm = p
+				if(l <= n && heap_k[l] < heap_k[sm])
+					sm = l
+				if(r <= n && heap_k[r] < heap_k[sm])
+					sm = r
+				if(sm == p)
+					break
+				var/tk = heap_k[p]
+				var/tv = heap_v[p]
+				heap_k[p] = heap_k[sm]
+				heap_v[p] = heap_v[sm]
+				heap_k[sm] = tk
+				heap_v[sm] = tv
+				p = sm
+
+		if(!isnull(dist_map[cur_idx]) && cur_d > dist_map[cur_idx])
+			continue
+		if(cur_idx == dst_idx)
+			found = TRUE
+			break
+
+		var/cx = ((cur_idx - 1) % size) + 1
+		var/cy = round((cur_idx - 1) / size) + 1
+		for(var/dir_i in 1 to 4)
+			var/nx = cx
+			var/ny = cy
+			switch(dir_i)
+				if(1) nx++
+				if(2) nx--
+				if(3) ny++
+				if(4) ny--
+			if(nx < min_x || nx > max_x || ny < min_y || ny > max_y)
+				continue
+			var/nidx = (ny - 1) * size + nx
+			var/step_cost = costs[nidx]
+			if(!isnum(step_cost) || step_cost <= 0)
+				continue
+			var/nd = cur_d + step_cost
+			if(isnull(dist_map[nidx]) || nd < dist_map[nidx])
+				dist_map[nidx] = nd
+				prev_map[nidx] = cur_idx
+				heap_k += nd
+				heap_v += nidx
+				var/c = length(heap_k)
+				while(c > 1)
+					var/par = round(c / 2)
+					if(heap_k[par] <= heap_k[c])
+						break
+					var/tk = heap_k[par]
+					var/tv = heap_v[par]
+					heap_k[par] = heap_k[c]
+					heap_v[par] = heap_v[c]
+					heap_k[c] = tk
+					heap_v[c] = tv
+					c = par
+		steps++
+		if(throttled && (steps % 128) == 0)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
+
+	if(!found)
+		return list()
+	var/list/path = list()
+	var/cur = dst_idx
+	while(cur)
+		path += cur
+		cur = prev_map[cur]
+	return path
+
+/// 4-connected weighted Dijkstra shortest path over a flat cost grid [1 .. size*size].
+/datum/worldgen_v2/proc/build_weighted_path(list/costs, size, src_idx, dst_idx, min_x = 1, max_x = size, min_y = 1, max_y = size, throttled = FALSE)
+	var/list/native = rd_grid_weighted_path(costs, size, src_idx, dst_idx, min_x, max_x, min_y, max_y, throttled)
+	if(native)
+		return native
+	return dm_build_weighted_path(costs, size, src_idx, dst_idx, min_x, max_x, min_y, max_y, throttled)
 
 // =============================================================================
 // MYCELIAL ABYSS 3-TIER WORLDGEN V2 IMPLEMENTATION
@@ -191,7 +413,7 @@
 	. = ..()
 	var/total = size * size
 	var/datum/wg2_rng/rng = new(seed)
-	var/datum/rd_planet_plan/recipe_budget = throttled ? SSovermap.worldgen_recipe_budget : null
+	var/datum/rd_planet_plan/recipe_budget = istype(throttled, /datum/rd_planet_plan) ? throttled : (throttled ? SSovermap.worldgen_recipe_budget : null)
 
 	z3_grid = new /list(total)
 	z2_grid = new /list(total)
@@ -219,11 +441,30 @@
 	// =========================================================================
 	// PASS 1: Coupled 3D Macro-Geology + Multi-Biome Regions (9 Sub-Biomes!)
 	// =========================================================================
-	var/list/canopy_f = build_warped_fbm(size, seed + 1, 24, 9, throttled)
-	var/list/terrace_f = build_warped_fbm(size, seed + 2, 22, 8, throttled)
-	var/list/cavern_f = build_warped_fbm(size, seed + 3, 20, 7.5, throttled)
-	var/list/moisture_f = build_warped_fbm(size, seed + 4, 18, 6, throttled)
-	var/list/biome_f = build_warped_fbm(size, seed + 5, 26, 8, throttled)
+	var/list/canopy_f
+	var/list/terrace_f
+	var/list/cavern_f
+	var/list/moisture_f
+	var/list/biome_f
+	var/list/fbm_batch = rd_grid_pipeline(size, list(
+		list("name" = "canopy_f", "op" = "warped_fbm", "seed" = seed + 1, "scale" = 24, "warp_amp" = 9),
+		list("name" = "terrace_f", "op" = "warped_fbm", "seed" = seed + 2, "scale" = 22, "warp_amp" = 8),
+		list("name" = "cavern_f", "op" = "warped_fbm", "seed" = seed + 3, "scale" = 20, "warp_amp" = 7.5),
+		list("name" = "moisture_f", "op" = "warped_fbm", "seed" = seed + 4, "scale" = 18, "warp_amp" = 6),
+		list("name" = "biome_f", "op" = "warped_fbm", "seed" = seed + 5, "scale" = 26, "warp_amp" = 8),
+	), null, null, throttled)
+	if(fbm_batch)
+		canopy_f = fbm_batch["canopy_f"]
+		terrace_f = fbm_batch["terrace_f"]
+		cavern_f = fbm_batch["cavern_f"]
+		moisture_f = fbm_batch["moisture_f"]
+		biome_f = fbm_batch["biome_f"]
+	else
+		canopy_f = build_warped_fbm(size, seed + 1, 24, 9, throttled)
+		terrace_f = build_warped_fbm(size, seed + 2, 22, 8, throttled)
+		cavern_f = build_warped_fbm(size, seed + 3, 20, 7.5, throttled)
+		moisture_f = build_warped_fbm(size, seed + 4, 18, 6, throttled)
+		biome_f = build_warped_fbm(size, seed + 5, 26, 8, throttled)
 
 	var/list/z3_solid = new /list(total)
 	var/list/z2_open = new /list(total)
@@ -249,7 +490,7 @@
 			z2_open[idx] = (z2_e < 0.41 && edge_d > 7 && ly > 10)
 			z1_open[idx] = (cavern_f[idx] > 0.38 && edge_d >= 5)
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 
 	z3_solid = smooth_bool_mask(z3_solid, size, 2, throttled)
 	z2_open = smooth_bool_mask(z2_open, size, 2, throttled)
@@ -310,7 +551,7 @@
 			else
 				z1_grid[idx] = WG2_Z1_BASALT
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 
 	// Stamp vaulted Sovereign Sanctum in the deep northern Z1 interior
 	sanctum_cx = rng.rand_range(24, size - 24)
@@ -400,7 +641,7 @@
 		used_wf_x += lx
 		used_wf_y += ly
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 
 	// =========================================================================
 	// PASS 3B: CHASM-SPANNING ROOT BRIDGES (Straight 3..7 tile E-W Z2 Openspace Spans)
@@ -484,6 +725,11 @@
 			vein_nodes += sidx
 
 	var/list/vein_noise = build_warped_fbm(size, seed + 777, 11, 4.5, throttled)
+	var/list/vein_costs = new /list(total)
+	for(var/i in 1 to total)
+		var/cell = z1_grid[i]
+		if(cell == WG2_Z1_BASALT || cell == WG2_Z1_CARPET)
+			vein_costs[i] = z1_vein[i] ? 0.35 : (1 + 4.8 * vein_noise[i])
 	var/list/connected = list(vein_nodes[1])
 	var/list/rem_nodes = vein_nodes.Copy(2)
 	while(length(rem_nodes))
@@ -503,7 +749,7 @@
 					best_b = b
 		if(!best_b)
 			break
-		carve_vein_path_dijkstra(best_a, best_b, size, vein_noise, throttled)
+		carve_vein_path_dijkstra(best_a, best_b, size, vein_noise, throttled, vein_costs)
 		connected += best_b
 		rem_nodes -= best_b
 
@@ -934,99 +1180,19 @@
 	waterfall_count++
 
 /// Pass 4 helper: Noise-weighted binary-heap Dijkstra with strict anti-2x2 waffle guard.
-/datum/worldgen_v2/mycelial_abyss/proc/carve_vein_path_dijkstra(src_idx, dst_idx, size, list/vein_noise, throttled = FALSE)
-	var/total = size * size
-	var/list/dist_map = new /list(total)
-	var/list/prev_map = new /list(total)
-	var/list/heap_k = list(0)
-	var/list/heap_v = list(src_idx)
-	dist_map[src_idx] = 0
-	var/found = FALSE
-	var/steps = 0
+/datum/worldgen_v2/mycelial_abyss/proc/carve_vein_path_dijkstra(src_idx, dst_idx, size, list/vein_noise, throttled = FALSE, list/vein_costs = null)
+	if(!vein_costs)
+		var/total = size * size
+		vein_costs = new /list(total)
+		for(var/i in 1 to total)
+			var/cell = z1_grid[i]
+			if(cell == WG2_Z1_BASALT || cell == WG2_Z1_CARPET)
+				vein_costs[i] = z1_vein[i] ? 0.35 : (1 + 4.8 * vein_noise[i])
 
-	while(length(heap_k))
-		// Pop min
-		var/cur_d = heap_k[1]
-		var/cur_idx = heap_v[1]
-		var/last = length(heap_k)
-		if(last == 1)
-			heap_k.len = 0
-			heap_v.len = 0
-		else
-			heap_k[1] = heap_k[last]
-			heap_v[1] = heap_v[last]
-			heap_k.len = last - 1
-			heap_v.len = last - 1
-			var/p = 1
-			var/n = last - 1
-			while(TRUE)
-				var/l = p * 2
-				var/r = l + 1
-				var/sm = p
-				if(l <= n && heap_k[l] < heap_k[sm])
-					sm = l
-				if(r <= n && heap_k[r] < heap_k[sm])
-					sm = r
-				if(sm == p)
-					break
-				var/tk = heap_k[p]
-				var/tv = heap_v[p]
-				heap_k[p] = heap_k[sm]
-				heap_v[p] = heap_v[sm]
-				heap_k[sm] = tk
-				heap_v[sm] = tv
-				p = sm
-
-		if(!isnull(dist_map[cur_idx]) && cur_d > dist_map[cur_idx])
-			continue
-		if(cur_idx == dst_idx)
-			found = TRUE
-			break
-
-		var/cx = ((cur_idx - 1) % size) + 1
-		var/cy = round((cur_idx - 1) / size) + 1
-		for(var/dir_i in 1 to 4)
-			var/nx = cx
-			var/ny = cy
-			switch(dir_i)
-				if(1) nx++
-				if(2) nx--
-				if(3) ny++
-				if(4) ny--
-			if(nx < 6 || nx > size - 5 || ny < 6 || ny > size - 5)
-				continue
-			var/nidx = (ny - 1) * size + nx
-			var/cell = z1_grid[nidx]
-			if(cell != WG2_Z1_BASALT && cell != WG2_Z1_CARPET)
-				continue
-			var/step_cost = z1_vein[nidx] ? 0.35 : (1 + 4.8 * vein_noise[nidx])
-			var/nd = cur_d + step_cost
-			if(isnull(dist_map[nidx]) || nd < dist_map[nidx])
-				dist_map[nidx] = nd
-				prev_map[nidx] = cur_idx
-				// Push to min-heap
-				heap_k += nd
-				heap_v += nidx
-				var/c = length(heap_k)
-				while(c > 1)
-					var/par = round(c / 2)
-					if(heap_k[par] <= heap_k[c])
-						break
-					var/tk = heap_k[par]
-					var/tv = heap_v[par]
-					heap_k[par] = heap_k[c]
-					heap_v[par] = heap_v[c]
-					heap_k[c] = tk
-					heap_v[c] = tv
-					c = par
-		steps++
-		if(throttled && (steps % 128) == 0)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
-
-	if(!found)
+	var/list/path = build_weighted_path(vein_costs, size, src_idx, dst_idx, 6, size - 5, 6, size - 5, throttled)
+	if(!length(path))
 		return
-	var/cur = dst_idx
-	while(cur)
+	for(var/cur in path)
 		var/px = ((cur - 1) % size) + 1
 		var/py = round((cur - 1) / size) + 1
 		var/makes_2x2 = FALSE
@@ -1044,101 +1210,118 @@
 					makes_2x2 = TRUE
 		if(!makes_2x2)
 			z1_vein[cur] = TRUE
-		cur = prev_map[cur]
+			vein_costs[cur] = 0.35
 
 /// Pass 5E helper: 3D BFS over Z1/Z2/Z3 using flat keys: layer 1 = 1..total, layer 2 = total+1..2*total, layer 3 = 2*total+1..3*total.
 /datum/worldgen_v2/mycelial_abyss/proc/run_3d_reachability_bfs(size, throttled = FALSE)
 	var/total = size * size
-	var/list/vis = new /list(total * 3)
-	var/list/r32_lut = new /list(total)
-	var/list/r21_lut = new /list(total)
-	var/list/c2_lut = new /list(total)
-	var/list/u1_lut = new /list(total)
-	var/list/u2_lut = new /list(total)
-	for(var/i in ramps_32) r32_lut[i] = TRUE
-	for(var/i in ramps_21) r21_lut[i] = TRUE
-	for(var/i in cushions_z2) c2_lut[i] = TRUE
-	for(var/i in updrafts_z1) u1_lut[i] = TRUE
-	for(var/i in updrafts_z2) u2_lut[i] = TRUE
+	var/list/walk1 = new /list(total)
+	var/list/walk2 = new /list(total)
+	var/list/walk3 = new /list(total)
+	for(var/ly in 2 to size - 1)
+		var/row = (ly - 1) * size
+		for(var/lx in 2 to size - 1)
+			var/idx = row + lx
+			if(z1_grid[idx] != WG2_Z1_WALL)
+				walk1[idx] = TRUE
+			var/c2 = z2_grid[idx]
+			if(c2 != WG2_OPEN && c2 != WG2_Z2_WALL)
+				walk2[idx] = TRUE
+			if(z3_grid[idx] != WG2_OPEN)
+				walk3[idx] = TRUE
+		if(throttled)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 
-	var/start_idx = (20 - 1) * size + round(size / 2)
-	var/start_key = total * 2 + start_idx
-	vis[start_key] = TRUE
-	var/list/queue = list(start_key)
-	var/q_head = 1
+	var/list/vis1
+	var/list/vis2
+	var/list/vis3
+	var/list/seeds1 = list()
+	var/list/seeds2 = list()
+	var/list/seeds3 = list((20 - 1) * size + round(size / 2))
+	var/list/down_32 = ramps_32 + cushions_z2
+	var/list/cardinal_offs = list(1, -1, size, -size)
 
-	while(q_head <= length(queue))
-		var/cur_key = queue[q_head]
-		q_head++
-		var/z = round((cur_key - 1) / total) + 1
-		var/idx = ((cur_key - 1) % total) + 1
-		var/lx = ((idx - 1) % size) + 1
-		var/ly = round((idx - 1) / size) + 1
+	while(length(seeds1) || length(seeds2) || length(seeds3))
+		if(length(seeds3))
+			var/list/r3 = build_flood_reach(walk3, seeds3, size, null, throttled)
+			seeds3.Cut()
+			if(!vis3)
+				vis3 = r3
+			else
+				for(var/i in 1 to total)
+					if(r3[i])
+						vis3[i] = TRUE
+			for(var/p in down_32)
+				if(vis2 && vis2[p])
+					continue
+				var/px = ((p - 1) % size) + 1
+				var/py = round((p - 1) / size) + 1
+				if(px < 2 || px > size - 1 || py < 2 || py > size - 1)
+					continue
+				if(vis3[p + 1] || vis3[p - 1] || vis3[p + size] || vis3[p - size])
+					seeds2 |= p
 
-		for(var/d in 1 to 4)
-			var/nx = lx
-			var/ny = ly
-			switch(d)
-				if(1) nx++
-				if(2) nx--
-				if(3) ny++
-				if(4) ny--
-			if(nx < 2 || nx > size - 1 || ny < 2 || ny > size - 1)
-				continue
-			var/nidx = (ny - 1) * size + nx
-			var/nkey = (z - 1) * total + nidx
-			if(!vis[nkey])
-				var/can_walk = FALSE
-				if(z == 3) can_walk = (z3_grid[nidx] != WG2_OPEN)
-				else if(z == 2) can_walk = (z2_grid[nidx] != WG2_OPEN && z2_grid[nidx] != WG2_Z2_WALL)
-				else can_walk = (z1_grid[nidx] != WG2_Z1_WALL)
-				if(can_walk)
-					vis[nkey] = TRUE
-					queue += nkey
-			// Stepping down onto a ramp or cushion from adjacent walkable tile
-			if(z == 3 && (r32_lut[nidx] || c2_lut[nidx]))
-				var/dkey = total + nidx
-				if(!vis[dkey])
-					vis[dkey] = TRUE
-					queue += dkey
-			if(z == 2 && r21_lut[nidx])
-				var/dkey = nidx
-				if(!vis[dkey])
-					vis[dkey] = TRUE
-					queue += dkey
+		if(length(seeds2))
+			var/list/r2 = build_flood_reach(walk2, seeds2, size, null, throttled)
+			seeds2.Cut()
+			if(!vis2)
+				vis2 = r2
+			else
+				for(var/i in 1 to total)
+					if(r2[i])
+						vis2[i] = TRUE
+			for(var/p in ramps_21)
+				if(vis1 && vis1[p])
+					continue
+				var/px = ((p - 1) % size) + 1
+				var/py = round((p - 1) / size) + 1
+				if(px < 2 || px > size - 1 || py < 2 || py > size - 1)
+					continue
+				if(vis2[p + 1] || vis2[p - 1] || vis2[p + size] || vis2[p - size])
+					seeds1 |= p
+			for(var/p in ramps_32)
+				if(vis2[p] && round((p - 1) / size) + 1 < size)
+					var/target = p + size
+					if(!vis3 || !vis3[target])
+						seeds3 |= target
+			for(var/p in updrafts_z2)
+				if(!vis2[p])
+					continue
+				for(var/off in cardinal_offs)
+					var/nidx = p + off
+					if(nidx >= 1 && nidx <= total && z3_grid[nidx] != WG2_OPEN && (!vis3 || !vis3[nidx]))
+						seeds3 |= nidx
 
-		// Ascending via Root Ramps (dir=NORTH -> ly + 1 on z + 1) or Updraft Chimneys
-		if(z == 2 && r32_lut[idx] && ly < size)
-			var/ukey = total * 2 + idx + size
-			if(!vis[ukey])
-				vis[ukey] = TRUE
-				queue += ukey
-		if(z == 1 && r21_lut[idx] && ly < size)
-			var/ukey = total + idx + size
-			if(!vis[ukey])
-				vis[ukey] = TRUE
-				queue += ukey
-		if(z == 1 && u1_lut[idx])
-			for(var/off in list(1, -1, size, -size))
-				var/nidx = idx + off
-				if(nidx >= 1 && nidx <= total && z2_grid[nidx] != WG2_OPEN && z2_grid[nidx] != WG2_Z2_WALL)
-					var/ukey = total + nidx
-					if(!vis[ukey])
-						vis[ukey] = TRUE
-						queue += ukey
-		if(z == 2 && u2_lut[idx])
-			for(var/off in list(1, -1, size, -size))
-				var/nidx = idx + off
-				if(nidx >= 1 && nidx <= total && z3_grid[nidx] != WG2_OPEN)
-					var/ukey = total * 2 + nidx
-					if(!vis[ukey])
-						vis[ukey] = TRUE
-						queue += ukey
+		if(length(seeds1))
+			var/list/r1 = build_flood_reach(walk1, seeds1, size, null, throttled)
+			seeds1.Cut()
+			if(!vis1)
+				vis1 = r1
+			else
+				for(var/i in 1 to total)
+					if(r1[i])
+						vis1[i] = TRUE
+			for(var/p in ramps_21)
+				if(vis1[p] && round((p - 1) / size) + 1 < size)
+					var/target = p + size
+					if(!vis2 || !vis2[target])
+						seeds2 |= target
+			for(var/p in updrafts_z1)
+				if(!vis1[p])
+					continue
+				cardinal_offs = list(1, -1, size, -size)
+				for(var/off in cardinal_offs)
+					var/nidx = p + off
+					if(nidx >= 1 && nidx <= total && z2_grid[nidx] != WG2_OPEN && z2_grid[nidx] != WG2_Z2_WALL && (!vis2 || !vis2[nidx]))
+						seeds2 |= nidx
 
-		if(throttled && (q_head % 256) == 0)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
-
-	return vis
+	if(!vis1)
+		vis1 = new /list(total)
+	if(!vis2)
+		vis2 = new /list(total)
+	if(!vis3)
+		vis3 = new /list(total)
+	return vis1 + vis2 + vis3
 
 /// Computes every hard geological & connectivity invariant for automated unit tests and diagnostics.
 /datum/worldgen_v2/mycelial_abyss/audit_invariants()
