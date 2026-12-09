@@ -130,7 +130,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		// These isolated loopback worlds admit regular guest players without local admin powers.
 		CONFIG_SET(flag/guest_ban, FALSE)
 		CONFIG_SET(flag/enable_localhost_rank, FALSE)
-	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe")))
+	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe", "wp255_verify")))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -1008,6 +1008,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(mode == "wp244_probe")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		wp244_run_probe()
+		return
+	if(mode == "wp255_verify")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		wp255_run_verify()
 		return
 	if(mode == "planet_abandon")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)

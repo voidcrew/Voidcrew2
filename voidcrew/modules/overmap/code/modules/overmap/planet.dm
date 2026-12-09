@@ -1784,7 +1784,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	SSrustdream_bench?.wp244_phase_end("td_preamble")
 	SSrustdream_bench?.wp244_phase_begin("td_mapzone_release")
 #endif
-	if(footprint && (rd_built || ispath(initial(planet.planet_template), /datum/planet/multiz)))
+	if(footprint && (rd_built || ispath(initial(planet.planet_template), /datum/planet/multiz) || (CONFIG_GET(flag/rustdream_checked_unload) && rd_can_commit_planet() && rd_has("level_cleanup"))))
 		rd_teardown()
 	else
 		remove_mapzone(throttled = queue_teardown)

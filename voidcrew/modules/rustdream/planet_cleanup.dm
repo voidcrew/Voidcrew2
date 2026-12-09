@@ -85,7 +85,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 	return FALSE
 
 /datum/rd_planet_plan/proc/bounded_cleanup()
-	return recipe_headroom || use_playing_budget()
+	return recipe_headroom || use_playing_budget() || istype(src, /datum/rd_planet_plan/release_budget)
 
 /datum/rd_planet_plan/proc/wait_cleanup_index(index_advanced = FALSE)
 	if(world.time >= cleanup_deadline)
@@ -218,6 +218,13 @@ SUBSYSTEM_DEF(rd_cleanup)
 			if(registered?.z == level.z_value && (whole_level || layer.contains_turf(registered)))
 				stale += registered
 		GLOB.station_turfs -= stale
+		if(length(GLOB.dug_up_basalt))
+			var/list/stale_basalt = list()
+			for(var/turf/dug as anything in GLOB.dug_up_basalt)
+				if(dug?.z == level.z_value && (whole_level || layer.contains_turf(dug)))
+					stale_basalt += dug
+			if(length(stale_basalt))
+				GLOB.dug_up_basalt -= stale_basalt
 		if(whole_level)
 			level.cordon_placed = FALSE
 			level.cordon_breached = FALSE
@@ -234,7 +241,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 	// because its native watch remains live through its final receipt.
 	single_region_release = length(regions) == 1
 	single_wide_release = single_region_release && root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
-	var/read_only_seal = single_wide_release ? rd_has("level_cleanup_seal", 2) : rd_has("level_cleanup_seal")
+	var/read_only_seal = single_wide_release ? rd_has("level_cleanup_seal", 2) : (bounded_cleanup() && rd_has("level_cleanup_seal"))
 	for(var/attempt = 1; attempt <= 3; attempt++)
 		if(attempt == 3 && !single_wide_release)
 			read_only_seal = FALSE
@@ -348,6 +355,42 @@ SUBSYSTEM_DEF(rd_cleanup)
 	return TRUE
 
 /datum/space_level/proc/rd_clear_checked_contents(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers)
+	// Natively bulk-delete unmodified, sole-referenced simple movables (flora,
+	// rocks, bushes, fluff, ore, inert decals) before building the DM members
+	// list so they never enter DM qdel or SSgarbage.
+	if(rd_has("level_cleanup_movables"))
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_begin("td_bulk_delete_movables")
+		var/bulk_deleted = 0
+		var/bulk_skipped = 0
+#endif
+		budget.check_budget(2)
+		rd_certify_region_movables(z_value, rect, budget)
+		var/bulk_w = rect[3] - rect[1] + 1
+		var/bulk_y = rect[2]
+		var/bulk_end = rect[4]
+		var/bulk_strip = max(16, round(32768 / bulk_w))
+		while(bulk_y <= bulk_end)
+			budget.check_budget(2)
+			var/bulk_h = min(bulk_strip, bulk_end - bulk_y + 1)
+			var/list/bulk = RD_CALL("rd_region_bulk_delete_movables")(z_value, rect[1], bulk_y, bulk_w, bulk_h, 2000)
+			if(!islist(bulk))
+				break
+#ifdef RUSTDREAM_BENCH
+			bulk_deleted += bulk["deleted"]
+			bulk_skipped += bulk["skipped"]
+#endif
+			var/next_y = bulk["done"] ? (bulk_y + bulk_h) : bulk["next_y"]
+			if(!isnum(next_y) || next_y <= bulk_y)
+				break
+			bulk_y = next_y
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("td_bulk_delete_movables")
+		if(SSrustdream_bench)
+			SSrustdream_bench.wp255_bulk_deleted += bulk_deleted
+			SSrustdream_bench.wp255_bulk_skipped += bulk_skipped
+		WRITE_LOG(GLOB.worldgen_log, "RD_BULK_MOVABLES z=[z_value] deleted=[bulk_deleted] skipped=[bulk_skipped]")
+#endif
 	// Destructors publish map and lighting changes after DM dispatch. The first
 	// burst on a quiet map is the largest; subsequent bursts have measured output.
 	for(var/pass in 1 to 5)
@@ -447,10 +490,15 @@ SUBSYSTEM_DEF(rd_cleanup)
 #endif
 
 /datum/space_level/proc/rd_prepare_checked(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers, inspect_registrations = FALSE)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench)
+		SSrustdream_bench.wp255_checked_unload_ran = TRUE
+		SSrustdream_bench.wp255_bounded_cleanup = budget.bounded_cleanup()
+#endif
 	if(!rd_clear_checked_contents(rect, budget, holding, observers))
 		return FALSE
 	var/width = rect[3] - rect[1] + 1
-	var/strip_height = max(1, round((budget.recipe_headroom ? 1024 : 4096) / width))
+	var/strip_height = max(1, round(4096 / width))
 	var/list/by_flags = list()
 	var/list/retiring = list()
 	var/list/registrations = list()
@@ -491,6 +539,29 @@ SUBSYSTEM_DEF(rd_cleanup)
 		flag_ms["[RD_CLEAN_HOLDER]"] = rustg_time_milliseconds("bench_build") - start - (budget.release_wait_ms - before_wait)
 		flag_wait_ms["[RD_CLEAN_HOLDER]"] = budget.release_wait_ms - before_wait
 #endif
+	// Natively detach safe tile signal registrations (self-signals like lazy
+	// fishing and audited signal-only elements like watery_tile / decal) before
+	// syncing the cleanup index so 80k+ water tiles never enter DM cleanup.
+	if(rd_has("level_cleanup", 4))
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_begin("td_scrub_signals")
+#endif
+		var/scrub_y = rect[2]
+		var/scrub_end = rect[4]
+		var/scrub_strip = max(32, round(32768 / width))
+		while(scrub_y <= scrub_end)
+			budget.check_budget(20)
+			var/scrub_h = min(scrub_strip, scrub_end - scrub_y + 1)
+			var/list/scrub = RD_CALL("rd_region_scrub_safe_signals")(z_value, rect[1], scrub_y, width, scrub_h, 15000)
+			if(!islist(scrub))
+				break
+			var/next_y = scrub["done"] ? (scrub_y + scrub_h) : scrub["next_y"]
+			if(!isnum(next_y) || next_y <= scrub_y)
+				break
+			scrub_y = next_y
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("td_scrub_signals")
+#endif
 	// Flush the journal once after the destructor phase. Subsequent strip reads
 	// ask for another slice only when independent world activity dirties the index.
 #ifdef RUSTDREAM_BENCH
@@ -519,6 +590,16 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/rows_wait_start = budget.release_wait_ms
 	SSrustdream_bench?.wp244_phase_begin("td_region_obligations")
 #endif
+	var/native_mode = 0
+	if(rd_has("level_cleanup", 3) && SSlighting.rd_native)
+		var/whole_rect = rect[1] == 1 && rect[2] == 1 && rect[3] == world.maxx && rect[4] == world.maxy
+		var/z_has_overlay_watcher = FALSE
+		if(whole_rect && SSlighting.rd_overlay_watchers)
+			for(var/turf/cell as anything in SSlighting.rd_overlay_watchers)
+				if(cell?.z == z_value)
+					z_has_overlay_watcher = TRUE
+					break
+		native_mode = (whole_rect && !z_has_overlay_watcher) ? 2 : 1
 	for(var/y = rect[2]; y <= rect[4]; y += strip_height)
 		var/height = min(strip_height, rect[4] - y + 1)
 		var/offset = 0
@@ -528,7 +609,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 			var/start = rustg_time_milliseconds("bench_build")
 #endif
-			var/list/page = RD_CALL("rd_region_obligations")(z_value, rect[1], y, width, height, offset)
+			var/list/page = native_mode ? RD_CALL("rd_region_obligations")(z_value, rect[1], y, width, height, offset, native_mode) : RD_CALL("rd_region_obligations")(z_value, rect[1], y, width, height, offset)
 			if(!page["ready"])
 #ifdef RUSTDREAM_BENCH
 				sync_ms += rustg_time_milliseconds("bench_build") - start
@@ -823,9 +904,8 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/width = rect[3] - rect[1] + 1
 	var/height = rect[4] - rect[2] + 1
 	var/can_yield = !atomic || budget.single_wide_release || budget.single_region_release
-	var/bounded_finish = width > 255 || width * height > 2048
-	var/verify_rows = can_yield && bounded_finish && rd_has("level_cleanup", 2) ? max(1, round(2048 / width)) : 0
-	var/recipe_rows = (budget.recipe_headroom || width < 16) && width <= 255 ? clamp(round(512 / width), 1, height) : 0
+	var/bounded_finish = width > 255 || (budget.bounded_cleanup() && width * height > 2048)
+	var/verify_rows = can_yield && bounded_finish && rd_has("level_cleanup", 2) ? max(16, round(16384 / width)) : 0
 #ifdef RUSTDREAM_BENCH
 	var/band_start = rustg_time_milliseconds("bench_build")
 	var/band_wait = budget.release_wait_ms
@@ -851,9 +931,6 @@ SUBSYSTEM_DEF(rd_cleanup)
 			var/list/step
 			if(done)
 				step = verify_rows ? RD_CALL("rd_level_finish")(handle, verify_rows) : RD_CALL("rd_level_finish")(handle)
-			else if(recipe_rows)
-				// A single bounded obligation query can cover several adjacent rows.
-				step = RD_CALL("rd_level_band")(handle, recipe_rows)
 			else
 				step = RD_CALL("rd_level_band")(handle, height, 2000)
 			if(!step["ready"])
