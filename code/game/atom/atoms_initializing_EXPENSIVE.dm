@@ -72,6 +72,12 @@
 		if(location)
 			/// Sends a signal that the new atom `src`, has been created at `loc`
 			SEND_SIGNAL(location, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON, A, arguments[1])
+			// VOIDCREW EDIT ADDITION START - lazy openspace fall check without per-tile signals.
+			if(isopenspaceturf(location) && ismovable(A))
+				var/turf/open/openspace/open_loc = location
+				if(open_loc.lazy_openspace_init)
+					open_loc.zfall_if_on_turf(A)
+			// VOIDCREW EDIT ADDITION END
 		if(from_template && ispath(the_type, /atom/movable))
 			var/list/collect = planet_batch ? planet_batch.created : created_atoms // VOIDCREW EDIT: route by init source.
 			if(collect)

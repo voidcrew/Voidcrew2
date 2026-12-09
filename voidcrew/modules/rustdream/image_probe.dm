@@ -109,7 +109,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	var/list/plane_samples
 	var/completed = 0
 
-/datum/rd_probe_evidence/proc/record(atom/subject, atom/atom_type, list/report, list/domain, cold)
+/datum/rd_probe_evidence/proc/record(atom/subject, atom/atom_type, list/report, list/domain, cold, datum/rd_certified_class/claim)
 	var/list/own = report?["self"]
 	var/list/external = report?["other"]
 	if(!islist(own) || !islist(external))
@@ -155,6 +155,12 @@ GLOBAL_VAR(rd_baked_appearance_target)
 				if(value != row[field])
 					reasons |= "interned baseturf stack differs across samples"
 				continue
+		if(field == "overlays" && islist(value) && length(value) == 1 && claim?.static_overlay)
+			var/list/overlay_items = value
+			if(overlay_items[1] != claim.static_overlay.appearance)
+				reasons |= "probe self.overlays differs from declared static_overlay"
+			row[field] = overlay_items.Copy()
+			continue
 		if(!isnull(value) && !isnum(value) && !istext(value) && !ispath(value) && !isfile(value))
 			reasons |= "per-instance self.[field] ([rd_probe_value(value)])"
 		if(field == "icon_state" && length(domain))
@@ -430,7 +436,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 			rd_probe_finish_mapload("rd_probe_class", previous_late)
 		if(GLOB.total_runtimes != errors_before)
 			evidence.reasons |= "runtime during traced creation"
-		evidence.record(subject, atom_type, report, domain, cold)
+		evidence.record(subject, atom_type, report, domain, cold, claim)
 		if(ismovable(subject) && !QDELETED(subject))
 			qdel(subject, force = TRUE)
 		rd_probe_clean(tile)
