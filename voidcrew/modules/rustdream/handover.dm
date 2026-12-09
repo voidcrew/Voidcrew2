@@ -1,0 +1,552 @@
+/**
+ * Reusable ruin hand-over helpers (WP-256).
+ *
+ * Keeps the rule table, builder counter offsetting, template no-op mask extraction,
+ * pre-install DM singleton creation, post-install semantic joins (timers, spatial grid,
+ * AI cell trackers, cameras, telecomms, areas, shared particles), and border work in one
+ * place. Nothing here runs in live gameplay unless explicitly called.
+ */
+
+/// When TRUE (builder world only during ruin build), every /area/ruin is instanced via
+/// new_planet_ruin_area(), matching live recipe planets so ruin areas never collide in
+/// GLOB.areas_by_type across repeated templates.
+GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
+
+/// Move builder world numeric ID/counter globals (including proc-local statics) into a
+/// range disjoint from the live world so builder-issued IDs never collide with live IDs.
+/proc/rd_ho_init_builder_counters(base = 500000)
+	if(!rd_has("handover", 3))
+		return null
+	var/list/counters = list(
+		"next_mob_id" = base,
+		"nextid" = base,
+		"gl_uid" = base,
+		"uid" = base,
+		"uuid" = base,
+		"global_id" = base,
+		"file_uid" = base,
+		"next_id" = base,
+		"arena_serial" = base,
+		"personal_uid" = base,
+		"id_counter" = base,
+		"unique_id" = base,
+		"camera_id" = base,
+		"next_area_id" = base,
+		"uid_counter" = base,
+	)
+	return RD_CALL("rd_ho_offset_counters")(counters)
+
+/// Extract 0-based list(dx, dy) offsets of every /turf/template_noop tile inside a ruin.
+/proc/rd_ho_template_noop_offsets(datum/map_template/ruin/ruin)
+	var/list/offsets = list()
+	var/datum/parsed_map/parsed = ruin.cached_map
+	var/owned = FALSE
+	if(!parsed)
+		parsed = new(file(ruin.mappath))
+		owned = TRUE
+	var/list/noop_keys = list()
+	for(var/key in parsed.grid_models)
+		var/model = parsed.grid_models[key]
+		if(findtext(model, "/turf/template_noop"))
+			noop_keys[key] = TRUE
+	if(length(noop_keys))
+		var/key_len = parsed.key_len
+		for(var/datum/grid_set/gset as anything in parsed.gridSets)
+			var/ycrd = gset.ycrd
+			for(var/line in gset.gridLines)
+				var/xcrd = gset.xcrd
+				for(var/j in 1 to length(line) step key_len)
+					var/k = copytext(line, j, j + key_len)
+					if(noop_keys[k])
+						offsets += list(list(xcrd - 1, ycrd - 1))
+					xcrd++
+				ycrd--
+	if(owned)
+		qdel(parsed)
+	return offsets
+
+/// Default capture options shared by all ruin captures.
+/proc/rd_ho_capture_defaults()
+	return list(
+		"no_follow" = list("next", "prev"),
+		"strip_fields" = list(
+			"/datum/timedevent.next",
+			"/datum/timedevent.prev",
+			"/datum/timedevent.bucket_pos",
+			"/datum/timedevent.bucket_joined",
+			"/datum/cell_tracker.member_cells",
+			"/obj/machinery/telecomms.links",
+			"/obj/machinery/telecomms.links_by_telecomms_type",
+		),
+		"strip_out_classes" = list("/datum/spatial_grid_cell"),
+		"exclude_singletons" = TRUE,
+		"border_radius" = 3,
+	)
+
+/// Timestamp / cooldown fields shifted by (live world.time - capture world.time) on install.
+/proc/rd_ho_time_fields()
+	return list(
+		"timeToRun",
+		"rd_light_changed_at",
+		"corruption_cooldown",
+		"last_heal_effect_time",
+		"last_fire",
+		"last_process",
+		"next_move",
+		"last_move",
+		"creation_time",
+		"spawn_time",
+		"last_update",
+		"next_update",
+		"last_use",
+		"last_sound",
+		"next_sound",
+		"next_use",
+		"cooldown",
+		"last_change",
+		"last_ping",
+		"last_check",
+		"last_damage",
+		"next_tick",
+		"last_tick",
+		"time_created",
+		"malf_ai_pt_generation",
+		"disabled_time",
+		"last_nightshift_switch",
+		"last_act",
+		"last_event",
+		"last_active",
+		"last_spawn",
+		"next_spawn",
+		"next_process",
+	)
+
+/// Positional paths explicitly permitted because their indices are fixed structural tuple slots.
+/proc/rd_ho_allow_positional()
+	return list(
+		"g:shared_particles/k/i",
+	)
+
+/// Complete fail-closed rule table for planet ruin hand-over.
+/// Any tie not matching an explicit rule here causes rd_ho_prepare / rd_ho_install to refuse
+/// BEFORE mutating any live state.
+/proc/rd_ho_ruin_rules()
+	return list(
+		// --- 1. Signal tables (_listen_lookup and _signal_procs) ---
+		// Spatial grid cell signals on AI controllers are rebuilt by ai_controller.set_new_cells().
+		list("name" = "skip_spatial_cell_listen", "kind" = "listen", "holder_class" = "/datum/spatial_grid_cell", "action" = "skip_semantic"),
+		list("name" = "skip_spatial_cell_sig", "kind" = "sig_procs", "holder_class" = "/datum/spatial_grid_cell", "action" = "skip_semantic"),
+		// Merge signals onto subsystems (SSdcs, SSmapping, SSweather, SSair, SSmachines, etc.),
+		// singleton /datum/element flyweights, border/noop /turfs (e.g. tree seethrough), and /areas.
+		list("name" = "merge_subsystem_listen", "kind" = "listen", "holder_class" = "/datum/controller/subsystem", "action" = "signal_merge"),
+		list("name" = "merge_subsystem_sig", "kind" = "sig_procs", "holder_class" = "/datum/controller/subsystem", "action" = "signal_merge"),
+		list("name" = "merge_element_listen", "kind" = "listen", "holder_class" = "/datum/element", "action" = "signal_merge"),
+		list("name" = "merge_element_sig", "kind" = "sig_procs", "holder_class" = "/datum/element", "action" = "signal_merge"),
+		list("name" = "merge_turf_listen", "kind" = "listen", "holder_class" = "/turf", "action" = "signal_merge"),
+		list("name" = "merge_turf_sig", "kind" = "sig_procs", "holder_class" = "/turf", "action" = "signal_merge"),
+		list("name" = "merge_area_listen", "kind" = "listen", "holder_class" = "/area", "action" = "signal_merge"),
+		list("name" = "merge_area_sig", "kind" = "sig_procs", "holder_class" = "/area", "action" = "signal_merge"),
+		list("name" = "merge_hud_listen", "kind" = "listen", "holder_class" = "/datum/atom_hud", "action" = "signal_merge"),
+		list("name" = "merge_hud_sig", "kind" = "sig_procs", "holder_class" = "/datum/atom_hud", "action" = "signal_merge"),
+		list("name" = "merge_outpost_pvp_listen", "kind" = "listen", "holder_class" = "/datum/outpost_pvp_enforcement", "action" = "signal_merge"),
+		list("name" = "merge_outpost_pvp_sig", "kind" = "sig_procs", "holder_class" = "/datum/outpost_pvp_enforcement", "action" = "signal_merge"),
+
+		// --- 2. Semantic joins handled in DM after install (skip raw replay) ---
+		list("name" = "skip_timer_ss", "kind" = "any", "path_prefix" = "g:SStimer", "action" = "skip_semantic"),
+		list("name" = "skip_timedevent_links", "kind" = "any", "holder_class" = "/datum/timedevent", "action" = "skip_semantic"),
+		list("name" = "skip_spatial_grid_ss", "kind" = "any", "path_prefix" = "g:SSspatial_grid", "action" = "skip_semantic"),
+		list("name" = "skip_spatial_cell", "kind" = "any", "holder_class" = "/datum/spatial_grid_cell", "action" = "skip_semantic"),
+		list("name" = "skip_cameranet", "kind" = "any", "path_prefix" = "g:cameranet", "action" = "skip_semantic"),
+		list("name" = "skip_camerachunk", "kind" = "any", "holder_class" = "/datum/camerachunk", "action" = "skip_semantic"),
+		list("name" = "skip_telecomms_links", "kind" = "list", "holder_class" = "/obj/machinery/telecomms", "field" = "links", "action" = "skip_semantic"),
+		list("name" = "skip_telecomms_links_by_type", "kind" = "list", "holder_class" = "/obj/machinery/telecomms", "field" = "links_by_telecomms_type", "action" = "skip_semantic"),
+		list("name" = "skip_shared_particles", "kind" = "any", "path_prefix" = "g:shared_particles", "action" = "skip_semantic"),
+
+		// Mapping reservation bookkeeping and area z-level turf/area tables (rebuilt by semantic join).
+		list("name" = "skip_turf_reservations", "kind" = "any", "path_prefix" = "g:SSmapping/f:turf_reservations", "action" = "skip_semantic"),
+		list("name" = "skip_unused_turfs", "kind" = "any", "path_prefix" = "g:SSmapping/f:unused_turfs", "action" = "skip_semantic"),
+		list("name" = "skip_used_turfs", "kind" = "any", "path_prefix" = "g:SSmapping/f:used_turfs", "action" = "skip_semantic"),
+		list("name" = "skip_areas_in_z", "kind" = "any", "path_prefix" = "g:SSmapping/f:areas_in_z", "action" = "skip_semantic"),
+		list("name" = "skip_turfs_by_zlevel", "kind" = "any", "holder_class" = "/area", "field" = "turfs_by_zlevel", "action" = "skip_semantic"),
+		list("name" = "skip_turfs_to_uncontain", "kind" = "any", "holder_class" = "/area", "field" = "turfs_to_uncontain_by_zlevel", "action" = "skip_semantic"),
+
+		// Air, smoothing, lighting, cleanup, garbage, atoms, wardrobe queues (rebuilt by border work).
+		list("name" = "skip_turf_atmos_adj", "kind" = "list", "holder_class" = "/turf", "field" = "atmos_adjacent_turfs", "action" = "skip_semantic"),
+		list("name" = "skip_air_active", "kind" = "list", "path_prefix" = "g:SSair/f:active_turfs", "action" = "skip_semantic"),
+		list("name" = "skip_air_adj_rebuild", "kind" = "list", "path_prefix" = "g:SSair/f:adjacent_rebuild", "action" = "skip_semantic"),
+		list("name" = "skip_air_rebuild_q", "kind" = "list", "path_prefix" = "g:SSair/f:rebuild_queue", "action" = "skip_semantic"),
+		list("name" = "skip_air_expand_q", "kind" = "list", "path_prefix" = "g:SSair/f:expansion_queue", "action" = "skip_semantic"),
+		list("name" = "skip_air_hotspots", "kind" = "list", "path_prefix" = "g:SSair/f:hotspots", "action" = "skip_semantic"),
+		list("name" = "skip_air_hpd", "kind" = "list", "path_prefix" = "g:SSair/f:high_pressure_delta", "action" = "skip_semantic"),
+		list("name" = "skip_air_excited", "kind" = "list", "path_prefix" = "g:SSair/f:excited_groups", "action" = "skip_semantic"),
+		list("name" = "skip_icon_smooth", "kind" = "any", "path_prefix" = "g:SSicon_smooth", "action" = "skip_semantic"),
+		list("name" = "skip_lighting_ss", "kind" = "any", "path_prefix" = "g:SSlighting", "action" = "skip_semantic"),
+		list("name" = "skip_rd_cleanup", "kind" = "any", "path_prefix" = "g:SSrd_cleanup", "action" = "skip_semantic"),
+		list("name" = "skip_atoms_ss", "kind" = "any", "path_prefix" = "g:SSatoms", "action" = "skip_semantic"),
+		list("name" = "skip_garbage_ss", "kind" = "any", "path_prefix" = "g:SSgarbage", "action" = "skip_semantic"),
+		list("name" = "skip_wardrobe_ss", "kind" = "any", "path_prefix" = "g:SSwardrobe", "action" = "skip_semantic"),
+		list("name" = "skip_dcs_test_lists1", "kind" = "any", "path_prefix" = "g:SSdcs/f:arguments_that_are_lists_by_element", "action" = "skip_semantic"),
+		list("name" = "skip_dcs_test_lists2", "kind" = "any", "path_prefix" = "g:SSdcs/f:sorted_arguments_that_are_lists", "action" = "skip_semantic"),
+		list("name" = "skip_limb_icon_cache", "kind" = "any", "path_prefix" = "g:limb_icon_cache", "action" = "skip_semantic"),
+		list("name" = "skip_stale_effect_loc", "kind" = "field", "holder_class" = "/datum/effect_system", "field" = "location", "action" = "skip_semantic"),
+
+		// --- 3. Z-level indexed registries (rewritten from builder z to live target z) ---
+		list("name" = "z_ai_controllers", "kind" = "list", "path_prefix" = "g:ai_controllers_by_zlevel", "action" = "z_indexed_append_unique"),
+		list("name" = "z_hud_atoms", "kind" = "list", "holder_class" = "/datum/atom_hud", "field" = "hud_atoms", "action" = "z_indexed_append_unique"),
+
+		// --- 4. Processing lists & subsystem registries ---
+		list("name" = "ss_currentrun_skip", "kind" = "list", "holder_class" = "/datum/controller/subsystem", "field" = "currentrun", "action" = "skip_semantic"),
+		list("name" = "ss_processing", "kind" = "list", "holder_class" = "/datum/controller/subsystem", "field" = "processing", "action" = "append_unique"),
+		list("name" = "ss_processing_early", "kind" = "list", "path_prefix" = "g:SSmachines/f:processing_early", "action" = "append_unique"),
+		list("name" = "ss_processing_late", "kind" = "list", "path_prefix" = "g:SSmachines/f:processing_late", "action" = "append_unique"),
+		list("name" = "ss_processing_apcs", "kind" = "list", "path_prefix" = "g:SSmachines/f:processing_apcs", "action" = "append_unique"),
+		list("name" = "ss_powernets", "kind" = "list", "path_prefix" = "g:SSmachines/f:powernets", "action" = "append_unique"),
+		list("name" = "ss_machines_all", "kind" = "list", "path_prefix" = "g:SSmachines/f:all_machines", "action" = "append_unique"),
+		list("name" = "ss_machines_by_type_k", "kind" = "list", "path_prefix" = "g:SSmachines/f:machines_by_type/k", "action" = "append_unique"),
+		list("name" = "ss_machines_by_type", "kind" = "list", "path_prefix" = "g:SSmachines/f:machines_by_type", "action" = "merge_assoc_list"),
+		list("name" = "ss_air_machines", "kind" = "list", "path_prefix" = "g:SSair/f:atmos_machinery", "action" = "append_unique"),
+		list("name" = "ss_air_networks", "kind" = "list", "path_prefix" = "g:SSair/f:networks", "action" = "append_unique"),
+		list("name" = "ss_air_pipenets", "kind" = "list", "path_prefix" = "g:SSair/f:pipenets", "action" = "append_unique"),
+		list("name" = "ss_ai_active", "kind" = "list", "path_prefix" = "g:SSai_controllers/f:active_ai_controllers", "action" = "append_unique"),
+		list("name" = "ss_ai_idle", "kind" = "list", "path_prefix" = "g:SSai_controllers/f:idle_ai_controllers", "action" = "append_unique"),
+		list("name" = "ss_human_npc", "kind" = "list", "path_prefix" = "g:SShuman_npc", "action" = "append_unique"),
+		list("name" = "ss_poi_list", "kind" = "list", "path_prefix" = "g:SSpoints_of_interest/f:points_of_interest", "action" = "append_unique"),
+		list("name" = "ss_poi_by_ref", "kind" = "list", "path_prefix" = "g:SSpoints_of_interest/f:points_of_interest_by_target_ref", "action" = "set_if_empty"),
+		list("name" = "ss_poi_mob", "kind" = "list", "path_prefix" = "g:SSpoints_of_interest/f:mob_points_of_interest", "action" = "append_unique"),
+		list("name" = "ss_poi_other", "kind" = "list", "path_prefix" = "g:SSpoints_of_interest/f:other_points_of_interest", "action" = "append_unique"),
+
+		// --- 5. Materials (bespoke materials created for this ruin's mobs/corpses) ---
+		list("name" = "ssmat_materials", "kind" = "list", "path_prefix" = "g:SSmaterials/f:materials", "action" = "set_if_empty"),
+		list("name" = "ssmat_combos", "kind" = "list", "path_prefix" = "g:SSmaterials/f:material_combos", "action" = "set_if_empty"),
+		list("name" = "ssmat_by_type", "kind" = "list", "path_prefix" = "g:SSmaterials/f:materials_by_type", "action" = "merge_assoc_list"),
+		list("name" = "ssmat_ids_by_type", "kind" = "list", "path_prefix" = "g:SSmaterials/f:materialids_by_type", "action" = "merge_assoc_list"),
+		list("name" = "ssmat_by_cat", "kind" = "list", "path_prefix" = "g:SSmaterials/f:materials_by_category", "action" = "merge_assoc_list"),
+		list("name" = "ssmat_ids_by_cat", "kind" = "list", "path_prefix" = "g:SSmaterials/f:materialids_by_category", "action" = "merge_assoc_list"),
+
+		// --- 6. Element & HUD tracking lists ---
+		list("name" = "elem_radioactive", "kind" = "list", "holder_class" = "/datum/element/radioactive", "field" = "radioactive_objects", "action" = "set_if_empty", "shift_time_value" = TRUE),
+		list("name" = "elem_fish_safe", "kind" = "list", "holder_class" = "/datum/element/fish_safe_storage", "field" = "tracked_fish", "action" = "append_unique"),
+		list("name" = "elem_digitalcamo", "kind" = "list", "holder_class" = "/datum/element/digitalcamo", "field" = "attached_mobs", "action" = "set_if_empty"),
+		list("name" = "elem_beauty_counter", "kind" = "list", "holder_class" = "/datum/element/beauty", "field" = "beauty_counter", "action" = "set_if_empty"),
+		list("name" = "elem_footstep_steps", "kind" = "list", "holder_class" = "/datum/element/footstep", "field" = "steps_for_living", "action" = "set_if_empty"),
+		list("name" = "elem_footstep_override", "kind" = "list", "holder_class" = "/datum/element/footstep_override", "field" = "occupied_turfs", "action" = "merge_assoc_list"),
+		list("name" = "elem_give_turf_traits", "kind" = "list", "holder_class" = "/datum/element/give_turf_traits", "field" = "trait_sources", "action" = "merge_assoc_list"),
+		list("name" = "elem_movetype_attached", "kind" = "list", "holder_class" = "/datum/element/movetype_handler", "field" = "attached_atoms", "action" = "set_if_empty"),
+		list("name" = "hud_atoms_all_z", "kind" = "list", "holder_class" = "/datum/atom_hud", "field" = "hud_atoms_all_z_levels", "action" = "append_unique"),
+
+		// --- 7. Global entity registries ---
+		list("name" = "glob_machines", "kind" = "list", "global" = "machines", "action" = "append_unique"),
+		list("name" = "glob_apcs", "kind" = "list", "global" = "apcs_list", "action" = "append_unique"),
+		list("name" = "glob_air_alarms", "kind" = "list", "global" = "air_alarms", "action" = "append_unique"),
+		list("name" = "glob_telecomm", "kind" = "list", "global" = "telecomm_machines", "action" = "append_unique"),
+		list("name" = "glob_cameras", "kind" = "list", "global" = "cameras", "action" = "append_unique"),
+		list("name" = "glob_mob_list", "kind" = "list", "global" = "mob_list", "action" = "append_unique"),
+		list("name" = "glob_mob_living_list", "kind" = "list", "global" = "mob_living_list", "action" = "append_unique"),
+		list("name" = "glob_alive_mobs", "kind" = "list", "global" = "alive_mob_list", "action" = "append_unique"),
+		list("name" = "glob_dead_mobs", "kind" = "list", "global" = "dead_mob_list", "action" = "append_unique"),
+		list("name" = "glob_carbon_list", "kind" = "list", "global" = "carbon_list", "action" = "append_unique"),
+		list("name" = "glob_human_list", "kind" = "list", "global" = "human_list", "action" = "append_unique"),
+		list("name" = "glob_simple_animals", "kind" = "list", "global" = "simple_animals", "action" = "append_unique"),
+		list("name" = "glob_basic_mobs", "kind" = "list", "global" = "basic_mobs", "action" = "append_unique"),
+		list("name" = "glob_ai_controllers", "kind" = "list", "global" = "ai_controllers", "action" = "append_unique"),
+		list("name" = "glob_ai_by_status_k", "kind" = "list", "path_prefix" = "g:ai_controllers_by_status/k", "action" = "append_unique"),
+		list("name" = "glob_ai_by_status", "kind" = "list", "global" = "ai_controllers_by_status", "action" = "merge_assoc_list"),
+		list("name" = "glob_mob_spawners_k", "kind" = "list", "path_prefix" = "g:mob_spawners/k", "action" = "append_unique"),
+		list("name" = "glob_mob_spawners", "kind" = "list", "global" = "mob_spawners", "action" = "merge_assoc_list"),
+		list("name" = "glob_all_huds", "kind" = "list", "global" = "all_huds", "action" = "append_unique"),
+		list("name" = "glob_active_alt_app", "kind" = "list", "global" = "active_alternate_appearances", "action" = "append_unique"),
+		list("name" = "glob_station_closets", "kind" = "list", "global" = "roundstart_station_closets", "action" = "append_unique"),
+		list("name" = "glob_tutorial_caches", "kind" = "list", "global" = "tutorial_ruin_caches", "action" = "append_unique"),
+		list("name" = "glob_all_areas", "kind" = "list", "global" = "all_areas", "action" = "append_unique"),
+		list("name" = "glob_sorted_areas", "kind" = "list", "global" = "sortedAreas", "action" = "append_unique"),
+		list("name" = "glob_areas", "kind" = "list", "global" = "areas", "action" = "append_unique"),
+		list("name" = "glob_poi_list", "kind" = "list", "global" = "poi_list", "action" = "append_unique"),
+		list("name" = "glob_cable_list", "kind" = "list", "global" = "cable_list", "action" = "append_unique"),
+		list("name" = "glob_mechas", "kind" = "list", "global" = "mechas_list", "action" = "append_unique"),
+		list("name" = "glob_airlocks", "kind" = "list", "global" = "airlocks", "action" = "append_unique"),
+		list("name" = "glob_firedoors", "kind" = "list", "global" = "firedoors", "action" = "append_unique"),
+		list("name" = "glob_id_tag", "kind" = "list", "global" = "objects_by_id_tag", "action" = "set_if_empty"),
+		list("name" = "glob_pipe_list", "kind" = "list", "global" = "pipe_list", "action" = "append_unique"),
+		list("name" = "glob_ventcrawlers", "kind" = "list", "global" = "ventcrawlers", "action" = "append_unique"),
+		list("name" = "glob_landmarks", "kind" = "list", "global" = "landmarks_list", "action" = "append_unique"),
+		list("name" = "glob_teleporters", "kind" = "list", "global" = "teleporters", "action" = "append_unique"),
+		list("name" = "glob_beacons", "kind" = "list", "global" = "teleportbeacons", "action" = "append_unique"),
+		list("name" = "glob_telecomms_list", "kind" = "list", "global" = "telecomms_list", "action" = "append_unique"),
+		list("name" = "glob_turrets", "kind" = "list", "global" = "turrets_list", "action" = "append_unique"),
+		list("name" = "glob_machinery_power", "kind" = "list", "global" = "apcs", "action" = "append_unique"),
+
+		// --- 8. Area-owned lists when ruin atoms live inside an existing singleton area ---
+		list("name" = "area_vents", "kind" = "list", "holder_class" = "/area", "field" = "air_vents", "action" = "set_if_empty"),
+		list("name" = "area_scrubbers", "kind" = "list", "holder_class" = "/area", "field" = "air_scrubbers", "action" = "set_if_empty"),
+		list("name" = "area_firedoors", "kind" = "list", "holder_class" = "/area", "field" = "firedoors", "action" = "append_unique"),
+		list("name" = "area_firealarms", "kind" = "list", "holder_class" = "/area", "field" = "firealarms", "action" = "append_unique"),
+		list("name" = "area_cameras", "kind" = "list", "holder_class" = "/area", "field" = "cameras", "action" = "append_unique"),
+		list("name" = "area_apc_field", "kind" = "field", "holder_class" = "/area", "field" = "apc", "action" = "set_if_empty"),
+	)
+
+/// Create any missing DM-constructed world singletons requested by rd_ho_prepare before install.
+/// Returns list of freshly constructed /datum/element instances so install can copy their config fields.
+/proc/rd_ho_prepare_singletons(list/missing)
+	var/list/created_elements = list()
+	if(!islist(missing))
+		return created_elements
+
+	for(var/area_text in missing["areas"])
+		var/area_type = text2path(area_text)
+		if(ispath(area_type, /area) && !GLOB.areas_by_type[area_type])
+			new area_type(null)
+
+	for(var/mat_text in missing["materials"])
+		var/mat_type = text2path(mat_text)
+		if(ispath(mat_type, /datum/material) && !SSmaterials.materials[mat_type])
+			SSmaterials._GetMaterialRef(list(mat_type))
+
+	for(var/list/sp as anything in missing["shared_particles"])
+		var/key = sp["key"]
+		var/ptype = text2path(sp["particle_type"])
+		var/pflags = sp["particle_flags"] || NONE
+		var/need_pool = max(1, text2num("[sp["pool_size"]]") || 1)
+		if(!key || !ispath(ptype, /particles))
+			continue
+		if(!GLOB.shared_particles[key])
+			var/list/holders = list()
+			for(var/i in 1 to need_pool)
+				holders += new /obj/effect/abstract/shared_particle_holder(null, ptype, pflags)
+			GLOB.shared_particles[key] = list(holders, 0)
+		else
+			var/list/holders = GLOB.shared_particles[key][1]
+			while(length(holders) < need_pool)
+				holders += new /obj/effect/abstract/shared_particle_holder(null, ptype, pflags)
+
+	for(var/list/el as anything in missing["elements"])
+		var/elem_type = text2path(el["class"])
+		var/raw_key = el["key"]
+		if(!ispath(elem_type, /datum/element) || isnull(raw_key))
+			continue
+		var/actual_key = raw_key
+		if(islist(raw_key) && raw_key["type"])
+			actual_key = text2path(raw_key["type"])
+		if(!actual_key || SSdcs.elements_by_type[actual_key])
+			continue
+		var/datum/element/created = new elem_type()
+		SSdcs.elements_by_type[actual_key] = created
+		created_elements += created
+
+	return created_elements
+
+/// Re-join installed /datum/timedevent timers through SStimer's real bucketJoin() API.
+/proc/rd_ho_join_timers(list/timers)
+	var/joined = 0
+	for(var/datum/timedevent/timer as anything in timers)
+		if(QDELETED(timer) || timer.spent || !timer.callBack)
+			continue
+		var/datum/controller/subsystem/timer/ss = timer.timer_subsystem || SStimer
+		timer.timer_subsystem = ss
+		timer.next = null
+		timer.prev = null
+		timer.bucket_pos = -1
+		timer.bucket_joined = FALSE
+		if(!(timer.flags & TIMER_CLIENT_TIME))
+			var/floor_time = max(world.time, ss.head_offset)
+			if(timer.timeToRun < floor_time)
+				timer.timeToRun = floor_time + world.tick_lag
+		if((timer.flags & TIMER_UNIQUE) && timer.hash)
+			ss.hashes[timer.hash] = timer
+		if((timer.flags & TIMER_STOPPABLE) && timer.id)
+			ss.timer_id_dict[timer.id] = timer
+		timer.bucketJoin()
+		joined++
+	return joined
+
+/// Re-join installed movables into SSspatial_grid and rebuild AI controller spatial cell trackers.
+/proc/rd_ho_join_spatial(list/movables, list/ai_controllers)
+	var/entered = 0
+	for(var/atom/movable/thing as anything in movables)
+		if(QDELETED(thing) || !thing.spatial_grid_key)
+			continue
+		if(!SSspatial_grid.spatial_grid_categories[thing.spatial_grid_key])
+			SSspatial_grid.spatial_grid_categories[thing.spatial_grid_key] = splittext(thing.spatial_grid_key, "-")
+		var/turf/where = get_turf(thing)
+		if(where)
+			SSspatial_grid.enter_cell(thing, where)
+			entered++
+	var/ai_bound = 0
+	for(var/datum/ai_controller/ai as anything in ai_controllers)
+		if(QDELETED(ai))
+			continue
+		if(ai.our_cells)
+			ai.our_cells.member_cells = list()
+		ai.set_new_cells()
+		ai_bound++
+	return list("entered" = entered, "ai_controllers" = ai_bound)
+
+/// Full fail-closed ruin install: prepare -> DM singletons -> border air detach -> native install
+/// -> DM semantic joins -> border air/smoothing/lighting/ceiling finish.
+/// If refused at prepare or install, returns list("ok" = FALSE, "refused" = TRUE, ...) without
+/// leaving partial ruin state in the live world.
+/proc/rd_ho_install_ruin(file, turf/corner, datum/map_template/ruin/ruin, list/anchors, list/extra_spec)
+	var/list/rect = list(corner.x, corner.y, corner.z, ruin.width, ruin.height)
+	var/list/rules = extra_spec?["rules"] || rd_ho_ruin_rules()
+	var/list/allow_pos = extra_spec?["allow_positional"] || rd_ho_allow_positional()
+	var/list/prep_spec = list(
+		"rects" = list(rect),
+		"file" = file,
+		"rules" = rules,
+		"allow_positional" = allow_pos,
+		"anchors" = anchors,
+	)
+	var/prep_txt = RD_CALL("rd_ho_prepare")(prep_spec)
+	var/list/prep = istext(prep_txt) ? json_decode(prep_txt) : null
+	if(!islist(prep) || prep["refused"])
+		return list("ok" = FALSE, "refused" = TRUE, "stage" = "prepare", "prepare" = prep)
+
+	var/list/created_elements = list()
+	if(prep["needs_dm_singletons"])
+		created_elements = rd_ho_prepare_singletons(prep["missing_singletons"])
+		prep_txt = RD_CALL("rd_ho_prepare")(prep_spec)
+		prep = istext(prep_txt) ? json_decode(prep_txt) : null
+		if(!islist(prep) || prep["refused"])
+			return list("ok" = FALSE, "refused" = TRUE, "stage" = "prepare_post_coa", "prepare" = prep)
+
+	// Pre-install border air detach (mirrors map_template.dm:255-262) only after prepare passed.
+	var/list/to_rebuild = SSair.adjacent_rebuild
+	var/list/border_turfs = CORNER_BLOCK_OFFSET(corner, ruin.width + 2, ruin.height + 2, -1, -1)
+	for(var/turf/border_turf as anything in border_turfs)
+		SSair.remove_from_active(border_turf)
+		to_rebuild -= border_turf
+		for(var/turf/sub_turf as anything in border_turf.atmos_adjacent_turfs)
+			sub_turf.atmos_adjacent_turfs?.Remove(border_turf)
+		border_turf.atmos_adjacent_turfs?.Cut()
+
+	var/list/inst_spec = list(
+		"rects" = list(rect),
+		"file" = file,
+		"time" = world.time,
+		"time_fields" = rd_ho_time_fields(),
+		"rules" = rules,
+		"allow_positional" = allow_pos,
+		"anchors" = anchors,
+		"return_assoc" = TRUE,
+		"coa_new_elements" = created_elements,
+	)
+	if(extra_spec)
+		for(var/k in extra_spec)
+			if(!(k in inst_spec))
+				inst_spec[k] = extra_spec[k]
+
+	var/list/res = RD_CALL("rd_ho_install")(inst_spec)
+	if(!islist(res) || !res["ok"])
+		// Pre-flight refusal before any live mutation: restore detached border air.
+		for(var/turf/border_turf as anything in border_turfs)
+			border_turf.air_update_turf(TRUE, TRUE)
+		return list(
+			"ok" = FALSE,
+			"refused" = TRUE,
+			"stage" = "install",
+			"prepare" = prep,
+			"install" = islist(res) && istext(res["report"]) ? json_decode(res["report"]) : res,
+		)
+
+	var/list/install_report = json_decode(res["report"])
+
+	// --- Semantic joins ---
+	var/list/replaced_set = list()
+	for(var/turf/rt as anything in res["replaced_turfs"])
+		replaced_set[rt] = TRUE
+
+	var/list/touched_areas = list()
+	for(var/area/A as anything in res["areas"])
+		touched_areas |= A
+	for(var/list/ov as anything in res["area_overrides"])
+		var/turf/tile = ov[1]
+		var/area/old_area = ov[2]
+		var/area/new_area = ov[3]
+		if(old_area && new_area && old_area != new_area)
+			LISTASSERTLEN(old_area.turfs_to_uncontain_by_zlevel, tile.z, list())
+			LISTASSERTLEN(new_area.turfs_by_zlevel, tile.z, list())
+			old_area.turfs_to_uncontain_by_zlevel[tile.z] += tile
+			new_area.turfs_by_zlevel[tile.z] += tile
+			if(!replaced_set[tile])
+				tile.on_change_area(old_area, new_area)
+			touched_areas |= new_area
+			touched_areas |= old_area
+	if(length(touched_areas))
+		SSmapping.reg_in_areas_in_z(touched_areas)
+		require_area_resort()
+
+	var/timers_joined = rd_ho_join_timers(res["timers"])
+	var/list/spatial_joined = rd_ho_join_spatial(res["spatial_movables"], res["ai_controllers"])
+
+	var/cameras_joined = 0
+	for(var/obj/machinery/camera/cam as anything in res["cameras"])
+		if(!QDELETED(cam))
+			GLOB.cameranet.addCamera(cam)
+			cameras_joined++
+
+	var/telecomms_joined = 0
+	for(var/obj/machinery/telecomms/tc as anything in res["telecomms"])
+		if(!QDELETED(tc))
+			if(!islist(tc.links))
+				tc.links = list()
+			if(length(tc.autolinkers))
+				tc.post_machine_initialize()
+				telecomms_joined++
+
+	var/list/sp_uses = res["shared_particle_uses"]
+	if(islist(sp_uses))
+		for(var/key in sp_uses)
+			if(GLOB.shared_particles[key])
+				GLOB.shared_particles[key][2] += sp_uses[key]
+
+	for(var/datum/material/mat as anything in res["bespoke_materials"])
+		if(!QDELETED(mat))
+			SEND_SIGNAL(SSmaterials, COMSIG_MATERIALS_INIT_MAT, mat)
+
+	// --- Post-install border work (air, smoothing, lighting edge wakeups, levelupdate, ceiling) ---
+	var/minx = corner.x
+	var/miny = corner.y
+	var/maxx = corner.x + ruin.width - 1
+	var/maxy = corner.y + ruin.height - 1
+	var/list/reused_lights = list()
+	for(var/turf/rt as anything in res["replaced_turfs"])
+		var/datum/lighting_object/light = rt.lighting_object
+		if(!QDELETED(light) && light.affected_turf == rt)
+			reused_lights[rt] = TRUE
+			if(!light.needs_update)
+				light.update()
+
+	for(var/turf/affected_turf as anything in border_turfs)
+		if(SSair.initialized && SSair.adjacent_rebuild[affected_turf] == NORMAL_TURF)
+			SSair.adjacent_rebuild -= affected_turf
+		if(length(reused_lights))
+			if(isspaceturf(affected_turf) || affected_turf.ambient_bleed_area())
+				affected_turf.rd_wake_ruin_edge_light(reused_lights)
+		var/on_outer_ring = affected_turf.x < minx || affected_turf.x > maxx || affected_turf.y < miny || affected_turf.y > maxy
+		if(on_outer_ring || !replaced_set[affected_turf])
+			QUEUE_SMOOTH(affected_turf)
+		else if(affected_turf.x == minx || affected_turf.x == maxx || affected_turf.y == miny || affected_turf.y == maxy)
+			QUEUE_SMOOTH(affected_turf)
+		if(SSlighting.rd_native && isspaceturf(affected_turf))
+			var/turf/open/space/sky = affected_turf
+			sky.update_starlight()
+		affected_turf.air_update_turf(TRUE, TRUE)
+		affected_turf.levelupdate()
+
+	if(ruin.has_ceiling)
+		ruin.generate_ceiling(ruin.get_affected_turfs(corner, FALSE))
+
+	return list(
+		"ok" = TRUE,
+		"refused" = FALSE,
+		"prepare" = prep,
+		"install" = install_report,
+		"joins" = list(
+			"timers" = timers_joined,
+			"spatial_entered" = spatial_joined["entered"],
+			"ai_controllers" = spatial_joined["ai_controllers"],
+			"cameras" = cameras_joined,
+			"telecomms" = telecomms_joined,
+			"areas" = length(touched_areas),
+			"area_overrides" = length(res["area_overrides"]),
+		),
+	)
