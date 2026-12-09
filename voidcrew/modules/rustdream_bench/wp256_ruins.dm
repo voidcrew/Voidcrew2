@@ -347,7 +347,7 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 				continue
 			var/list/noop_offsets = rd_ho_template_noop_offsets(ruin)
 			rec["noop_count"] = length(noop_offsets)
-			RD_CALL("rd_ho_mark")()
+			RD_CALL("rd_ho_mark")(list("rects" = list(pad_info["rect"])))
 			rec["build"] = wp256_build_ruin(ruin, pad_info, seed)
 			var/list/cap_spec = list(
 				"rects" = list(pad_info["rect"]),
@@ -788,7 +788,7 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 				rustg_file_write("error", "[out_dir]/[id].ready")
 				continue
 			var/list/noop_offsets = rd_ho_template_noop_offsets(ruin)
-			RD_CALL("rd_ho_mark")()
+			RD_CALL("rd_ho_mark")(list("rects" = list(pad_info["rect"])))
 			wp256_build_ruin(ruin, pad_info, base_seed + idx)
 			var/list/cap_spec = list(
 				"rects" = list(pad_info["rect"]),

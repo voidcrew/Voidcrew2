@@ -42,7 +42,10 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 /proc/rd_ho_prepare_builder(base = 500000)
 	if(SSwardrobe)
 		SSwardrobe.preloaded_stock?.Cut()
+		SSwardrobe.order_list?.Cut()
+		SSwardrobe.canon_minimum?.Cut()
 		SSwardrobe.can_fire = FALSE
+		SSwardrobe.flags |= SS_NO_FIRE
 	return rd_ho_init_builder_counters(base)
 
 /// Extract 0-based list(dx, dy) offsets of every /turf/template_noop tile inside a ruin.
@@ -260,6 +263,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "skip_dcs_test_lists2", "kind" = "any", "path_prefix" = "g:SSdcs/f:sorted_arguments_that_are_lists", "action" = "skip_semantic"),
 		list("name" = "skip_limb_icon_cache", "kind" = "any", "path_prefix" = "g:limb_icon_cache", "action" = "skip_semantic"),
 		list("name" = "skip_stale_effect_loc", "kind" = "field", "holder_class" = "/datum/effect_system", "field" = "location", "action" = "skip_semantic"),
+		list("name" = "skip_sort_instance", "kind" = "field", "holder_class" = "/datum/sort_instance", "action" = "skip_semantic"),
 
 		// --- 3. Z-level indexed registries (rewritten from builder z to live target z) ---
 		list("name" = "z_ai_controllers", "kind" = "list", "path_prefix" = "g:ai_controllers_by_zlevel", "action" = "z_indexed_append_unique"),
@@ -372,6 +376,8 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "glob_allCasters", "kind" = "list", "global" = "allCasters", "action" = "append_unique"),
 		list("name" = "glob_allbountyboards", "kind" = "list", "global" = "allbountyboards", "action" = "append_unique"),
 		list("name" = "glob_pda_messengers", "kind" = "list", "global" = "pda_messengers", "action" = "set_if_empty"),
+		list("name" = "glob_mod_link_ids", "kind" = "list", "global" = "mod_link_ids", "action" = "set_if_empty"),
+		list("name" = "glob_human_npc_singletons", "kind" = "list", "global" = "human_npc_singletons", "action" = "keep_if_present"),
 		list("name" = "glob_scanned_fish", "kind" = "list", "global" = "scanned_fish_by_techweb", "action" = "set_if_empty"),
 		list("name" = "glob_rd_overlay_watchers", "kind" = "list", "global" = "rd_overlay_watchers", "action" = "merge_assoc_list"),
 		list("name" = "glob_all_radios_k", "kind" = "list", "path_prefix" = "g:all_radios/k", "action" = "append_unique"),
@@ -406,6 +412,11 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		var/mat_type = text2path(mat_text)
 		if(ispath(mat_type, /datum/material) && !SSmaterials.materials[mat_type])
 			SSmaterials._GetMaterialRef(list(mat_type))
+
+	for(var/hns_text in missing["human_npc_singletons"])
+		var/hns_type = text2path(hns_text)
+		if(ispath(hns_type, /datum) && !GLOB.human_npc_singletons[hns_type])
+			human_npc_singleton(hns_type)
 
 	for(var/list/sp as anything in missing["shared_particles"])
 		var/key = sp["key"]
@@ -518,13 +529,33 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		prep = istext(prep_txt) ? json_decode(prep_txt) : null
 		if(!islist(prep) || prep["refused"])
 			return list("ok" = FALSE, "refused" = TRUE, "stage" = "prepare_post_coa", "prepare" = prep)
-		if(!length(newly_created) && !length(prep["missing_singletons"]?["areas"]) && !length(prep["missing_singletons"]?["materials"]) && !length(prep["missing_singletons"]?["shared_particles"]))
+		if(!length(newly_created) && !length(prep["missing_singletons"]?["areas"]) && !length(prep["missing_singletons"]?["materials"]) && !length(prep["missing_singletons"]?["human_npc_singletons"]) && !length(prep["missing_singletons"]?["shared_particles"]))
 			break
 
-	// Pre-install border air detach (mirrors map_template.dm:255-262) only after prepare passed.
+	// Pre-install border air detach on perimeter + noop turfs (leaving already-exact interior turfs intact).
 	var/list/to_rebuild = SSair.adjacent_rebuild
 	var/list/border_turfs = CORNER_BLOCK_OFFSET(corner, ruin.width + 2, ruin.height + 2, -1, -1)
+	var/minx = corner.x
+	var/miny = corner.y
+	var/maxx = corner.x + ruin.width - 1
+	var/maxy = corner.y + ruin.height - 1
+	var/list/noop_offsets = rd_ho_template_noop_offsets(ruin)
+	var/list/noop_set = list()
+	for(var/list/no as anything in noop_offsets)
+		var/turf/nt = locate(minx + no[1], miny + no[2], corner.z)
+		if(nt)
+			noop_set[nt] = TRUE
+	var/list/edge_turfs = list()
 	for(var/turf/border_turf as anything in border_turfs)
+		var/is_edge = (border_turf.x <= minx || border_turf.x >= maxx || border_turf.y <= miny || border_turf.y >= maxy || noop_set[border_turf])
+		if(!is_edge)
+			for(var/turf/adj as anything in RANGE_TURFS(1, border_turf))
+				if(noop_set[adj])
+					is_edge = TRUE
+					break
+		if(!is_edge)
+			continue
+		edge_turfs += border_turf
 		SSair.remove_from_active(border_turf)
 		to_rebuild -= border_turf
 		for(var/turf/sub_turf as anything in border_turf.atmos_adjacent_turfs)
@@ -550,7 +581,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 	var/list/res = RD_CALL("rd_ho_install")(inst_spec)
 	if(!islist(res) || !res["ok"])
 		// Pre-flight refusal before any live mutation: restore detached border air.
-		for(var/turf/border_turf as anything in border_turfs)
+		for(var/turf/border_turf as anything in edge_turfs)
 			border_turf.air_update_turf(TRUE, TRUE)
 		return list(
 			"ok" = FALSE,
@@ -622,10 +653,6 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 					mc.materials[mat] = 0
 
 	// --- Post-install border work (air, smoothing, lighting edge wakeups, levelupdate, ceiling) ---
-	var/minx = corner.x
-	var/miny = corner.y
-	var/maxx = corner.x + ruin.width - 1
-	var/maxy = corner.y + ruin.height - 1
 	var/list/reused_lights = list()
 	for(var/turf/rt as anything in res["replaced_turfs"])
 		var/datum/lighting_object/light = rt.lighting_object
@@ -634,7 +661,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 			if(!light.needs_update)
 				light.update()
 
-	for(var/turf/affected_turf as anything in border_turfs)
+	for(var/turf/affected_turf as anything in edge_turfs)
 		if(SSair.initialized && SSair.adjacent_rebuild[affected_turf] == NORMAL_TURF)
 			SSair.adjacent_rebuild -= affected_turf
 		if(length(reused_lights))
@@ -643,13 +670,14 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		var/on_outer_ring = affected_turf.x < minx || affected_turf.x > maxx || affected_turf.y < miny || affected_turf.y > maxy
 		if(on_outer_ring || !replaced_set[affected_turf])
 			QUEUE_SMOOTH(affected_turf)
+			affected_turf.levelupdate()
 		else if(affected_turf.x == minx || affected_turf.x == maxx || affected_turf.y == miny || affected_turf.y == maxy)
 			QUEUE_SMOOTH(affected_turf)
 		if(SSlighting.rd_native && isspaceturf(affected_turf))
 			var/turf/open/space/sky = affected_turf
 			sky.update_starlight()
+		affected_turf.immediate_calculate_adjacent_turfs()
 		affected_turf.air_update_turf(TRUE, TRUE)
-		affected_turf.levelupdate()
 
 	if(ruin.has_ceiling)
 		ruin.generate_ceiling(ruin.get_affected_turfs(corner, FALSE))
