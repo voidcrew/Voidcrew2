@@ -282,10 +282,10 @@
 	return length(cells)
 
 /**
- * The look of every atom on the pad in a fixed order, as type and interned appearance. Two
- * appearances are equal only when every visual var, overlay and underlay is: this sees what
- * the var dump cannot (the contents of overlay lists, the engine's direction bits).
- * Only comparable inside one world.
+ * The look of every atom on the pad in a fixed order, as type, interned appearance and the
+ * atom's own reference text. Two appearances are equal only when every visual var, overlay
+ * and underlay is: this sees what the var dump cannot (the contents of overlay lists, the
+ * engine's direction bits). Only comparable inside one world.
  */
 /datum/controller/subsystem/rustdream_bench/proc/wp245_looks(list/rect)
 	var/list/looks = list()
@@ -297,56 +297,110 @@
 /datum/controller/subsystem/rustdream_bench/proc/wp245_looks_of(atom/thing, list/looks)
 	looks[++looks.len] = thing.type
 	looks[++looks.len] = thing.appearance
+	looks[++looks.len] = ref(thing)
 	for(var/atom/movable/inside as anything in thing.contents)
 		wp245_looks_of(inside, looks)
 
+#define WP245_OWN_REFERENCE "naming its own atom"
+
 /datum/controller/subsystem/rustdream_bench/proc/wp245_compare_looks(list/a, list/b)
-	var/list/result = list("atoms_a" = length(a) / 2, "atoms_b" = length(b) / 2, "same" = 0, "different" = 0, "type_mismatch" = 0)
+	var/list/result = list("atoms_a" = length(a) / 3, "atoms_b" = length(b) / 3, "same" = 0, "own_reference_only" = 0, "different" = 0, "type_mismatch" = 0)
 	var/list/by_type = list()
 	var/list/by_part = list()
-	for(var/i in 1 to min(length(a), length(b)) step 2)
+	for(var/i in 1 to min(length(a), length(b)) step 3)
 		if(a[i] != b[i])
 			result["type_mismatch"]++
-		else if(a[i + 1] == b[i + 1])
+			continue
+		if(a[i + 1] == b[i + 1])
 			result["same"]++
+			continue
+		var/list/parts = wp245_look_diff(a[i + 1], b[i + 1], a[i + 2], b[i + 2])
+		by_part[length(parts) ? parts.Join(", ") : "nothing a var shows"]++
+		// A look that names its own atom (a render target, the emissive blocker drawn from it)
+		// has to differ between two atoms: that is the look carried right.
+		var/own_only = length(parts) > 0
+		for(var/part in parts)
+			if(!findtext(part, WP245_OWN_REFERENCE))
+				own_only = FALSE
+		if(own_only)
+			result["own_reference_only"]++
 		else
 			result["different"]++
 			by_type["[a[i]]"]++
-			by_part[wp245_look_diff(a[i + 1], b[i + 1])]++
 	result["different_by_type"] = by_type
 	result["different_by_part"] = by_part
 	return result
 
-/// Which parts of two unequal looks differ, as game code can see them.
-/datum/controller/subsystem/rustdream_bench/proc/wp245_look_diff(first_look, second_look, depth = 0)
-	var/static/list/names = list("icon", "icon_state", "dir", "layer", "plane", "alpha", "pixel_x", "pixel_y", "pixel_w", "pixel_z",
-		"opacity", "density", "invisibility", "mouse_opacity", "name", "desc", "suffix", "appearance_flags", "blend_mode", "maptext",
-		"luminosity", "gender", "infra_luminosity", "render_source", "render_target", "vis_flags", "screen_loc", "text")
+#define WP245_LOOK_PART(NAME) if(first.NAME != second.NAME) { parts |= #NAME }
+
+/**
+ * Which parts of two unequal looks differ, as game code can see them: a list of part names.
+ * first_ref and second_ref are the reference texts of the two atoms the looks belong to.
+ */
+/datum/controller/subsystem/rustdream_bench/proc/wp245_look_diff(first_look, second_look, first_ref, second_ref, depth = 0)
+	// Vars the compiler does not know on an image are read through vars when they are there.
+	var/static/list/names = list("opacity", "density", "invisibility", "desc", "suffix", "luminosity", "gender", "infra_luminosity",
+		"vis_flags", "screen_loc", "mouse_over_pointer", "mouse_drag_pointer", "mouse_drop_pointer", "mouse_drop_zone")
 	var/mutable_appearance/first = new(first_look)
 	var/mutable_appearance/second = new(second_look)
 	var/list/parts = list()
+	WP245_LOOK_PART(icon)
+	WP245_LOOK_PART(icon_state)
+	WP245_LOOK_PART(dir)
+	WP245_LOOK_PART(layer)
+	WP245_LOOK_PART(plane)
+	WP245_LOOK_PART(alpha)
+	WP245_LOOK_PART(pixel_x)
+	WP245_LOOK_PART(pixel_y)
+	WP245_LOOK_PART(pixel_w)
+	WP245_LOOK_PART(pixel_z)
+	WP245_LOOK_PART(appearance_flags)
+	WP245_LOOK_PART(blend_mode)
+	WP245_LOOK_PART(maptext)
+	WP245_LOOK_PART(maptext_x)
+	WP245_LOOK_PART(maptext_y)
+	WP245_LOOK_PART(maptext_width)
+	WP245_LOOK_PART(maptext_height)
+	WP245_LOOK_PART(text)
+	WP245_LOOK_PART(name)
+	WP245_LOOK_PART(mouse_opacity)
+	WP245_LOOK_PART(override)
 	for(var/name in names)
 		if((name in first.vars) && first.vars[name] != second.vars[name])
-			parts += name
+			parts |= name
+	if(first.render_target != second.render_target)
+		parts |= (first.render_target == first_ref && second.render_target == second_ref) ? "render_target [WP245_OWN_REFERENCE]" : "render_target"
+	if(first.render_source != second.render_source)
+		parts |= (first.render_source == first_ref && second.render_source == second_ref) ? "render_source [WP245_OWN_REFERENCE]" : "render_source"
 	if(json_encode(first.color) != json_encode(second.color))
-		parts += "color"
+		parts |= "color"
 	var/matrix/one = first.transform
 	var/matrix/two = second.transform
 	if("[one.a] [one.b] [one.c] [one.d] [one.e] [one.f]" != "[two.a] [two.b] [two.c] [two.d] [two.e] [two.f]")
-		parts += "transform"
+		parts |= "transform"
 	if(length(first.filters) != length(second.filters))
-		parts += "filters ([length(first.filters)] and [length(second.filters)])"
+		parts |= "filters ([length(first.filters)] and [length(second.filters)])"
 	for(var/kind in list("overlays", "underlays"))
-		var/list/mine = first.vars[kind]
-		var/list/theirs = second.vars[kind]
+		var/list/mine = kind == "overlays" ? first.overlays : first.underlays
+		var/list/theirs = kind == "overlays" ? second.overlays : second.underlays
 		if(length(mine) != length(theirs))
-			parts += "[kind] ([length(mine)] and [length(theirs)])"
+			parts |= "[kind] ([length(mine)] and [length(theirs)])"
 			continue
 		for(var/n in 1 to length(mine))
-			if(mine[n] != theirs[n])
-				parts += depth < 2 ? "[kind]: [wp245_look_diff(mine[n], theirs[n], depth + 1)]" : kind
-				break
-	return length(parts) ? parts.Join(", ") : "nothing a var shows"
+			if(mine[n] == theirs[n])
+				continue
+			if(depth >= 2)
+				parts |= kind
+				continue
+			var/list/inner = wp245_look_diff(mine[n], theirs[n], first_ref, second_ref, depth + 1)
+			if(!length(inner))
+				parts |= "[kind]: nothing a var shows"
+			for(var/part in inner)
+				parts |= "[kind]: [part]"
+	return parts
+
+#undef WP245_LOOK_PART
+#undef WP245_OWN_REFERENCE
 
 /datum/controller/subsystem/rustdream_bench
 	/// Looks of the builder's pads at capture time, by ruin (same-world arm).
