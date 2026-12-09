@@ -221,7 +221,8 @@
 	return RD_CALL("rd_ho_census")(list("rects" = list(rect), "out" = path, "label" = label, "no_follow" = wp245_no_follow, "detail" = 600))
 
 /// Builder side: build once to warm the world, then build again and capture.
-/datum/controller/subsystem/rustdream_bench/proc/wp245_builder_one(datum/map_template/ruin/ruin, name, seed, warm)
+/// dump: also write what game code sees on the pad (only when no later census shares this world).
+/datum/controller/subsystem/rustdream_bench/proc/wp245_builder_one(datum/map_template/ruin/ruin, name, seed, warm, dump = FALSE)
 	var/list/record = list("ruin" = name, "width" = ruin.width, "height" = ruin.height)
 	if(warm)
 		record["warm"] = wp245_build(ruin, wp245_pad(ruin), seed)
@@ -233,10 +234,12 @@
 	record["capture"] = json_decode(RD_CALL("rd_ho_capture")(list("rects" = list(rect), "file" = "[out_dir]/[name].capture",
 		"label" = "[name] builder", "no_follow" = wp245_no_follow, "time" = world.time)))
 	record["census"] = wp245_census(rect, "[out_dir]/[name].builder.census.json", "[name] built in the builder world")
+	if(dump)
+		record["dump_cells"] = wp245_dump_pad(rect, "[out_dir]/[name].builder.dump.json")
 	return record
 
 /// Live side: the normal build, then the install of the builder's capture beside it.
-/datum/controller/subsystem/rustdream_bench/proc/wp245_live_one(datum/map_template/ruin/ruin, name, seed, warm, list/options)
+/datum/controller/subsystem/rustdream_bench/proc/wp245_live_one(datum/map_template/ruin/ruin, name, seed, warm, list/options, list/builder_rect)
 	var/list/record = list("ruin" = name, "width" = ruin.width, "height" = ruin.height)
 	if(warm)
 		record["warm"] = wp245_build(ruin, wp245_pad(ruin), seed)
@@ -265,14 +268,18 @@
 	var/result = RD_CALL("rd_ho_install")(spec)
 	record["install_wall_ms"] = rustg_time_milliseconds("wp245i")
 	record["install"] = istext(result) ? json_decode(result) : result
-	record["install_settle_ds"] = wp245_settle()
-	record["install_runtimes"] = GLOB.total_runtimes - runtimes
+	// The engine's count first (it reads nothing through game code), then what game code sees,
+	// before the installed pad has lived: the capture is the state the builder's pad had.
 	record["installed_census"] = wp245_census(target, "[out_dir]/[name].installed.census.json", "[name] installed from the capture")
-	// A few ticks of ordinary game time on both pads before game code reads them.
-	sleep(5 SECONDS)
-	record["runtimes_after_5s"] = GLOB.total_runtimes - runtimes
-	record["dump_normal_cells"] = wp245_dump_pad(normal, "[out_dir]/[name].normal.dump.json")
 	record["dump_installed_cells"] = wp245_dump_pad(target, "[out_dir]/[name].installed.dump.json")
+	record["install_runtimes"] = GLOB.total_runtimes - runtimes
+	record["install_settle_ds"] = wp245_settle()
+	// Ordinary game time on the installed pad: anything half-registered shows up as a runtime.
+	sleep(10 SECONDS)
+	record["runtimes_after_10s"] = GLOB.total_runtimes - runtimes
+	record["dump_normal_cells"] = wp245_dump_pad(normal, "[out_dir]/[name].normal.dump.json")
+	if(builder_rect)
+		record["dump_builder_cells"] = wp245_dump_pad(builder_rect, "[out_dir]/[name].builder.dump.json")
 	record["runtimes_after_dump"] = GLOB.total_runtimes - runtimes
 	return record
 
@@ -297,18 +304,20 @@
 	if(role == "none")
 		summary["error"] = "engine has no handover system at version 2"
 	else if(role == "builder")
-		// The builder never shuts the process down; it stops when its ticks run out.
+		// A builder's shutdown() ends its own world only; the process belongs to the live world.
 		for(var/name in planets)
 			var/datum/map_template/ruin/ruin = by_file[name]
 			if(!ruin)
 				records += list(list("ruin" = name, "error" = "no such ruin file"))
 				continue
-			records += list(wp245_builder_one(ruin, name, base_seed, warm))
+			records += list(wp245_builder_one(ruin, name, base_seed, warm, TRUE))
 		summary["records"] = records
 		summary["total_runtimes_end"] = GLOB.total_runtimes
 		summary["world_time_end"] = world.time
 		rustg_file_write(json_encode(summary), "[out_dir]/builder_summary.json")
 		log_world("wp245: builder world finished [length(records)] captures")
+		if(!job["wp245_builder_keep"])
+			shutdown()
 		return
 	else
 		sleep(5 SECONDS)
@@ -324,7 +333,8 @@
 			var/list/record = list()
 			if(builder_mode == "self")
 				record["builder"] = wp245_builder_one(ruin, name, base_seed, warm)
-			var/list/live = wp245_live_one(ruin, name, base_seed, warm && builder_mode != "self", job["wp245_install"])
+			var/list/built = record["builder"]
+			var/list/live = wp245_live_one(ruin, name, base_seed, warm && builder_mode != "self", job["wp245_install"], built?["rect"])
 			for(var/key in live)
 				record[key] = live[key]
 			records += list(record)
