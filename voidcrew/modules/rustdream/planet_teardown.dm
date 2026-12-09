@@ -108,14 +108,20 @@
 			rects = list(list(1, 1, world.maxx, world.maxy))
 	var/area/reset_area = GLOB.areas_by_type[world.area]
 	var/list/vacated = list()
+	var/list/air_regions = list()
+	for(var/list/rect as anything in rects)
+		air_regions += list(list(src, rect))
+	budget.begin_release_air(air_regions)
 	for(var/list/rect as anything in rects)
 		if(!rd_release_rect(rect, reset_area, vacated, budget))
+			budget.finish_release_air()
 			// Reconcile successful strips before handing the live plane to the normal sweep.
 			for(var/area/region as anything in vacated)
 				region.rd_refresh_turfs(z_value)
 			reap_emptied_areas(vacated - reset_area)
 			return FALSE
 		budget.check_budget()
+	budget.finish_release_air()
 	// Floor and wall refs follow their coordinate across a raw replacement.
 	// Match the legacy teardown's register cleanup, including older map state.
 	var/list/stale_station_turfs = list()
@@ -500,6 +506,11 @@
 			SSair.active_super_conductivity -= sc_tile
 			if(SSair.currentpart == SSAIR_SUPERCONDUCTIVITY)
 				SSair.currentrun -= sc_tile
+	for(var/obj/machinery/atmospherics/remake as anything in SSair.rebuild_queue.Copy())
+		var/turf/where = remake ? get_turf(remake) : null
+		if(where && where.z == z_value && ISINRANGE(where.x, x1, rect[3]) && ISINRANGE(where.y, y1, rect[4]))
+			remake.rebuilding = FALSE
+			SSair.rebuild_queue -= remake
 
 /// The v2 bridge unlinks horizontal boundary air. Until the next depth is released,
 /// the floor below each shaft still exists and must forget its former upstairs neighbour.

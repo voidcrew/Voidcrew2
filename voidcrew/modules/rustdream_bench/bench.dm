@@ -130,7 +130,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		// These isolated loopback worlds admit regular guest players without local admin powers.
 		CONFIG_SET(flag/guest_ban, FALSE)
 		CONFIG_SET(flag/enable_localhost_rank, FALSE)
-	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical")))
+	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe")))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -232,6 +232,12 @@ SUBSYSTEM_DEF(rustdream_bench)
 		dump_verify_images = !!cfg["dump_verify_images"]
 	if(!isnull(cfg["dump_unload"]))
 		dump_unload = !!cfg["dump_unload"]
+	wp244_detail_timers = !!cfg["wp244_detail_timers"]
+	wp244_round_profile = !!cfg["wp244_round_profile"]
+	wp244_world_profile = !!cfg["wp244_world_profile"]
+	wp244_do_census = !!cfg["wp244_do_census"]
+	if(islist(cfg["wp244_probe_classes"]))
+		wp244_probe_classes = cfg["wp244_probe_classes"]
 
 /// Waits for a real client and puts it in the round as an observer over a ship or
 /// outpost floor, so the measured build runs with map updates going to a player.
@@ -371,6 +377,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"tu" = round(tu, 0.01),
 		"wall_ms" = round(wall_ms, 0.01),
 		"cpu" = round(cpu, 0.01),
+		"map_cpu_ms" = round(world.map_cpu * world.tick_lag, 0.01),
 		"build_tu" = round(build_tu, 0.01),
 		"build_ms" = round(build_ms, 0.01),
 		"yields" = yields,
@@ -979,6 +986,14 @@ SUBSYSTEM_DEF(rustdream_bench)
 	UNTIL(Master.init_stage_completed >= INITSTAGE_MAX && SSticker.current_state >= GAME_STATE_PREGAME)
 	SSticker.delay_end = TRUE
 	SSticker.roundend_check_paused = TRUE
+	if(mode == "wp244_breakdown")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		wp244_run_breakdown()
+		return
+	if(mode == "wp244_probe")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		wp244_run_probe()
+		return
 	if(mode == "planet_abandon")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_planet_abandon()

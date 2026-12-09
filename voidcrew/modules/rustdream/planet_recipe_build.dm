@@ -3,6 +3,8 @@
 
 /// The committed recipe job supplying the live terrain for authored placement.
 /datum/worldgen_v2/var/rd_terrain_job
+/// Whether the authored realization still owes per-turf air rebuild queueing.
+/datum/worldgen_v2/var/rd_queues_terrain_air = FALSE
 /// Indexed by depth on a committed recipe. Live eager initializers still request smoothing.
 /datum/worldgen_v2/var/list/rd_baked_depths
 /// The authored realization queues ordinary AfterChange air rebuilds at each placement.
@@ -79,36 +81,56 @@
 	if(SSmapping.max_plane_offset < plan.stack_levels - 1)
 #ifdef RUSTDREAM_BENCH
 		var/prepare_ms = rustg_time_milliseconds("bench_build")
+		SSrustdream_bench?.wp244_phase_begin("mycelial_gas_visuals")
 #endif
 		SSmapping.ensure_gas_plane_overlays(plan.stack_levels - 1, plan)
 #ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("mycelial_gas_visuals")
 		if(SSrustdream_bench?.mycelial_phases)
 			SSrustdream_bench.mycelial_phases["gas_visuals_ms"] = rustg_time_milliseconds("bench_build") - prepare_ms
 #endif
 #ifdef RUSTDREAM_BENCH
 	var/start = rustg_time_milliseconds("bench_build")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_plan")
 #endif
 	// The same planner, seed and throttled worldgen claim used by generate_stack().
 	if(!generator.plan(plan.seed, plan.size, TRUE))
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("mycelial_plan")
+#endif
 		log_mapping("Authored terrain plan for [name]: [generator.type] plan() returned false")
 		return FALSE
 	if(QDELETED(plan) || SSovermap.worldgen_active_ticket != ticket)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("mycelial_plan")
+#endif
 		return FALSE
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_plan")
 	plan.plan_ms = rustg_time_milliseconds("bench_build") - start
 	start = rustg_time_milliseconds("bench_build")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_export_inputs")
 #endif
 	var/list/document = json_decode(file2text(definition.file))
 	var/list/inputs = definition.export_inputs(generator, document, plan)
 	if(!islist(inputs))
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("mycelial_export_inputs")
+#endif
 		// The base proc returns null, so a recipe datum without its own export_inputs() never reaches the engine.
 		log_mapping("Authored terrain plan for [name]: [definition.type] export_inputs() returned [isnull(inputs) ? "null" : inputs]; it must return a list (empty when the recipe has no input stages)")
 		return FALSE
 	if(QDELETED(plan) || SSovermap.worldgen_active_ticket != ticket)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("mycelial_export_inputs")
+#endif
 		return FALSE
 	// The recipe worker only emits deterministic palette rows. The DM planner owns its seed domain.
 	var/job = RD_CALL("rd_recipe_submit")(plan.recipe_handle, list("width" = plan.size, "height" = plan.size,
 		"band" = plan.band, "seed" = clamp(round(abs(plan.seed)), 1, 16777215), "deadline" = null, "inputs" = inputs))
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_export_inputs")
+#endif
 	if(!isnum(job) || job <= 0)
 		return FALSE
 	plan.worker_attempts++
@@ -158,9 +180,15 @@
 /datum/rd_planet_plan/authored/proc/publish_image_multiz(list/receipt, depth)
 	if(!SSmapping.max_plane_offset)
 		return TRUE
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("mycelial_image_multiz")
+#endif
 	for(var/turf/tile as anything in receipt["image_multiz"])
 		check_budget()
 		if(!build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("mycelial_image_multiz")
+#endif
 			return FALSE
 		if(!RD_CALL("rd_planet_image_current")(job, depth, tile))
 			continue
@@ -172,6 +200,9 @@
 		neighbor = GET_TURF_BELOW(tile)
 		if(neighbor)
 			neighbor.multiz_turf_new(tile, UP)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_image_multiz")
+#endif
 	return TRUE
 
 /datum/rd_planet_plan/authored/proc/realize(obj/structure/overmap/planet/contact, area/overmap_encounter/planetoid/surface_area, zone_band)
@@ -237,6 +268,7 @@
 #endif
 	finish_terrain_smoothing()
 	generator.rd_terrain_job = job
+	generator.rd_queues_terrain_air = definition.queues_terrain_air
 #ifdef RUSTDREAM_BENCH
 	contact.rd_stack_last_metrics = list("plan_ms" = plan_ms, "export_ms" = export_ms, "gen_ms" = info["gen_ms"], "worker_wait_ms" = worker_wait_ms,
 		"commit_ms" = stack_commit_ms, "eager_counts" = stack_eager_counts, "image_counts" = image_counts, "eager_types" = eager_types, "eager_wall_ms" = stack_eager_wall_ms)
@@ -287,7 +319,13 @@
 		var/list/options = perimeter
 		if(definition.queues_terrain_air)
 			LAZYSET(options, "ordinary_air", TRUE)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_begin("terrain_commit_native")
+#endif
 		var/list/receipt = commit_terrain_bands(depth, layer, areas, options, parked, holding)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("terrain_commit_native")
+#endif
 		if(!receipt)
 			// Cancellation restored our bands. Keep any foreign state that caused it under the old lease.
 			if(!can_replace_stack_layer(layer))

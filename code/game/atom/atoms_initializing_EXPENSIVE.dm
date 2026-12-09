@@ -18,10 +18,23 @@
 	var/datum/rd_template_load/planet_batch // VOIDCREW EDIT: one receipt per template invocation.
 	if(length(rd_init_batches))
 		planet_batch = rd_init_batches[get_initialized_source()]
-// VOIDCREW EDIT ADDITION START: seed the lighting census at this roll.
+// VOIDCREW EDIT ADDITION START: seed the lighting census at this roll & optional WP-244 per-type init profiling.
 #ifdef RUSTDREAM_BENCH
 	if(GLOB.rd_census_seed && !isspaceturf(A) && (isturf(A) || isturf(A.loc)))
 		rd_census_seed_roll(A, 31)
+	var/wp244_timed = FALSE
+	var/wp244_wt = 0
+	var/wp244_t0 = 0
+	var/wp244_depth = 0
+	if(SSrustdream_bench?.wp244_active)
+		if(SSrustdream_bench.wp244_cur_ruin)
+			SSrustdream_bench.wp244_cur_ruin["atoms_init"]++
+		if(SSrustdream_bench.wp244_detail_timers)
+			wp244_timed = TRUE
+			wp244_wt = world.time
+			wp244_t0 = TICK_USAGE_REAL
+			SSrustdream_bench.wp244_init_child_ms += 0
+			wp244_depth = length(SSrustdream_bench.wp244_init_child_ms)
 #endif
 // VOIDCREW EDIT ADDITION END
 	var/result = A.Initialize(arglist(arguments))
@@ -64,6 +77,17 @@
 			if(collect)
 				collect += A.get_all_contents()
 
+#ifdef RUSTDREAM_BENCH
+	if(wp244_timed && SSrustdream_bench?.wp244_active && length(SSrustdream_bench.wp244_init_child_ms) >= wp244_depth)
+		var/wp244_child = SSrustdream_bench.wp244_init_child_ms[wp244_depth]
+		SSrustdream_bench.wp244_init_child_ms.len = wp244_depth - 1
+		if(world.time == wp244_wt)
+			var/wp244_incl = max(0, (TICK_USAGE_REAL - wp244_t0) * world.tick_lag)
+			var/wp244_excl = max(0, wp244_incl - wp244_child)
+			if(wp244_depth > 1)
+				SSrustdream_bench.wp244_init_child_ms[wp244_depth - 1] += wp244_incl
+			SSrustdream_bench.wp244_record_init(the_type, wp244_excl, wp244_incl)
+#endif
 	return qdeleted || QDELING(A)
 
 /**
