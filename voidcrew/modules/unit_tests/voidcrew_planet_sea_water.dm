@@ -273,17 +273,19 @@
 	walker.forceMove(shallow)
 	TEST_ASSERT(shallow.immerse_added, "Walking into planet sea did not trigger lazy immerse")
 	TEST_ASSERT(!walker.on_fire, "Walking into planet sea did not extinguish burning human")
+	TEST_ASSERT(walker.fire_stacks < 5, "Walking into planet sea did not reduce fire stacks (got [walker.fire_stacks])")
 	TEST_ASSERT(walker.has_status_effect(/datum/status_effect/watery_tile_wetness), "Walking into planet sea did not apply watery_tile_wetness")
-	TEST_ASSERT(walker.has_status_effect(/datum/status_effect/fire_handler/wet_stacks), "Walking into planet sea did not apply wet stacks")
 	TEST_ASSERT(HAS_TRAIT(walker, TRAIT_IMMERSED), "Walking into planet sea did not add TRAIT_IMMERSED")
 	TEST_ASSERT(has_immerse_overlay(walker), "Walking into planet sea did not add immerse overlay to vis_contents")
 
-	// Moving from shallow planet sea onto untouched deep planet sea preserves immersion & wetness.
+	// Clear remaining fire stacks and step onto untouched deep planet sea to verify wet_stacks application.
+	walker.set_fire_stacks(0)
 	walker.forceMove(deep)
 	TEST_ASSERT(deep.immerse_added, "Walking into planet deep sea did not trigger lazy immerse")
 	TEST_ASSERT(HAS_TRAIT(walker, TRAIT_IMMERSED), "Human lost TRAIT_IMMERSED on planet deep sea")
 	TEST_ASSERT(has_immerse_overlay(walker), "Human lost immerse overlay on planet deep sea")
 	TEST_ASSERT(walker.has_status_effect(/datum/status_effect/watery_tile_wetness), "Human lost watery_tile_wetness on planet deep sea")
+	TEST_ASSERT(walker.has_status_effect(/datum/status_effect/fire_handler/wet_stacks), "Dry human walking into planet sea did not receive wet_stacks")
 
 	// Exiting onto dry sand cleans up both immersion and wetness.
 	walker.forceMove(dry_sand)
