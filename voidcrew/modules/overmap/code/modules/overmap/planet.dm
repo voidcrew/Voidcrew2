@@ -481,10 +481,14 @@
 	var/list/classic_rows = classic?.rd_level_specs()
 	var/stacked = stack_levels > 1
 	if(planet_size == PLANET_LARGE_SIZE)
-		if(!rd_build?.use_level_commit || type != rd_large_planet_marker() || stacked || world.maxx != planet_size || world.maxy != planet_size)
+		// Any large whole-level template may chart, stacked or not (see rd_large_planet_template()).
+		if(!rd_build?.use_level_commit || !rd_large_planet_template(planet_type) || world.maxx != planet_size || world.maxy != planet_size)
 			worldgen_end(build_probe, "large-planet-unavailable")
 			return FALSE
-		footprint = SSovermap.claim_free_slot(MAP_TENANT_CLASS_LARGE_PLANET, src, zone_name = "Greater Planet")
+		if(stacked)
+			footprint = SSovermap.large_planet_leases() < PLANET_LARGE_LEASE_LIMIT ? SSovermap.claim_free_stack(stack_levels, MAP_TENANT_CLASS_LARGE_PLANET, src, zone_name = "Greater Planet") : null
+		else
+			footprint = SSovermap.claim_free_slot(MAP_TENANT_CLASS_LARGE_PLANET, src, zone_name = "Greater Planet")
 	else if(stacked)
 		var/stack_class = initial(planet_type.whole_level) ? MAP_TENANT_CLASS_WHOLE_PLANET : MAP_TENANT_CLASS_PLANET_STACK
 		footprint = SSovermap.claim_free_stack(stack_levels, stack_class, src)

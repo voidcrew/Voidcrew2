@@ -784,6 +784,11 @@ SUBSYSTEM_DEF(overmap)
 		log_mapping("SSovermap: planets disabled (spawn_planets = FALSE) - no planet contacts this round")
 		return
 
+	// Large planet families (510x510 beach stacks) chart like any other type. Recording the
+	// original extent here grows nothing; the first large survey widens the world.
+	if(rd_large_planets_charted() && !SSmapping.rd_enable_large_planet())
+		log_mapping("SSovermap: large planets chart this round but the native bridge cannot host them")
+
 	// Init planets
 	var/list/planets = SSmapping.planets
 	if(!planets)

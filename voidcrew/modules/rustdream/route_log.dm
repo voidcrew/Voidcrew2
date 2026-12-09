@@ -63,9 +63,9 @@ GLOBAL_VAR(rd_export_reason)
 		route["route"] = "none"
 		route["why"] = "[levels]-level planet needs native level commit; the deep survey is refused"
 		return route
-	if(initial(template_type.whole_level) && initial(template_type.planet_size) == PLANET_LARGE_SIZE && !rd_large_planet_marker())
+	if(rd_large_planet_template(template_type) && !rd_large_planets_charted())
 		route["route"] = "none"
-		route["why"] = "large planet not enabled (rustdream_big_planet); the wide survey is refused"
+		route["why"] = "no large planet charts this round; the wide survey is refused"
 		return route
 	var/datum/planet/definition = new template_type
 	var/list/spec = definition.rd_spec(2)

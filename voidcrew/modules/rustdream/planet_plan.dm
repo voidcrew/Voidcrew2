@@ -183,8 +183,8 @@
 	if(initial(recipe.whole_level))
 		if(size == PLANET_LARGE_SIZE)
 			// Prewarming uses the recipe dimensions. The first live survey grows the map.
-			if(!SSmapping.rd_original_maxx || type != rd_large_planet_marker() || !rd_can_commit_planet() || !rd_has("level_cleanup") || SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT)
-				rd_plan_route_reason = !SSmapping.rd_original_maxx ? "large planets not enabled" : type != rd_large_planet_marker() ? "not the configured large planet" : SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT ? "lease limit reached" : "native level commit or cleanup unavailable"
+			if(!SSmapping.rd_original_maxx || !rd_large_planet_template(recipe) || !rd_can_commit_planet() || !rd_has("level_cleanup") || SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT)
+				rd_plan_route_reason = !SSmapping.rd_original_maxx ? "large planets not enabled" : !rd_large_planet_template(recipe) ? "not a large planet template" : SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT ? "lease limit reached" : "native level commit or cleanup unavailable"
 				rd_route_decline("large planet [type] has no plan: [rd_plan_route_reason]")
 				return
 		else
