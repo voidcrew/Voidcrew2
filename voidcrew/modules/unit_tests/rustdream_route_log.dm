@@ -31,7 +31,7 @@
 		if(!template)
 			continue
 		var/list/route = rd_planet_route(template)
-		if(!(route["route"] in list("recipe", "engine", "dm", "none")) || !length(route["why"]))
+		if(!(route["route"] in list("recipe", "table", "engine", "dm", "none")) || !length(route["why"]))
 			TEST_FAIL("[template] has no route or no reason: [json_encode(route)]")
 		if(!rd_has("planet", 2) && route["route"] != "dm")
 			TEST_FAIL("[template] cannot take [route["route"]] without the native planet bridge.")
@@ -57,6 +57,7 @@
 		return
 	var/list/exceptions = list(
 		/datum/planet/multiz/mycelial_abyss = "The authored recipe is opt-in.",
+		/datum/planet/multiz/rd_table_test = "The terrain-table unit test fixture is opt-in.",
 		/datum/planet/lava/big = "Wide planetary surveys are opt-in.",
 		/datum/planet/snow/big = "Wide planetary surveys are opt-in.",
 	)

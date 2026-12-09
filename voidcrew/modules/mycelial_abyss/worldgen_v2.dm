@@ -31,6 +31,8 @@
 /datum/worldgen_v2
 	var/plan_size = 123
 	var/plan_seed = 1
+	/// Opt in to the engine terrain-table install route (place_turf + commit_planned_terrain).
+	var/uses_terrain_table = FALSE
 
 /datum/worldgen_v2/proc/plan(seed, size = 123, throttled = FALSE)
 	plan_seed = seed
@@ -45,6 +47,14 @@
 
 /datum/worldgen_v2/proc/generate_stack(datum/map_footprint/primary_fp, list/datum/space_level/levels, list/area/layer_areas, seed, zone_band = ZONE_GREEN, throttled = TRUE)
 	var/size = primary_fp ? min(primary_fp.get_width(), primary_fp.get_height()) : PLANET_MIN_SIZE
+	rd_table_zone_band = zone_band
+	if(primary_fp && length(levels))
+		rd_table_ox = primary_fp.low_x
+		rd_table_oy = primary_fp.low_y
+		rd_z_by_depth = new /list(length(levels))
+		for(var/depth in 1 to length(levels))
+			var/datum/space_level/level = levels[depth]
+			rd_z_by_depth[depth] = level.z_value
 	return plan(seed, size, throttled) && realize_stack(primary_fp, levels, layer_areas, zone_band, throttled)
 
 /// Smooth bilinear value noise over a 1-based flat list [1 .. size*size].

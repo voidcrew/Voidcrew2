@@ -426,6 +426,7 @@
 			region.rd_flush_deferred_areasize()
 
 /datum/rd_planet_plan/var/needs_terrain_bleed = FALSE
+/datum/rd_planet_plan/var/worker_rolled_ore = TRUE
 /// All depths share one forward-only cursor. Choose its mode once per placement.
 /proc/rd_keep_area_members(list/members, list/departures)
 	return RD_CALL("rd_area_keep_members")(members, departures)
@@ -522,7 +523,7 @@
 			local_images++
 #endif
 		else
-			var/hints = RD_INSTALL_WORKER_ORE | RD_INSTALL_REGION_LIGHT
+			var/hints = (worker_rolled_ore ? RD_INSTALL_WORKER_ORE : NONE) | RD_INSTALL_REGION_LIGHT
 			if(unstacked && interior && tile.type == /turf/open/lava/smooth/lava_land_surface/planetary && !(tile.smoothing_flags & SMOOTH_QUEUED))
 				hints |= RD_INSTALL_BAKED_JUNCTION
 			if(wide_rivers && (tile.type == /turf/open/lava/smooth/lava_land_surface/planetary || tile.type == /turf/open/lava/plasma/planetary))

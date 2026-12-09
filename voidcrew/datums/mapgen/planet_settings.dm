@@ -286,7 +286,8 @@
 	var/datum/worldgen_v2/worldgen_type
 
 /datum/planet/multiz/validation_error()
-	if(definition_version != 2 || !isnum(planet_size) || planet_size < PLANET_MIN_SIZE || planet_size > world.maxx)
+	var/max_side = (whole_level && planet_size == PLANET_LARGE_SIZE) ? PLANET_LARGE_SIZE : world.maxx
+	if(definition_version != 2 || !isnum(planet_size) || planet_size < PLANET_MIN_SIZE || planet_size > max_side)
 		return "Unsupported multi-z planet definition or footprint size."
 	if(planet_levels != PLANET_STACK_DEPTH || planet_levels != length(layer_types))
 		return "Multi-z planet layer_types count must match the stack depth."
