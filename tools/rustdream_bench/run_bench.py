@@ -259,11 +259,14 @@ def exec_single_run(spec_path: Path) -> int:
         print(f"[bench] {run_id}: RUSTYOND_STRICT_GAME={env['RUSTYOND_STRICT_GAME']}", flush=True)
 
     connected = None
-    if job_config["mode"] == "connected_round":
+    if job_config["mode"] in ("connected_round", "target_goal"):
         from connected import ConnectedRound
         connected = ConnectedRound(job_config, run_out_dir, dest_raw_dir, rustdream_bin, port)
         if connected.censuses:
             env.update(RUSTYOND_MEM_REQUEST=str(connected.request), RUSTYOND_MEM_ALLOCATOR="1")
+    if job_config["mode"] == "target_goal" and engine == "rustdream":
+        env.setdefault("RUSTYOND_TICK_HIST", str(run_out_dir / "tick_hist.json"))
+        cmd.extend(["--boot-wall-limit", str(timeout_sec)])
     stdout_path = dest_raw_dir / "stdout.log"
     stderr_path = dest_raw_dir / "stderr.log"
     mem_events_path = dest_raw_dir / "memory_events.ndjson"
@@ -556,11 +559,19 @@ def exec_single_run(spec_path: Path) -> int:
         "abort_reason": abort_reason,
         "game_log_dir": game_log_dir,
     }
+    if connected is not None:
+        runner_meta["load_client_stats"] = connected.client_stats()
     if tour:
         runner_meta.update(observer_cmd=load_command, observer_rc=load.returncode if load else None)
     if replay:
         runner_meta["observer_sessions"] = observer_sessions.sessions
     runner_meta_path.write_text(json.dumps(runner_meta, indent=2), encoding="utf-8")
+    if job_config["mode"] == "target_goal":
+        try:
+            import target_goal as tg_reducer
+            tg_reducer.reduce_run(dest_raw_dir)
+        except Exception as exc:
+            print(f"[bench] target_goal reduce warning: {exc}", flush=True)
     print(
         f"[bench] finished {run_id}: rc={exit_code} done={runner_meta['done_seen']} "
         f"wall={wall_total:.1f}s init={post_init_wall}s peak_rss={peak_rss_bytes / (1024**2):.1f}MiB",

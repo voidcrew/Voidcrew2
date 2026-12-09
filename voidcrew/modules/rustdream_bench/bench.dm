@@ -126,11 +126,11 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	load_job_config()
 
-	if(mode in list("connected_round", "viewport_tour", "planet_abandon"))
+	if(mode in list("connected_round", "viewport_tour", "planet_abandon", "target_goal"))
 		// These isolated loopback worlds admit regular guest players without local admin powers.
 		CONFIG_SET(flag/guest_ban, FALSE)
 		CONFIG_SET(flag/enable_localhost_rank, FALSE)
-	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe")))
+	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "target_goal", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe")))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -245,6 +245,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	wp244_do_census = !!cfg["wp244_do_census"]
 	if(islist(cfg["wp244_probe_classes"]))
 		wp244_probe_classes = cfg["wp244_probe_classes"]
+	target_goal_load_config(cfg)
 
 /// Waits for a real client and puts it in the round as an observer over a ship or
 /// outpost floor, so the measured build runs with map updates going to a player.
@@ -360,6 +361,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 		return
 	var/wall_ms = rustg_time_milliseconds("bench_tick_wall")
 	rustg_time_reset("bench_tick_wall")
+	if(tg_active)
+		target_goal_tick(wall_ms)
+		return
 	if(connected_active)
 		load_tick_wall += wall_ms
 		if(response_ticks && response_phase != "done")
@@ -475,6 +479,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 /datum/controller/subsystem/rustdream_bench/proc/on_worldgen_begin(datum/worldgen_probe/probe)
 	if(response_phase && probe?.event_type == "stage")
+		response_stage = probe.label
+	if(tg_active && probe?.event_type == "stage")
+		tg_stage = probe.label
 		response_stage = probe.label
 	if(preview_contact && probe?.event_type == "stage" && preview_contact.footprint)
 		if(probe.label == "ruins")
@@ -1041,6 +1048,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(mode == "live_round")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_live_landings()
+		return
+	if(mode == "target_goal")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_target_goal()
 		return
 	if(mode == "busy_round" || mode == "connected_round")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
