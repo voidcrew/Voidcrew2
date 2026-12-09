@@ -147,7 +147,16 @@
 /proc/rd_job_wait(job)
 	if(!rd_has("job"))
 		return RD_JOB_FAILED
+#ifdef RUSTDREAM_BENCH
+	var/wp244_wait_t0 = SSrustdream_bench?.wp244_active ? rustg_time_milliseconds("wp244_clock") : null
+#endif
 	var/status = RD_CALL("rd_job_wait")(job)
+#ifdef RUSTDREAM_BENCH
+	if(!isnull(wp244_wait_t0) && SSrustdream_bench?.wp244_active)
+		var/wp244_wait_dt = max(0, rustg_time_milliseconds("wp244_clock") - wp244_wait_t0)
+		SSrustdream_bench.wp244_sleep_ms += wp244_wait_dt
+		SSrustdream_bench.wp244_worker_wait_ms += wp244_wait_dt
+#endif
 	while(status == RD_JOB_QUEUED || status == RD_JOB_RUNNING)
 #ifdef RUSTDREAM_BENCH
 		var/wp244_t0 = SSrustdream_bench?.wp244_active ? rustg_time_milliseconds("wp244_clock") : null

@@ -275,12 +275,31 @@
 		"source_rows" = terrain_source_rows,
 		"receiver_runs" = terrain_receiver_runs,
 		"receiver_tiles" = terrain_receiver_tiles,
+		"holder_stats" = SSlighting.rd_native ? RD_CALL("rd_light_holder_stats")() : null,
 	)
 
 /datum/controller/subsystem/rustdream_bench/proc/wp244_lighting_delta(list/before, list/after)
 	var/list/out = list()
 	for(var/k in after)
+		if(k == "holder_stats")
+			continue
 		out[k] = round(after[k] - before[k], 0.01)
+	if(islist(after["holder_stats"]) && islist(before["holder_stats"]))
+		var/list/hb = before["holder_stats"]
+		var/list/ha = after["holder_stats"]
+		var/list/hd = list()
+		for(var/hk in list("accepted", "legacy_installed", "materialized", "dropped", "replaced", "disabled", "unsupported_class", "unsupported_template"))
+			hd[hk] = (ha[hk] || 0) - (hb[hk] || 0)
+		hd["anonymous_after"] = ha["anonymous"]
+		if(islist(ha["callers"]))
+			var/list/cd = list()
+			var/list/cb = hb["callers"]
+			for(var/cname in ha["callers"])
+				var/dc = ha["callers"][cname] - (cb?[cname] || 0)
+				if(dc)
+					cd[cname] = dc
+			hd["materialized_callers"] = cd
+		out["holder_delta"] = hd
 	return out
 
 /// Wait until all background queues triggered by a planet build have completely drained.
@@ -312,13 +331,71 @@
 		"rem_smooth" = rd_census_smoothing_pending(), "rem_air_adj" = length(SSair.adjacent_rebuild), "rem_air_reb" = length(SSair.rebuild_queue),
 		"rem_light_dirty" = length(SSlighting.rd_dirty_overlay_cells), "rem_light_oq" = length(SSlighting.rd_overlay_queue))
 
+/// Non-materializing layer audit: never reads tile.lighting_object/underlays/appearance/vars,
+/// so anonymous renderer-owned lighting holders stay unmaterialized before teardown.
+/datum/controller/subsystem/rustdream_bench/proc/wp244_audit_layer(datum/map_footprint/fp)
+	var/list/result = list()
+	if(!fp)
+		return result
+	var/list/turf/block_turfs = fp.get_block()
+	result["footprint_rect"] = list(fp.low_x, fp.low_y, fp.high_x, fp.high_y, fp.z_value)
+	result["slot_index"] = fp.slot_index
+	result["tile_count"] = length(block_turfs)
+	var/list/turf_types = list()
+	var/list/area_types = list()
+	var/dm_holders = 0
+	var/native_receivers = 0
+	var/turf_lights = 0
+	var/movables = 0
+	var/mobs = 0
+	var/objs = 0
+	var/genturf_remaining = 0
+	var/native_light = !!SSlighting.rd_native
+	for(var/turf/tile as anything in block_turfs)
+		var/tkey = "[tile.type]"
+		turf_types[tkey] = (turf_types[tkey] || 0) + 1
+		var/akey = "[tile.loc ? tile.loc.type : "null"]"
+		area_types[akey] = (area_types[akey] || 0) + 1
+		if(native_light)
+			if(RD_CALL("rd_light_dm_holder")(tile))
+				dm_holders++
+			if(RD_CALL("rd_light_receiver")(tile))
+				native_receivers++
+		else if(tile.lighting_object)
+			dm_holders++
+		if(tile.light || tile.rd_light_registered)
+			turf_lights++
+		if(istype(tile, /turf/open/genturf))
+			genturf_remaining++
+		for(var/atom/movable/thing as anything in tile.contents)
+			if(!native_light && thing == tile.lighting_object)
+				continue
+			if(istype(thing, /obj/effect/temp_visual) || istype(thing, /obj/effect/dummy/lighting_obj))
+				continue
+			movables++
+			if(ismob(thing))
+				mobs++
+			else if(isobj(thing))
+				objs++
+		CHECK_TICK
+	result["turf_types"] = turf_types
+	result["area_types"] = area_types
+	result["dm_lighting_holders"] = dm_holders
+	result["native_light_receivers"] = native_receivers
+	result["turf_lights"] = turf_lights
+	result["movables"] = movables
+	result["mobs"] = mobs
+	result["objs"] = objs
+	result["genturf_remaining"] = genturf_remaining
+	return result
+
 /// Audit all layers of a planet footprint (single-level or stacked).
 /datum/controller/subsystem/rustdream_bench/proc/wp244_audit_all_layers(datum/map_footprint/root)
 	var/list/out = list()
 	if(!root)
 		return out
 	for(var/datum/map_footprint/layer as anything in root.get_stack_footprints())
-		out += list(audit_footprint(layer))
+		out += list(wp244_audit_layer(layer))
 		CHECK_TICK
 	return out
 
