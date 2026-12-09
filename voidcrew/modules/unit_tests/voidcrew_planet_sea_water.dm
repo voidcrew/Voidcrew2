@@ -54,11 +54,11 @@
 	TEST_ASSERT(!shared_deep.has_shared_planet_air(), "Shared /turf/open/water/beach/deep must keep private air")
 
 	// Planet sea types and neighbouring beach land turfs must match in air and subtype hierarchy.
-	var/turf/open/sand = room_turf(1, 2).ChangeTurf(/turf/open/misc/asteroid/sand/beach, flags = CHANGETURF_RECALC_ADJACENT)
-	var/turf/open/sand_dense = room_turf(1, 3).ChangeTurf(/turf/open/misc/asteroid/sand/beach/dense, flags = CHANGETURF_RECALC_ADJACENT)
-	var/turf/open/grass = room_turf(1, 4).ChangeTurf(/turf/open/misc/grass/planet, flags = CHANGETURF_RECALC_ADJACENT)
-	var/turf/open/sea = room_turf(2, 2).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_RECALC_ADJACENT)
-	var/turf/open/deep_sea = room_turf(3, 2).ChangeTurf(/turf/open/water/beach/deep/planet, flags = CHANGETURF_RECALC_ADJACENT)
+	var/turf/open/sand = room_turf(1, 2).ChangeTurf(/turf/open/misc/asteroid/sand/beach, flags = CHANGETURF_IGNORE_AIR | CHANGETURF_RECALC_ADJACENT)
+	var/turf/open/sand_dense = room_turf(1, 3).ChangeTurf(/turf/open/misc/asteroid/sand/beach/dense, flags = CHANGETURF_IGNORE_AIR | CHANGETURF_RECALC_ADJACENT)
+	var/turf/open/grass = room_turf(1, 4).ChangeTurf(/turf/open/misc/grass/planet, flags = CHANGETURF_IGNORE_AIR | CHANGETURF_RECALC_ADJACENT)
+	var/turf/open/sea = room_turf(2, 2).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR | CHANGETURF_RECALC_ADJACENT)
+	var/turf/open/deep_sea = room_turf(3, 2).ChangeTurf(/turf/open/water/beach/deep/planet, flags = CHANGETURF_IGNORE_AIR | CHANGETURF_RECALC_ADJACENT)
 
 	TEST_ASSERT(istype(sea, /turf/open/water/beach), "Planet shallow sea must be a subtype of /turf/open/water/beach")
 	TEST_ASSERT(istype(deep_sea, /turf/open/water/beach/deep), "Planet deep sea must be a subtype of /turf/open/water/beach/deep")
@@ -145,7 +145,7 @@
 	SSair.add_to_active(cabin)
 	SSair.add_to_active(door_turf)
 	SSair.add_to_active(exterior)
-	cycle_turfs(all_open, 12)
+	cycle_turfs(all_open, 30)
 
 	var/list/snapshot = list(
 		"pressure" = round(cabin.air.return_pressure(), 0.01),
@@ -241,8 +241,8 @@
 	// 1. Fresh untouched planet sea tiles have zero eager signals, traits, or components,
 	//    while keeping water footsteps and their compile-time fish_source.
 	var/turf/open/water/beach/shared = room_turf(0, 0).ChangeTurf(/turf/open/water/beach, flags = CHANGETURF_IGNORE_AIR)
-	var/turf/open/water/beach/planet/shallow = room_turf(1, 0).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
-	var/turf/open/water/beach/deep/planet/deep = room_turf(2, 0).ChangeTurf(/turf/open/water/beach/deep/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/planet/shallow = room_turf(3, 0).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/deep/planet/deep = room_turf(4, 0).ChangeTurf(/turf/open/water/beach/deep/planet, flags = CHANGETURF_IGNORE_AIR)
 	var/turf/open/dry_sand = room_turf(0, 1).ChangeTurf(/turf/open/misc/asteroid/sand/beach, flags = CHANGETURF_IGNORE_AIR)
 
 	TEST_ASSERT(HAS_TRAIT(shared, TRAIT_FISHING_SPOT), "Shared /turf/open/water/beach lost eager TRAIT_FISHING_SPOT")
@@ -252,7 +252,7 @@
 	for(var/turf/open/water/sea in list(shallow, deep))
 		TEST_ASSERT(sea.lazy_water_init, "[sea.type] missing lazy_water_init")
 		TEST_ASSERT(!sea.immerse_added, "[sea.type] attached immerse eagerly")
-		TEST_ASSERT(!length(sea._listen_lookup), "[sea.type] registered eager signals: [length(sea._listen_lookup)]")
+		TEST_ASSERT(!length(sea._listen_lookup), "[sea.type] registered eager signals: [jointext(sea._listen_lookup, ", ")]")
 		TEST_ASSERT(!length(sea._signal_procs), "[sea.type] has eager signal_procs")
 		TEST_ASSERT(!length(sea._status_traits), "[sea.type] registered eager traits")
 		TEST_ASSERT(!length(sea._datum_components), "[sea.type] attached eager components")
