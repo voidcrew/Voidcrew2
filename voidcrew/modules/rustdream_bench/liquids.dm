@@ -252,14 +252,14 @@
 	if(liquids_ext_ended || liquids_ext_busy)
 		return
 	liquids_ext_busy = step
-	var/mob/living/carbon/human/body = load_seats["1"]
+	var/mob/living/carbon/human/body = load_seats?["1"]
 	switch(step)
 		if("join")
 			var/list/receipt = list()
 			queue_connected_seat(player, list(liquids_ship), receipt)
 			while(!receipt["done"])
 				sleep(world.tick_lag)
-			body = load_seats["1"]
+			body = load_seats?["1"]
 			if(istype(body))
 				body.add_traits(list(TRAIT_NOFIRE), "connected_round")
 		if("close_popups")
@@ -769,6 +769,7 @@
 	load_actions = list()
 	load_movers = list()
 	load_camps = list()
+	load_seats = list()
 	rustg_time_reset("busy_round")
 
 	var/obj/structure/overmap/ship/phalanx = SSovermap.initial_ship
