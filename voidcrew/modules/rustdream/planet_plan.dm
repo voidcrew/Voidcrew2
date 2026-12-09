@@ -137,6 +137,11 @@
 	var/area/overmap_encounter/planetoid/surface
 	var/area/overmap_encounter/planetoid/cave/cave
 
+/// Whether planet builds and unloads are spread over many ticks once a round is being played.
+/// Off: spreading the work kept play smooth but a full-size planet took minutes to be ready with
+/// other planets loading, because the work itself still runs on the game thread.
+GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
+
 /// A prewarmed plan can outlive the empty round in which it was created.
 /// Enable its live budget on first use after a player joins.
 /datum/rd_planet_plan/proc/use_playing_budget()
@@ -144,6 +149,8 @@
 		return FALSE
 	if(playing_share)
 		return TRUE
+	if(!GLOB.rd_planet_pacing)
+		return FALSE
 #ifdef RUSTDREAM_BENCH
 	if(SSrustdream_bench?.response_legacy_budget)
 		return FALSE

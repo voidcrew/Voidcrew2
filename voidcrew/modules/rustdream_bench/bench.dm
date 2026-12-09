@@ -160,6 +160,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	response_planets = cfg["response_planets"]
 	response_concurrent = cfg["response_concurrent"]
 	response_legacy_budget = !!cfg["response_legacy_budget"]
+	if("planet_pacing" in cfg)
+		GLOB.rd_planet_pacing = !!cfg["planet_pacing"]
 	viewport_ghost_levels = !!cfg["ghost_levels"]
 	viewport_ghost_lifecycle = cfg["ghost_levels"] == "lifecycle"
 	if(!isnull(cfg["load_planet"]))
