@@ -330,12 +330,15 @@
 	var/result = RD_CALL("rd_ho_install")(spec)
 	record["install_wall_ms"] = rustg_time_milliseconds("wp245i")
 	record["install"] = istext(result) ? json_decode(result) : result
-	// The engine's count first (it reads nothing through game code), then what game code sees,
-	// before the installed pad has lived: the capture is the state the builder's pad had.
+	// The engine's count first (it reads nothing through game code). The engine casts the installed
+	// light sources at its next tick boundary, so the pad is read by game code after one settle,
+	// as the builder's pad was.
 	record["installed_census"] = wp245_census(target, "[out_dir]/[name].installed.census.json", "[name] installed from the capture")
+	rustg_time_reset("wp245i")
+	record["install_settle_ds"] = wp245_settle()
+	record["install_settle_wall_ms"] = rustg_time_milliseconds("wp245i")
 	record["dump_installed_cells"] = wp245_dump_pad(target, "[out_dir]/[name].installed.dump.json")
 	record["install_runtimes"] = GLOB.total_runtimes - runtimes
-	record["install_settle_ds"] = wp245_settle()
 	// Ordinary game time on the installed pad: anything half-registered shows up as a runtime.
 	sleep(10 SECONDS)
 	record["runtimes_after_10s"] = GLOB.total_runtimes - runtimes
