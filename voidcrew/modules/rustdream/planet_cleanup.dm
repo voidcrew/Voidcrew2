@@ -44,6 +44,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 /datum/rd_planet_plan/var/list/air_release_rects
 /// A single rectangle can stay under its native write watch right up to publication.
 /datum/rd_planet_plan/var/single_wide_release = FALSE
+/datum/rd_planet_plan/var/single_region_release = FALSE
 
 /datum/rd_planet_plan/proc/begin_release_air(list/regions)
 	if(!SSair?.initialized || !length(regions))
@@ -229,10 +230,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 	SSrustdream_bench?.wp244_phase_end("td_station_turfs_and_border")
 	SSrustdream_bench?.wp244_phase_begin("td_final_seal")
 #endif
-	// Check all reset rectangles in one turn. A single wide region can yield
+	// Check all reset rectangles in one turn. A single region can yield
 	// because its native watch remains live through its final receipt.
-	single_wide_release = length(regions) == 1 && root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
-	var/read_only_seal = single_wide_release ? rd_has("level_cleanup_seal", 2) : (bounded_cleanup() && rd_has("level_cleanup_seal"))
+	single_region_release = length(regions) == 1
+	single_wide_release = single_region_release && root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
+	var/read_only_seal = single_wide_release ? rd_has("level_cleanup_seal", 2) : rd_has("level_cleanup_seal")
 	for(var/attempt = 1; attempt <= 3; attempt++)
 		if(attempt == 3 && !single_wide_release)
 			read_only_seal = FALSE
@@ -820,10 +822,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 /datum/space_level/proc/rd_checked_bands(list/rect, datum/rd_planet_plan/budget, area/reset, list/vacated, atomic = FALSE)
 	var/width = rect[3] - rect[1] + 1
 	var/height = rect[4] - rect[2] + 1
-	var/can_yield = !atomic || budget.single_wide_release
-	var/bounded_finish = width > 255 || (budget.bounded_cleanup() && width * height > 2048)
+	var/can_yield = !atomic || budget.single_wide_release || budget.single_region_release
+	var/bounded_finish = width > 255 || width * height > 2048
 	var/verify_rows = can_yield && bounded_finish && rd_has("level_cleanup", 2) ? max(1, round(2048 / width)) : 0
-	var/recipe_rows = budget.recipe_headroom && width <= 255 ? clamp(round(512 / width), 1, height) : 0
+	var/recipe_rows = (budget.recipe_headroom || width < 16) && width <= 255 ? clamp(round(512 / width), 1, height) : 0
 #ifdef RUSTDREAM_BENCH
 	var/band_start = rustg_time_milliseconds("bench_build")
 	var/band_wait = budget.release_wait_ms
