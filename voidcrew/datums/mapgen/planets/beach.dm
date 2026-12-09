@@ -1,8 +1,8 @@
 /datum/planet/beach
 	classic_recipe = TRUE
-	// Every beach planet is three whole levels at the large size (510x510).
+	// Every beach planet is three whole levels (255x255).
 	whole_level = TRUE
-	planet_size = PLANET_LARGE_SIZE
+	planet_size = PLANET_FULL_SIZE
 	planet_levels = PLANET_STACK_DEPTH
 	terrain_generator = /datum/map_generator/planet_generator/beach
 	environment = /datum/planet_environment/beach
@@ -87,14 +87,14 @@
 	return list(
 		list(
 			"cave_only" = FALSE,
-			"links_down" = 8,
-			"link_spacing" = 48,
+			"links_down" = 4,
+			"link_spacing" = 32,
 			"link_type" = /obj/structure/stairs/stone,
 		),
 		list(
 			"cave_only" = TRUE,
-			"links_down" = 6,
-			"link_spacing" = 48,
+			"links_down" = 3,
+			"link_spacing" = 32,
 			"link_type" = /obj/structure/stairs/stone,
 		),
 		list(

@@ -60,9 +60,9 @@
 	theme = ZTRAIT_ICE_RUINS
 /datum/planet_ruins/beach
 	theme = ZTRAIT_BEACH_RUINS
-	// The most validation_error() allows. A 510x510 surface is about 17 slots of area.
-	budget_multiplier = 5
-	mineral_budget = 100
+	// Scaled to the 255x255 surface, as /datum/planet_ruins/snow/full is.
+	budget_multiplier = (PLANET_FULL_SIZE * PLANET_FULL_SIZE) / (MAP_SLOT_SIDE * MAP_SLOT_SIDE)
+	mineral_budget = 15 * (PLANET_FULL_SIZE * PLANET_FULL_SIZE) / (MAP_SLOT_SIDE * MAP_SLOT_SIDE)
 /datum/planet_ruins/jungle
 	theme = ZTRAIT_JUNGLE_RUINS
 /datum/planet_ruins/wasteland
