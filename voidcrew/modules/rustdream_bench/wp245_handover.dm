@@ -256,7 +256,7 @@
 /// What game code sees on a pad, cell by cell: every var of every turf and of everything on it.
 /// Reading vars makes the engine build lighting holders it had kept native, so this runs after the
 /// engine's own count of the pad. It holds the game thread for seconds on a large ruin: bench only.
-/datum/controller/subsystem/rustdream_bench/proc/wp245_dump_pad(list/rect, path)
+/datum/controller/subsystem/rustdream_bench/proc/wp245_dump_pad(list/rect, path, computed = TRUE)
 	var/list/cells = list()
 	var/list/area_ids = list()
 	for(var/dy in 0 to rect[5] - 1)
@@ -267,9 +267,12 @@
 				area_ids[place] = length(area_ids) + 1
 			var/list/row = wp245_dump_atom(tile, rect)
 			// What no var holds: the light the engine computed for the tile and the air it returns.
+			// return_air() gives a planetary turf its own mixture, so a pad that is read twice
+			// is read without these the first time.
 			var/list/seen = row[2]
-			seen["#lumcount"] = round(tile.get_lumcount(), 0.001)
-			var/datum/gas_mixture/air = tile.return_air()
+			if(computed)
+				seen["#lumcount"] = round(tile.get_lumcount(), 0.001)
+			var/datum/gas_mixture/air = computed ? tile.return_air() : null
 			if(air)
 				seen["#air_moles"] = round(air.total_moles(), 0.01)
 				seen["#air_temperature"] = round(air.temperature, 0.01)
@@ -300,6 +303,7 @@
 /datum/controller/subsystem/rustdream_bench/proc/wp245_compare_looks(list/a, list/b)
 	var/list/result = list("atoms_a" = length(a) / 2, "atoms_b" = length(b) / 2, "same" = 0, "different" = 0, "type_mismatch" = 0)
 	var/list/by_type = list()
+	var/list/by_part = list()
 	for(var/i in 1 to min(length(a), length(b)) step 2)
 		if(a[i] != b[i])
 			result["type_mismatch"]++
@@ -308,8 +312,41 @@
 		else
 			result["different"]++
 			by_type["[a[i]]"]++
+			by_part[wp245_look_diff(a[i + 1], b[i + 1])]++
 	result["different_by_type"] = by_type
+	result["different_by_part"] = by_part
 	return result
+
+/// Which parts of two unequal looks differ, as game code can see them.
+/datum/controller/subsystem/rustdream_bench/proc/wp245_look_diff(first_look, second_look, depth = 0)
+	var/static/list/names = list("icon", "icon_state", "dir", "layer", "plane", "alpha", "pixel_x", "pixel_y", "pixel_w", "pixel_z",
+		"opacity", "density", "invisibility", "mouse_opacity", "name", "desc", "suffix", "appearance_flags", "blend_mode", "maptext",
+		"luminosity", "gender", "infra_luminosity", "render_source", "render_target", "vis_flags", "screen_loc", "text")
+	var/mutable_appearance/first = new(first_look)
+	var/mutable_appearance/second = new(second_look)
+	var/list/parts = list()
+	for(var/name in names)
+		if((name in first.vars) && first.vars[name] != second.vars[name])
+			parts += name
+	if(json_encode(first.color) != json_encode(second.color))
+		parts += "color"
+	var/matrix/one = first.transform
+	var/matrix/two = second.transform
+	if("[one.a] [one.b] [one.c] [one.d] [one.e] [one.f]" != "[two.a] [two.b] [two.c] [two.d] [two.e] [two.f]")
+		parts += "transform"
+	if(length(first.filters) != length(second.filters))
+		parts += "filters ([length(first.filters)] and [length(second.filters)])"
+	for(var/kind in list("overlays", "underlays"))
+		var/list/mine = first.vars[kind]
+		var/list/theirs = second.vars[kind]
+		if(length(mine) != length(theirs))
+			parts += "[kind] ([length(mine)] and [length(theirs)])"
+			continue
+		for(var/n in 1 to length(mine))
+			if(mine[n] != theirs[n])
+				parts += depth < 2 ? "[kind]: [wp245_look_diff(mine[n], theirs[n], depth + 1)]" : kind
+				break
+	return length(parts) ? parts.Join(", ") : "nothing a var shows"
 
 /datum/controller/subsystem/rustdream_bench
 	/// Looks of the builder's pads at capture time, by ruin (same-world arm).
@@ -382,7 +419,7 @@
 	// pad has lived. The engine casts the installed light sources at its next tick boundary, so
 	// the light level is only comparable in the second read, after one settle.
 	record["installed_census"] = wp245_census(target, "[out_dir]/[name].installed.census.json", "[name] installed from the capture")
-	record["dump_installed0_cells"] = wp245_dump_pad(target, "[out_dir]/[name].installed0.dump.json")
+	record["dump_installed0_cells"] = wp245_dump_pad(target, "[out_dir]/[name].installed0.dump.json", FALSE)
 	rustg_time_reset("wp245i")
 	record["install_settle_ds"] = wp245_settle()
 	record["install_settle_wall_ms"] = rustg_time_milliseconds("wp245i")
