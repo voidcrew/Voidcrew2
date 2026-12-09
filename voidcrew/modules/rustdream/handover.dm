@@ -34,6 +34,8 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		"next_area_id" = base,
 		"uid_counter" = base,
 		"process_id" = base,
+		"jumpsuit_number" = base,
+		"mission_work_serial" = base,
 	)
 	return RD_CALL("rd_ho_offset_counters")(counters)
 
@@ -87,12 +89,13 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 			"/datum/timedevent.bucket_pos",
 			"/datum/timedevent.bucket_joined",
 			"/datum/cell_tracker.member_cells",
+			"/datum/alarm_listener.allowed_areas",
 			"/obj/machinery/telecomms.links",
 			"/obj/machinery/telecomms.links_by_telecomms_type",
 		),
 		"strip_out_classes" = list("/datum/spatial_grid_cell", "/datum/turf_reservation"),
 		"exclude_singletons" = TRUE,
-		"border_radius" = 3,
+		"border_radius" = 8,
 	)
 
 /// Timestamp / cooldown fields shifted by (live world.time - capture world.time) on install.
@@ -131,6 +134,8 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		"last_spawn",
 		"next_spawn",
 		"next_process",
+		"timer",
+		"queued_time",
 	)
 
 /// Positional paths explicitly permitted because their indices are fixed boot-time singleton tables
@@ -193,6 +198,8 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		"g:atmos_pipe_recipes/i",
 		"g:disposal_pipe_recipes/i",
 		"g:transit_tube_recipes/i",
+		"g:meta_gas_info/k/i/i/i",
+		"g:affixListing/i",
 	)
 
 /// Complete fail-closed rule table for planet ruin hand-over.
@@ -222,10 +229,13 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "merge_obj_item_handler_sig", "kind" = "sig_procs", "holder_class" = "/datum/objective_item_handler", "action" = "signal_merge"),
 		list("name" = "merge_fish_trait_listen", "kind" = "listen", "holder_class" = "/datum/fish_trait", "action" = "signal_merge"),
 		list("name" = "merge_fish_trait_sig", "kind" = "sig_procs", "holder_class" = "/datum/fish_trait", "action" = "signal_merge"),
+		list("name" = "merge_scanner_ctrl_listen", "kind" = "listen", "holder_class" = "/datum/scanner_controller", "action" = "signal_merge"),
+		list("name" = "merge_scanner_ctrl_sig", "kind" = "sig_procs", "holder_class" = "/datum/scanner_controller", "action" = "signal_merge"),
 
 		// --- 2. Semantic joins handled in DM after install (skip raw replay) ---
 		list("name" = "skip_timer_ss", "kind" = "any", "holder_class" = "/datum/controller/subsystem/timer", "action" = "skip_semantic"),
 		list("name" = "skip_timedevent_links", "kind" = "any", "holder_class" = "/datum/timedevent", "action" = "skip_semantic"),
+		list("name" = "skip_movement_ss", "kind" = "any", "holder_class" = "/datum/controller/subsystem/movement", "action" = "skip_semantic"),
 		list("name" = "skip_spatial_grid_ss", "kind" = "any", "path_prefix" = "g:SSspatial_grid", "action" = "skip_semantic"),
 		list("name" = "skip_spatial_cell", "kind" = "any", "holder_class" = "/datum/spatial_grid_cell", "action" = "skip_semantic"),
 		list("name" = "skip_cameranet", "kind" = "any", "path_prefix" = "g:cameranet", "action" = "skip_semantic"),
@@ -246,6 +256,9 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 
 		// Air, smoothing, lighting, cleanup, garbage, atoms, wardrobe queues (rebuilt by border work).
 		list("name" = "skip_turf_atmos_adj", "kind" = "any", "holder_class" = "/turf", "field" = "atmos_adjacent_turfs", "action" = "skip_semantic"),
+		list("name" = "skip_turf_excited_group", "kind" = "field", "holder_class" = "/turf", "field" = "excited_group", "action" = "skip_semantic"),
+		list("name" = "turf_opacity_sources_f", "kind" = "field", "holder_class" = "/turf", "field" = "opacity_sources", "action" = "set_or_merge_list"),
+		list("name" = "turf_opacity_sources_l", "kind" = "list", "holder_class" = "/turf", "field" = "opacity_sources", "action" = "append_unique"),
 		list("name" = "skip_air_active", "kind" = "list", "path_prefix" = "g:SSair/f:active_turfs", "action" = "skip_semantic"),
 		list("name" = "skip_air_adj_rebuild", "kind" = "list", "path_prefix" = "g:SSair/f:adjacent_rebuild", "action" = "skip_semantic"),
 		list("name" = "skip_air_rebuild_q", "kind" = "list", "path_prefix" = "g:SSair/f:rebuild_queue", "action" = "skip_semantic"),
@@ -257,7 +270,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "skip_lighting_ss", "kind" = "any", "path_prefix" = "g:SSlighting", "action" = "skip_semantic"),
 		list("name" = "skip_rd_cleanup", "kind" = "any", "path_prefix" = "g:SSrd_cleanup", "action" = "skip_semantic"),
 		list("name" = "skip_atoms_ss", "kind" = "any", "path_prefix" = "g:SSatoms", "action" = "skip_semantic"),
-		list("name" = "skip_garbage_ss", "kind" = "any", "path_prefix" = "g:SSgarbage", "action" = "skip_semantic"),
+		list("name" = "skip_garbage_ss", "kind" = "any", "holder_class" = "/datum/controller/subsystem/garbage", "action" = "skip_semantic"),
 		list("name" = "skip_wardrobe_ss", "kind" = "any", "path_prefix" = "g:SSwardrobe", "action" = "skip_semantic"),
 		list("name" = "skip_dcs_test_lists1", "kind" = "any", "path_prefix" = "g:SSdcs/f:arguments_that_are_lists_by_element", "action" = "skip_semantic"),
 		list("name" = "skip_dcs_test_lists2", "kind" = "any", "path_prefix" = "g:SSdcs/f:sorted_arguments_that_are_lists", "action" = "skip_semantic"),
@@ -293,6 +306,13 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "ss_vis_overlay_cache", "kind" = "list", "path_prefix" = "g:SSvis_overlays/f:vis_overlay_cache", "action" = "set_if_empty"),
 		list("name" = "ss_radio_devices_k", "kind" = "list", "path_prefix" = "g:SSradio/f:frequencies/k/f:devices/k", "action" = "append_unique"),
 		list("name" = "ss_radio_devices", "kind" = "list", "holder_class" = "/datum/radio_frequency", "field" = "devices", "action" = "merge_assoc_list"),
+		list("name" = "ss_radio_frequencies", "kind" = "list", "path_prefix" = "g:SSradio/f:frequencies", "action" = "set_if_empty"),
+		list("name" = "ss_ore_possible_vents", "kind" = "list", "path_prefix" = "g:SSore_generation/f:possible_vents", "action" = "append_unique"),
+		list("name" = "ss_pai_card_list", "kind" = "list", "path_prefix" = "g:SSpai/f:pai_card_list", "action" = "append_unique"),
+		list("name" = "ss_ticker_round_end", "kind" = "list", "path_prefix" = "g:SSticker/f:round_end_events", "action" = "append_unique"),
+		list("name" = "ss_shuttle_stat_ports", "kind" = "list", "path_prefix" = "g:SSshuttle/f:stationary_docking_ports", "action" = "append_unique"),
+		list("name" = "ss_augury_doombringers", "kind" = "list", "path_prefix" = "g:SSaugury/f:doombringers", "action" = "set_if_empty"),
+		list("name" = "instrument_songs_using", "kind" = "list", "holder_class" = "/datum/instrument", "field" = "songs_using", "action" = "append_unique"),
 		list("name" = "steal_item_obj_k", "kind" = "list", "path_prefix" = "g:steal_item_handler/f:objectives_by_path/k", "action" = "append_unique"),
 		list("name" = "steal_item_obj", "kind" = "list", "holder_class" = "/datum/objective_item_handler", "field" = "objectives_by_path", "action" = "merge_assoc_list"),
 		list("name" = "ss_poi_list", "kind" = "list", "path_prefix" = "g:SSpoints_of_interest/f:points_of_interest", "action" = "append_unique"),
@@ -386,11 +406,42 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "glob_conveyors", "kind" = "list", "global" = "conveyors_by_id", "action" = "merge_assoc_list"),
 		list("name" = "glob_navbeacons_k", "kind" = "list", "path_prefix" = "g:navbeacons/k", "action" = "append_unique"),
 		list("name" = "glob_navbeacons", "kind" = "list", "global" = "navbeacons", "action" = "merge_assoc_list"),
+		list("name" = "glob_gps_list", "kind" = "list", "global" = "GPS_list", "action" = "append_unique"),
+		list("name" = "glob_songs", "kind" = "list", "global" = "songs", "action" = "append_unique"),
+		list("name" = "glob_rcd_list", "kind" = "list", "global" = "rcd_list", "action" = "append_unique"),
+		list("name" = "glob_holopads", "kind" = "list", "global" = "holopads", "action" = "append_unique"),
+		list("name" = "glob_string_cache", "kind" = "list", "global" = "string_cache", "action" = "keep_if_present"),
+		list("name" = "glob_experiment_handlers", "kind" = "list", "global" = "experiment_handlers", "action" = "append_unique"),
+		list("name" = "glob_portals", "kind" = "list", "global" = "portals", "action" = "append_unique"),
+		list("name" = "glob_cheeserats", "kind" = "list", "global" = "cheeserats", "action" = "append_unique"),
+		list("name" = "glob_ladders", "kind" = "list", "global" = "ladders", "action" = "append_unique"),
+		list("name" = "glob_planetary_shared_air", "kind" = "list", "global" = "planetary_shared_turf_air", "action" = "keep_if_present"),
+		list("name" = "glob_bodycontainers", "kind" = "list", "global" = "bodycontainers", "action" = "append_unique"),
+		list("name" = "glob_curtains", "kind" = "list", "global" = "curtains", "action" = "append_unique"),
+		list("name" = "glob_frost_miner_prisms", "kind" = "list", "global" = "frost_miner_prisms", "action" = "append_unique"),
+		list("name" = "glob_crematoriums", "kind" = "list", "global" = "crematoriums", "action" = "append_unique"),
+		list("name" = "glob_stairs", "kind" = "list", "global" = "stairs", "action" = "append_unique"),
+		list("name" = "glob_latejoin_ai_cores", "kind" = "list", "global" = "latejoin_ai_cores", "action" = "append_unique"),
+		list("name" = "glob_antagonist_teams", "kind" = "list", "global" = "antagonist_teams", "action" = "append_unique"),
+		list("name" = "glob_shuttle_caller_list", "kind" = "list", "global" = "shuttle_caller_list", "action" = "append_unique"),
+		list("name" = "glob_tendrils", "kind" = "list", "global" = "tendrils", "action" = "append_unique"),
+		list("name" = "glob_tile_reskin_lists", "kind" = "list", "global" = "tile_reskin_lists", "action" = "keep_if_present"),
+		list("name" = "glob_tile_dir_lists", "kind" = "list", "global" = "tile_dir_lists", "action" = "keep_if_present"),
+		list("name" = "glob_autonames_in_areas", "kind" = "list", "global" = "autonames_in_areas", "action" = "keep_if_present"),
+		list("name" = "glob_vc_autonames_in_areas", "kind" = "list", "global" = "voidcrew_autonames_in_areas", "action" = "keep_if_present"),
+		list("name" = "glob_blob_telepathy_mobs", "kind" = "list", "global" = "blob_telepathy_mobs", "action" = "append_unique"),
+		list("name" = "glob_employment_cabinets", "kind" = "list", "global" = "employmentCabinets", "action" = "append_unique"),
+		list("name" = "glob_joinable_mobs", "kind" = "list", "global" = "joinable_mobs", "action" = "append_unique"),
+		list("name" = "glob_suit_sensors_list", "kind" = "list", "global" = "suit_sensors_list", "action" = "append_unique"),
+		list("name" = "glob_tracked_implants", "kind" = "list", "global" = "tracked_implants", "action" = "append_unique"),
+		list("name" = "glob_punpun_singleton", "kind" = "global", "global" = "the_one_and_only_punpun", "action" = "keep_if_present"),
+		list("name" = "glob_cargo_ripley_singleton", "kind" = "global", "global" = "cargo_ripley", "action" = "keep_if_present"),
 
 		// --- 8. Area-owned lists when ruin atoms live inside an existing singleton area ---
 		list("name" = "area_vents", "kind" = "list", "holder_class" = "/area", "field" = "air_vents", "action" = "set_if_empty"),
 		list("name" = "area_scrubbers", "kind" = "list", "holder_class" = "/area", "field" = "air_scrubbers", "action" = "set_if_empty"),
 		list("name" = "area_firedoors", "kind" = "list", "holder_class" = "/area", "field" = "firedoors", "action" = "append_unique"),
+		list("name" = "area_active_firelocks", "kind" = "list", "holder_class" = "/area", "field" = "active_firelocks", "action" = "append_unique"),
 		list("name" = "area_firealarms", "kind" = "list", "holder_class" = "/area", "field" = "firealarms", "action" = "append_unique"),
 		list("name" = "area_cameras", "kind" = "list", "holder_class" = "/area", "field" = "cameras", "action" = "append_unique"),
 		list("name" = "area_apc_field", "kind" = "field", "holder_class" = "/area", "field" = "apc", "action" = "set_if_empty"),
@@ -472,6 +523,24 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		if((timer.flags & TIMER_STOPPABLE) && timer.id)
 			ss.timer_id_dict[timer.id] = timer
 		timer.bucketJoin()
+		joined++
+	return joined
+
+/// Re-join installed /datum/move_loop loops through their movement subsystem's queue_loop() API.
+/proc/rd_ho_join_move_loops(list/loops)
+	var/joined = 0
+	for(var/datum/move_loop/loop as anything in loops)
+		if(QDELETED(loop))
+			continue
+		if(!(loop.status & MOVELOOP_STATUS_QUEUED))
+			continue
+		var/datum/controller/subsystem/movement/ss = loop.controller || SSmovement
+		loop.controller = ss
+		loop.status &= ~MOVELOOP_STATUS_QUEUED
+		loop.queued_time = null
+		if(loop.timer < world.time + world.tick_lag)
+			loop.timer = world.time + world.tick_lag
+		ss.queue_loop(loop)
 		joined++
 	return joined
 
@@ -619,7 +688,16 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		require_area_resort()
 
 	var/timers_joined = rd_ho_join_timers(res["timers"])
+	var/move_loops_joined = rd_ho_join_move_loops(res["move_loops"])
 	var/list/spatial_joined = rd_ho_join_spatial(res["spatial_movables"], res["ai_controllers"])
+
+	for(var/datum/alarm_listener/al as anything in res["alarm_listeners"])
+		if(QDELETED(al))
+			continue
+		if(islist(al.allowed_z_levels))
+			al.allowed_z_levels = list(corner.z)
+		else
+			al.allowed_areas = GLOB.the_station_areas + typesof(/area/mine)
 
 	var/cameras_joined = 0
 	for(var/obj/machinery/camera/cam as anything in res["cameras"])
@@ -675,6 +753,8 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		if(on_outer_ring || !replaced_set[affected_turf])
 			QUEUE_SMOOTH(affected_turf)
 			affected_turf.levelupdate()
+			if(!replaced_set[affected_turf] && length(affected_turf.opacity_sources))
+				affected_turf.recalculate_directional_opacity()
 		else if(affected_turf.x == minx || affected_turf.x == maxx || affected_turf.y == miny || affected_turf.y == maxy)
 			QUEUE_SMOOTH(affected_turf)
 		if(SSlighting.rd_native && isspaceturf(affected_turf))
@@ -693,6 +773,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		"install" = install_report,
 		"joins" = list(
 			"timers" = timers_joined,
+			"move_loops" = move_loops_joined,
 			"spatial_entered" = spatial_joined["entered"],
 			"ai_controllers" = spatial_joined["ai_controllers"],
 			"cameras" = cameras_joined,

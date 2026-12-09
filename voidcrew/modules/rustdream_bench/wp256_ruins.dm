@@ -82,6 +82,15 @@
 					"type" = "[ruin.type]",
 					"ruin" = ruin,
 				))
+	// Disambiguate any templates sharing theme+suffix (e.g. blood_drunk_miner/hunter vs /random).
+	var/list/id_counts = list()
+	for(var/list/r as anything in rows)
+		id_counts[r["id"]] = (id_counts[r["id"]] || 0) + 1
+	for(var/list/r as anything in rows)
+		if(id_counts[r["id"]] > 1)
+			var/list/parts = splittext(r["type"], "/")
+			var/tail = parts[length(parts)]
+			r["id"] = "[r["id"]]_[tail]"
 	// Insertion sort by id for deterministic order across builder and live worlds.
 	for(var/i in 2 to length(rows))
 		var/list/cur = rows[i]
@@ -123,9 +132,10 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 	var/wp256_row_h = 0
 	var/wp256_scratch_count = 0
 
-/// Allocate a never-before-used ground pad with a 2-tile border ring on a clean dedicated z-level.
+/// Allocate a never-before-used ground pad with an 8-tile border ring on a clean dedicated z-level
+/// (matches border_radius = 8 for connect_range components and prevents cross-pad light bleed).
 /datum/controller/subsystem/rustdream_bench/proc/wp256_alloc_pad(datum/map_template/ruin/ruin, theme, seed = 0)
-	var/margin = 2
+	var/margin = 8
 	var/full_w = ruin.width + margin * 2
 	var/full_h = ruin.height + margin * 2
 	if(full_w > world.maxx - 8 || full_h > world.maxy - 8)
@@ -141,7 +151,7 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 		wp256_row_h = 0
 	if(wp256_cursor_x + full_w - 1 > world.maxx - 4)
 		wp256_cursor_x = 4
-		wp256_cursor_y += wp256_row_h + 2
+		wp256_cursor_y += wp256_row_h + 4
 		wp256_row_h = 0
 	if(wp256_cursor_y + full_h - 1 > world.maxy - 4)
 		var/datum/space_level/lvl = SSmapping.add_new_zlevel("WP256 Scratch [++wp256_scratch_count]", list())
@@ -155,7 +165,7 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 	var/bx = wp256_cursor_x
 	var/by = wp256_cursor_y
 	var/bz = wp256_scratch_z
-	wp256_cursor_x += full_w + 2
+	wp256_cursor_x += full_w + 4
 	wp256_row_h = max(wp256_row_h, full_h)
 	var/turf/bl = locate(bx, by, bz)
 	var/turf/tr = locate(bx + full_w - 1, by + full_h - 1, bz)
@@ -360,7 +370,18 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 			for(var/ck in cap_defaults)
 				cap_spec[ck] = cap_defaults[ck]
 			var/cap_txt = RD_CALL("rd_ho_capture")(cap_spec)
-			rec["capture"] = istext(cap_txt) ? json_decode(cap_txt) : cap_txt
+			var/list/cap_rep = istext(cap_txt) ? json_decode(cap_txt) : null
+			// If a short startup sleep() animation (e.g. porta_turret/popUp, firedoor/close) is still
+			// mid-flight on the builder thread, let it finish before re-capturing (zero live-thread cost).
+			for(var/retry in 1 to 2)
+				if(!islist(cap_rep) || !cap_rep["registrations"]?["sleeping_tasks"])
+					break
+				sleep(1.5 SECONDS)
+				wp245_settle()
+				cap_spec["time"] = world.time
+				cap_txt = RD_CALL("rd_ho_capture")(cap_spec)
+				cap_rep = istext(cap_txt) ? json_decode(cap_txt) : null
+			rec["capture"] = cap_rep || cap_txt
 			if(do_dump)
 				rec["dump_cells"] = wp245_dump_pad(pad_info["rect"], "[out_dir]/[id].builder.dump.json")
 			records += list(rec)
@@ -800,7 +821,16 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 			)
 			for(var/ck in cap_defaults)
 				cap_spec[ck] = cap_defaults[ck]
-			RD_CALL("rd_ho_capture")(cap_spec)
+			var/soak_cap_txt = RD_CALL("rd_ho_capture")(cap_spec)
+			var/list/soak_cap = istext(soak_cap_txt) ? json_decode(soak_cap_txt) : null
+			for(var/retry in 1 to 2)
+				if(!islist(soak_cap) || !soak_cap["registrations"]?["sleeping_tasks"])
+					break
+				sleep(1.5 SECONDS)
+				wp245_settle()
+				cap_spec["time"] = world.time
+				soak_cap_txt = RD_CALL("rd_ho_capture")(cap_spec)
+				soak_cap = istext(soak_cap_txt) ? json_decode(soak_cap_txt) : null
 			rustg_file_write("ok", "[out_dir]/[id].ready")
 			wp256_cleanup_pad(pad_info)
 		summary["total_runtimes_end"] = GLOB.total_runtimes
