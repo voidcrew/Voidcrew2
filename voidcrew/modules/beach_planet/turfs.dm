@@ -147,7 +147,7 @@
 /turf/closed/mineral/tidal_seabed
 	name = "seabed rock"
 	desc = "Dark, waterlogged stone."
-	color = "#6A7A86"
+	color = "#A9BAC6"
 	baseturfs = /turf/open/misc/tidal_reef
 	turf_type = /turf/open/misc/tidal_reef
 
