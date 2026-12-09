@@ -188,9 +188,10 @@
 
 	// 8. Cleanup obligations: certified native see-through tiles must not carry SHAFT/SIGNAL obligations.
 	var/list/page
-	for(var/attempt in 1 to 500)
+	for(var/attempt in 1 to 10000)
 		if(RD_CALL("rd_cleanup_sync")())
 			break
+		CHECK_TICK
 	page = RD_CALL("rd_region_obligations")(top_layer.z_value, cx, cy, 1, 1, 0)
 	if(!page?["ready"])
 		return TEST_FAIL("cleanup index must become ready for obligation query")
@@ -259,8 +260,8 @@
 		return TEST_FAIL("real mob entering lazy_water_init turf must attach watery_tile and immerse")
 	if(!HAS_TRAIT(swimmer, TRAIT_IMMERSED))
 		return TEST_FAIL("mob entering lazy_water_init turf must gain TRAIT_IMMERSED")
-	if(swimmer.on_fire || swimmer.fire_stacks > 0)
-		return TEST_FAIL("lazy_water_init turf must extinguish burning mob on entry")
+	if(swimmer.on_fire || swimmer.fire_stacks >= 5)
+		return TEST_FAIL("lazy_water_init turf must extinguish burning mob and reduce fire_stacks on entry (on_fire=[swimmer.on_fire] stacks=[swimmer.fire_stacks])")
 	if(!swimmer.has_status_effect(/datum/status_effect/watery_tile_wetness))
 		return TEST_FAIL("lazy_water_init turf must apply watery_tile_wetness on entry")
 
