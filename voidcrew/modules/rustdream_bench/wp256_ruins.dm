@@ -508,7 +508,7 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 // ============================================================================
 
 /datum/controller/subsystem/rustdream_bench/proc/wp256_open_turf_near(turf/origin, min_dist = 2, max_dist = 3)
-	for(var/turf/open/T in range(max_dist, origin))
+	for(var/turf/open/T in oview(max_dist, origin))
 		if(get_dist(T, origin) < min_dist)
 			continue
 		if(T.density)
@@ -563,13 +563,13 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 						all_corpses += H
 				else if(isliving(M))
 					var/mob/living/L = M
-					if(L.stat != DEAD && L.ai_controller)
+					if(L.stat != DEAD && L.ai_controller && !istype(L, /mob/living/basic/bot))
 						all_ai_mobs += L
 
 	// 1. Door answers its button
 	var/list/c_door = list("found" = FALSE, "passed" = FALSE)
-	for(var/obj/machinery/button/B as anything in all_buttons)
-		if(!B.id)
+	for(var/obj/machinery/button/door/B as anything in all_buttons)
+		if(!istype(B) || !B.id)
 			continue
 		var/obj/machinery/door/poddoor/match_door
 		for(var/obj/machinery/door/poddoor/D as anything in all_doors)
@@ -738,6 +738,8 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 	// 8. Turret tracks
 	var/list/c_turret = list("found" = FALSE, "passed" = FALSE)
 	for(var/obj/machinery/porta_turret/PT as anything in all_turrets)
+		if(PT.machine_stat & (NOPOWER|BROKEN))
+			continue
 		var/turf/tloc = get_turf(PT)
 		var/turf/spawn_t = wp256_open_turf_near(tloc, 2, 4)
 		if(!spawn_t)
