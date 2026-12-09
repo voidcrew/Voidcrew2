@@ -143,5 +143,13 @@
 	color = "#6F8FA6"
 	baseturfs = /turf/open/misc/tidal_reef/rubble
 
+/// Rock at the bottom of the sea. Tunnels dug into it flood.
+/turf/closed/mineral/tidal_seabed
+	name = "seabed rock"
+	desc = "Dark, waterlogged stone."
+	color = "#6A7A86"
+	baseturfs = /turf/open/misc/tidal_reef
+	turf_type = /turf/open/misc/tidal_reef
+
 #undef TIDAL_SWIM_TRAIT
 #undef TIDAL_UNDERWATER_ATMOS

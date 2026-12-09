@@ -250,7 +250,7 @@
 			if(throttled && !(lx % 16))
 				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 			var/idx = row + lx
-			var/turf_path = /turf/closed/mineral/random/beach
+			var/turf_path = /turf/closed/mineral/tidal_seabed
 			if(!land[idx])
 				turf_path = rubble[idx] ? /turf/open/misc/tidal_reef/rubble : /turf/open/misc/tidal_reef
 			place(locate(ox + lx - 1, oy + ly - 1, reef_z), turf_path)
