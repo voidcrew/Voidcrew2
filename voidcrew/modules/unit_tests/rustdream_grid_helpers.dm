@@ -122,7 +122,30 @@
 				return TEST_FAIL(err)
 			CHECK_TICK
 
-			// 6. Multi-step worker pipeline on seed 42010 at every size (chains smooth_mask -> distance_field + flood_reach)
+			// 6. weighted_path (exact 1-based binary heap Dijkstra, sync + worker)
+			var/list/cost_grid = new /list(count)
+			var/w_lo = max(2, round(size / 2) - 24)
+			var/w_hi = min(size - 1, round(size / 2) + 24)
+			for(var/wy in w_lo to w_hi)
+				var/wrow = (wy - 1) * size
+				for(var/wx in w_lo to w_hi)
+					var/wi = wrow + wx
+					if(dm_fbm[wi] > 0.22 || wx == w_lo || wy == w_lo || wx == w_hi || wy == w_hi)
+						cost_grid[wi] = 1 + 4.8 * dm_noise[wi]
+			var/w_src = (w_lo - 1) * size + w_lo
+			var/w_dst = (w_hi - 1) * size + w_hi
+			var/list/dm_wpath = gen.dm_build_weighted_path(cost_grid, size, w_src, w_dst, w_lo, w_hi, w_lo, w_hi, FALSE)
+			var/list/sync_wpath = rd_grid_weighted_path(cost_grid, size, w_src, w_dst, w_lo, w_hi, w_lo, w_hi, FALSE, FALSE)
+			var/list/work_wpath = rd_grid_weighted_path(cost_grid, size, w_src, w_dst, w_lo, w_hi, w_lo, w_hi, TRUE, TRUE)
+			err = assert_exact_list(dm_wpath, sync_wpath, "weighted_path sync sz=[size] seed=[seed]")
+			if(err)
+				return TEST_FAIL(err)
+			err = assert_exact_list(dm_wpath, work_wpath, "weighted_path worker sz=[size] seed=[seed]")
+			if(err)
+				return TEST_FAIL(err)
+			CHECK_TICK
+
+			// 7. Multi-step worker pipeline on seed 42010 at every size (chains smooth_mask -> distance_field + flood_reach)
 			if(seed == 42010)
 				var/list/pipe = rd_grid_pipeline(size, list(
 					list("name" = "noise", "op" = "smooth_noise", "period" = period, "seed" = seed),
@@ -184,3 +207,13 @@
 	var/err_mix = assert_exact_list(gen.dm_smooth_bool_mask(mixed, 16, 2, FALSE), rd_grid_smooth_mask(mixed, 16, 2, TRUE, TRUE), "edge mixed general mask")
 	if(err_mix)
 		return TEST_FAIL(err_mix)
+
+	// Unreachable weighted_path returns empty list in both DM and engine.
+	var/list/wall_costs = new /list(16 * 16)
+	for(var/wy in 1 to 16)
+		for(var/wx in 1 to 16)
+			if(wx != 8)
+				wall_costs[(wy - 1) * 16 + wx] = 1
+	var/err_unr = assert_exact_list(gen.dm_build_weighted_path(wall_costs, 16, 1, 16, 1, 16, 1, 16, FALSE), rd_grid_weighted_path(wall_costs, 16, 1, 16, 1, 16, 1, 16, FALSE, FALSE), "edge weighted_path unreachable")
+	if(err_unr)
+		return TEST_FAIL(err_unr)

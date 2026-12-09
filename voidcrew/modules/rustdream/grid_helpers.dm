@@ -12,12 +12,17 @@
 	if(!rd_has("grid"))
 		return null
 	if((force_worker || (throttled && size >= RD_GRID_WORKER_MIN_SIZE)) && rd_has("job"))
+		var/datum/rd_planet_plan/owner_plan = istype(throttled, /datum/rd_planet_plan) ? throttled : (throttled ? SSovermap.worldgen_recipe_budget : null)
+		if(owner_plan && !QDELETED(owner_plan))
+			owner_plan.check_budget(4)
 		var/job = RD_CALL("rd_grid_submit")(spec)
 		if(isnum(job) && job > 0)
-			if(istype(throttled, /datum/rd_planet_plan) && Master.rd_service_owner == throttled)
+			if(owner_plan && Master.rd_service_owner == owner_plan)
 				Master.rd_end_service()
 			var/status = rd_job_wait(job)
 			if(status == RD_JOB_DONE)
+				if(owner_plan && !QDELETED(owner_plan))
+					owner_plan.check_budget(6)
 				var/result = RD_CALL("rd_grid_take")(job)
 				RD_CALL("rd_job_free")(job)
 				return result
@@ -79,6 +84,29 @@
 	)
 	if(!isnull(seed_truthy))
 		spec["seed_truthy"] = seed_truthy ? 1 : 0
+	return rd_grid_eval(spec, size, throttled, force_worker)
+
+/proc/rd_grid_weighted_path(list/costs, size, src_idx, dst_idx, min_x = 1, max_x = null, min_y = 1, max_y = null, throttled = FALSE, force_worker = FALSE)
+	if(!rd_has("grid") || !islist(costs) || !isnum(size) || size < 1 || length(costs) != size * size)
+		return null
+	var/count = size * size
+	if(!isnum(src_idx) || src_idx < 1 || src_idx > count || !isnum(dst_idx) || dst_idx < 1 || dst_idx > count)
+		return null
+	var/list/spec = list(
+		"op" = "weighted_path",
+		"size" = size,
+		"costs" = costs,
+		"src" = src_idx,
+		"dst" = dst_idx,
+	)
+	if(!isnull(min_x))
+		spec["min_x"] = min_x
+	if(!isnull(max_x))
+		spec["max_x"] = max_x
+	if(!isnull(min_y))
+		spec["min_y"] = min_y
+	if(!isnull(max_y))
+		spec["max_y"] = max_y
 	return rd_grid_eval(spec, size, throttled, force_worker)
 
 /proc/rd_grid_pipeline(size, list/steps, list/inputs = null, list/outputs = null, throttled = FALSE, force_worker = FALSE)
