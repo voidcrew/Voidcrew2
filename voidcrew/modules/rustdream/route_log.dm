@@ -38,9 +38,22 @@ GLOBAL_VAR(rd_export_reason)
 		return "recipe queues terrain air and the engine lacks recipe_ordered_air or level_vertical 2"
 	return null
 
+/// Null when the general terrain-table route is open for this generator, otherwise why not.
+/proc/rd_table_route_block(datum/worldgen_v2/generator_type)
+	if(!ispath(generator_type, /datum/worldgen_v2) || !initial(generator_type.uses_terrain_table))
+		return "no recipe or terrain table"
+	if(!CONFIG_GET(flag/rustdream_recipe_planets))
+		return "config rustdream_recipe_planets is off"
+	for(var/system in list("planet_table", "recipe_perimeter", "level_commit_bands", "level_cleanup"))
+		if(!rd_has(system))
+			return "engine system [system] unavailable"
+	if(!rd_can_commit_planet())
+		return "native level commit unavailable"
+	return null
+
 /// Route an ordinary approach of this planet template takes, and why. Contact-specific limits
 /// (large planet leases, slot size) are checked and logged when a contact prepares its plan.
-/// Returns list("route" = "recipe" | "engine" | "dm" | "none", "why" = text, "classes" = list or null).
+/// Returns list("route" = "recipe" | "table" | "engine" | "dm" | "none", "why" = text, "classes" = list or null).
 /proc/rd_planet_route(datum/planet/template_type)
 	var/list/route = list("route" = "dm", "why" = "", "classes" = null)
 	if(!rd_has("planet", 2) || !rd_has("job"))
@@ -48,15 +61,22 @@ GLOBAL_VAR(rd_export_reason)
 		return route
 	if(ispath(template_type, /datum/planet/multiz))
 		var/datum/planet_recipe/definition = initial(template_type.recipe_type)
-		if(!definition)
-			route["why"] = "multi-level planet without a recipe"
+		if(definition)
+			var/block = rd_recipe_route_block(definition)
+			if(block)
+				route["why"] = block
+				return route
+			route["route"] = "recipe"
+			route["why"] = "authored recipe [definition]"
 			return route
-		var/block = rd_recipe_route_block(definition)
-		if(block)
-			route["why"] = block
+		var/datum/planet/multiz/multiz_template = template_type
+		var/datum/worldgen_v2/worldgen_type = initial(multiz_template.worldgen_type)
+		var/table_block = rd_table_route_block(worldgen_type)
+		if(table_block)
+			route["why"] = table_block
 			return route
-		route["route"] = "recipe"
-		route["why"] = "authored recipe [definition]"
+		route["route"] = "table"
+		route["why"] = "terrain table [worldgen_type]"
 		return route
 	var/levels = initial(template_type.planet_levels)
 	if(levels > 1 && !rd_can_commit_planet())

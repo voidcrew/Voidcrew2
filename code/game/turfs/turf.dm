@@ -878,4 +878,8 @@ GLOBAL_LIST_EMPTY(station_turfs)
 	if(!fish_source || !istype(tool.buffer, /obj/machinery/fishing_portal_generator))
 		return ..()
 	var/obj/machinery/fishing_portal_generator/portal = tool.buffer
+	// VOIDCREW EDIT START: promote lazy-init fishing turf so portal unlink fires on ChangeTurf.
+	if(!HAS_TRAIT(src, TRAIT_FISHING_SPOT))
+		add_lazy_fishing(fish_source)
+	// VOIDCREW EDIT END
 	return portal.link_fishing_spot(GLOB.preset_fish_sources[fish_source], src, user)

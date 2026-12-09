@@ -277,6 +277,7 @@
 #include "voidcrew_planet_cleanup.dm"
 #include "voidcrew_planet_definitions.dm"
 #include "voidcrew_planet_mobs_queued.dm"
+#include "voidcrew_planet_sea_water.dm"
 #include "voidcrew_planet_shared_air.dm"
 #include "voidcrew_planetary_factions.dm"
 #include "voidcrew_plasma_bolt.dm"

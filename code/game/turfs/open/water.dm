@@ -31,6 +31,8 @@
 
 	/// Whether the immerse element has been added yet or not
 	var/immerse_added = FALSE
+	/// VOIDCREW EDIT: Defer eager signals/elements/traits on planet sea turfs until first interaction or movable.
+	var/lazy_water_init = FALSE
 
 	/**
 	 * Variables used for the swimming tile element. If TRUE, we pass these values to the element.
@@ -48,11 +50,14 @@
 
 /turf/open/water/Initialize(mapload)
 	. = ..()
-	RegisterSignal(src, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON, PROC_REF(on_atom_inited))
-	AddElement(/datum/element/watery_tile)
-	if(!isnull(fishing_datum))
-		add_lazy_fishing(fishing_datum)
-	ADD_TRAIT(src, TRAIT_CATCH_AND_RELEASE, INNATE_TRAIT)
+	// VOIDCREW EDIT START: lazy-init planet water defers signals/elements/traits until a movable or interaction touches the tile.
+	if(!lazy_water_init)
+		RegisterSignal(src, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON, PROC_REF(on_atom_inited))
+		AddElement(/datum/element/watery_tile)
+		if(!isnull(fishing_datum))
+			add_lazy_fishing(fishing_datum)
+		ADD_TRAIT(src, TRAIT_CATCH_AND_RELEASE, INNATE_TRAIT)
+	// VOIDCREW EDIT END
 
 ///We lazily add the immerse element when something is spawned or crosses this turf and not before.
 /turf/open/water/proc/on_atom_inited(datum/source, atom/movable/movable)
@@ -73,6 +78,10 @@
 /turf/open/water/proc/make_immersed(atom/movable/triggering_atom)
 	if(immerse_added || is_type_in_typecache(triggering_atom, GLOB.immerse_ignored_movable))
 		return FALSE
+	// VOIDCREW EDIT START: attach watery_tile before immerse so SIGNAL_ADDTRAIT(TRAIT_IMMERSED) fires for the triggering movable.
+	if(lazy_water_init)
+		AddElement(/datum/element/watery_tile)
+	// VOIDCREW EDIT END
 	AddElement(/datum/element/immerse, icon, icon_state, immerse_overlay, immerse_overlay_color, alpha = immerse_overlay_alpha)
 	immerse_added = TRUE
 	if(is_swimming_tile)
@@ -80,7 +89,8 @@
 	return TRUE
 
 /turf/open/water/Destroy()
-	UnregisterSignal(src, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
+	if(!lazy_water_init) // VOIDCREW EDIT: lazy-init planet water never registers COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON directly.
+		UnregisterSignal(src, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
 	return ..()
 
 /turf/open/water/jungle
@@ -118,7 +128,8 @@
 
 /turf/open/water/beach/Initialize(mapload)
 	. = ..()
-	ADD_TRAIT(src, TRAIT_MESSAGE_IN_A_BOTTLE_LOCATION, INNATE_TRAIT)
+	if(!lazy_water_init) // VOIDCREW EDIT: lazy-init planet beach sea checks lazy_water_init on bottle interaction instead.
+		ADD_TRAIT(src, TRAIT_MESSAGE_IN_A_BOTTLE_LOCATION, INNATE_TRAIT)
 
 /// Deep water drains stamina and starts drowning you
 /turf/open/water/deep_beach

@@ -177,6 +177,17 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["landing_stay"]))
 		landing_stay = clamp(text2num("[cfg["landing_stay"]]"), 1, 120) SECONDS
 	session_course = !!cfg["session_course"] && cfg["mode"] == "connected_round"
+	overlay_levels = !!cfg["overlay_levels"] && cfg["mode"] == "connected_round"
+	if(!isnull(cfg["overlay_levels_moves"]))
+		overlay_levels_moves = clamp(round(text2num("[cfg["overlay_levels_moves"]]")), 1, 100)
+	if(!isnull(cfg["liquids_scenario"]) && cfg["mode"] == "connected_round")
+		liquids_scenario = "[cfg["liquids_scenario"]]"
+	if(!isnull(cfg["liquids_enabled"]))
+		liquids_enabled = !!cfg["liquids_enabled"]
+	if(!isnull(cfg["session_planet"]))
+		session_planet = "[cfg["session_planet"]]"
+	if(islist(cfg["session_residents"]) && length(cfg["session_residents"]))
+		session_residents = cfg["session_residents"]
 	external_client = !!cfg["external_client"] && cfg["mode"] == "connected_round"
 	if(!isnull(cfg["external_end_after_return_sec"]))
 		external_end_after_return_sec = clamp(text2num("[cfg["external_end_after_return_sec"]]"), 0, 600)
@@ -353,6 +364,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 		return
 	var/wall_ms = rustg_time_milliseconds("bench_tick_wall")
 	rustg_time_reset("bench_tick_wall")
+	if(liquids_tick_sampling)
+		liquids_on_tick(wall_ms)
 	if(connected_active)
 		load_tick_wall += wall_ms
 		if(response_ticks && response_phase != "done")
@@ -1037,6 +1050,12 @@ SUBSYSTEM_DEF(rustdream_bench)
 		return
 	if(mode == "busy_round" || mode == "connected_round")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		if(liquids_scenario)
+			run_liquids_bench()
+			return
+		if(overlay_levels)
+			run_wp248_overlay_levels()
+			return
 		run_busy_round()
 		return
 	if(mode == "loaded_round")

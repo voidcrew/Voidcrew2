@@ -187,6 +187,8 @@
 		classes[/turf/open/lava/smooth/lava_land_surface/planetary] = TRUE
 		classes[/turf/open/lava/plasma/planetary] = TRUE
 		classes[/turf/open/misc/ice] = TRUE
+		classes[/turf/open/water/beach/planet] = TRUE
+		classes[/turf/open/water/beach/deep/planet] = TRUE
 	return classes
 
 /// Join a fresh eager endpoint to its initialized neighbors. A later eager

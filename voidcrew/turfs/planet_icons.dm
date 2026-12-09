@@ -140,12 +140,12 @@
 /turf/open/water
 	planet_icon_initializer = /turf/open/water
 	planet_icon_source = 'code/game/turfs/open/water.dm'
-	planet_icon_digest = "159ca34cd37a37a81f9ebc130faa2fb5"
+	planet_icon_digest = "a259ef3b4067e4bc73a8c7c3435b4598"
 
 /turf/open/water/beach
 	planet_icon_initializer = /turf/open/water/beach
 	planet_icon_source = 'code/game/turfs/open/water.dm'
-	planet_icon_digest = "5135531724579c66c7f26af612c25011"
+	planet_icon_digest = "ea16a0b381f737ea8430560f5309685b"
 
 /turf/open/misc/grass
 	planet_icon_initializer = /turf/open/misc/grass

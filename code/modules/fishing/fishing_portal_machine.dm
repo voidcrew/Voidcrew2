@@ -108,9 +108,15 @@
 
 /obj/machinery/fishing_portal_generator/proc/multitool_context(obj/item/source, list/context, atom/target, mob/living/user)
 	SIGNAL_HANDLER
-	if(HAS_TRAIT(target, TRAIT_FISHING_SPOT) && !HAS_TRAIT(target, TRAIT_UNLINKABLE_FISHING_SPOT))
+	// VOIDCREW EDIT START: recognize lazy-init planet water turfs as linkable fishing spots.
+	var/is_fishing_spot = HAS_TRAIT(target, TRAIT_FISHING_SPOT)
+	if(!is_fishing_spot && isturf(target))
+		var/turf/target_turf = target
+		is_fishing_spot = !!target_turf.fish_source
+	if(is_fishing_spot && !HAS_TRAIT(target, TRAIT_UNLINKABLE_FISHING_SPOT))
 		context[SCREENTIP_CONTEXT_LMB] = "Link to fish-porter"
 		return CONTEXTUAL_SCREENTIP_SET
+	// VOIDCREW EDIT END
 	return NONE
 
 /obj/machinery/fishing_portal_generator/proc/multitool_unbuffered(datum/source, datum/buffer)

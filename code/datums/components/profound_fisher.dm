@@ -103,8 +103,14 @@
 	return COMPONENT_HOSTILE_NO_ATTACK
 
 /datum/component/profound_fisher/proc/should_fish_on(mob/living/user, atom/target)
-	if(!HAS_TRAIT(target, TRAIT_FISHING_SPOT) || GLOB.fishing_challenges_by_user[user])
+	// VOIDCREW EDIT START: recognize lazy-init planet water turfs as fishing spots.
+	var/is_fishing_spot = HAS_TRAIT(target, TRAIT_FISHING_SPOT)
+	if(!is_fishing_spot && isturf(target))
+		var/turf/target_turf = target
+		is_fishing_spot = !!target_turf.fish_source
+	if(!is_fishing_spot || GLOB.fishing_challenges_by_user[user])
 		return FALSE
+	// VOIDCREW EDIT END
 	if(user.combat_mode || !user.CanReach(target))
 		return FALSE
 	return TRUE
@@ -123,6 +129,12 @@
 	var/list/fish_spot_container[NPC_FISHING_SPOT]
 	SEND_SIGNAL(target, COMSIG_NPC_FISHING, fish_spot_container)
 	var/datum/fish_source/fish_spot = fish_spot_container[NPC_FISHING_SPOT]
+	// VOIDCREW EDIT START: fallback for lazy-init planet water turfs.
+	if(isnull(fish_spot) && isturf(target))
+		var/turf/target_turf = target
+		if(target_turf.fish_source)
+			fish_spot = GLOB.preset_fish_sources[target_turf.fish_source]
+	// VOIDCREW EDIT END
 	if(isnull(fish_spot))
 		return null
 	var/obj/effect/fishing_float/float = new(get_turf(target), target)

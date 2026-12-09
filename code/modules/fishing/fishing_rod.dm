@@ -461,6 +461,12 @@
 		return
 	if(SEND_SIGNAL(atom_hit_by_hook_projectile, COMSIG_FISHING_ROD_CAST, src, user) & FISHING_ROD_CAST_HANDLED)
 		return
+	// VOIDCREW EDIT START: lazy-init planet water turfs promote to fishing_spot on first cast.
+	if(isturf(atom_hit_by_hook_projectile))
+		var/turf/target_turf = atom_hit_by_hook_projectile
+		if(target_turf.fish_source && (target_turf.add_fishing_spot_comp(target_turf, src, user) & FISHING_ROD_CAST_HANDLED))
+			return
+	// VOIDCREW EDIT END
 	/// If you can't fish in it, try hooking it
 	hook_item(user, atom_hit_by_hook_projectile)
 
