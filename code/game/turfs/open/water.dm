@@ -66,8 +66,8 @@
 ///We lazily add the immerse element when something is spawned or crosses this turf and not before.
 /turf/open/water/proc/on_atom_inited(datum/source, atom/movable/movable)
 	SIGNAL_HANDLER
-	UnregisterSignal(src, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
-	make_immersed(movable)
+	if(make_immersed(movable)) // VOIDCREW EDIT - keep listener armed when an immerse-ignored effect spawns first.
+		UnregisterSignal(src, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
 
 /**
  * turf/Initialize() calls Entered on its contents too, however
