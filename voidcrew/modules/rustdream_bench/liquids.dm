@@ -565,6 +565,18 @@
 		rd_liquid_set_stack(z2, z3, z1, GET_Z_PLANE_OFFSET(z2))
 		rd_liquid_set_stack(z3, 0, z2, GET_Z_PLANE_OFFSET(z3))
 
+		// Seal the 1-tile outer perimeter of the 123x123 footprint on all 3 z-levels so the
+		// ocean and waterfalls stay inside the planet slot instead of pouring into surrounding space.
+		for(var/zl in list(z1, z2, z3))
+			if(low_x > 1)
+				rd_liquid_set_region(zl, low_x - 1, max(1, low_y - 1), 1, min(world.maxy, h + 2), RD_LIQUID_TILE_SOLID, 0)
+			if(f1.high_x < world.maxx)
+				rd_liquid_set_region(zl, f1.high_x + 1, max(1, low_y - 1), 1, min(world.maxy, h + 2), RD_LIQUID_TILE_SOLID, 0)
+			if(low_y > 1)
+				rd_liquid_set_region(zl, low_x, low_y - 1, w, 1, RD_LIQUID_TILE_SOLID, 0)
+			if(f1.high_y < world.maxy)
+				rd_liquid_set_region(zl, low_x, f1.high_y + 1, w, 1, RD_LIQUID_TILE_SOLID, 0)
+
 		// Inland plateau (elev 1200, above high tide 1100) + sloping beach bands + ocean on z1 and z2.
 		var/inland_w = max(1, sea_x - 6 - low_x)
 		for(var/zl in list(z1, z2))
