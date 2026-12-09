@@ -833,6 +833,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/can_yield = !atomic || budget.single_wide_release
 	var/bounded_finish = width > 255 || (budget.bounded_cleanup() && width * height > 2048)
 	var/verify_rows = can_yield && bounded_finish && rd_has("level_cleanup", 2) ? max(16, round(16384 / width)) : 0
+	var/recipe_rows = 0
 #ifdef RUSTDREAM_BENCH
 	var/band_start = rustg_time_milliseconds("bench_build")
 	var/band_wait = budget.release_wait_ms
