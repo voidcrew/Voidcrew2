@@ -221,7 +221,7 @@
 	return RD_CALL("rd_ho_census")(list("rects" = list(rect), "out" = path, "label" = label, "no_follow" = wp245_no_follow, "detail" = 600))
 
 /// Builder side: build once to warm the world, then build again and capture.
-/// dump: also write what game code sees on the pad (only when no later census shares this world).
+/// dump: also write what game code sees on the pad, right after the capture and the census.
 /datum/controller/subsystem/rustdream_bench/proc/wp245_builder_one(datum/map_template/ruin/ruin, name, seed, warm, dump = FALSE)
 	var/list/record = list("ruin" = name, "width" = ruin.width, "height" = ruin.height)
 	if(warm)
@@ -239,7 +239,7 @@
 	return record
 
 /// Live side: the normal build, then the install of the builder's capture beside it.
-/datum/controller/subsystem/rustdream_bench/proc/wp245_live_one(datum/map_template/ruin/ruin, name, seed, warm, list/options, list/builder_rect)
+/datum/controller/subsystem/rustdream_bench/proc/wp245_live_one(datum/map_template/ruin/ruin, name, seed, warm, list/options)
 	var/list/record = list("ruin" = name, "width" = ruin.width, "height" = ruin.height)
 	if(warm)
 		record["warm"] = wp245_build(ruin, wp245_pad(ruin), seed)
@@ -259,6 +259,9 @@
 		return record
 	var/list/target = wp245_pad(ruin)
 	record["install_rect"] = target
+	// The fresh reservation's own air and smoothing work is done before its turfs are replaced:
+	// the installer swaps turfs natively and does not unqueue what the old ones had pending.
+	record["target_settle_ds"] = wp245_settle()
 	var/runtimes = GLOB.total_runtimes
 	RD_CALL("rd_ho_mark")()
 	rustg_time_reset("wp245i")
@@ -278,8 +281,6 @@
 	sleep(10 SECONDS)
 	record["runtimes_after_10s"] = GLOB.total_runtimes - runtimes
 	record["dump_normal_cells"] = wp245_dump_pad(normal, "[out_dir]/[name].normal.dump.json")
-	if(builder_rect)
-		record["dump_builder_cells"] = wp245_dump_pad(builder_rect, "[out_dir]/[name].builder.dump.json")
 	record["runtimes_after_dump"] = GLOB.total_runtimes - runtimes
 	return record
 
@@ -332,9 +333,8 @@
 				continue
 			var/list/record = list()
 			if(builder_mode == "self")
-				record["builder"] = wp245_builder_one(ruin, name, base_seed, warm)
-			var/list/built = record["builder"]
-			var/list/live = wp245_live_one(ruin, name, base_seed, warm && builder_mode != "self", job["wp245_install"], built?["rect"])
+				record["builder"] = wp245_builder_one(ruin, name, base_seed, warm, TRUE)
+			var/list/live = wp245_live_one(ruin, name, base_seed, warm && builder_mode != "self", job["wp245_install"])
 			for(var/key in live)
 				record[key] = live[key]
 			records += list(record)
