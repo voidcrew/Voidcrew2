@@ -1212,7 +1212,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	// footprint-local budget without fabricating a worker job.
 	var/datum/rd_planet_plan/load
 	if(footprint)
-		load = rd_begin_ruins()
+		load = rd_begin_ruins(owned_areas)
 	else
 		planet_ruin_area_instancing_begin(surface_level.z_value)
 	var/success = TRUE

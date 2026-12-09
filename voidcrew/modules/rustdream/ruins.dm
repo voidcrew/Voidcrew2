@@ -246,9 +246,10 @@
 			return // An unrelated live template on an open planet owns its own reader.
 		return plan
 
-/obj/structure/overmap/planet/proc/rd_begin_ruins()
+/obj/structure/overmap/planet/proc/rd_begin_ruins(list/owned_areas)
 	rd_ruin_budget = rd_build || new /datum/rd_planet_plan
 	rd_ruin_budget.site = footprint
+	rd_ruin_budget.begin_deferred_areasize(owned_areas)
 	if(rd_ruin_budget.job)
 		rd_ruin_budget.ruin_smoothing = list()
 		// Row-installed terrain also replaced every cell with surface or cave ground.
@@ -274,6 +275,7 @@
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_ruins_end(src)
 #endif
+	rd_ruin_budget.finish_deferred_areasize()
 	rd_ruin_budget.finish_terrain_smoothing()
 	if(rd_ruin_budget != rd_build)
 		qdel(rd_ruin_budget)

@@ -355,15 +355,75 @@
 #endif
 
 /area/overmap_encounter/planetoid/var/rd_install_open_count
+/area/overmap_encounter/planetoid/var/rd_defer_areasize = 0
+/area/overmap_encounter/planetoid/var/rd_areasize_dirty = FALSE
+/area/overmap_encounter/planetoid/var/rd_beauty_dirty = FALSE
 
 /area/overmap_encounter/planetoid/update_areasize()
 	if(isnull(rd_install_open_count))
-		if(!outdoors && world.maxx >= PLANET_LARGE_SIZE && rd_has("level_area_lists"))
+		if(outdoors)
+			return FALSE
+		if(rd_defer_areasize > 0)
+			rd_areasize_dirty = TRUE
+			return
+		rd_areasize_dirty = FALSE
+		if(rd_has("level_area_lists"))
 			areasize = RD_CALL("rd_area_count_type")(get_zlevel_turf_lists(), /turf/open)
 			return
 		return ..()
+	rd_areasize_dirty = FALSE
 	areasize = rd_install_open_count
 	rd_install_open_count = null
+
+/area/overmap_encounter/planetoid/update_beauty()
+	if(rd_defer_areasize > 0 && !outdoors)
+		rd_beauty_dirty = TRUE
+		return FALSE
+	rd_beauty_dirty = FALSE
+	return ..()
+
+/area/overmap_encounter/planetoid/proc/rd_flush_deferred_areasize()
+	if(rd_defer_areasize > 0)
+		rd_defer_areasize--
+	if(rd_defer_areasize > 0)
+		return
+	var/need_beauty = rd_beauty_dirty
+	if(rd_areasize_dirty)
+		update_areasize()
+		need_beauty = TRUE
+	if(need_beauty)
+		update_beauty()
+
+/datum/rd_planet_plan/var/list/deferred_areasize_areas
+
+/datum/rd_planet_plan/proc/begin_deferred_areasize(list/extra_areas)
+	if(deferred_areasize_areas)
+		return
+	var/list/candidates = list()
+	if(surface)
+		candidates[surface] = TRUE
+	if(cave)
+		candidates[cave] = TRUE
+	for(var/area/region as anything in committed_areas)
+		candidates[region] = TRUE
+	for(var/area/region as anything in stack_population_areas)
+		candidates[region] = TRUE
+	for(var/area/region as anything in extra_areas)
+		candidates[region] = TRUE
+	var/list/held
+	for(var/area/overmap_encounter/planetoid/region in candidates)
+		if(QDELETED(region) || region.outdoors)
+			continue
+		region.rd_defer_areasize++
+		LAZYADD(held, region)
+	deferred_areasize_areas = held
+
+/datum/rd_planet_plan/proc/finish_deferred_areasize()
+	var/list/held = deferred_areasize_areas
+	deferred_areasize_areas = null
+	for(var/area/overmap_encounter/planetoid/region as anything in held)
+		if(!QDELETED(region))
+			region.rd_flush_deferred_areasize()
 
 /datum/rd_planet_plan/var/needs_terrain_bleed = FALSE
 /// All depths share one forward-only cursor. Choose its mode once per placement.

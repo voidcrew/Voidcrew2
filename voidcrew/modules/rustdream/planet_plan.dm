@@ -161,6 +161,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 
 /datum/rd_planet_plan/Destroy()
 	finish_cleanup_index()
+	finish_deferred_areasize()
 	Master.rd_budget_waiters -= src
 	Master.rd_playing_queue -= src
 	if(Master.rd_service_owner == src)
