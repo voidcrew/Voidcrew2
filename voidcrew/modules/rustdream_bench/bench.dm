@@ -177,6 +177,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["landing_stay"]))
 		landing_stay = clamp(text2num("[cfg["landing_stay"]]"), 1, 120) SECONDS
 	session_course = !!cfg["session_course"] && cfg["mode"] == "connected_round"
+	overlay_levels = !!cfg["overlay_levels"] && cfg["mode"] == "connected_round"
+	if(!isnull(cfg["overlay_levels_moves"]))
+		overlay_levels_moves = clamp(round(text2num("[cfg["overlay_levels_moves"]]")), 1, 100)
 	external_client = !!cfg["external_client"] && cfg["mode"] == "connected_round"
 	if(!isnull(cfg["external_end_after_return_sec"]))
 		external_end_after_return_sec = clamp(text2num("[cfg["external_end_after_return_sec"]]"), 0, 600)
@@ -1037,6 +1040,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 		return
 	if(mode == "busy_round" || mode == "connected_round")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		if(overlay_levels)
+			run_wp248_overlay_levels()
+			return
 		run_busy_round()
 		return
 	if(mode == "loaded_round")
