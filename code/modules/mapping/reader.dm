@@ -361,6 +361,9 @@
 			SSmapping.build_area_turfs(z_index)
 
 	if(!no_changeturf)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_ruin_step_begin("after_change")
+#endif
 		var/list/turfs = block(
 			bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ],
 			bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ]
@@ -368,8 +371,14 @@
 		for(var/turf/T as anything in turfs)
 			//we do this after we load everything in. if we don't, we'll have weird atmos bugs regarding atmos adjacent turfs
 			if(rd_budget && !rd_budget.check_budget()) // VOIDCREW EDIT: charge deferred turf changes to this ruin; stop if it was cancelled.
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_ruin_step_end("after_change")
+#endif
 				return FALSE
 			T.AfterChange(CHANGETURF_IGNORE_AIR)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_ruin_step_end("after_change")
+#endif
 
 	if(expanded_x || expanded_y)
 		SEND_GLOBAL_SIGNAL(COMSIG_GLOB_EXPANDED_WORLD_BOUNDS, expanded_x, expanded_y)
@@ -387,9 +396,18 @@
 // You can think of dmm as storing maps in rows, whereas tgm stores them in columns
 /datum/parsed_map/proc/_tgm_load(x_offset, y_offset, z_offset, crop_map, no_changeturf, x_lower, x_upper, y_lower, y_upper, z_lower, z_upper, place_on_top, new_z)
 	// setup
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_begin("build_cache")
+#endif
 	var/list/modelCache = build_cache(no_changeturf)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("build_cache")
+#endif
 	if(!modelCache) // VOIDCREW EDIT: a cancelled planet reader stopped before its cache was complete.
 		return FALSE
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_begin("build_coords")
+#endif
 	var/space_key = modelCache[SPACE_KEY]
 	var/list/bounds
 	src.bounds = bounds = list(1.#INF, 1.#INF, 1.#INF, -1.#INF, -1.#INF, -1.#INF)
@@ -534,6 +552,9 @@
 			bounds[MAP_MAXX] = max(bounds[MAP_MAXX], true_xcrd)
 			bounds[MAP_MAXY] = max(bounds[MAP_MAXY], first_y)
 			bounds[MAP_MAXZ] = max(bounds[MAP_MAXZ], zcrd)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("build_coords")
+#endif
 	return TRUE
 
 /// Stanrdard loading, not used in production
@@ -541,9 +562,18 @@
 /// Use this if for some reason your map format is messy
 /datum/parsed_map/proc/_dmm_load(x_offset, y_offset, z_offset, crop_map, no_changeturf, x_lower, x_upper, y_lower, y_upper, z_lower, z_upper, place_on_top, new_z)
 	// setup
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_begin("build_cache")
+#endif
 	var/list/modelCache = build_cache(no_changeturf)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("build_cache")
+#endif
 	if(!modelCache) // VOIDCREW EDIT: a cancelled planet reader stopped before its cache was complete.
 		return FALSE
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_begin("build_coords")
+#endif
 	var/space_key = modelCache[SPACE_KEY]
 	var/list/bounds
 	var/key_len = src.key_len
@@ -693,6 +723,9 @@
 		bounds[MAP_MAXY] = max(bounds[MAP_MAXY], first_y)
 		bounds[MAP_MAXZ] = max(bounds[MAP_MAXZ], zcrd)
 
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("build_coords")
+#endif
 	return TRUE
 
 GLOBAL_LIST_EMPTY(map_model_default)
@@ -935,6 +968,12 @@ GLOBAL_LIST_EMPTY(map_model_default)
 
 	//The next part of the code assumes there's ALWAYS an /area AND a /turf on a given tile
 	//first instance the /area and remove it from the members list
+#ifdef RUSTDREAM_BENCH
+	var/list/wp244_ruin = SSrustdream_bench?.wp244_cur_ruin
+	var/wp244_det = wp244_ruin && SSrustdream_bench.wp244_detail_timers
+	var/wp244_t0 = wp244_det ? TICK_USAGE_REAL : 0
+	var/wp244_wt = wp244_det ? world.time : 0
+#endif
 	index = members.len
 	var/area/old_area
 	if(members[index] != /area/template_noop)
@@ -981,6 +1020,13 @@ GLOBAL_LIST_EMPTY(map_model_default)
 
 		if(GLOB.use_preloader)
 			world.preloader_load(area_instance)
+#ifdef RUSTDREAM_BENCH
+	if(wp244_det)
+		if(world.time == wp244_wt)
+			wp244_ruin["coord_area_ms"] += (TICK_USAGE_REAL - wp244_t0) * world.tick_lag
+		wp244_t0 = TICK_USAGE_REAL
+		wp244_wt = world.time
+#endif
 
 	// Index right before /area is /turf
 	index--
@@ -989,6 +1035,10 @@ GLOBAL_LIST_EMPTY(map_model_default)
 	//NOTE: this used to place any turfs before the last "underneath" it using .appearance and underlays
 	//We don't actually use this, and all it did was cost cpu, so we don't do this anymore
 	if(members[index] != /turf/template_noop)
+#ifdef RUSTDREAM_BENCH
+		if(wp244_ruin)
+			wp244_ruin["turfs_created"]++
+#endif
 		if(members_attributes[index] != default_list)
 			world.preloader_setup(members_attributes[index], members[index])
 
@@ -1006,10 +1056,24 @@ GLOBAL_LIST_EMPTY(map_model_default)
 	else if(!no_changeturf && old_area)
 		// Don't do contain/uncontain stuff, this happens a few lines up when the area actally changes
 		crds.on_change_area(old_area, crds.loc)
+#ifdef RUSTDREAM_BENCH
+	if(wp244_det && world.time == wp244_wt)
+		wp244_ruin["coord_turf_ms"] += (TICK_USAGE_REAL - wp244_t0) * world.tick_lag
+#endif
 	MAPLOADING_CHECK_TICK
 
 	//finally instance all remainings objects/mobs
 	for(var/atom_index in 1 to index-1)
+#ifdef RUSTDREAM_BENCH
+		if(wp244_ruin)
+			if(ispath(members[atom_index], /mob))
+				wp244_ruin["mobs_created"]++
+			else
+				wp244_ruin["objs_created"]++
+		if(wp244_det)
+			wp244_t0 = TICK_USAGE_REAL
+			wp244_wt = world.time
+#endif
 		if(members_attributes[atom_index] != default_list)
 			world.preloader_setup(members_attributes[atom_index], members[atom_index])
 
@@ -1018,6 +1082,10 @@ GLOBAL_LIST_EMPTY(map_model_default)
 
 		if(GLOB.use_preloader && instance)//second preloader pass, for those atoms that don't ..() in New()
 			world.preloader_load(instance)
+#ifdef RUSTDREAM_BENCH
+		if(wp244_det && world.time == wp244_wt)
+			wp244_ruin["coord_obj_ms"] += (TICK_USAGE_REAL - wp244_t0) * world.tick_lag
+#endif
 		MAPLOADING_CHECK_TICK
 
 ////////////////

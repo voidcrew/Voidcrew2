@@ -76,6 +76,9 @@
 		bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ]
 	)
 	// VOIDCREW EDIT ADDITION START: the native direct-contents index covers row-installed ground too.
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_begin("collect_atoms")
+#endif
 	var/list/rd_init_atoms
 	var/list/turfs_to_scan = turfs
 	if(rd_budget?.job && rd_has("level", 2) && SSatoms.initialized && bounds[MAP_MINZ] == bounds[MAP_MAXZ])
@@ -108,12 +111,22 @@
 	// Not sure if there is some importance here to make sure the area is in z
 	// first or not.  Its defined In Initialize yet its run first in templates
 	// BEFORE so... hummm
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("collect_atoms")
+	SSrustdream_bench?.wp244_ruin_step_begin("reg_areas")
+#endif
 	SSmapping.reg_in_areas_in_z(areas)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("reg_areas")
+#endif
 	if(!SSatoms.initialized)
 		return
 
 	rd_initialize_bounds_atoms(rd_init_atoms || (areas + turfs + movables), bounds, rd_budget, rd_receipt) // VOIDCREW EDIT: rustdream/ruins.dm; pending atoms in map order.
 
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_begin("ruin_lighting")
+#endif
 	var/list/reused_lights = rd_init_atoms ? list() : null // VOIDCREW EDIT: wake edge lights once per source turf.
 	for(var/turf/unlit as anything in turfs)
 		rd_budget?.check_budget() // VOIDCREW EDIT: planet ruin eager phase.
@@ -137,11 +150,23 @@
 			continue
 		// VOIDCREW EDIT ADDITION END
 		unlit.lighting_build_overlay()
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("ruin_lighting")
+	SSrustdream_bench?.wp244_ruin_step_begin("powernets")
+#endif
 
 	// NOTE, now that Initialize and LateInitialize run correctly, do we really
 	// need these two below?
 	SSmachines.setup_template_powernets(cables, rd_budget) // VOIDCREW EDIT: planet ruin eager phase.
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("powernets")
+	SSrustdream_bench?.wp244_ruin_step_begin("atmos_machinery")
+#endif
 	SSair.setup_template_machinery(atmos_machines, rd_budget) // VOIDCREW EDIT: budget and release this template's pipes.
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("atmos_machinery")
+	SSrustdream_bench?.wp244_ruin_step_begin("border_finish")
+#endif
 
 	//calculate all turfs inside the border
 	var/list/template_and_bordering_turfs = block(
@@ -167,6 +192,9 @@
 		// VOIDCREW EDIT ADDITION END
 		affected_turf.air_update_turf(TRUE, TRUE)
 		affected_turf.levelupdate()
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("border_finish")
+#endif
 
 // VOIDCREW EDIT START - PR #406: Stop minting unused roundstart space levels and log every z-level mint.
 /datum/map_template/proc/load_new_z(secret = FALSE)
@@ -212,6 +240,9 @@
 
 	// Cache for sonic speed
 	var/datum/rd_planet_plan/rd_budget = rd_template_budget(T) // VOIDCREW EDIT: planet ruin eager phase.
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_begin("border_air_detach")
+#endif
 	var/list/to_rebuild = SSair.adjacent_rebuild
 	// iterate over turfs in the border and clear them from active atmos processing
 	for(var/turf/border_turf as anything in CORNER_BLOCK_OFFSET(T, width + 2, height + 2, -1, -1))
@@ -221,6 +252,9 @@
 		for(var/turf/sub_turf as anything in border_turf.atmos_adjacent_turfs)
 			sub_turf.atmos_adjacent_turfs?.Remove(border_turf)
 		border_turf.atmos_adjacent_turfs?.Cut()
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("border_air_detach")
+#endif
 
 	// Accept cached maps, but don't save them automatically - we don't want
 	// ruins clogging up memory for the whole round.
@@ -276,8 +310,14 @@
 		return
 
 	if(has_ceiling)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_ruin_step_begin("ceiling")
+#endif
 		var/affected_turfs = get_affected_turfs(T, FALSE)
 		generate_ceiling(affected_turfs, rd_budget)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_ruin_step_end("ceiling")
+#endif
 
 	log_game("[name] loaded at [T.x],[T.y],[T.z]")
 	// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).

@@ -137,9 +137,22 @@ SUBSYSTEM_DEF(rd_cleanup)
 		WRITE_LOG(GLOB.worldgen_log, "RD_CLEANUP_PREPARED z=[level.z_value] ms=[rustg_time_milliseconds("bench_build") - start]")
 #endif
 		if(!prepare_whole_stack)
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_begin("td_scrub_air")
+#endif
 			level.rd_scrub_release_air(rect)
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("td_scrub_air")
+			SSrustdream_bench?.wp244_phase_begin("td_certify_region")
+#endif
 			if(!level.rd_certify_region(rect, src, reset, holding, observers))
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("td_certify_region")
+#endif
 				return FALSE
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("td_certify_region")
+#endif
 	if(prepare_whole_stack)
 		for(var/list/region as anything in regions)
 			var/datum/space_level/level = region[1]
@@ -147,6 +160,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 			level.rd_scrub_release_air(rect)
 			if(!level.rd_certify_region(rect, src, reset, holding, observers))
 				return FALSE
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("td_station_turfs_and_border")
+#endif
 	for(var/datum/space_level/level as anything in zone.z_levels)
 		var/datum/map_footprint/layer = root.footprint_for_z(level.z_value)
 		if(layer in uninstalled_stack_layers)
@@ -164,6 +180,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 			for(var/turf/border as anything in map_boundary_ring(layer.low_x, layer.low_y, layer.high_x, layer.high_y, level.z_value))
 				if(!istype(border, /turf/cordon))
 					border.air_update_turf(TRUE, TRUE)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("td_station_turfs_and_border")
+	SSrustdream_bench?.wp244_phase_begin("td_final_seal")
+#endif
 	// Check all reset rectangles in one turn. A single wide region can yield
 	// because its native watch remains live through its final receipt.
 	single_wide_release = length(regions) == 1 && root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
@@ -231,11 +251,18 @@ SUBSYSTEM_DEF(rd_cleanup)
 				break
 		if(complete)
 #ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("td_final_seal")
 			WRITE_LOG(GLOB.worldgen_log, "RD_STACK_CERTIFICATE regions=[length(regions)] clean=1 wait_ms=[release_wait_ms] readonly=[read_only_seal]")
 #endif
 			return TRUE
 		if(attempt == 3)
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("td_final_seal")
+#endif
 			return decline_release("Stack changed during final publication")
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("td_final_seal")
+#endif
 	return FALSE
 
 /proc/rd_return_observers(list/observers, turf/holding, datum/map_footprint/retained)
@@ -287,6 +314,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 		var/start = rustg_time_milliseconds("bench_build")
 		var/wait_start = budget.release_wait_ms
+		SSrustdream_bench?.wp244_phase_begin("td_clear_observers")
 #endif
 		var/visited = 0
 		for(var/atom/movable/member in members)
@@ -297,8 +325,13 @@ SUBSYSTEM_DEF(rd_cleanup)
 				continue
 			if(ismob(member) || length(member.contents))
 				if(!rd_evacuate_mobs(member, tile, holding, observers))
+#ifdef RUSTDREAM_BENCH
+					SSrustdream_bench?.wp244_phase_end("td_clear_observers")
+#endif
 					return FALSE
 #ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("td_clear_observers")
+		SSrustdream_bench?.wp244_phase_begin("td_clear_qdel")
 		var/moved = rustg_time_milliseconds("bench_build")
 		var/observer_wait = budget.release_wait_ms - wait_start
 #endif
@@ -322,6 +355,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 			// A callback or budget yield may have put another observer in this container.
 			if(ismob(member) || length(member.contents))
 				if(!rd_evacuate_mobs(member, tile, holding, observers))
+#ifdef RUSTDREAM_BENCH
+					SSrustdream_bench?.wp244_phase_end("td_clear_qdel")
+#endif
 					return FALSE
 			if(member.loc != tile || rd_is_nonphysical_occupant(member))
 				continue
@@ -337,6 +373,8 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 			var/started = rustg_time_milliseconds("bench_build")
 			var/member_type = member.type
+			if(SSrustdream_bench?.wp244_active)
+				SSrustdream_bench.wp244_td_movables++
 #endif
 			qdel(member)
 #ifdef RUSTDREAM_BENCH
@@ -345,9 +383,13 @@ SUBSYSTEM_DEF(rd_cleanup)
 				WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_SLOW_MEMBER z=[z_value] type=[member_type] ms=[destroy_ms]")
 #endif
 			if(!rd_finish_interrupted_qdel(member, tile))
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("td_clear_qdel")
+#endif
 				return budget.decline_release("Interrupted deletion on z[z_value]")
 
 #ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("td_clear_qdel")
 		var/waits = budget.release_wait_ms - wait_start
 		WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_CONTENTS z=[z_value] pass=[pass] observers_ms=[moved-start-observer_wait] destroy_ms=[rustg_time_milliseconds("bench_build")-moved-(waits-observer_wait)] observers_wait_ms=[observer_wait] destroy_wait_ms=[waits-observer_wait] wait_ms=[waits]")
 #endif
@@ -401,6 +443,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 	// ask for another slice only when independent world activity dirties the index.
 #ifdef RUSTDREAM_BENCH
 	var/index_wait_start = budget.release_wait_ms
+	SSrustdream_bench?.wp244_phase_begin("td_cleanup_sync")
 #endif
 	while(TRUE)
 		budget.check_budget(2)
@@ -414,10 +457,15 @@ SUBSYSTEM_DEF(rd_cleanup)
 		if(ready)
 			break
 		if(world.time >= budget.cleanup_deadline)
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("td_cleanup_sync")
+#endif
 			return budget.decline_release("Cleanup index did not drain before the lease deadline")
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("td_cleanup_sync")
 	var/index_wait = budget.release_wait_ms - index_wait_start
 	var/rows_wait_start = budget.release_wait_ms
+	SSrustdream_bench?.wp244_phase_begin("td_region_obligations")
 #endif
 	for(var/y = rect[2]; y <= rect[4]; y += strip_height)
 		var/height = min(strip_height, rect[4] - y + 1)
@@ -434,6 +482,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 				sync_ms += rustg_time_milliseconds("bench_build") - start
 #endif
 				if(!budget.wait_cleanup_index(index_advanced = TRUE))
+#ifdef RUSTDREAM_BENCH
+					SSrustdream_bench?.wp244_phase_end("td_region_obligations")
+#endif
 					return FALSE
 				offset = 0
 				strip_regs.Cut()
@@ -449,6 +500,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 				registrations += strip_regs
 			for(var/list/row as anything in page["rows"])
 				var/flags = row[2]
+#ifdef RUSTDREAM_BENCH
+				if(SSrustdream_bench?.wp244_active)
+					SSrustdream_bench.wp244_td_flag_counts["[flags]"]++
+#endif
 				if(flags & (RD_CLEAN_UNKNOWN | RD_CLEAN_SHAFT))
 					var/turf/tile = row[1]
 					tile.rd_retiring_birth = row[3]
@@ -467,37 +522,55 @@ SUBSYSTEM_DEF(rd_cleanup)
 	for(var/list/reg as anything in registrations)
 		rd_unregister_coordinate(reg[1], reg[2], reg[3])
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("td_region_obligations")
 	var/rows_wait = budget.release_wait_ms - rows_wait_start
+	SSrustdream_bench?.wp244_phase_begin("td_clean_candidates")
 #endif
 	for(var/key in by_flags)
 		var/list/bucket = by_flags[key]
 #ifdef RUSTDREAM_BENCH
 		var/start = rustg_time_milliseconds("bench_build")
 		var/before_wait = budget.release_wait_ms
+		SSrustdream_bench?.wp244_phase_begin("td_clean_flag_[key]")
 #endif
 		var/count = 0
 		for(var/list/row as anything in bucket)
 			if(!(count++ % candidate_batch))
 				budget.check_budget(callback_reserve)
 			if(!rd_clean_candidate(row, budget, anonymous_holders))
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("td_clean_flag_[key]")
+				SSrustdream_bench?.wp244_phase_end("td_clean_candidates")
+#endif
 				return FALSE
 #ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("td_clean_flag_[key]")
 		flag_ms[key] += rustg_time_milliseconds("bench_build") - start - (budget.release_wait_ms - before_wait)
 		flag_wait_ms[key] += budget.release_wait_ms - before_wait
 #endif
 	// A corner still shared during the lighting pass can become idle when a
 	// later row releases its source. Retire unknowns only after those callbacks.
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("td_clean_candidates")
 	var/retire_start = rustg_time_milliseconds("bench_build")
 	var/retire_wait = budget.release_wait_ms
+	SSrustdream_bench?.wp244_phase_begin("td_retire_candidates")
 #endif
 	var/retired = 0
 	for(var/list/row as anything in retiring)
 		if(!(retired++ % retirement_batch))
 			budget.check_budget(callback_reserve)
 		if(!rd_retire_candidate(row, anonymous_holders))
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("td_retire_candidates")
+#endif
 			return FALSE
 #ifdef RUSTDREAM_BENCH
+		if(SSrustdream_bench?.wp244_active)
+			SSrustdream_bench.wp244_td_retired++
+#endif
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("td_retire_candidates")
 	WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_PHASE z=[z_value] rect=[json_encode(rect)] index_ms=[sync_ms] rows_ms=[rows_ms] flags_ms=[json_encode(flag_ms)] retire_ms=[rustg_time_milliseconds("bench_build") - retire_start - (budget.release_wait_ms - retire_wait)] wait_ms=[budget.release_wait_ms-wait_start] index_wait_ms=[index_wait] rows_wait_ms=[rows_wait] flag_wait_ms=[json_encode(flag_wait_ms)] retire_wait_ms=[budget.release_wait_ms-retire_wait]")
 #endif
 	return TRUE
@@ -587,9 +660,15 @@ SUBSYSTEM_DEF(rd_cleanup)
 	return TRUE
 
 /datum/space_level/proc/rd_repair_release_areas(list/vacated, area/reset)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("td_repair_areas")
+#endif
 	for(var/area/region as anything in vacated)
 		region.rd_refresh_turfs(z_value)
 	reap_emptied_areas(vacated - reset)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("td_repair_areas")
+#endif
 
 /datum/space_level/proc/rd_certify_region(list/rect, datum/rd_planet_plan/budget, area/reset, turf/holding, list/observers)
 	for(var/attempt in 1 to 4)

@@ -355,7 +355,13 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	QDEL_NULL(rd_prewarm)
 
 /obj/structure/overmap/planet/proc/rd_acquire_plan()
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("acquire_prepare_plan")
+#endif
 	var/datum/rd_planet_plan/plan = rd_prepare_plan()
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("acquire_prepare_plan")
+#endif
 	if(!plan)
 		return
 	rd_prewarm = null
@@ -364,17 +370,33 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		rd_plan_route_reason = "could not grow the world to the requested size"
 		qdel(plan)
 		return
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("acquire_await_worker")
+#endif
 	if(!plan.await_worker())
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("acquire_await_worker")
+#endif
 		rd_plan_route_reason = plan.job ? RD_CALL("rd_job_error")(plan.job) : "worker returned no job"
 		qdel(plan)
 		return
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("acquire_await_worker")
+	SSrustdream_bench?.wp244_phase_begin("acquire_planet_info")
+#endif
 	try
 		plan.info = RD_CALL("rd_planet_info")(plan.job)
 	catch(var/exception/error)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("acquire_planet_info")
+#endif
 		rd_plan_route_reason = "could not read worker plan: [error]"
 		log_mapping("Could not read worker plan for [name]: [error]")
 		qdel(plan)
 		return
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("acquire_planet_info")
+#endif
 	if(!islist(plan.info) || plan.info["width"] != plan.size || plan.info["height"] != plan.size || plan.info["levels"] != plan.stack_levels || plan.info["tiles"] != plan.size * plan.size * plan.stack_levels)
 		rd_plan_route_reason = "worker returned inconsistent planet dimensions"
 		log_mapping("Worker returned inconsistent planet dimensions for [name].")
@@ -507,6 +529,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_budget_stop(src, "headroom")
 	SSrustdream_bench?.on_worldgen_slice_yield()
+	var/wp244_t0 = SSrustdream_bench?.wp244_active ? rustg_time_milliseconds("wp244_clock") : null
 #endif
 	if(next_tick || (recipe_tick == world.time && recipe_due(reserve_ms)))
 		sleep(world.tick_lag)
@@ -516,14 +539,24 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		if(RUNNING_BEFORE_MASTER)
 			sleep(0)
 		if(!build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+			if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+				SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
+#endif
 			return FALSE
 		if(active_ruin && !check_ruin_turn())
+#ifdef RUSTDREAM_BENCH
+			if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+				SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
+#endif
 			return FALSE
 		open_recipe_tick()
 		if(!recipe_due(reserve_ms))
 			break
 		sleep(world.tick_lag)
 #ifdef RUSTDREAM_BENCH
+	if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
 	SSrustdream_bench?.landing_budget_sample(src, TICK_USAGE_REAL * world.tick_lag)
 	SSrustdream_bench?.on_worldgen_slice_start()
 #endif
@@ -684,13 +717,22 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		return yield_recipe_tick(reserve_ms, next_tick)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.on_worldgen_slice_yield()
+	var/wp244_t0 = SSrustdream_bench?.wp244_active ? rustg_time_milliseconds("wp244_clock") : null
 #endif
 	if(legacy_ruin_budget)
 		do
 			sleep(world.tick_lag)
 			if(!build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+				if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+					SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
+#endif
 				return FALSE
 		while(Master.map_loading || Master.rd_map_reader)
+#ifdef RUSTDREAM_BENCH
+		if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+			SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
+#endif
 		return TRUE
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 	if(Master.rd_service_owner == src)
@@ -712,10 +754,18 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	while(TRUE)
 		if(!build_owner_valid())
 			Master.rd_budget_waiters -= src
+#ifdef RUSTDREAM_BENCH
+			if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+				SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
+#endif
 			return FALSE
 		if(active_ruin)
 			Master.rd_budget_waiters -= src
 			if(!check_ruin_turn())
+#ifdef RUSTDREAM_BENCH
+				if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+					SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
+#endif
 				return FALSE
 			Master.rd_budget_waiters |= src
 		now_ms = TICK_USAGE_REAL * world.tick_lag
@@ -736,6 +786,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	turn_end_ms = now_ms + RD_PLANET_QUANTUM_MS
 	Master.rd_begin_service(src, now_ms)
 #ifdef RUSTDREAM_BENCH
+	if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
 	SSrustdream_bench?.landing_wait(src, null)
 	SSrustdream_bench?.landing_budget_sample(src, now_ms)
 	SSrustdream_bench?.on_worldgen_slice_start()
@@ -836,10 +888,21 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	var/strip_top = owner.get_dock_strip_top_y(site.level)
 	var/list/kinds = list("bleed", "objects", "mobs", "spawners", "megafauna", "anomalies")
 	for(var/kind in kinds)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_begin("populate_[kind]")
+		var/wp244_prev_tag = SSrustdream_bench?.wp244_init_tag
+		if(SSrustdream_bench?.wp244_active)
+			SSrustdream_bench.wp244_init_tag = "populate_[kind]"
+#endif
 		var/remaining = info[kind]
 		while(remaining > 0)
 			var/list/rows = RD_CALL("rd_planet_take")(job, kind, min(remaining, 32))
 			if(!length(rows))
+#ifdef RUSTDREAM_BENCH
+				if(SSrustdream_bench?.wp244_active)
+					SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+				SSrustdream_bench?.wp244_phase_end("populate_[kind]")
+#endif
 				log_mapping("Incomplete worker [kind] plan for [owner].")
 				return FALSE
 			remaining -= length(rows)
@@ -878,6 +941,11 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 #ifdef RUSTDREAM_BENCH
 				SSrustdream_bench?.distribution_site(kind == "objects" ? ((spawn_type in biome.flora_spawn_list) ? "flora" : "features") : kind, tile, spawn_type)
 #endif
+#ifdef RUSTDREAM_BENCH
+		if(SSrustdream_bench?.wp244_active)
+			SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+		SSrustdream_bench?.wp244_phase_end("populate_[kind]")
+#endif
 	var/datum/planet_mob_tracker/tracker = SSplanet_mobs.tracked_planets[owner.planet_key]
 	tracker.surface_spawn_turfs = candidates
 	return TRUE
@@ -898,17 +966,39 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			tile.lighting_object.update()
 
 /datum/rd_planet_plan/proc/create_template_corpses(list/markers)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_begin("corpses")
+	var/wp244_prev_tag = SSrustdream_bench?.wp244_init_tag
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "ruin_corpse"
+#endif
 	for(var/obj/effect/mob_spawn/corpse/human/marker as anything in markers)
 		check_budget()
 		if(QDELETED(marker) || !site.contains_turf(get_turf(marker)))
 			continue
 		marker.rd_spawn_budget = src
 		marker.create()
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+	SSrustdream_bench?.wp244_ruin_step_end("corpses")
+#endif
 
 /datum/rd_planet_plan/proc/finish_template_appearances(list/requests)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_begin("appearances")
+	var/wp244_prev_tag = SSrustdream_bench?.wp244_init_tag
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "ruin_appearance"
+#endif
 	for(var/list/request as anything in requests)
 		check_budget()
 		set_dynamic_human_appearance(request, src)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+	SSrustdream_bench?.wp244_ruin_step_end("appearances")
+#endif
 
 #ifdef RUSTDREAM_BENCH
 /// One synchronous call, measured only if control returned in its starting tick.

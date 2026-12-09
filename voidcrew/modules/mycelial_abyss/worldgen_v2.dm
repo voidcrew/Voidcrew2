@@ -1258,6 +1258,10 @@
 
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.mycelial_realization_stage("abyss_scenery")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_abyss_scenery")
+	var/wp244_prev_tag = SSrustdream_bench?.wp244_init_tag
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "mycelial_abyss_scenery"
 #endif
 	// --- LAYER 1 (Z1 MYCELIAL ABYSS + SOVEREIGN SANCTUM + BRANCHING VEINS) ---
 	var/area/overmap_encounter/planetoid/mycelial_sanctum/sanctum_area = new(null, GET_Z_PLANE_OFFSET(z1_val))
@@ -1310,7 +1314,11 @@
 			new /obj/structure/mycelial_sanctum_lantern(lt)
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_abyss_scenery")
 	SSrustdream_bench?.mycelial_realization_stage("terrace_scenery")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_terrace_scenery")
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "mycelial_terrace_scenery"
 #endif
 	// --- LAYER 2 (Z2 ROOT TERRACES + RIVER & CHASM BRIDGES + CUSHION-CAPS) ---
 	for(var/ly in 1 to size)
@@ -1344,7 +1352,11 @@
 				spawn_waterfall_overlay(placed, wf_z2_kind[idx], wf_z2_mode[idx])
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_terrace_scenery")
 	SSrustdream_bench?.mycelial_realization_stage("canopy_scenery")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_canopy_scenery")
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "mycelial_canopy_scenery"
 #endif
 	// --- LAYER 3 (Z3 CANOPY SHELF + LAGOONS + WATERFALLS) ---
 	for(var/ly in 1 to size)
@@ -1374,7 +1386,11 @@
 				spawn_waterfall_overlay(placed, wf_z3_kind[idx], wf_z3_mode[idx])
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_canopy_scenery")
 	SSrustdream_bench?.mycelial_realization_stage("traversal")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_traversal")
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "mycelial_traversal"
 #endif
 	// --- VERTICAL TRAVERSAL STRUCTURES ---
 	for(var/idx in ramps_21)
@@ -1415,19 +1431,27 @@
 			new /obj/structure/mycelial_updraft_chimney(t)
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_traversal")
 	SSrustdream_bench?.mycelial_realization_stage("flora_and_landmarks")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_flora_and_landmarks")
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "mycelial_flora"
 #endif
 	// --- INTERACTIVE ANIMATED FLORA, MICRO-POI LANDMARKS & 64x64 GIANT CANOPY TREES ---
 	populate_flora_stack(ox, oy, z1_val, z2_val, z3_val, size, zone_band, throttled)
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_flora_and_landmarks")
 	SSrustdream_bench?.mycelial_realization_stage("fauna_registration")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_fauna_reg")
 #endif
 	// --- PER-LAYER ECOLOGICAL FAUNA REGISTRATION (SSplanet_mobs) ---
 	register_fauna_spawns(ox, oy, z1_val, z2_val, z3_val, size, zone_band)
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_fauna_reg")
 	SSrustdream_bench?.mycelial_realization_stage("smoothing_queue")
+	SSrustdream_bench?.wp244_phase_begin("mycelial_smoothing_queue")
 #endif
 	// Queue smoothing cleanly across all 3 realized footprints
 	for(var/stack_idx in 1 to PLANET_STACK_DEPTH)
@@ -1440,6 +1464,9 @@
 				SSovermap.worldgen_yield(TRUE)
 
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("mycelial_smoothing_queue")
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = wp244_prev_tag
 	SSrustdream_bench?.mycelial_realization_stage(null)
 #endif
 	return TRUE
@@ -1516,7 +1543,18 @@
 			reserved_z1[idx] = TRUE
 
 	// 1B) Bespoke Multi-Z Micro-POI Landmarks & Z1 Sanctum Guardian (reserves 3x3 pads before flora scatter)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("mycelial_landmarks")
+	var/wp244_lm_tag = SSrustdream_bench?.wp244_init_tag
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "mycelial_landmark"
+#endif
 	placed_landmarks = populate_landmarks_stack(ox, oy, z1_val, z2_val, z3_val, size, zone_band, reserved_z1, reserved_z2, reserved_z3)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = wp244_lm_tag
+	SSrustdream_bench?.wp244_phase_end("mycelial_landmarks")
+#endif
 
 	// 2) Z3 Canopy Biomes: Emerald Fungal Forest (MOSS), Amber Spore-Meadow (AMBER), Slate Highlands (LOAM/STONE)
 	// Rich biome coverage (~18-26% non-blocking foliage/decals matching jungle/beach/snow feel!) clear of south dock!

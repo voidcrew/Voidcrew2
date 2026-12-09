@@ -154,6 +154,9 @@
 	return receipt
 
 /datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas, list/parked = null, turf/holding = null)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("terrain_commit_native")
+#endif
 	var/own_parked = !islist(parked)
 	if(own_parked)
 		parked = list()
@@ -161,6 +164,9 @@
 	var/list/receipt = commit_claimed_terrain(depth, layer, areas, parked, holding)
 	if(own_parked)
 		rd_restore_nonphysical_occupants(parked, holding)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("terrain_commit_native")
+#endif
 	if(!islist(receipt))
 		return null
 	LAZYREMOVE(substrate_watches, layer)
@@ -170,6 +176,7 @@
 	// while the placement is current, before this depth can yield to ChangeTurf.
 #ifdef RUSTDREAM_BENCH
 	var/start = rustg_time_milliseconds("bench_build")
+	SSrustdream_bench?.wp244_phase_begin("terrain_sources")
 #endif
 	if(receipt && SSlighting.rd_native && layer.low_x == 1 && layer.low_y == 1 && layer.high_x == world.maxx && layer.high_y == world.maxy)
 		for(var/stack_z in SSmapping.z_level_to_stack[layer.z_value])
@@ -189,6 +196,7 @@
 	if(length(source_rows))
 		rd_publish_terrain_sources(source_rows)
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("terrain_sources")
 	if(receipt)
 		receipt["source_ms"] = rustg_time_milliseconds("bench_build") - start
 #endif
@@ -287,27 +295,48 @@
 /datum/rd_planet_plan/proc/publish_committed_areas(list/receipt, z_level)
 	if(receipt["areas_published"])
 		return TRUE
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("terrain_publish_areas")
+#endif
 	for(var/area/previous as anything in receipt["previous_areas"])
 		if(stack_levels > 1 || size == PLANET_LARGE_SIZE || use_playing_budget())
 			check_budget()
 			if(!build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("terrain_publish_areas")
+#endif
 				return FALSE
 		if(!previous.rd_refresh_turfs(z_level))
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("terrain_publish_areas")
+#endif
 			return FALSE
 	for(var/area/region as anything in receipt["area_tiles"])
 		if(stack_levels > 1 || size == PLANET_LARGE_SIZE || use_playing_budget())
 			check_budget()
 			if(!build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("terrain_publish_areas")
+#endif
 				return FALSE
 		if(!region.rd_refresh_turfs(z_level))
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("terrain_publish_areas")
+#endif
 			return FALSE
 		region.reg_in_areas_in_z()
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("terrain_publish_areas")
+#endif
 	return TRUE
 
 /// The watch spans the full physical plane. Finish omits these lists if a
 /// coordinate changed between bands. Publish all pointers before callbacks or
 /// yields, preserving live change_area() bookkeeping from here onward.
 /datum/rd_planet_plan/proc/publish_banded_areas(list/receipt, z_level)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("terrain_publish_areas")
+#endif
 	var/list/views = receipt["area_lists"]
 	for(var/area/previous as anything in receipt["previous_areas"])
 		if(!views[previous])
@@ -321,6 +350,9 @@
 		region.reg_in_areas_in_z()
 		region.rd_install_open_count = null
 	receipt["areas_published"] = TRUE
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("terrain_publish_areas")
+#endif
 
 /area/overmap_encounter/planetoid/var/rd_install_open_count
 
@@ -387,6 +419,10 @@
 				return FALSE
 #ifdef RUSTDREAM_BENCH
 	var/slice_start = rustg_time_milliseconds("bench_build")
+	SSrustdream_bench?.wp244_phase_begin("terrain_eager_init")
+	var/wp244_prev_tag = SSrustdream_bench?.wp244_init_tag
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "terrain_eager"
 #endif
 	var/list/rows = list()
 	var/list/eager_receivers = SSlighting.rd_native && planned_light ? list() : null
@@ -399,6 +435,11 @@
 		if((tile.flags_1 & INITIALIZED_1) || !area_tiles[tile.loc])
 			check_budget()
 			if(!build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+				if(SSrustdream_bench?.wp244_active)
+					SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+				SSrustdream_bench?.wp244_phase_end("terrain_eager_init")
+#endif
 				return FALSE
 			continue
 		var/interior = tile.x > layer.low_x && tile.x < layer.high_x && tile.y > layer.low_y && tile.y < layer.high_y
@@ -450,46 +491,72 @@
 #endif
 			yield_budget()
 			if(!build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+				if(SSrustdream_bench?.wp244_active)
+					SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+				SSrustdream_bench?.wp244_phase_end("terrain_eager_init")
+#endif
 				return FALSE
 #ifdef RUSTDREAM_BENCH
 			slice_start = rustg_time_milliseconds("bench_build")
 	var/eager_end = rustg_time_milliseconds("bench_build")
 	active_ms += eager_end - slice_start
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+	SSrustdream_bench?.wp244_phase_end("terrain_eager_init")
 #endif
 #ifdef RUSTDREAM_BENCH
 	receiver_wait_ms = 0
+	SSrustdream_bench?.wp244_phase_begin("terrain_lighting")
 #endif
 	var/receiver_batch = SSlighting.rd_terrain_lighting_v2 ? RD_NATIVE_RECEIVER_BATCH : RD_TERRAIN_BATCH
 	for(var/offset = 1; offset <= length(eager_receivers); offset += receiver_batch)
 		check_receiver_budget()
 		if(!build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("terrain_lighting")
+#endif
 			return FALSE
 		var/batch_end = min(offset + receiver_batch, length(eager_receivers) + 1)
 		rd_publish_terrain_receivers(eager_receivers.Copy(offset, batch_end), layer, area_tiles)
 	var/list/lighting = receipt["lighting_tiles"]
 	receipt["lighting_built"] = install_image_lighting(lighting, layer, area_tiles, planned_light)
 	if(isnull(receipt["lighting_built"]))
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("terrain_lighting")
+#endif
 		return FALSE
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("terrain_lighting")
 	var/light_end = rustg_time_milliseconds("bench_build")
+	SSrustdream_bench?.wp244_phase_begin("terrain_air")
 #endif
 	var/rejected_count = 0
 	if(!ordinary_air && SSair.initialized)
 		for(var/list/candidates as anything in list(air_tiles, receipt["air_boundary"]))
 			var/rejected = finish_terrain_air(candidates, layer, depth, native_air)
 			if(isnull(rejected))
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("terrain_air")
+#endif
 				return FALSE
 			rejected_count += rejected
 	receipt["air_rejected"] = rejected_count
 	receipt["air_finished"] = native_air && SSair.initialized ? length(air_tiles) + length(receipt["air_boundary"]) - rejected_count : 0
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("terrain_air")
 	var/air_end = rustg_time_milliseconds("bench_build")
+	SSrustdream_bench?.wp244_phase_begin("terrain_bleed")
 #endif
 	if(planned_light && ambient_surface && area_tiles[layer_surface] && SSlighting.initialized)
 		needs_terrain_bleed = TRUE
 	if(depth == stack_levels && needs_terrain_bleed && !install_terrain_bleed())
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_phase_end("terrain_bleed")
+#endif
 		return FALSE
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("terrain_bleed")
 	var/end = rustg_time_milliseconds("bench_build")
 	WRITE_LOG(GLOB.worldgen_log, "RD_LEVEL_COMMIT tiles=[receipt["tiles"]] eager=[length(eager)] local_images=[local_images] init_atom=[init_calls] direct_air=[direct_air]" + \
 		" convert_ms=[receipt["convert_ms"]] install_ms=[receipt["ms"]] eager_wall_ms=[eager_end-start] eager_active_ms=[active_ms] depth=[depth] images=[receipt["tiles"]-length(eager)]" + \

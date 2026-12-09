@@ -57,16 +57,32 @@ SUBSYSTEM_DEF(atoms)
 	// This may look a bit odd, but if the actual atom creation runtimes for some reason, we absolutely need to set initialized BACK
 	if(!rd_receipt && rd_budget)
 		rd_receipt = new(atoms_to_return)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_begin("init_atoms")
+	var/wp244_prev_tag = SSrustdream_bench?.wp244_init_tag
+	if(SSrustdream_bench?.wp244_cur_ruin)
+		SSrustdream_bench.wp244_init_tag = "ruin"
+#endif
 	if(rd_receipt)
 		rd_init_batches[source] = rd_receipt
 		CreateAtoms(atoms, null, source, rd_budget)
 		rd_init_batches -= source
 	else
 		CreateAtoms(atoms, atoms_to_return, source)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.wp244_cur_ruin)
+		SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+	SSrustdream_bench?.wp244_ruin_step_end("init_atoms")
+#endif
 	clear_tracked_initalize(source)
 	SSicon_smooth.free_deferred(source)
 
 	// VOIDCREW EDIT START: Give nested live template loads separate late-initialization queues.
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_begin("late_init")
+	if(SSrustdream_bench?.wp244_cur_ruin)
+		SSrustdream_bench.wp244_init_tag = "ruin_late"
+#endif
 	while(length(rd_receipt ? rd_receipt.late : late_loaders))
 		// Late callbacks can load another map. Give that load its own queue so it
 		// cannot repeat or clear the callbacks this invocation is still processing.
@@ -85,6 +101,9 @@ SUBSYSTEM_DEF(atoms)
 #ifdef RUSTDREAM_BENCH
 			var/rd_start_tick = world.time
 			var/rd_start_usage = TICK_USAGE_REAL
+			var/wp244_late_type = A.type
+			if(SSrustdream_bench?.wp244_cur_ruin)
+				SSrustdream_bench.wp244_cur_ruin["atoms_late"]++
 #endif
 			// VOIDCREW EDIT ADDITION START: only the owning template may lend its plan to a yielding spawn.
 			if(rd_budget && istype(A, /obj/effect/zone_mobs))
@@ -95,9 +114,16 @@ SUBSYSTEM_DEF(atoms)
 			// VOIDCREW EDIT ADDITION END
 #ifdef RUSTDREAM_BENCH
 			rd_budget?.profile_eager_step("LateInitialize", A?.type, rd_start_tick, rd_start_usage)
+			if(SSrustdream_bench?.wp244_detail_timers && SSrustdream_bench.wp244_active && world.time == rd_start_tick)
+				SSrustdream_bench.wp244_record_late(wp244_late_type, (TICK_USAGE_REAL - rd_start_usage) * world.tick_lag)
 #endif
 		// VOIDCREW EDIT: Give nested live template loads separate late-initialization queues.
 		testing("Late initialized [length(current_late_loaders)] atoms")
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.wp244_cur_ruin)
+		SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+	SSrustdream_bench?.wp244_ruin_step_end("late_init")
+#endif
 
 	if (!rd_receipt && created_atoms)
 		atoms_to_return += created_atoms

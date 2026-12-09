@@ -17,8 +17,17 @@
 	var/datum/parsed_map/definition = cached_map
 	if(repeat_on_site && !definition)
 		definition = budget.repeated_ruin_maps?[src]
+#ifdef RUSTDREAM_BENCH
+	if(definition && SSrustdream_bench?.wp244_cur_ruin)
+		SSrustdream_bench.wp244_cur_ruin["cached_parse"] = TRUE
+	if(!definition)
+		SSrustdream_bench?.wp244_ruin_step_begin("parse_dmm")
+#endif
 	if(!definition)
 		definition = new(file(mappath), rd_parse_budget = budget)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_ruin_step_end("parse_dmm")
+#endif
 	if(keep_cached_map)
 		cached_map = definition
 	else
@@ -69,12 +78,21 @@
 			Master.rd_end_service()
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_budget_stop(rd_budget, "reader")
+		var/wp244_t0 = SSrustdream_bench?.wp244_active ? rustg_time_milliseconds("wp244_clock") : null
 #endif
 		sleep(0)
 		while(Master.rd_map_reader || (rd_budget?.legacy_ruin_budget && Master.map_loading))
 			if(rd_budget && !rd_budget.build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+				if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+					SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
+#endif
 				return FALSE
 			sleep(world.tick_lag)
+#ifdef RUSTDREAM_BENCH
+		if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+			SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
+#endif
 		if(rd_budget && !rd_budget.build_owner_valid())
 			return FALSE
 #ifdef RUSTDREAM_BENCH
@@ -113,7 +131,14 @@
 		if(!rd_budget.yield_budget())
 			return FALSE
 	else
+#ifdef RUSTDREAM_BENCH
+		var/wp244_t0 = SSrustdream_bench?.wp244_active ? rustg_time_milliseconds("wp244_clock") : null
 		stoplag()
+		if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+			SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
+#else
+		stoplag()
+#endif
 	if(resume_read)
 		return rd_begin_slice()
 	return !rd_budget || rd_budget.build_owner_valid()
@@ -498,8 +523,21 @@
 	var/datum/map_template/ruin/ruin = placement.ruin
 	var/turf/corner = placement.corner
 	var/list/bounds
+#ifdef RUSTDREAM_BENCH
+	var/wp244_own_ruin = SSrustdream_bench?.wp244_active && !SSrustdream_bench.wp244_cur_ruin
+	if(wp244_own_ruin)
+		SSrustdream_bench.wp244_ruin_begin(ruin, corner, late_running)
+	SSrustdream_bench?.wp244_ruin_step_begin("clear_footprint")
+#endif
 	ruin.clear_ruin_footprint(ruin.get_affected_turfs(corner), src)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("clear_footprint")
+#endif
 	if(!build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+		if(wp244_own_ruin)
+			SSrustdream_bench.wp244_ruin_end()
+#endif
 		return FALSE
 	if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
 		bounds = ruin.rd_load_planned(job, placement.worker_index, locate(site.low_x, site.low_y, site.z_value), placement.row)
@@ -507,8 +545,15 @@
 		bounds = ruin.load(corner)
 
 	if(!bounds || !build_owner_valid() || site.owner != owner)
+#ifdef RUSTDREAM_BENCH
+		if(wp244_own_ruin)
+			SSrustdream_bench.wp244_ruin_end()
+#endif
 		log_mapping("Failed planned ruin [ruin.mappath] at ([corner.x],[corner.y],[corner.z]).")
 		return FALSE
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_begin("no_ruins_landmark")
+#endif
 	ruin.loaded++
 	var/turf/placed_corner = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
 	var/turf/far_corner = locate(bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ])
@@ -519,6 +564,9 @@
 	new /obj/effect/landmark/ruin(center, ruin)
 	owner.rd_stamped_ruins++
 #ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("no_ruins_landmark")
+	if(wp244_own_ruin)
+		SSrustdream_bench.wp244_ruin_end()
 	if(owner.rd_stamped_ruins == owner.rd_planned_ruins)
 		owner.rd_last_ruin_ms = rustg_time_milliseconds("bench_build")
 	SSrustdream_bench?.landing_stamp(owner, ruin, corner, bounds)
@@ -538,20 +586,47 @@
 /datum/rd_planet_plan/proc/finish_guarded_stamp(datum/rd_ruin_site/placement)
 	if(!check_ruin_turn())
 		return FALSE
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_begin(placement.ruin, placement.corner, late_running)
+#endif
 	var/obj/structure/overmap/planet/owner = site.owner
 	if(!stamp_worker_ruin(owner, placement))
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_ruin_end()
+#endif
 		return FALSE
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_begin("generate_ruin_terrain")
+	var/wp244_prev_tag = SSrustdream_bench?.wp244_init_tag
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "ruin_gen"
+#endif
 	owner.generate_ruin_terrain(site.level)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+	SSrustdream_bench?.wp244_ruin_step_end("generate_ruin_terrain")
+	SSrustdream_bench?.wp244_ruin_step_begin("light_ruin_terrain")
+#endif
 	owner.light_ruin_terrain(site.level, surface)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_step_end("light_ruin_terrain")
+#endif
 	if(!SSlighting.rd_native)
 		for(var/turf/tile as anything in ruin_turfs)
 			check_budget()
 			if(tile.lighting_object?.needs_update)
 				tile.lighting_object.update()
 	if(!build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.wp244_ruin_end()
+#endif
 		return FALSE
 	placement.release()
 	pending_ruins -= placement
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_ruin_end()
+#endif
 	return TRUE
 
 /// No reader/preloader or SSatoms source is owned across this wait. An approached yard
@@ -598,6 +673,9 @@
 /obj/structure/overmap/planet/proc/rd_finish_pending_ruins(datum/rd_planet_plan/plan)
 	if(QDELETED(src) || plan != rd_build || !plan?.build_owner_valid())
 		return
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("ruins_deferred")
+#endif
 	plan.late_running = TRUE
 	rd_begin_ruins()
 	while(length(plan.pending_ruins) && plan.build_owner_valid())
@@ -615,6 +693,9 @@
 	plan.late_running = FALSE
 	if(rd_build == plan && !length(plan.pending_ruins) && !plan.cancel_ruins)
 		QDEL_NULL(rd_build)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_end("ruins_deferred")
+#endif
 
 /obj/structure/overmap/planet/proc/rd_stop_pending_ruins()
 	var/datum/rd_planet_plan/plan = rd_build

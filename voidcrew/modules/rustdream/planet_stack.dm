@@ -435,14 +435,30 @@
  * requests a ladder path or when cardinal stair exit/approach geometry is pinched.
  */
 /datum/rd_planet_plan/proc/place_stack_links(obj/structure/overmap/planet/owner)
+#ifdef RUSTDREAM_BENCH
+	SSrustdream_bench?.wp244_phase_begin("stack_links")
+	var/wp244_prev_tag = SSrustdream_bench?.wp244_init_tag
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = "stack_links"
+#endif
 	stack_placed_links = list()
 	var/remaining = info["links"]
 	if(!remaining)
+#ifdef RUSTDREAM_BENCH
+		if(SSrustdream_bench?.wp244_active)
+			SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+		SSrustdream_bench?.wp244_phase_end("stack_links")
+#endif
 		return TRUE
 
 	while(remaining > 0)
 		var/list/rows = RD_CALL("rd_planet_take")(job, "links", min(remaining, 32))
 		if(!length(rows))
+#ifdef RUSTDREAM_BENCH
+			if(SSrustdream_bench?.wp244_active)
+				SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+			SSrustdream_bench?.wp244_phase_end("stack_links")
+#endif
 			log_mapping("Incomplete stacked worker links plan for [owner].")
 			return FALSE
 		remaining -= length(rows)
@@ -450,6 +466,11 @@
 			check_budget()
 			if(row[3] >= 1 && row[3] < stack_levels)
 				place_stack_link(row[1], row[2], row[3], row[4])
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+	SSrustdream_bench?.wp244_phase_end("stack_links")
+#endif
 	return TRUE
 
 /datum/rd_planet_plan/proc/place_stack_link(dx, dy, k, obj_path)
