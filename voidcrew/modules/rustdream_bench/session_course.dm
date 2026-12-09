@@ -17,6 +17,7 @@
 /datum/controller/subsystem/rustdream_bench
 	var/session_course = FALSE
 	var/session_planet = "lava"
+	var/list/session_residents
 	var/external_client = FALSE
 	var/external_end_after_return_sec = 0
 	var/obj/structure/overmap/ship/session_ship
@@ -31,7 +32,7 @@
 	var/client/session_seen
 	var/obj/item/session_item
 
-/// One hull and no residents, mice or second ship: nothing moves that the script did not ask for
+/// One hull and optional residents: nothing moves that the script did not ask for
 /datum/controller/subsystem/rustdream_bench/proc/session_prepare_round(list/report)
 	var/obj/structure/overmap/ship/phalanx = SSovermap.initial_ship
 	if(!findtext(phalanx?.name, "Phalanx"))
@@ -40,7 +41,20 @@
 	schedule_ships = list(phalanx)
 	report["ships"] = list(phalanx.name)
 	report["residents"] = list()
-	return list(phalanx, null, list())
+	var/list/residents = list()
+	if(islist(session_residents) && length(session_residents))
+		for(var/key in session_residents)
+			var/seed = base_seed + 1 + length(residents)
+			var/obj/structure/overmap/planet/site = busy_contact(key, seed)
+			site.preserve_level = TRUE
+			rand_seed(seed)
+			if(site.load_level() || !site.loaded)
+				throw EXCEPTION("Session resident [key] could not load")
+			residents += site
+			var/list/resident = list("key" = key, "seed" = seed, "slot" = site.footprint.slot_index, "z" = site.footprint.z_value, "levels" = site.footprint.get_stack_z_values())
+			report["residents"] += list(resident)
+			busy_mark("session_resident", resident)
+	return list(phalanx, null, residents)
 
 /datum/controller/subsystem/rustdream_bench/proc/session_player()
 	for(var/client/player as anything in GLOB.clients)

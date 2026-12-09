@@ -182,6 +182,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 		overlay_levels_moves = clamp(round(text2num("[cfg["overlay_levels_moves"]]")), 1, 100)
 	if(!isnull(cfg["session_planet"]))
 		session_planet = "[cfg["session_planet"]]"
+	if(islist(cfg["session_residents"]) && length(cfg["session_residents"]))
+		session_residents = cfg["session_residents"]
 	external_client = !!cfg["external_client"] && cfg["mode"] == "connected_round"
 	if(!isnull(cfg["external_end_after_return_sec"]))
 		external_end_after_return_sec = clamp(text2num("[cfg["external_end_after_return_sec"]]"), 0, 600)
