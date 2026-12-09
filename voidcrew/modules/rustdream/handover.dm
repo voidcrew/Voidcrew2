@@ -135,6 +135,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 /proc/rd_ho_allow_positional()
 	return list(
 		"g:shared_particles/k/i/i",
+		"g:simple_animals/i",
 		"g:SSmaterials/f:base_stack_recipes/i",
 		"g:SSmaterials/f:rigid_stack_recipes/i",
 		"g:SSeconomy/f:departmental_accounts/i",
@@ -241,7 +242,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "skip_turfs_to_uncontain", "kind" = "any", "holder_class" = "/area", "field" = "turfs_to_uncontain_by_zlevel", "action" = "skip_semantic"),
 
 		// Air, smoothing, lighting, cleanup, garbage, atoms, wardrobe queues (rebuilt by border work).
-		list("name" = "skip_turf_atmos_adj", "kind" = "list", "holder_class" = "/turf", "field" = "atmos_adjacent_turfs", "action" = "skip_semantic"),
+		list("name" = "skip_turf_atmos_adj", "kind" = "any", "holder_class" = "/turf", "field" = "atmos_adjacent_turfs", "action" = "skip_semantic"),
 		list("name" = "skip_air_active", "kind" = "list", "path_prefix" = "g:SSair/f:active_turfs", "action" = "skip_semantic"),
 		list("name" = "skip_air_adj_rebuild", "kind" = "list", "path_prefix" = "g:SSair/f:adjacent_rebuild", "action" = "skip_semantic"),
 		list("name" = "skip_air_rebuild_q", "kind" = "list", "path_prefix" = "g:SSair/f:rebuild_queue", "action" = "skip_semantic"),
@@ -297,7 +298,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 
 		// --- 5. Materials (bespoke materials created for this ruin's mobs/corpses) ---
 		list("name" = "ssmat_materials", "kind" = "list", "path_prefix" = "g:SSmaterials/f:materials", "action" = "set_if_empty"),
-		list("name" = "ssmat_combos", "kind" = "list", "path_prefix" = "g:SSmaterials/f:material_combos", "action" = "set_if_empty"),
+		list("name" = "ssmat_combos", "kind" = "list", "path_prefix" = "g:SSmaterials/f:material_combos", "action" = "keep_if_present"),
 		list("name" = "ssmat_by_type", "kind" = "list", "path_prefix" = "g:SSmaterials/f:materials_by_type", "action" = "merge_assoc_list"),
 		list("name" = "ssmat_ids_by_type", "kind" = "list", "path_prefix" = "g:SSmaterials/f:materialids_by_type", "action" = "merge_assoc_list"),
 		list("name" = "ssmat_by_cat", "kind" = "list", "path_prefix" = "g:SSmaterials/f:materials_by_category", "action" = "merge_assoc_list"),
@@ -331,6 +332,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "glob_dead_mobs", "kind" = "list", "global" = "dead_mob_list", "action" = "append_unique"),
 		list("name" = "glob_carbon_list", "kind" = "list", "global" = "carbon_list", "action" = "append_unique"),
 		list("name" = "glob_human_list", "kind" = "list", "global" = "human_list", "action" = "append_unique"),
+		list("name" = "glob_simple_animals_i", "kind" = "list", "path_prefix" = "g:simple_animals/i", "action" = "append_unique"),
 		list("name" = "glob_simple_animals", "kind" = "list", "global" = "simple_animals", "action" = "append_unique"),
 		list("name" = "glob_basic_mobs", "kind" = "list", "global" = "basic_mobs", "action" = "append_unique"),
 		list("name" = "glob_ai_controllers", "kind" = "list", "global" = "ai_controllers", "action" = "append_unique"),
@@ -366,7 +368,10 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "glob_hostile_machines", "kind" = "list", "global" = "hostile_machines", "action" = "append_unique"),
 		list("name" = "glob_intercoms", "kind" = "list", "global" = "intercoms_list", "action" = "append_unique"),
 		list("name" = "glob_bots", "kind" = "list", "global" = "bots_list", "action" = "append_unique"),
-		list("name" = "glob_autounlock_techwebs", "kind" = "list", "global" = "autounlock_techwebs", "action" = "append_unique"),
+		list("name" = "glob_autounlock_techwebs", "kind" = "list", "global" = "autounlock_techwebs", "action" = "keep_if_present"),
+		list("name" = "glob_allCasters", "kind" = "list", "global" = "allCasters", "action" = "append_unique"),
+		list("name" = "glob_allbountyboards", "kind" = "list", "global" = "allbountyboards", "action" = "append_unique"),
+		list("name" = "glob_pda_messengers", "kind" = "list", "global" = "pda_messengers", "action" = "set_if_empty"),
 		list("name" = "glob_scanned_fish", "kind" = "list", "global" = "scanned_fish_by_techweb", "action" = "set_if_empty"),
 		list("name" = "glob_rd_overlay_watchers", "kind" = "list", "global" = "rd_overlay_watchers", "action" = "merge_assoc_list"),
 		list("name" = "glob_all_radios_k", "kind" = "list", "path_prefix" = "g:all_radios/k", "action" = "append_unique"),
@@ -604,6 +609,12 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 	for(var/datum/material/mat as anything in res["bespoke_materials"])
 		if(!QDELETED(mat))
 			SEND_SIGNAL(SSmaterials, COMSIG_MATERIALS_INIT_MAT, mat)
+
+	for(var/datum/component/material_container/mc as anything in res["material_containers"])
+		if(!QDELETED(mc) && islist(mc.materials) && islist(mc.allowed_materials))
+			for(var/datum/material/mat as anything in mc.allowed_materials)
+				if(istype(mat) && isnull(mc.materials[mat]))
+					mc.materials[mat] = 0
 
 	// --- Post-install border work (air, smoothing, lighting edge wakeups, levelupdate, ceiling) ---
 	var/minx = corner.x

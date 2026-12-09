@@ -107,20 +107,63 @@
 		else
 			return list("turf" = /turf/open/misc/asteroid/basalt/lava_land_surface, "area" = /area/overmap_encounter/planetoid/lava)
 
-/// Reserve a clean ground pad with a 2-tile border ring around the ruin footprint.
-/datum/controller/subsystem/rustdream_bench/proc/wp256_alloc_pad(datum/map_template/ruin/ruin, theme)
+/// Bench-only scratch z-levels so ruins build on clean never-used turfs (never recycled ship-init
+/// reservations) and resolve SSovermap_zones synchronously, matching real planet levels.
+GLOBAL_LIST_EMPTY(wp256_scratch_zs)
+
+/datum/controller/subsystem/overmap_zones/get_zone_type_anywhere(turf/T)
+	if(T && GLOB.wp256_scratch_zs["[T.z]"])
+		return ZONE_YELLOW
+	return ..()
+
+/datum/controller/subsystem/rustdream_bench
+	var/wp256_scratch_z = 0
+	var/wp256_cursor_x = 4
+	var/wp256_cursor_y = 4
+	var/wp256_row_h = 0
+	var/wp256_scratch_count = 0
+
+/// Allocate a never-before-used ground pad with a 2-tile border ring on a clean dedicated z-level.
+/datum/controller/subsystem/rustdream_bench/proc/wp256_alloc_pad(datum/map_template/ruin/ruin, theme, seed = 0)
 	var/margin = 2
 	var/full_w = ruin.width + margin * 2
 	var/full_h = ruin.height + margin * 2
-	var/datum/turf_reservation/pad = SSmapping.request_turf_block_reservation(full_w, full_h,
-		turf_type_override = /turf/open/space/basic, requester = "wp256")
-	if(!pad)
+	if(full_w > world.maxx - 8 || full_h > world.maxy - 8)
 		return null
-	var/turf/bl = pad.bottom_left_turfs[1]
-	var/turf/tr = locate(bl.x + full_w - 1, bl.y + full_h - 1, bl.z)
+	if(!wp256_scratch_z)
+		var/datum/space_level/lvl = SSmapping.add_new_zlevel("WP256 Scratch [++wp256_scratch_count]", list())
+		if(!lvl)
+			return null
+		wp256_scratch_z = lvl.z_value
+		GLOB.wp256_scratch_zs["[wp256_scratch_z]"] = TRUE
+		wp256_cursor_x = 4
+		wp256_cursor_y = 4
+		wp256_row_h = 0
+	if(wp256_cursor_x + full_w - 1 > world.maxx - 4)
+		wp256_cursor_x = 4
+		wp256_cursor_y += wp256_row_h + 2
+		wp256_row_h = 0
+	if(wp256_cursor_y + full_h - 1 > world.maxy - 4)
+		var/datum/space_level/lvl = SSmapping.add_new_zlevel("WP256 Scratch [++wp256_scratch_count]", list())
+		if(!lvl)
+			return null
+		wp256_scratch_z = lvl.z_value
+		GLOB.wp256_scratch_zs["[wp256_scratch_z]"] = TRUE
+		wp256_cursor_x = 4
+		wp256_cursor_y = 4
+		wp256_row_h = 0
+	var/bx = wp256_cursor_x
+	var/by = wp256_cursor_y
+	var/bz = wp256_scratch_z
+	wp256_cursor_x += full_w + 2
+	wp256_row_h = max(wp256_row_h, full_h)
+	var/turf/bl = locate(bx, by, bz)
+	var/turf/tr = locate(bx + full_w - 1, by + full_h - 1, bz)
 	var/list/theme_info = wp256_theme_ground(theme)
 	var/area_type = theme_info["area"]
 	var/turf_type = theme_info["turf"]
+	if(seed)
+		rand_seed(seed + 100000)
 	var/area/ground_area = new_planet_ruin_area(area_type)
 	for(var/turf/tile as anything in block(bl, tr))
 		tile.change_area(tile.loc, ground_area)
@@ -128,14 +171,13 @@
 	wp245_settle()
 	var/turf/corner = locate(bl.x + margin, bl.y + margin, bl.z)
 	return list(
-		"pad" = pad,
 		"ground_area" = ground_area,
 		"corner" = corner,
 		"rect" = list(corner.x, corner.y, corner.z, ruin.width, ruin.height),
 		"full_rect" = list(bl.x, bl.y, bl.z, full_w, full_h),
 	)
 
-/// Delete all atoms on a pad and release its turf reservation so 157 ruins fit in one world.
+/// Delete all atoms on a pad and reset its turfs to space so finished ruins stop ticking CPU/air.
 /datum/controller/subsystem/rustdream_bench/proc/wp256_cleanup_pad(list/pad_info)
 	if(!islist(pad_info))
 		return
@@ -150,9 +192,8 @@
 	for(var/atom/movable/thing as anything in to_del)
 		if(!QDELETED(thing))
 			qdel(thing)
-	var/datum/turf_reservation/pad = pad_info["pad"]
-	if(pad && !QDELETED(pad))
-		qdel(pad)
+	for(var/turf/tile as anything in block(bl, tr))
+		tile.ChangeTurf(/turf/open/space/basic, flags = CHANGETURF_IGNORE_AIR)
 	wp245_settle()
 
 /// Run map_generator on any ruin areas containing genturfs inside rect (mirrors planet.dm generate_ruin_terrain).
@@ -298,7 +339,7 @@
 				"height" = ruin.height,
 				"has_ceiling" = !!ruin.has_ceiling,
 			)
-			var/list/pad_info = wp256_alloc_pad(ruin, theme)
+			var/list/pad_info = wp256_alloc_pad(ruin, theme, seed)
 			if(!pad_info)
 				rec["error"] = "no reservation in builder"
 				records += list(rec)
@@ -374,7 +415,7 @@
 				rustg_file_write("done", "[out_dir]/[id].live_done")
 				continue
 
-			var/list/pad_info = wp256_alloc_pad(ruin, theme)
+			var/list/pad_info = wp256_alloc_pad(ruin, theme, seed)
 			if(!pad_info)
 				rec["error"] = "no reservation in live"
 				records += list(rec)
@@ -411,7 +452,7 @@
 						for(var/dx in 0 to ir[4] - 1)
 							var/turf/tile = locate(ir[1] + dx, ir[2] + dy, ir[3])
 							var/datum/gas_mixture/air = tile.return_air()
-							env_rows += list(list(dx, dy, round(tile.get_lumcount(), 0.001), air ? round(air.total_moles(), 0.01) : null, air ? round(air.temperature, 0.01) : null))
+							env_rows += list(list(dx, dy, round(tile.get_lumcount(), 0.001), air ? round(air.total_moles(), 0.01) : null, air ? round(air.temperature, 0.01) : null, tile.luminosity, tile.smoothing_flags))
 					rustg_file_write(json_encode(env_rows), "[out_dir]/[id].installed_env.json")
 				sleep(1 SECONDS)
 				rec["runtimes_after_1s"] = GLOB.total_runtimes - rt0
@@ -421,7 +462,7 @@
 				wp256_cleanup_pad(pad_info)
 
 			if(do_dm_time)
-				var/list/dm_pad = wp256_alloc_pad(ruin, theme)
+				var/list/dm_pad = wp256_alloc_pad(ruin, theme, seed)
 				if(dm_pad)
 					rec["dm_build"] = wp256_build_ruin(ruin, dm_pad, seed)
 					if(do_cleanup)
@@ -742,7 +783,7 @@
 			var/list/row = selected[idx]
 			var/datum/map_template/ruin/ruin = row["ruin"]
 			var/id = row["id"]
-			var/list/pad_info = wp256_alloc_pad(ruin, row["theme"])
+			var/list/pad_info = wp256_alloc_pad(ruin, row["theme"], base_seed + idx)
 			if(!pad_info)
 				rustg_file_write("error", "[out_dir]/[id].ready")
 				continue
@@ -785,7 +826,7 @@
 				waited += world.tick_lag * 4
 
 			// Install builder capture on Installed Pad
-			var/list/inst_pad = wp256_alloc_pad(ruin, row["theme"])
+			var/list/inst_pad = wp256_alloc_pad(ruin, row["theme"], base_seed + idx)
 			var/rt_i0 = GLOB.total_runtimes
 			var/list/ires = rd_ho_install_ruin("[out_dir]/[id].capture", inst_pad["corner"], ruin, list("ground_area" = inst_pad["ground_area"]))
 			wp245_settle()
@@ -794,7 +835,7 @@
 				installed_entries += list(list("id" = id, "ruin" = ruin, "pad" = inst_pad))
 
 			// Build normal control ruin on Control Pad
-			var/list/ctrl_pad = wp256_alloc_pad(ruin, row["theme"])
+			var/list/ctrl_pad = wp256_alloc_pad(ruin, row["theme"], base_seed + idx)
 			var/rt_n0 = GLOB.total_runtimes
 			var/list/nres = wp256_build_ruin(ruin, ctrl_pad, base_seed + idx)
 			var/ctrl_rt = GLOB.total_runtimes - rt_n0
