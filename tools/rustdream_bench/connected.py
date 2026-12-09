@@ -31,6 +31,7 @@ class ConnectedRound:
                                             and all(isinstance(line, str) and line.isprintable() for line in self.script)):
             raise ValueError("load_script must be a list of 1 to 6000 one-line strings")
         self.sequence = bool(config.get("load_sequence"))
+        self.wire = bool(config.get("load_wire"))
         self.picture = bool(config.get("load_picture"))
         if self.picture and self.players != 1:
             raise ValueError("load_picture needs load_players 1")
@@ -87,6 +88,8 @@ class ConnectedRound:
         else:
             walk.write_text("".join(line + "\n" for line in self.script), encoding="utf-8")
         records = []
+        if self.wire:
+            records += ["--wire", str(self.dest / f"wire{suffix}.ndjson")]
         if self.sequence:
             records += ["--sequence", str(self.dest / f"client{suffix}-sequence.jsonl")]
         if self.picture:
