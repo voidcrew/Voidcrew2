@@ -34,6 +34,8 @@
 	var/list/stream
 	/// Surface columns that are ponds.
 	var/list/lake
+	/// Small pockets of sea cut off from the ocean: land now, ponds on the surface.
+	var/list/pocket
 	/// Surface columns that are gorges or sinkholes.
 	var/list/canyon
 	/// Cave-level columns that are open floor (under land only).
@@ -92,8 +94,9 @@
 			else if(ly <= berth + 12)
 				var/t = (berth + 12 - ly) / 12
 				value = max(value, value * (1 - t) + flat * t - 0.06 * (1 - t))
+			// A lagoon is shallow enough to wade, with a few deeper holes.
 			if(lagoon[idx])
-				value = min(value, -0.015 - 0.05 * detail[idx])
+				value = min(-0.01, max(value, -0.015 - 0.035 * detail[idx]))
 			elev[idx] = value
 	land = new /list(count)
 	for(var/idx in 1 to count)
@@ -102,6 +105,7 @@
 	for(var/lx in 1 to size)
 		for(var/ly in 1 to berth_top + round(coast_n[lx] * 4))
 			land[(ly - 1) * size + lx] = TIDAL_LAND
+	fill_sea_pockets(size)
 	var/list/is_sea = new /list(count)
 	for(var/idx in 1 to count)
 		is_sea[idx] = !land[idx]
@@ -134,6 +138,34 @@
 	for(var/idx in 1 to count)
 		rubble[idx] = !land[idx] && reef_noise[idx] > 0.62
 	return TRUE
+
+/// Sea cut off from the ocean: big pockets stay as inland lagoons, small ones become ponds.
+/datum/worldgen_v2/tidal/proc/fill_sea_pockets(size)
+	var/count = size * size
+	pocket = new /list(count)
+	var/list/seen = new /list(count)
+	for(var/start in 1 to count)
+		if(land[start] || seen[start])
+			continue
+		var/list/patch = list(start)
+		seen[start] = TRUE
+		var/open = FALSE
+		var/head = 1
+		while(head <= length(patch))
+			var/idx = patch[head++]
+			var/lx = (idx - 1) % size + 1
+			var/ly = round((idx - 1) / size) + 1
+			if(lx == 1 || lx == size || ly == 1 || ly == size)
+				open = TRUE
+			for(var/nidx in list(lx < size ? idx + 1 : 0, lx > 1 ? idx - 1 : 0, ly < size ? idx + size : 0, ly > 1 ? idx - size : 0))
+				if(nidx && !land[nidx] && !seen[nidx])
+					seen[nidx] = TRUE
+					patch += nidx
+		if(open || length(patch) >= 60)
+			continue
+		for(var/idx in patch)
+			land[idx] = TIDAL_LAND
+			pocket[idx] = TRUE
 
 /datum/worldgen_v2/tidal/proc/layout_land_share()
 	switch(layout)
@@ -440,6 +472,9 @@
 	lake = new /list(count)
 	for(var/idx in 1 to count)
 		if(land[idx] && round((idx - 1) / size) + 1 > dock_top + 2 && !cliff[idx] && filled[idx] - ground[idx] > 0.03)
+			lake[idx] = TRUE
+	for(var/idx in 1 to count)
+		if(pocket[idx])
 			lake[idx] = TRUE
 	lake = drop_small(lake, size, 8)
 
