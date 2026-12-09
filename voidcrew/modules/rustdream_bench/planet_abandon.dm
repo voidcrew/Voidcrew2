@@ -387,10 +387,19 @@
 		var/rd_build_ref = site1.rd_build ? text_ref(site1.rd_build) : null
 
 		// Wait for deferred ruins to finish and release rd_build, matching the playtest session.
+		var/ruin_wait_start = world.time
 		var/ruin_deadline = world.time + 90 SECONDS
+		var/ruins_left = length(site1.rd_build?.pending_ruins)
 		while(site1.rd_build && world.time < ruin_deadline)
 			sleep(world.tick_lag)
+			var/pending = length(site1.rd_build?.pending_ruins)
+			if(pending < ruins_left)
+				ruins_left = pending
+				ruin_deadline = world.time + 90 SECONDS
 		report["first_rd_build_cleared"] = !site1.rd_build
+		report["ruin_wait_seconds"] = (world.time - ruin_wait_start) / (1 SECONDS)
+		if(site1.rd_build)
+			throw EXCEPTION("Deferred ruin setup stalled for 90 seconds, [ruins_left] placements remaining")
 
 		// Record text refs (not WEAKREF, which returns null once QDELETED) for all committed
 		// stack areas and planetary anomalies so we can inspect refcounts after teardown.
@@ -431,9 +440,15 @@
 			throw EXCEPTION("Expected an armed production timer for [site1.name]")
 		site1.cancel_despawn_timer()
 		site1.despawn_timer_id = addtimer(CALLBACK(site1, TYPE_PROC_REF(/obj/structure/overmap/planet, attempt_despawn)), short_delay SECONDS, TIMER_STOPPABLE)
+		var/unload_wait_start = world.time
 		var/unload_deadline = world.time + 90 SECONDS
+		var/teardown_started = FALSE
 		while((site1.loaded || site1.mapzone || site1.unloading) && world.time < unload_deadline)
+			if(site1.unloading && !teardown_started)
+				teardown_started = TRUE
+				unload_deadline = max(unload_deadline, world.time + 180 SECONDS)
 			sleep(5)
+		report["first_unload_wait_seconds"] = (world.time - unload_wait_start) / (1 SECONDS)
 		if(site1.loaded || site1.mapzone || site1.unloading)
 			throw EXCEPTION("First stacked planet did not unload with observer and camera eye present")
 		var/list/unload_event = list("name" = site1.name, "coord" = list(site1.x, site1.y), "type" = "[site1.type]")

@@ -50,19 +50,48 @@ GLOBAL_VAR(rd_baked_appearance_target)
 			return "native smoothing queue"
 	return null
 
-/// Only the first sample may intern its baseturf class/stack. The installed
-/// row must point to that same canonical value. All subsequent writes fail.
+/// Only the first sample may intern its baseturf class/stack or (when not
+/// already warmed) first-use canonical planetary air. The installed row must
+/// point to that same canonical value. All subsequent writes fail.
 /proc/rd_probe_cache_effect(list/entry, turf/open/subject, cold)
-	if(!cold || length(entry) != 4 || !istype(subject) || entry[1] != "/list" || entry[2] != "list")
+	if(!cold || length(entry) != 4 || !istype(subject))
 		return null
+	var/target = entry[1]
+	var/field = entry[2]
 	var/proc_path = entry[3]
 	var/line = entry[4]
-	var/list/stack = subject.baseturfs
-	if(islist(stack) && GLOB.string_lists[stack.Join("-")] == stack)
-		if((proc_path == "/proc/string_list" && line == 14) || (proc_path == "/turf/proc/assemble_baseturfs" && (line == 518 || line == 520)))
-			return "first use: intern this baseturf stack"
-	if(ispath(stack, /turf) && stack == initial(subject.baseturfs) && proc_path == "/turf/proc/assemble_baseturfs" && line == 501)
-		return "first use: intern this baseturf path"
+	var/list/cold_info = islist(cold) ? cold : null
+	var/gas = subject.initial_gas_mix
+	var/shared = cold_info && cold_info["gas"] == gas && cold_info["shared"] && istype(subject.air, /datum/gas_mixture/immutable/planetary/shared_turf) && subject.air == GLOB.planetary_shared_turf_air[gas]
+	var/datum/gas_mixture/above = SSair.planetary[gas]
+	var/above_new = cold_info && cold_info["gas"] == gas && cold_info["above"] && above?.type == /datum/gas_mixture/immutable/planetary
+	if(target == "/list" && field == "list")
+		if(shared && proc_path == "/turf/open/proc/planetary_shared_air" && line == 125)
+			return "first use: intern shared planetary air"
+		if(above_new && proc_path == "/turf/open/Initialize" && line == 79)
+			return "first use: register planetary mix"
+		var/list/stack = subject.baseturfs
+		if(islist(stack) && GLOB.string_lists[stack.Join("-")] == stack)
+			if((proc_path == "/proc/string_list" && line == 14) || (proc_path == "/turf/proc/assemble_baseturfs" && (line == 518 || line == 520)))
+				return "first use: intern this baseturf stack"
+		if(ispath(stack, /turf) && stack == initial(subject.baseturfs) && proc_path == "/turf/proc/assemble_baseturfs" && line == 501)
+			return "first use: intern this baseturf path"
+		return null
+	if(!(shared && target == "/datum/gas_mixture/immutable/planetary/shared_turf") && !(above_new && target == "/datum/gas_mixture/immutable/planetary"))
+		return null
+	if(field == "<new>" || field == "type")
+		if((target == "/datum/gas_mixture/immutable/planetary/shared_turf" && proc_path == "/turf/open/proc/planetary_shared_air" && line == 123) || (target == "/datum/gas_mixture/immutable/planetary" && proc_path == "/turf/open/Initialize" && line == 77))
+			return "first use: construct canonical gas mixture"
+	else if(!proc_path && field == "initial_gas" && line == 59)
+		return "first use: construct canonical gas mixture"
+	else if(proc_path == "/datum/gas_mixture/New" && ((line == 42 && field == "gases") || (line == 47 && field == "reaction_results")))
+		return "first use: construct canonical gas mixture"
+	else if(proc_path == "/datum/gas_mixture/immutable/garbage_collect" && ((line == 13 && field == "temperature") || (line == 14 && field == "temperature_archived")))
+		return "first use: construct canonical gas mixture"
+	else if(proc_path == "/datum/gas_mixture/immutable/planetary/proc/parse_string_immutable" && ((line == 75 && field == "initial_temperature") || (line == 76 && field == "temperature_archived") || (line == 77 && field == "temperature")))
+		return "first use: parse canonical gas mixture"
+	else if(proc_path == "/datum/gas_mixture/immutable/planetary/shared_turf/parse_string_immutable" && ((line == 71 && field == "initial_temperature") || (line == 72 && field == "temperature") || (line == 73 && field == "temperature_archived")))
+		return "first use: initialize shared temperature"
 	return null
 
 /// Hold unique evidence rows, counts and actual row values independently. Serializing
@@ -77,6 +106,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	var/list/clock_costs = list()
 	var/list/hints = list()
 	var/list/appearance_samples
+	var/list/plane_samples
 	var/completed = 0
 
 /datum/rd_probe_evidence/proc/record(atom/subject, atom/atom_type, list/report, list/domain, cold)
@@ -86,6 +116,9 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		reasons |= "missing or malformed write-barrier report"
 		return
 	completed++
+	var/list/plane_write = report["plane_write"]
+	if(islist(plane_write))
+		LAZYADD(plane_samples, list(plane_write))
 	if(!subject || subject.type != atom_type || QDELETED(subject))
 		reasons |= "constructor deleted or replaced the subject"
 	else if(!(subject.flags_1 & INITIALIZED_1))
@@ -166,6 +199,8 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		"clock_pair_us" = clock_costs, "initialize_hints" = hints)
 	if(appearance_samples)
 		result["appearance_samples"] = appearance_samples
+	if(plane_samples)
+		result["plane_samples"] = plane_samples
 	return result
 
 /proc/rd_probe_ground(turf/tile, is_turf)
@@ -268,7 +303,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	if(ismovable(created) && !QDELETED(created))
 		qdel(created, force = TRUE)
 
-/proc/rd_probe_class_at(atom/atom_type, samples, area_type, mapload, datum/rd_certified_class/claim)
+/proc/rd_probe_class_at(atom/atom_type, samples, area_type, mapload, datum/rd_certified_class/claim, turf/probe_corner)
 	var/datum/rd_probe_evidence/evidence = new
 	var/list/domain = list()
 	if(!ispath(atom_type, /turf) && !ispath(atom_type, /atom/movable))
@@ -308,13 +343,20 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		evidence.reasons += "source: creates a translated matrix and copies it into this turf's transform"
 	if(initial(atom_type.light_range) && initial(atom_type.light_power))
 		evidence.reasons += "source: Initialize can construct a per-instance light"
-	var/datum/turf_reservation/pad = SSmapping.request_turf_block_reservation(5, 5, turf_type_override = /turf/open/space/basic, requester = "RustDream image probe")
-	if(!pad)
-		evidence.reasons += "scratch reservation unavailable"
-		return evidence.finish(atom_type, samples, area_type, mapload, domain)
+	var/datum/turf_reservation/pad
+	var/list/pad_turfs
+	var/turf/corner = probe_corner
+	if(corner)
+		pad_turfs = block(corner.x, corner.y, corner.z, corner.x + 4, corner.y + 4, corner.z)
+	else
+		pad = SSmapping.request_turf_block_reservation(5, 5, turf_type_override = /turf/open/space/basic, requester = "RustDream image probe")
+		if(!pad)
+			evidence.reasons += "scratch reservation unavailable"
+			return evidence.finish(atom_type, samples, area_type, mapload, domain)
+		corner = pad.bottom_left_turfs[1]
+		pad_turfs = pad.reserved_turfs
 	var/list/prior_areas = list()
 	var/area/scratch = new area_type
-	var/turf/corner = pad.bottom_left_turfs[1]
 	var/is_turf = ispath(atom_type, /turf)
 	var/can_prepare = claim && (atom_type in claim.paths) && ispath(atom_type, /turf/open)
 	if(can_prepare)
@@ -340,14 +382,19 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		var/previous_baseturfs = corner.baseturfs
 		corner.assemble_baseturfs(initial(turf_type.baseturfs))
 		corner.baseturfs = previous_baseturfs
-	for(var/turf/tile as anything in pad.reserved_turfs)
+	for(var/turf/tile as anything in pad_turfs)
 		prior_areas[tile] = tile.loc
 		tile.change_area(tile.loc, scratch)
 	for(var/i in 1 to samples)
 		// Cycle over the nine interior cells. Keep a one-tile neighbour ring.
 		var/turf/tile = locate(corner.x + 1 + (i - 1) % 3, corner.y + 1 + FLOOR((i - 1) / 3, 1) % 3, corner.z)
 		rd_probe_ground(tile, is_turf)
-		var/cold = i == 1 && can_prepare
+		var/list/cold
+		if(i == 1 && can_prepare)
+			var/turf/open/open_path = atom_type
+			var/area/overmap_encounter/planetoid/planet_area = scratch
+			var/gas = (istype(planet_area) ? planet_area.planet_environment?.atmosphere : null) || initial(open_path.initial_gas_mix)
+			cold = list("gas" = gas, "shared" = (gas && isnull(GLOB.planetary_shared_turf_air[gas])), "above" = (gas && isnull(SSair.planetary[gas])))
 		var/errors_before = GLOB.total_runtimes
 		var/list/report
 		var/atom/subject
@@ -358,6 +405,10 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		var/turf/previous_target = GLOB.rd_baked_appearance_target
 		if(evidence.appearance_samples)
 			GLOB.rd_baked_appearance_target = tile
+#ifdef RUSTDREAM_BENCH
+		var/previous_counting = GLOB.rustdream_bench_counting
+		GLOB.rustdream_bench_counting = FALSE
+#endif
 		try
 			token = RD_CALL("rd_probe_begin")(atom_type)
 		catch(var/exception/error)
@@ -368,6 +419,9 @@ GLOBAL_VAR(rd_baked_appearance_target)
 				report = RD_CALL("rd_probe_end")(token)
 			catch(var/exception/end_error)
 				evidence.reasons |= "end failed: [end_error]"
+#ifdef RUSTDREAM_BENCH
+		GLOB.rustdream_bench_counting = previous_counting
+#endif
 		if(evidence.appearance_samples)
 			GLOB.rd_baked_appearance_target = previous_target
 		if(mapload)
@@ -384,10 +438,11 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		rd_probe_time(atom_type, tile, mapload, evidence)
 		rd_probe_clean(tile)
 		CHECK_TICK
-	for(var/turf/tile as anything in pad.reserved_turfs)
+	for(var/turf/tile as anything in pad_turfs)
 		rd_probe_clean(tile)
 		tile.change_area(tile.loc, prior_areas[tile])
-	qdel(pad)
+	if(pad)
+		qdel(pad)
 	qdel(scratch)
 	return evidence.finish(atom_type, samples, area_type, mapload, domain)
 

@@ -171,6 +171,12 @@ def compile_bench_dmb(byond_bin: Path, heavy_script: Path, owner: str, raw_dir: 
 def exec_single_run(spec_path: Path) -> int:
     """Invoked inside `heavy.py run world` to run one engine process cleanly."""
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    # A course may request a tighter cap than the host's slot permits.
+    if "max_rss_mib" in spec["job_config"]:
+        cap = int(spec["job_config"]["max_rss_mib"])
+        if cap <= 0:
+            raise ValueError("max_rss_mib must be positive")
+        spec["max_rss_mib"] = min(cap, int(spec["max_rss_mib"]))
     if spec["job_config"]["mode"] == "unit_tests":
         from unit_tests import run
         return run(spec, GAME_ROOT, query_process_memory, terminate_pid)
@@ -183,9 +189,9 @@ def exec_single_run(spec_path: Path) -> int:
     run_out_rel = spec["run_out_rel"]
     run_out_dir = GAME_ROOT / run_out_rel
     dest_raw_dir = Path(spec["dest_raw_dir"])
-    max_rss_mib = min(int(spec["max_rss_mib"]), int(spec["job_config"].get("max_rss_mib", spec["max_rss_mib"])))
-    timeout_sec = int(spec["timeout_sec"])
     job_config = spec["job_config"]
+    max_rss_mib = min(int(spec["max_rss_mib"]), int(job_config.get("max_rss_mib", spec["max_rss_mib"])))
+    timeout_sec = int(spec["timeout_sec"])
     extra_env = spec.get("extra_env", {})
     # Keep the server comparison inside the same leased loopback course. The
     # RustDream executable is also the protocol load client for stock DD.

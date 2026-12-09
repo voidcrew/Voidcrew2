@@ -13,6 +13,7 @@ class ConnectedRound:
         self.port = port
         self.players = config["load_players"]
         self.seconds = config["load_seconds"]
+        self.trace_walks = bool(config.get("response_planets") or config.get("response_concurrent"))
         if type(self.players) is not int or not 0 <= self.players <= 80:
             raise ValueError("load_players must be an integer from 0 to 80")
         if type(self.seconds) is not int or not 1 <= self.seconds <= 10800:
@@ -30,6 +31,7 @@ class ConnectedRound:
                                             and all(isinstance(line, str) and line.isprintable() for line in self.script)):
             raise ValueError("load_script must be a list of 1 to 6000 one-line strings")
         self.sequence = bool(config.get("load_sequence"))
+        self.wire = bool(config.get("load_wire"))
         self.picture = bool(config.get("load_picture"))
         if self.picture and self.players != 1:
             raise ValueError("load_picture needs load_players 1")
@@ -51,6 +53,7 @@ class ConnectedRound:
         if self.rejoin_after is not None and (type(self.rejoin_after) is not int
                                               or not 10 <= self.rejoin_after <= self.seconds):
             raise ValueError("load_rejoin_after must be an integer from 10 to load_seconds")
+        self.external_client = bool(config.get("external_client"))
         self.rejoined = False
         self.first_started = None
         self.request = dest / "store-request.json"
@@ -80,10 +83,13 @@ class ConnectedRound:
     def start_client(self, suffix, stop):
         walk = self.dest / "walk.txt"
         if self.script is None:
-            walk.write_text("".join(f"walk {d}\nidle 0.6\n" for d in ("east", "north", "west", "south")))
+            command = "timed-walk" if self.trace_walks else "walk"
+            walk.write_text("".join(f"{command} {d}\nidle 0.6\n" for d in ("east", "north", "west", "south")))
         else:
             walk.write_text("".join(line + "\n" for line in self.script), encoding="utf-8")
         records = []
+        if self.wire:
+            records += ["--wire", str(self.dest / f"wire{suffix}.ndjson")]
         if self.sequence:
             records += ["--sequence", str(self.dest / f"client{suffix}-sequence.jsonl")]
         if self.picture:
@@ -99,7 +105,7 @@ class ConnectedRound:
             stderr=self.files.enter_context((self.dest / f"client{suffix}-stderr.log").open("wb")))
 
     def poll(self, wall_s, mem):
-        if self.players and self.client is None and (self.run / "load_ready.txt").is_file():
+        if not self.external_client and self.players and self.client is None and (self.run / "load_ready.txt").is_file():
             first_stop = self.dest / "client-first.stop" if self.rejoin_after else self.stop
             self.client = self.start_client("", first_stop)
             self.first_started = time.monotonic()

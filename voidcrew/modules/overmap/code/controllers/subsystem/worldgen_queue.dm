@@ -341,7 +341,10 @@
 #ifdef RUSTDREAM_BENCH
 		if(TICK_CHECK)
 			SSrustdream_bench?.on_worldgen_slice_yield()
+			var/wp244_t0 = SSrustdream_bench?.wp244_active ? rustg_time_milliseconds("wp244_clock") : null
 			stoplag()
+			if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+				SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
 			SSrustdream_bench?.on_worldgen_slice_start()
 #else
 		CHECK_TICK
@@ -363,8 +366,13 @@
 	worldgen_since_yield = 0
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.on_worldgen_slice_yield()
+	var/wp244_t0 = SSrustdream_bench?.wp244_active ? rustg_time_milliseconds("wp244_clock") : null
 #endif
 	sleep(world.tick_lag)
+#ifdef RUSTDREAM_BENCH
+	if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
+#endif
 	worldgen_slice_limit = TICK_USAGE + WORLDGEN_TICK_BUDGET
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.on_worldgen_slice_start()

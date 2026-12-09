@@ -136,7 +136,7 @@ GLOBAL_LIST_EMPTY(station_turfs)
 
 	/// We do NOT use the shortcut here, because this is faster
 	if(SSmapping.max_plane_offset)
-		if(!SSmapping.plane_offset_blacklist["[plane]"])
+		if(SSmapping.z_level_to_plane_offset[z] && !SSmapping.plane_offset_blacklist["[plane]"]) // VOIDCREW EDIT - skip no-op plane write on offset-0 levels
 			plane = plane - (PLANE_RANGE * SSmapping.z_level_to_plane_offset[z])
 
 		var/turf/T = GET_TURF_ABOVE(src)
