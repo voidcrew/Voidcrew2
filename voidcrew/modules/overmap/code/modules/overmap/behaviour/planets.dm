@@ -87,7 +87,7 @@
 	desc = "A planet with many traces of fish."
 	color = COLOR_NAVY
 
-	planet_template = /datum/planet/beach
+	planet_template = /datum/planet/multiz/beach
 	chart_variant = "ocean"
 
 /datum/overmap/planet/jungle
