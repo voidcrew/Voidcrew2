@@ -570,6 +570,10 @@ def exec_single_run(spec_path: Path) -> int:
         try:
             import target_goal as tg_reducer
             tg_reducer.reduce_run(dest_raw_dir)
+            for fname in ("summary.json", "details.json"):
+                src_f = dest_raw_dir / fname
+                if src_f.is_file():
+                    shutil.copy2(src_f, run_out_dir / fname)
         except Exception as exc:
             print(f"[bench] target_goal reduce warning: {exc}", flush=True)
     print(
