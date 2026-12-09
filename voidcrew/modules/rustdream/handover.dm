@@ -507,14 +507,19 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		return list("ok" = FALSE, "refused" = TRUE, "stage" = "prepare", "prepare" = prep)
 
 	var/list/created_elements = list()
-	if(prep["needs_dm_singletons"])
-		created_elements = rd_ho_prepare_singletons(prep["missing_singletons"])
+	for(var/coa_round in 1 to 2)
+		if(!prep["needs_dm_singletons"])
+			break
+		var/list/newly_created = rd_ho_prepare_singletons(prep["missing_singletons"])
+		created_elements += newly_created
 		var/list/prep2_spec = prep_spec.Copy()
-		prep2_spec["coa_new_elements"] = created_elements
+		prep2_spec["coa_new_elements"] = newly_created
 		prep_txt = RD_CALL("rd_ho_prepare")(prep2_spec)
 		prep = istext(prep_txt) ? json_decode(prep_txt) : null
 		if(!islist(prep) || prep["refused"])
 			return list("ok" = FALSE, "refused" = TRUE, "stage" = "prepare_post_coa", "prepare" = prep)
+		if(!length(newly_created) && !length(prep["missing_singletons"]?["areas"]) && !length(prep["missing_singletons"]?["materials"]) && !length(prep["missing_singletons"]?["shared_particles"]))
+			break
 
 	// Pre-install border air detach (mirrors map_template.dm:255-262) only after prepare passed.
 	var/list/to_rebuild = SSair.adjacent_rebuild

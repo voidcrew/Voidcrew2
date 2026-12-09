@@ -758,7 +758,7 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 	var/list/soak_ruins = job["wp256_ruins"]
 	if(!islist(soak_ruins) || !length(soak_ruins))
 		soak_ruins = list(
-			"icemoon_underground_abandoned_plasma_facility.dmm",
+			"lavaland_surface_syndicate_base1.dmm",
 			"icemoon_underground_syndielab.dmm",
 			"push_it.dmm",
 			"lavaland_surface_xeno_nest.dmm",
@@ -854,6 +854,23 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 			))
 
 		summary["setup"] = setup_records
+
+		// Keep AI controllers and human NPC Life() awake on both installed and control z-levels
+		// (matches having a player present on the planet level during checks and the 10-min soak).
+		var/list/soak_sentinels = list()
+		var/list/wake_zs = list()
+		for(var/list/entry as anything in (installed_entries + normal_entries))
+			var/wz = entry["pad"]["rect"][3]
+			if(!wake_zs["[wz]"])
+				wake_zs["[wz]"] = wz
+				var/mob/dead/observer/sent = new(locate(1, 1, wz))
+				LISTASSERTLEN(SSmobs.clients_by_zlevel, wz, list())
+				SSmobs.clients_by_zlevel[wz] |= sent
+				soak_sentinels["[wz]"] = sent
+				for(var/datum/ai_controller/aic as anything in GLOB.ai_controllers_by_zlevel[wz])
+					if(!QDELETED(aic))
+						aic.set_ai_status(aic.get_expected_ai_status())
+
 		summary["behavior_installed"] = wp256_run_behavior_checks(installed_entries, "installed")
 		summary["behavior_normal"] = wp256_run_behavior_checks(normal_entries, "normal")
 
@@ -877,6 +894,13 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 		summary["soak_elapsed_ds"] = world.time - soak_start_wt
 		summary["soak_runtimes"] = GLOB.total_runtimes - soak_rt0
 		summary["soak_samples"] = samples
+
+		for(var/zk in soak_sentinels)
+			var/wz = text2num(zk)
+			var/mob/sent = soak_sentinels[zk]
+			if(wz >= 1 && wz <= length(SSmobs.clients_by_zlevel))
+				SSmobs.clients_by_zlevel[wz] -= sent
+			qdel(sent)
 
 	summary["total_runtimes_end"] = GLOB.total_runtimes
 	summary["world_time_end"] = world.time
