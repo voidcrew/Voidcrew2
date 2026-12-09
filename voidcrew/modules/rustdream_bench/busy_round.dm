@@ -185,7 +185,7 @@
 		return "Missed concurrent survey window"
 	busy_mark("packed_request")
 	other.request_site_load(packed, null)
-	deadline = world.time + 4 MINUTES
+	deadline = world.time + 15 MINUTES
 	while((phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || !packed.loaded || packed.rd_build || full.rd_build) && world.time < deadline)
 		sleep(world.tick_lag)
 	if(phalanx.loc != full || phalanx.state != OVERMAP_SHIP_IDLE || phalanx.shuttle_is_in_transit() || !full.loaded || !packed.loaded || !packed.footprint?.slot_index || full.rd_build || packed.rd_build)
