@@ -48,6 +48,15 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		SSwardrobe.canon_minimum?.Cut()
 		SSwardrobe.can_fire = FALSE
 		SSwardrobe.flags |= SS_NO_FIRE
+	// Reserve 3-digit MODlink IDs ("000".."999") in the builder world so builder MODlinks
+	// allocate 4-digit IDs disjoint from live roundstart MODlinks.
+	if(islist(GLOB.mod_link_ids))
+		for(var/a in 0 to 9)
+			for(var/b in 0 to 9)
+				for(var/c in 0 to 9)
+					var/mkey = "[a][b][c]"
+					if(!GLOB.mod_link_ids[mkey])
+						GLOB.mod_link_ids[mkey] = TRUE
 	return rd_ho_init_builder_counters(base)
 
 /// Extract 0-based list(dx, dy) offsets of every /turf/template_noop tile inside a ruin.
@@ -95,7 +104,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		),
 		"strip_out_classes" = list("/datum/spatial_grid_cell", "/datum/turf_reservation"),
 		"exclude_singletons" = TRUE,
-		"border_radius" = 8,
+		"border_radius" = 12,
 	)
 
 /// Timestamp / cooldown fields shifted by (live world.time - capture world.time) on install.
@@ -256,16 +265,17 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 
 		// Air, smoothing, lighting, cleanup, garbage, atoms, wardrobe queues (rebuilt by border work).
 		list("name" = "skip_turf_atmos_adj", "kind" = "any", "holder_class" = "/turf", "field" = "atmos_adjacent_turfs", "action" = "skip_semantic"),
-		list("name" = "skip_turf_excited_group", "kind" = "field", "holder_class" = "/turf", "field" = "excited_group", "action" = "skip_semantic"),
+		list("name" = "turf_noop_air", "kind" = "field", "holder_class" = "/turf", "field" = "air", "action" = "overwrite"),
+		list("name" = "turf_excited_group", "kind" = "field", "holder_class" = "/turf", "field" = "excited_group", "action" = "set_if_empty"),
 		list("name" = "turf_opacity_sources_f", "kind" = "field", "holder_class" = "/turf", "field" = "opacity_sources", "action" = "set_or_merge_list"),
 		list("name" = "turf_opacity_sources_l", "kind" = "list", "holder_class" = "/turf", "field" = "opacity_sources", "action" = "append_unique"),
-		list("name" = "skip_air_active", "kind" = "list", "path_prefix" = "g:SSair/f:active_turfs", "action" = "skip_semantic"),
+		list("name" = "ss_air_active", "kind" = "list", "path_prefix" = "g:SSair/f:active_turfs", "action" = "append_unique"),
 		list("name" = "skip_air_adj_rebuild", "kind" = "list", "path_prefix" = "g:SSair/f:adjacent_rebuild", "action" = "skip_semantic"),
 		list("name" = "skip_air_rebuild_q", "kind" = "list", "path_prefix" = "g:SSair/f:rebuild_queue", "action" = "skip_semantic"),
 		list("name" = "skip_air_expand_q", "kind" = "list", "path_prefix" = "g:SSair/f:expansion_queue", "action" = "skip_semantic"),
 		list("name" = "skip_air_hotspots", "kind" = "list", "path_prefix" = "g:SSair/f:hotspots", "action" = "skip_semantic"),
 		list("name" = "skip_air_hpd", "kind" = "list", "path_prefix" = "g:SSair/f:high_pressure_delta", "action" = "skip_semantic"),
-		list("name" = "skip_air_excited", "kind" = "list", "path_prefix" = "g:SSair/f:excited_groups", "action" = "skip_semantic"),
+		list("name" = "ss_air_excited", "kind" = "list", "path_prefix" = "g:SSair/f:excited_groups", "action" = "append_unique"),
 		list("name" = "skip_icon_smooth", "kind" = "any", "path_prefix" = "g:SSicon_smooth", "action" = "skip_semantic"),
 		list("name" = "skip_lighting_ss", "kind" = "any", "path_prefix" = "g:SSlighting", "action" = "skip_semantic"),
 		list("name" = "skip_rd_cleanup", "kind" = "any", "path_prefix" = "g:SSrd_cleanup", "action" = "skip_semantic"),
@@ -464,6 +474,23 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		if(ispath(mat_type, /datum/material) && !SSmaterials.materials[mat_type])
 			SSmaterials._GetMaterialRef(list(mat_type))
 
+	for(var/list/mc as anything in missing["material_combos"])
+		var/list/decl = list()
+		for(var/list/pair as anything in mc["entries"])
+			var/mtype = text2path(pair[1])
+			var/mid = pair[2]
+			var/amt = pair[3]
+			var/datum/material/mat = (mid && SSmaterials.materials?[mid]) || (ispath(mtype, /datum/material) ? SSmaterials._GetMaterialRef(list(mtype)) : null)
+			if(mat)
+				decl[mat] = amt
+		if(length(decl))
+			SSmaterials.FindOrCreateMaterialCombo(decl)
+
+	if(missing["fantasy_affixes"])
+		var/obj/item/tmp_item = new()
+		tmp_item.AddComponent(/datum/component/fantasy, 1, list())
+		qdel(tmp_item)
+
 	for(var/hns_text in missing["human_npc_singletons"])
 		var/hns_type = text2path(hns_text)
 		if(ispath(hns_type, /datum) && !GLOB.human_npc_singletons[hns_type])
@@ -598,7 +625,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		prep = istext(prep_txt) ? json_decode(prep_txt) : null
 		if(!islist(prep) || prep["refused"])
 			return list("ok" = FALSE, "refused" = TRUE, "stage" = "prepare_post_coa", "prepare" = prep)
-		if(!length(newly_created) && !length(prep["missing_singletons"]?["areas"]) && !length(prep["missing_singletons"]?["materials"]) && !length(prep["missing_singletons"]?["human_npc_singletons"]) && !length(prep["missing_singletons"]?["shared_particles"]))
+		if(!length(newly_created) && !length(prep["missing_singletons"]?["areas"]) && !length(prep["missing_singletons"]?["materials"]) && !length(prep["missing_singletons"]?["material_combos"]) && !prep["missing_singletons"]?["fantasy_affixes"] && !length(prep["missing_singletons"]?["human_npc_singletons"]) && !length(prep["missing_singletons"]?["shared_particles"]))
 			break
 
 	// Pre-install border air detach on perimeter + noop turfs (leaving already-exact interior turfs intact).
@@ -761,7 +788,12 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 			var/turf/open/space/sky = affected_turf
 			sky.update_starlight()
 		affected_turf.immediate_calculate_adjacent_turfs()
-		affected_turf.air_update_turf(TRUE, TRUE)
+		if(isopenturf(affected_turf))
+			var/turf/open/ot = affected_turf
+			if(ot.excited)
+				SSair.active_turfs |= ot
+			else if(on_outer_ring)
+				SSair.add_to_active(ot)
 
 	if(ruin.has_ceiling)
 		ruin.generate_ceiling(ruin.get_affected_turfs(corner, FALSE))

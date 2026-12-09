@@ -132,10 +132,10 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 	var/wp256_row_h = 0
 	var/wp256_scratch_count = 0
 
-/// Allocate a never-before-used ground pad with an 8-tile border ring on a clean dedicated z-level
-/// (matches border_radius = 8 for connect_range components and prevents cross-pad light bleed).
+/// Allocate a never-before-used ground pad with a 12-tile border ring on a clean dedicated z-level
+/// (matches border_radius = 12 for connect_range components and prevents cross-pad light bleed).
 /datum/controller/subsystem/rustdream_bench/proc/wp256_alloc_pad(datum/map_template/ruin/ruin, theme, seed = 0)
-	var/margin = 8
+	var/margin = 12
 	var/full_w = ruin.width + margin * 2
 	var/full_h = ruin.height + margin * 2
 	if(full_w > world.maxx - 8 || full_h > world.maxy - 8)
@@ -201,10 +201,50 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 				to_del += thing
 	for(var/atom/movable/thing as anything in to_del)
 		if(!QDELETED(thing))
+			// Prevent in-flight transit_tube/station launch_pod() sleeps from matching null == null after qdel.
+			if(istype(thing, /obj/structure/transit_tube/station))
+				var/obj/structure/transit_tube/station/st = thing
+				st.open_status = -1
+			else if(istype(thing, /obj/structure/transit_tube_pod))
+				var/obj/structure/transit_tube_pod/pod = thing
+				pod.moving = TRUE
 			qdel(thing)
 	for(var/turf/tile as anything in block(bl, tr))
 		tile.ChangeTurf(/turf/open/space/basic, flags = CHANGETURF_IGNORE_AIR)
 	wp245_settle()
+
+/// Flush border smoothing and native lighting synchronously at t=0 (zero simulation ticks elapsed)
+/// so strict dumps see rendered light/smoothing before live mobs move or passive vents pump.
+/datum/controller/subsystem/rustdream_bench/proc/wp256_flush_render_sync(list/full_rect)
+	if(SSicon_smooth && length(SSicon_smooth.smooth_queue))
+		var/list/sq = SSicon_smooth.smooth_queue
+		while(length(sq))
+			var/atom/a = sq[length(sq)]
+			sq.len--
+			if(QDELETED(a) || !(a.smoothing_flags & SMOOTH_QUEUED))
+				continue
+			if(a.flags_1 & INITIALIZED_1)
+				a.smooth_icon()
+			else
+				SSicon_smooth.deferred += a
+	if(SSlighting?.rd_native && islist(full_rect))
+		var/list/lrect = list(
+			full_rect[3],
+			full_rect[1],
+			full_rect[2],
+			full_rect[1] + full_rect[4] - 1,
+			full_rect[2] + full_rect[5] - 1,
+		)
+		for(var/lpass in 1 to 2)
+			var/list/rows = RD_CALL("rd_light_publish_rects")(lrect, lrect)
+			if(length(rows))
+				SSlighting.rd_apply_rows(rows)
+			for(var/opass in 1 to 32)
+				if(!length(SSlighting.rd_dirty_overlay_cells) && !length(SSlighting.rd_overlay_queue))
+					break
+				SSlighting.rd_refresh_overlays()
+			if(!length(rows))
+				break
 
 /// Run map_generator on any ruin areas containing genturfs inside rect (mirrors planet.dm generate_ruin_terrain).
 /datum/controller/subsystem/rustdream_bench/proc/wp256_generate_ruin_genturfs(list/rect)
@@ -461,20 +501,12 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 			rec["joins"] = ires["joins"]
 			if(ires["ok"])
 				if(do_dump)
-					rec["dump_installed_cells"] = wp245_dump_pad(pad_info["rect"], "[out_dir]/[id].installed.dump.json", FALSE)
+					wp256_flush_render_sync(pad_info["full_rect"])
+					rec["dump_installed_cells"] = wp245_dump_pad(pad_info["rect"], "[out_dir]/[id].installed.dump.json", TRUE)
 				rustg_time_reset("wp256s")
 				rec["install_settle_ds"] = wp245_settle()
 				rec["install_settle_wall_ms"] = rustg_time_milliseconds("wp256s")
 				rec["install_runtimes"] = GLOB.total_runtimes - rt0
-				if(do_dump)
-					var/list/env_rows = list()
-					var/list/ir = pad_info["rect"]
-					for(var/dy in 0 to ir[5] - 1)
-						for(var/dx in 0 to ir[4] - 1)
-							var/turf/tile = locate(ir[1] + dx, ir[2] + dy, ir[3])
-							var/datum/gas_mixture/air = tile.return_air()
-							env_rows += list(list(dx, dy, round(tile.get_lumcount(), 0.001), air ? round(air.total_moles(), 0.01) : null, air ? round(air.temperature, 0.01) : null, tile.luminosity, tile.smoothing_flags))
-					rustg_file_write(json_encode(env_rows), "[out_dir]/[id].installed_env.json")
 				sleep(1 SECONDS)
 				rec["runtimes_after_1s"] = GLOB.total_runtimes - rt0
 			else
