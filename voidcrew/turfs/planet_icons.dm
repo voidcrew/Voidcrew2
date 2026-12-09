@@ -152,6 +152,11 @@
 	planet_icon_source = 'code/game/turfs/open/grass.dm'
 	planet_icon_digest = "d024ab696d3fb972ae2e1c01e0d255d9"
 
+/turf/open/misc/grass/planet
+	planet_icon_initializer = /turf/open/misc/grass/planet
+	planet_icon_source = 'voidcrew/turfs/open/floor/plating/misc_plating.dm'
+	planet_icon_digest = "57939856dd87f4ad6184532f4c02486a"
+
 /turf/open/misc/ice
 	planet_icon_initializer = /turf/open/misc/ice
 	planet_icon_source = 'code/game/turfs/open/ice.dm'

@@ -243,6 +243,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 		dump_verify_images = !!cfg["dump_verify_images"]
 	if(!isnull(cfg["dump_unload"]))
 		dump_unload = !!cfg["dump_unload"]
+	if(!isnull(cfg["dump_tile_parity"]))
+		dump_tile_parity = !!cfg["dump_tile_parity"]
 	wp244_detail_timers = !!cfg["wp244_detail_timers"]
 	wp244_round_profile = !!cfg["wp244_round_profile"]
 	wp244_world_profile = !!cfg["wp244_world_profile"]
@@ -1356,6 +1358,16 @@ SUBSYSTEM_DEF(rustdream_bench)
 		shared_begin_release(shared_resident)
 		shared_resident.unload_level()
 		shared_end_release(shared_resident)
+	var/list/lifecycle_probe = list()
+	rd_release_lifecycle_probe(lifecycle_probe)
+	summary["lifecycle_probe"] = lifecycle_probe
+	if(!lifecycle_probe["ok"])
+		shared_errors += "rd_release_lifecycle_probe failed"
+	var/list/rim_probe = list()
+	rd_release_rim_adjacency_probe(rim_probe)
+	summary["rim_adjacency_probe"] = rim_probe
+	if(!rim_probe["ok"])
+		shared_errors += "rd_release_rim_adjacency_probe failed"
 	summary["final_runtimes"] = GLOB.total_runtimes
 	summary["passed"] = !length(shared_errors)
 	rustg_file_write(json_encode(summary), "[out_dir]/summary.json")

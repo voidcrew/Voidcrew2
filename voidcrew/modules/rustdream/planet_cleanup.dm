@@ -44,6 +44,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 /datum/rd_planet_plan/var/list/air_release_rects
 /// A single rectangle can stay under its native write watch right up to publication.
 /datum/rd_planet_plan/var/single_wide_release = FALSE
+/datum/rd_planet_plan/var/single_region_release = FALSE
 
 /datum/rd_planet_plan/proc/begin_release_air(list/regions)
 	if(!SSair?.initialized || !length(regions))
@@ -74,6 +75,14 @@ SUBSYSTEM_DEF(rd_cleanup)
 			if(idx)
 				SSair.rd_releasing_rects.Cut(idx, idx + 1)
 		UNSETEMPTY(SSair.rd_releasing_rects)
+
+/proc/rd_rect_covered_in_release_air(target_z, list/rect)
+	if(!length(SSair?.rd_releasing_rects))
+		return FALSE
+	for(var/list/box as anything in SSair.rd_releasing_rects)
+		if(box[1] == target_z && box[2] <= rect[1] && box[3] <= rect[2] && box[4] >= rect[3] && box[5] >= rect[4])
+			return TRUE
+	return FALSE
 
 /datum/rd_planet_plan/proc/bounded_cleanup()
 	return recipe_headroom || use_playing_budget()
@@ -221,10 +230,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 	SSrustdream_bench?.wp244_phase_end("td_station_turfs_and_border")
 	SSrustdream_bench?.wp244_phase_begin("td_final_seal")
 #endif
-	// Check all reset rectangles in one turn. A single wide region can yield
+	// Check all reset rectangles in one turn. A single region can yield
 	// because its native watch remains live through its final receipt.
-	single_wide_release = length(regions) == 1 && root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
-	var/read_only_seal = single_wide_release ? rd_has("level_cleanup_seal", 2) : (bounded_cleanup() && rd_has("level_cleanup_seal"))
+	single_region_release = length(regions) == 1
+	single_wide_release = single_region_release && root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
+	var/read_only_seal = single_wide_release ? rd_has("level_cleanup_seal", 2) : rd_has("level_cleanup_seal")
 	for(var/attempt = 1; attempt <= 3; attempt++)
 		if(attempt == 3 && !single_wide_release)
 			read_only_seal = FALSE
@@ -598,11 +608,24 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/retire_wait = budget.release_wait_ms
 	SSrustdream_bench?.wp244_phase_begin("td_retire_candidates")
 #endif
+	var/min_air_x = rect[1] == 1 ? 0 : rect[1]
+	var/max_air_x = rect[3] == world.maxx ? world.maxx + 1 : rect[3]
+	var/min_air_y = rect[2] == 1 ? 0 : rect[2]
+	var/max_air_y = rect[4] == world.maxy ? world.maxy + 1 : rect[4]
+	var/vertical_air_covered = rd_rect_covered_in_release_air(z_value, rect)
+	if(vertical_air_covered && length(SSmapping.multiz_levels) >= z_value)
+		var/list/z_links = SSmapping.multiz_levels[z_value]
+		if(z_links[Z_LEVEL_UP] && !rd_rect_covered_in_release_air(z_value + 1, rect))
+			vertical_air_covered = FALSE
+		if(vertical_air_covered && z_links[Z_LEVEL_DOWN] && !rd_rect_covered_in_release_air(z_value - 1, rect))
+			vertical_air_covered = FALSE
 	var/retired = 0
 	for(var/list/row as anything in retiring)
 		if(!(retired++ % retirement_batch))
 			budget.check_budget(callback_reserve)
-		if(!rd_retire_candidate(row, anonymous_holders))
+		var/turf/tile = row[1]
+		var/skip_air_recalc = vertical_air_covered && !(tile.turf_flags & RESERVATION_TURF) && tile.x > min_air_x && tile.x < max_air_x && tile.y > min_air_y && tile.y < max_air_y
+		if(!rd_retire_candidate(row, anonymous_holders, skip_air_recalc))
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_phase_end("td_retire_candidates")
 #endif
@@ -657,7 +680,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 
 /// A shaft prototype or unknown instance state gets the original subtype's
 /// Destroy. Preserve live occupants, shared lighting and any newer birth.
-/datum/space_level/proc/rd_retire_candidate(list/row, renderer_owned)
+/datum/space_level/proc/rd_retire_candidate(list/row, renderer_owned, skip_air_recalc = FALSE)
 	var/turf/tile = row[1]
 	if(tile.rd_retiring_birth != row[3] || tile.type == /turf/open/space/basic)
 		return TRUE
@@ -679,11 +702,13 @@ SUBSYSTEM_DEF(rd_cleanup)
 		return FALSE
 	if(length(tile.contents))
 		return FALSE
-	return tile.rd_replace_retired_turf(renderer_owned ? row[3] : null)
+	return tile.rd_replace_retired_turf(renderer_owned ? row[3] : null, skip_air_recalc)
 
 /// An adjacent live cell may share again as soon as DM yields. Remove the
 /// processing entry before replacement and repair both sides while still here.
-/turf/proc/rd_replace_retired_turf(renderer_birth)
+/// Interior tiles whose neighbours are all inside SSair.rd_releasing_rects skip
+/// adjacency recomputation because the checked band reset wipes their edges.
+/turf/proc/rd_replace_retired_turf(renderer_birth, skip_air_recalc = FALSE)
 	var/turf/open/open = src
 	if(isopenturf(open) && (open.excited || open.excited_group))
 		SSair.remove_from_active(open)
@@ -698,7 +723,8 @@ SUBSYSTEM_DEF(rd_cleanup)
 			// unobserved mask before that read can synthesize a DM lighting object.
 			RD_CALL("rd_light_retire_plan")(src, renderer_birth)
 	var/turf/replacement = new /turf/open/space/basic(src)
-	replacement.immediate_calculate_adjacent_turfs()
+	if(!skip_air_recalc)
+		replacement.immediate_calculate_adjacent_turfs()
 	return TRUE
 
 /datum/space_level/proc/rd_repair_release_areas(list/vacated, area/reset)
@@ -796,10 +822,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 /datum/space_level/proc/rd_checked_bands(list/rect, datum/rd_planet_plan/budget, area/reset, list/vacated, atomic = FALSE)
 	var/width = rect[3] - rect[1] + 1
 	var/height = rect[4] - rect[2] + 1
-	var/can_yield = !atomic || budget.single_wide_release
-	var/bounded_finish = width > 255 || (budget.bounded_cleanup() && width * height > 2048)
+	var/can_yield = !atomic || budget.single_wide_release || budget.single_region_release
+	var/bounded_finish = width > 255 || width * height > 2048
 	var/verify_rows = can_yield && bounded_finish && rd_has("level_cleanup", 2) ? max(1, round(2048 / width)) : 0
-	var/recipe_rows = budget.recipe_headroom && width <= 255 ? clamp(round(512 / width), 1, height) : 0
+	var/recipe_rows = (budget.recipe_headroom || width < 16) && width <= 255 ? clamp(round(512 / width), 1, height) : 0
 #ifdef RUSTDREAM_BENCH
 	var/band_start = rustg_time_milliseconds("bench_build")
 	var/band_wait = budget.release_wait_ms
