@@ -43,6 +43,7 @@
 	var/slot_native_receivers = 0
 	var/slot_turf_lights = 0
 	var/list/slot_hashes = list()
+	var/list/pristine_diag = list()
 	var/area/space_area = GLOB.areas_by_type[/area/space]
 	var/native_light = !!SSlighting.rd_native
 	var/all_whole_level = TRUE
@@ -60,6 +61,12 @@
 			slot_movables += length(c)
 			if(!RD_CALL("rd_region_pristine")(zv, rx, ry, rw, rh, /turf/open/space/basic, space_area))
 				slot_pristine_all = FALSE
+				var/list/touched = RD_CALL("rd_region_touched")(zv, rx, ry, rw, rh)
+				var/list/samples = list()
+				for(var/i in 1 to min(length(touched), 8))
+					var/turf/tt = touched[i]
+					samples += list(list("coord" = "[tt.x],[tt.y],[tt.z]", "type" = "[tt.type]", "area" = "[tt.loc?.type]", "vis" = length(tt.vis_contents), "flags_1" = tt.flags_1))
+				pristine_diag["z[zv]"] = list("touched_count" = length(touched), "samples" = samples)
 			slot_hashes["[zv]"] = RD_CALL("rd_world_hash")(zv, rx, ry, rw, rh)
 		var/list/turf/blk = block(locate(rx, ry, zv), locate(rx + rw - 1, ry + rh - 1, zv))
 		for(var/turf/tile as anything in blk)
@@ -168,6 +175,7 @@
 		"element_sig_z_refs" = element_sig_z_refs,
 		"z_lists" = z_lists,
 		"slot_hashes" = slot_hashes,
+		"pristine_diag" = pristine_diag,
 		"world_areas" = length(GLOB.areas),
 		"world_mobs" = length(GLOB.mob_list),
 		"world_machines" = length(SSmachines.processing),
@@ -221,7 +229,7 @@
 	if(snap["slot_movables"] != 0)
 		errors += "[prefix]: slot_movables=[snap["slot_movables"]]"
 	if(require_pristine && !snap["slot_pristine_all"])
-		errors += "[prefix]: slot_pristine_all=FALSE"
+		errors += "[prefix]: slot_pristine_all=FALSE diag=[json_encode(snap["pristine_diag"])]"
 	if(snap["slot_nonspace_tiles"] != 0)
 		errors += "[prefix]: slot_nonspace_tiles=[snap["slot_nonspace_tiles"]]"
 	if(snap["slot_dm_holders"] != 0)
@@ -304,18 +312,24 @@
 		for(var/i in 1 to length(audit_fresh))
 			var/list/af = audit_fresh[i]
 			var/list/ar = audit_reused[i]
-			for(var/k in list("footprint_rect", "slot_index", "tile_count", "genturf_remaining", "turf_lights"))
+			for(var/k in list("footprint_rect", "slot_index", "tile_count", "genturf_remaining", "dm_lighting_holders", "native_light_receivers", "objs"))
 				if(json_encode(af[k]) != json_encode(ar[k]))
 					audit_diffs["layer[i]:[k]"] = list("fresh" = af[k], "reused" = ar[k])
-			// Terrain & area distributions must match across fresh and reused slots.
-			var/list/tf = af["turf_types"]
-			var/list/tr = ar["turf_types"]
+			// Area distributions must match identically across fresh and reused slots.
 			var/list/af_areas = af["area_types"]
 			var/list/ar_areas = ar["area_types"]
-			if(length(tf) != length(tr))
-				audit_diffs["layer[i]:turf_type_count"] = list("fresh" = length(tf), "reused" = length(tr))
 			if(length(af_areas) != length(ar_areas))
 				audit_diffs["layer[i]:area_type_count"] = list("fresh" = length(af_areas), "reused" = length(ar_areas))
+			else
+				for(var/ak in af_areas)
+					if(af_areas[ak] != ar_areas[ak])
+						audit_diffs["layer[i]:area:[ak]"] = list("fresh" = af_areas[ak], "reused" = ar_areas[ak])
+			// Deterministic base terrain counts must match identically (Cave Generator ruins use live rand()).
+			var/list/tf = af["turf_types"]
+			var/list/tr = ar["turf_types"]
+			for(var/tk in list("/turf/open/misc/asteroid/snow/breathable", "/turf/open/misc/dirt/snow", "/turf/closed/mineral/random/snow", "/turf/open/lava/plasma/planetary"))
+				if(tf[tk] != tr[tk])
+					audit_diffs["layer[i]:turf:[tk]"] = list("fresh" = tf[tk], "reused" = tr[tk])
 	if(length(audit_diffs))
 		errors += "reused slot build audit differed: [json_encode(audit_diffs)]"
 

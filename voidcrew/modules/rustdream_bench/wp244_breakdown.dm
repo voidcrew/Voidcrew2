@@ -812,7 +812,7 @@
 	lists_counts["GLOB.areas_by_type"] = area_in_areas_by_type
 	lists_counts["SSmapping.areas_in_z"] = area_in_areas_in_z
 
-	return list(
+	var/list/result = list(
 		"planet_type" = "[target.type]",
 		"levels" = length(layers),
 		"dims" = list(root.get_width(), root.get_height(), length(layers)),
@@ -897,6 +897,18 @@
 		"movable_types" = movable_types,
 		"global_and_subsystem_lists" = lists_counts,
 	)
+	// Release census list references synchronously so teardown does not see
+	// stale refcounts from the benchmark census itself under the tick collector.
+	in_planet.Cut()
+	areas.Cut()
+	turfs.Cut()
+	top_movables.Cut()
+	nested_movables.Cut()
+	all_movables.Cut()
+	components.Cut()
+	ai_ctrls.Cut()
+	dm_holders.Cut()
+	return result
 
 /datum/controller/subsystem/rustdream_bench/proc/wp244_count_in(list/haystack, list/membership)
 	if(!length(haystack))
