@@ -17,4 +17,7 @@
 /datum/targeting_strategy/fishing
 
 /datum/targeting_strategy/fishing/can_attack(mob/living/living_mob, atom/target, vision_range)
-	return HAS_TRAIT(target, TRAIT_FISHING_SPOT)
+	// VOIDCREW EDIT CHANGE START - support lazy water fishing spots.
+	var/turf/target_turf = isturf(target) ? target : null
+	return HAS_TRAIT(target, TRAIT_FISHING_SPOT) || (target_turf ? target_turf.is_lazy_fishing_spot() : FALSE)
+	// VOIDCREW EDIT CHANGE END

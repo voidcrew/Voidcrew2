@@ -854,28 +854,44 @@ GLOBAL_LIST_EMPTY(station_turfs)
 	SIGNAL_HANDLER
 	GLOB.preset_fish_sources[fish_source].readd_fish(src, fish, releaser)
 
+// VOIDCREW EDIT ADDITION START - lazy water fishing helpers.
+/turf/proc/get_lazy_fish_source()
+	return fish_source
+
+/turf/proc/is_lazy_fishing_spot()
+	return HAS_TRAIT(src, TRAIT_FISHING_SPOT)
+
+/turf/proc/ensure_water_fishing()
+	return
+// VOIDCREW EDIT ADDITION END
+
 /turf/examine(mob/user)
 	. = ..()
-	if(!fish_source || !HAS_MIND_TRAIT(user, TRAIT_EXAMINE_FISHING_SPOT))
+	var/effective_fish = get_lazy_fish_source() // VOIDCREW EDIT - support lazy water turfs.
+	if(!effective_fish || !HAS_MIND_TRAIT(user, TRAIT_EXAMINE_FISHING_SPOT))
 		return
-	if(!GLOB.preset_fish_sources[fish_source].has_known_fishes(src))
+	if(!GLOB.preset_fish_sources[effective_fish].has_known_fishes(src))
 		return
 	. += span_tinynoticeital("This is a fishing spot. You can look again to list its fishes...")
 
 /turf/examine_more(mob/user)
 	. = ..()
-	if(!HAS_MIND_TRAIT(user, TRAIT_EXAMINE_FISHING_SPOT) || !fish_source)
+	var/effective_fish = get_lazy_fish_source() // VOIDCREW EDIT - support lazy water turfs.
+	if(!HAS_MIND_TRAIT(user, TRAIT_EXAMINE_FISHING_SPOT) || !effective_fish)
 		return
-	GLOB.preset_fish_sources[fish_source].get_catchable_fish_names(user, src, .)
+	GLOB.preset_fish_sources[effective_fish].get_catchable_fish_names(user, src, .)
 
 /turf/ex_act(severity, target)
 	. = ..()
-	if(!fish_source)
+	var/effective_fish = get_lazy_fish_source() // VOIDCREW EDIT - support lazy water turfs.
+	if(!effective_fish)
 		return
-	GLOB.preset_fish_sources[fish_source].spawn_reward_from_explosion(src, severity)
+	GLOB.preset_fish_sources[effective_fish].spawn_reward_from_explosion(src, severity)
 
 /turf/multitool_act(mob/living/user, obj/item/multitool/tool)
-	if(!fish_source || !istype(tool.buffer, /obj/machinery/fishing_portal_generator))
+	var/effective_fish = get_lazy_fish_source() // VOIDCREW EDIT - support lazy water turfs.
+	if(!effective_fish || !istype(tool.buffer, /obj/machinery/fishing_portal_generator))
 		return ..()
+	ensure_water_fishing() // VOIDCREW EDIT - attach TRAIT_FISHING_SPOT for portal unlink signal.
 	var/obj/machinery/fishing_portal_generator/portal = tool.buffer
-	return portal.link_fishing_spot(GLOB.preset_fish_sources[fish_source], src, user)
+	return portal.link_fishing_spot(GLOB.preset_fish_sources[effective_fish], src, user)

@@ -46,9 +46,12 @@
 	return NONE
 
 /obj/item/reagent_containers/cup/glass/bottle/add_item_context(obj/item/source, list/context, atom/target, mob/living/user)
-	if(message_in_a_bottle && HAS_TRAIT(target, TRAIT_MESSAGE_IN_A_BOTTLE_LOCATION))
+	// VOIDCREW EDIT CHANGE START - support lazy beach water turfs without per-tile trait registration.
+	var/turf/open/water/beach/beach_target = istype(target, /turf/open/water/beach) ? target : null
+	if(message_in_a_bottle && (HAS_TRAIT(target, TRAIT_MESSAGE_IN_A_BOTTLE_LOCATION) || beach_target?.lazy_water_init))
 		context[SCREENTIP_CONTEXT_RMB] = "Toss message"
 		return CONTEXTUAL_SCREENTIP_SET
+	// VOIDCREW EDIT CHANGE END
 	return NONE
 
 /obj/item/reagent_containers/cup/glass/bottle/Exited(atom/movable/gone, atom/newloc)
@@ -77,8 +80,11 @@
 			. += overlay
 
 /obj/item/reagent_containers/cup/glass/bottle/interact_with_atom_secondary(atom/target, mob/living/user, list/modifiers)
-	if(user.combat_mode || !HAS_TRAIT(target, TRAIT_MESSAGE_IN_A_BOTTLE_LOCATION))
+	// VOIDCREW EDIT CHANGE START - support lazy beach water turfs.
+	var/turf/open/water/beach/beach_target = istype(target, /turf/open/water/beach) ? target : null
+	if(user.combat_mode || (!HAS_TRAIT(target, TRAIT_MESSAGE_IN_A_BOTTLE_LOCATION) && !beach_target?.lazy_water_init))
 		return ..()
+	// VOIDCREW EDIT CHANGE END
 	if(!user.temporarilyRemoveItemFromInventory(src))
 		balloon_alert(user, "it's stuck to your hand!")
 		return ITEM_INTERACT_BLOCKING

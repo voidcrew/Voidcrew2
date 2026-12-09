@@ -103,8 +103,11 @@
 	return COMPONENT_HOSTILE_NO_ATTACK
 
 /datum/component/profound_fisher/proc/should_fish_on(mob/living/user, atom/target)
-	if(!HAS_TRAIT(target, TRAIT_FISHING_SPOT) || GLOB.fishing_challenges_by_user[user])
+	// VOIDCREW EDIT CHANGE START - support lazy water fishing spots.
+	var/turf/target_turf = isturf(target) ? target : null
+	if((!HAS_TRAIT(target, TRAIT_FISHING_SPOT) && !target_turf?.is_lazy_fishing_spot()) || GLOB.fishing_challenges_by_user[user])
 		return FALSE
+	// VOIDCREW EDIT CHANGE END
 	if(user.combat_mode || !user.CanReach(target))
 		return FALSE
 	return TRUE
@@ -121,6 +124,9 @@
 	if(DOING_INTERACTION_WITH_TARGET(source, target))
 		return
 	var/list/fish_spot_container[NPC_FISHING_SPOT]
+	if(isturf(target)) // VOIDCREW EDIT - materialize lazy water fishing on NPC cast.
+		var/turf/target_turf = target
+		target_turf.ensure_water_fishing()
 	SEND_SIGNAL(target, COMSIG_NPC_FISHING, fish_spot_container)
 	var/datum/fish_source/fish_spot = fish_spot_container[NPC_FISHING_SPOT]
 	if(isnull(fish_spot))

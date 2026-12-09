@@ -31,6 +31,11 @@
 
 	/// Whether the immerse element has been added yet or not
 	var/immerse_added = FALSE
+	// VOIDCREW EDIT ADDITION START - opt-in lazy water init for certified planet sea/shallows turfs.
+	var/lazy_water_init = FALSE
+	var/watery_tile_added = FALSE
+	var/lazy_fishing_added = FALSE
+	// VOIDCREW EDIT ADDITION END
 
 	/**
 	 * Variables used for the swimming tile element. If TRUE, we pass these values to the element.
@@ -48,6 +53,10 @@
 
 /turf/open/water/Initialize(mapload)
 	. = ..()
+	// VOIDCREW EDIT ADDITION START - defer signals, elements, and traits until interaction on lazy water turfs.
+	if(lazy_water_init)
+		return
+	// VOIDCREW EDIT ADDITION END
 	RegisterSignal(src, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON, PROC_REF(on_atom_inited))
 	AddElement(/datum/element/watery_tile)
 	if(!isnull(fishing_datum))
@@ -73,14 +82,44 @@
 /turf/open/water/proc/make_immersed(atom/movable/triggering_atom)
 	if(immerse_added || is_type_in_typecache(triggering_atom, GLOB.immerse_ignored_movable))
 		return FALSE
+	// VOIDCREW EDIT ADDITION START - attach watery_tile before immerse when lazy_water_init skipped it.
+	if(lazy_water_init && !watery_tile_added)
+		watery_tile_added = TRUE
+		AddElement(/datum/element/watery_tile)
+	// VOIDCREW EDIT ADDITION END
 	AddElement(/datum/element/immerse, icon, icon_state, immerse_overlay, immerse_overlay_color, alpha = immerse_overlay_alpha)
 	immerse_added = TRUE
 	if(is_swimming_tile)
 		AddElement(/datum/element/swimming_tile, stamina_entry_cost, ticking_stamina_cost, ticking_oxy_damage, exhaust_swimmer_prob)
 	return TRUE
 
+// VOIDCREW EDIT ADDITION START - lazy water fishing/trait materialization on interaction.
+/turf/open/water/get_lazy_fish_source()
+	if(fish_source)
+		return fish_source
+	if(lazy_water_init && !lazy_fishing_added)
+		return fishing_datum
+	return null
+
+/turf/open/water/is_lazy_fishing_spot()
+	if(HAS_TRAIT(src, TRAIT_FISHING_SPOT))
+		return TRUE
+	return lazy_water_init && !lazy_fishing_added && !isnull(fishing_datum)
+
+/turf/open/water/ensure_water_fishing()
+	if(!lazy_water_init || lazy_fishing_added)
+		return
+	lazy_fishing_added = TRUE
+	if(!isnull(fishing_datum))
+		add_lazy_fishing(fishing_datum)
+	ADD_TRAIT(src, TRAIT_CATCH_AND_RELEASE, INNATE_TRAIT)
+	if(istype(src, /turf/open/water/beach))
+		ADD_TRAIT(src, TRAIT_MESSAGE_IN_A_BOTTLE_LOCATION, INNATE_TRAIT)
+// VOIDCREW EDIT ADDITION END
+
 /turf/open/water/Destroy()
-	UnregisterSignal(src, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
+	if(!lazy_water_init) // VOIDCREW EDIT - skip unregister when lazy_water_init skipped registration.
+		UnregisterSignal(src, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
 	return ..()
 
 /turf/open/water/jungle
@@ -118,7 +157,8 @@
 
 /turf/open/water/beach/Initialize(mapload)
 	. = ..()
-	ADD_TRAIT(src, TRAIT_MESSAGE_IN_A_BOTTLE_LOCATION, INNATE_TRAIT)
+	if(!lazy_water_init) // VOIDCREW EDIT - lazy water turfs check beach type on interaction.
+		ADD_TRAIT(src, TRAIT_MESSAGE_IN_A_BOTTLE_LOCATION, INNATE_TRAIT)
 
 /// Deep water drains stamina and starts drowning you
 /turf/open/water/deep_beach

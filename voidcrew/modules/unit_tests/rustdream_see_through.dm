@@ -27,6 +27,16 @@
 	alpha = 165
 	rd_see_through = TRUE
 
+/turf/open/water/beach/deep/rd_lazy_water_fixture
+	name = "lazy sea fixture"
+	baseturfs = /turf/open/water/beach/deep/rd_lazy_water_fixture
+	planetary_atmos = TRUE
+	light_range = 0
+	light_power = 0
+	alpha = 165
+	rd_see_through = TRUE
+	lazy_water_init = TRUE
+
 /datum/unit_test/rustdream_see_through
 	priority = TEST_LONGER
 	var/obj/structure/overmap/planet/beach/level_fixture/contact
@@ -210,3 +220,50 @@
 	if(!HAS_TRAIT(real_item, TRAIT_IMMERSED))
 		return TEST_FAIL("real item in water must receive TRAIT_IMMERSED")
 	qdel(real_item)
+
+	// 10. Opt-in lazy_water_init: passes constructor probe with zero signals/components/traits,
+	// preserves ambient/lazy fishing, catch-and-release, message-in-a-bottle, and watery_tile/immerse on real things.
+	var/datum/rd_certified_class/water_claim = new(list(/turf/open/water/beach/deep/rd_lazy_water_fixture), null, null, "probe", 0, "window", TRUE)
+	var/water_result = water_claim.certify(/turf/open/water/beach/deep/rd_lazy_water_fixture)
+	qdel(water_claim)
+	if(water_result != TRUE)
+		return TEST_FAIL("Expected lazy_water_init sea fixture to pass constructor probe, got: [water_result]")
+
+	var/turf/lazy_spot = locate(cx + 3, cy, top_layer.z_value)
+	lazy_spot.ChangeTurf(/turf/open/water/beach/deep/rd_lazy_water_fixture)
+	var/turf/open/water/beach/deep/rd_lazy_water_fixture/lazy_water = locate(cx + 3, cy, top_layer.z_value)
+	if(length(lazy_water._listen_lookup))
+		return TEST_FAIL("lazy_water_init turf must not register signals in Initialize")
+	if(length(lazy_water._datum_components))
+		return TEST_FAIL("lazy_water_init turf must not attach components/elements in Initialize")
+	if(length(lazy_water._status_traits))
+		return TEST_FAIL("lazy_water_init turf must not add status traits in Initialize")
+	if(!lazy_water.is_lazy_fishing_spot())
+		return TEST_FAIL("lazy_water_init turf must report as a lazy fishing spot")
+	if(!istype(ambient_fish_source(lazy_water), /datum/fish_source/ocean))
+		return TEST_FAIL("ambient_fish_source must resolve ocean table on lazy_water_init turf without signals")
+	if(length(lazy_water._listen_lookup))
+		return TEST_FAIL("read-only fishing queries must not materialize signals on lazy_water_init turf")
+
+	var/obj/effect/abstract/z_holder/lazy_holder = new(lazy_water)
+	spawned += lazy_holder
+	if(lazy_water.immerse_added || lazy_water.watery_tile_added || length(lazy_holder._listen_lookup))
+		return TEST_FAIL("abstract z_holder must not activate watery_tile or immerse on lazy_water_init turf")
+	qdel(lazy_holder)
+
+	var/mob/living/carbon/human/swimmer = allocate(/mob/living/carbon/human, locate(cx + 4, cy, top_layer.z_value))
+	swimmer.set_fire_stacks(5)
+	swimmer.ignite_mob()
+	swimmer.forceMove(lazy_water)
+	if(!lazy_water.watery_tile_added || !lazy_water.immerse_added)
+		return TEST_FAIL("real mob entering lazy_water_init turf must attach watery_tile and immerse")
+	if(!HAS_TRAIT(swimmer, TRAIT_IMMERSED))
+		return TEST_FAIL("mob entering lazy_water_init turf must gain TRAIT_IMMERSED")
+	if(swimmer.on_fire || swimmer.fire_stacks > 0)
+		return TEST_FAIL("lazy_water_init turf must extinguish burning mob on entry")
+	if(!swimmer.has_status_effect(/datum/status_effect/watery_tile_wetness))
+		return TEST_FAIL("lazy_water_init turf must apply watery_tile_wetness on entry")
+
+	lazy_water.ensure_water_fishing()
+	if(!HAS_TRAIT(lazy_water, TRAIT_FISHING_SPOT) || !HAS_TRAIT(lazy_water, TRAIT_CATCH_AND_RELEASE) || !HAS_TRAIT(lazy_water, TRAIT_MESSAGE_IN_A_BOTTLE_LOCATION))
+		return TEST_FAIL("ensure_water_fishing must materialize fishing, catch-and-release, and message-in-a-bottle traits")

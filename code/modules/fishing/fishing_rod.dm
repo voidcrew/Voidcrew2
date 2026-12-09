@@ -459,6 +459,9 @@
 /obj/item/fishing_rod/proc/hook_hit(atom/atom_hit_by_hook_projectile, mob/user)
 	if(!hook)
 		return
+	if(isturf(atom_hit_by_hook_projectile)) // VOIDCREW EDIT - materialize lazy water fishing on cast.
+		var/turf/hit_turf = atom_hit_by_hook_projectile
+		hit_turf.ensure_water_fishing()
 	if(SEND_SIGNAL(atom_hit_by_hook_projectile, COMSIG_FISHING_ROD_CAST, src, user) & FISHING_ROD_CAST_HANDLED)
 		return
 	/// If you can't fish in it, try hooking it

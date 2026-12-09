@@ -252,9 +252,12 @@ GLOBAL_LIST_INIT(fish_compatible_fluid_types, list(
 	slapperoni(user, iteration++)
 
 /obj/item/fish/add_item_context(atom/source, list/context, obj/item/held_item, mob/user)
-	if(HAS_TRAIT(source, TRAIT_CATCH_AND_RELEASE))
+	// VOIDCREW EDIT CHANGE START - support lazy water turfs without materializing signals on hover.
+	var/turf/open/water/water_source = istype(source, /turf/open/water) ? source : null
+	if(HAS_TRAIT(source, TRAIT_CATCH_AND_RELEASE) || water_source?.lazy_water_init)
 		context[SCREENTIP_CONTEXT_RMB] = "Release"
 		return CONTEXTUAL_SCREENTIP_SET
+	// VOIDCREW EDIT CHANGE END
 	return NONE
 
 /obj/item/fish/add_context(atom/source, list/context, obj/item/held_item, mob/user)
@@ -288,6 +291,9 @@ GLOBAL_LIST_INIT(fish_compatible_fluid_types, list(
 	return ITEM_INTERACT_SUCCESS
 
 /obj/item/fish/interact_with_atom_secondary(atom/interacting_with, mob/living/user, list/modifiers)
+	if(isturf(interacting_with)) // VOIDCREW EDIT - materialize lazy water catch-and-release on interaction.
+		var/turf/target_turf = interacting_with
+		target_turf.ensure_water_fishing()
 	if(!HAS_TRAIT(interacting_with, TRAIT_CATCH_AND_RELEASE))
 		return NONE
 	if(HAS_TRAIT(src, TRAIT_NODROP))

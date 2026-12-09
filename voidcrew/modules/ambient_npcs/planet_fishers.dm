@@ -273,6 +273,13 @@
 /proc/ambient_fish_source(atom/spot)
 	if(!spot)
 		return null
+	if(isturf(spot))
+		var/turf/spot_turf = spot
+		var/lazy_source = spot_turf.get_lazy_fish_source()
+		if(lazy_source)
+			var/datum/fish_source/preset = GLOB.preset_fish_sources[lazy_source]
+			if(istype(preset))
+				return preset
 	// Sized as tg's own NPC fishing sizes it (profound_fisher.dm): the answer is written at index NPC_FISHING_SPOT
 	var/list/container[NPC_FISHING_SPOT]
 	SEND_SIGNAL(spot, COMSIG_NPC_FISHING, container)
