@@ -345,11 +345,11 @@ def reduce_run(folder: Path) -> dict[str, Any]:
     v3_pass = bool(tick_ok and move_ok and clean_ok and bool(dm.get("complete")))
     v3_text = (
         f"{'YES' if v3_pass else 'NO'} ("
-        f"tick p99 {_fmt_num(tq['p99'])}->{_fmt_num(tl['p99'])}/{_fmt_num(tu['p99'])}ms "
+        f"tick p99 {_fmt_num(tq['p99'], 'ms')}->{_fmt_num(tl['p99'], 'ms')}/{_fmt_num(tu['p99'], 'ms')} "
         f"[>100ms: {tq['over_100ms']}->{tl['over_100ms']}/{tu['over_100ms']}, "
         f">250ms: {tq['over_250ms']}->{tl['over_250ms']}/{tu['over_250ms']}]; "
-        f"move->map p99 {_fmt_num(mq_all['p99'])}->{_fmt_num(ml_all['p99'])}/{_fmt_num(mu_all['p99'])}ms "
-        f"max {_fmt_num(mq_all['max'])}->{_fmt_num(ml_all['max'])}/{_fmt_num(mu_all['max'])}ms; "
+        f"move->map p99 {_fmt_num(mq_all['p99'], 'ms')}->{_fmt_num(ml_all['p99'], 'ms')}/{_fmt_num(mu_all['p99'], 'ms')} "
+        f"max {_fmt_num(mq_all['max'], 'ms')}->{_fmt_num(ml_all['max'], 'ms')}/{_fmt_num(mu_all['max'], 'ms')}; "
         f"drop={players_dropped}, missed={missed_map}, rt={runtimes_run})"
     )
 

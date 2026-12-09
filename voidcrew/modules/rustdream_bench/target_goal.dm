@@ -605,7 +605,7 @@
 			"status" = "pending",
 		)
 		sites += site
-		entries += entry
+		entries += list(entry)
 		tg_pending_surveys[site] = entry
 		RegisterSignal(site, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(tg_on_planet_finished))
 
@@ -675,7 +675,7 @@
 					tg_solo_dock_phases = tg_snapshot_wp244()
 				tg_land_players_on(site, entry)
 			ready_sites += site
-			ready_entries += entry
+			ready_entries += list(entry)
 
 	var/wave_done_ms = rustg_time_milliseconds("load_window")
 	request_memory_sample("wave_[wave_idx]_ready", tg_target_planet, wave_idx)
@@ -1166,8 +1166,8 @@
 	for(var/obj/effect/abstract/rd_loaded_site/camp as anything in load_camps)
 		camp.start_load()
 
-	// Brief settle after seating all players before clock starts.
-	sleep(5 SECONDS)
+	// Brief settle after seating all players before clock starts so latejoin cryo/spawn settle finishes.
+	sleep(8 SECONDS)
 
 	var/run_runtimes_start = GLOB.total_runtimes
 	report["setup_runtimes"] = run_runtimes_start - report["boot_runtimes"]

@@ -162,7 +162,8 @@ class ConnectedRound:
         walk = self.dest / "walk.txt"
         if self.script is None:
             command = "timed-walk" if self.trace_walks else "walk"
-            walk.write_text("".join(f"{command} {d}\nidle {self.walk_idle_s:g}\n" for d in ("east", "north", "west", "south")))
+            prefix = f"wait-file {self.run / 'load_started.txt'}\n" if self.walk_log else ""
+            walk.write_text(prefix + "".join(f"{command} {d}\nidle {self.walk_idle_s:g}\n" for d in ("east", "north", "west", "south")), encoding="utf-8")
         else:
             walk.write_text("".join(line + "\n" for line in self.script), encoding="utf-8")
         records = []
