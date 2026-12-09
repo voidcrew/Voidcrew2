@@ -541,7 +541,9 @@
 				direct_air++
 #endif
 		var/area/ground = tile.loc
-		var/planned_interior = planned_light && interior && (cave_only ? area_tiles[ground] : (ground == layer_surface || ground == layer_cave))
+		// Physical world edges have no exterior neighbor turfs to wake via rd_light_neighbors.
+		var/light_interior = (tile.x > layer.low_x || layer.low_x == 1) && (tile.x < layer.high_x || layer.high_x == world.maxx) && (tile.y > layer.low_y || layer.low_y == 1) && (tile.y < layer.high_y || layer.high_y == world.maxy)
+		var/planned_interior = planned_light && light_interior && (cave_only ? area_tiles[ground] : (ground == layer_surface || ground == layer_cave))
 		if(eager_receivers && planned_interior)
 			eager_receivers += tile
 		else
@@ -679,8 +681,8 @@
 		for(var/turf/tile as anything in batch)
 			if(!use_terrain_light_cursor && (!(tile.flags_1 & INITIALIZED_1) || !areas[tile.loc]))
 				continue
-			var/interior = tile.x > layer.low_x && tile.x < layer.high_x && tile.y > layer.low_y && tile.y < layer.high_y
-			built += rd_build_terrain_light(tile, planned_light && interior)
+			var/light_interior = (tile.x > layer.low_x || layer.low_x == 1) && (tile.x < layer.high_x || layer.high_x == world.maxx) && (tile.y > layer.low_y || layer.low_y == 1) && (tile.y < layer.high_y || layer.high_y == world.maxy)
+			built += rd_build_terrain_light(tile, planned_light && light_interior)
 	return built
 
 /// A cursor batch is in row-major order. Publish each contiguous interior run once.
@@ -694,7 +696,7 @@
 	for(var/turf/tile as anything in batch)
 		if(!(tile.flags_1 & INITIALIZED_1) || !areas[tile.loc] || (!unregistered && ((SSlighting.rd_renderer_owned && tile.rd_light_receiver()) || tile.lighting_object)) || !tile.rd_wants_light_receiver())
 			continue
-		if(tile.x <= layer.low_x || tile.x >= layer.high_x || tile.y <= layer.low_y || tile.y >= layer.high_y)
+		if((tile.x <= layer.low_x && layer.low_x > 1) || (tile.x >= layer.high_x && layer.high_x < world.maxx) || (tile.y <= layer.low_y && layer.low_y > 1) || (tile.y >= layer.high_y && layer.high_y < world.maxy))
 			built += rd_build_terrain_light(tile, FALSE)
 			continue
 		if(SSlighting.rd_renderer_owned && (tile.rd_explicit_light_links || (tile.turf_flags & RESERVATION_TURF) || istransparentturf(tile)))
