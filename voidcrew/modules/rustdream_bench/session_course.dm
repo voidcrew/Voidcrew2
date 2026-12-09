@@ -16,6 +16,7 @@
  */
 /datum/controller/subsystem/rustdream_bench
 	var/session_course = FALSE
+	var/session_planet = "lava"
 	var/external_client = FALSE
 	var/external_end_after_return_sec = 0
 	var/obj/structure/overmap/ship/session_ship
@@ -69,13 +70,16 @@
 	load_movers = list()
 	load_camps = list()
 	load_ground_counts = list("ice" = list("native" = 0, "fallback" = 0), "lava" = list("native" = 0, "fallback" = 0))
+	if(!load_ground_counts[session_planet])
+		load_ground_counts[session_planet] = list("native" = 0, "fallback" = 0)
 	session_steps = list()
 	report["steps"] = session_steps
+	report["session_planet"] = session_planet
 	session_ship = phalanx
 	flight_ship = phalanx
-	session_site = busy_contact("lava", base_seed + 4)
+	session_site = busy_contact(session_planet, base_seed + 4)
 	if(!session_site)
-		throw EXCEPTION("Missing cold lava contact")
+		throw EXCEPTION("Missing cold [session_planet] contact")
 	RegisterSignal(session_site, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(busy_ready))
 	rand_seed(base_seed)
 	rustg_time_reset("load_window")
@@ -350,6 +354,10 @@
 			session_ship.forceMove(away)
 			session_ship.full_stop()
 			return TRUE
+		if("world_info")
+			busy_mark("session_world_info", list("maxx" = world.maxx, "maxy" = world.maxy, "maxz" = world.maxz,
+				"x" = body.x, "y" = body.y, "z" = body.z, "orig_maxx" = SSmapping.rd_original_maxx, "orig_maxy" = SSmapping.rd_original_maxy))
+			return TRUE
 		if("end")
 			session_ended = TRUE
 			return TRUE
@@ -362,13 +370,14 @@
 	while((!site.loaded || site.loading || site.rd_build) && world.time < deadline && !session_ended)
 		sleep(world.tick_lag)
 	if(!site.loaded || site.loading || site.rd_build)
-		session_fail("charted", "the lava survey did not finish")
+		session_fail("charted", "the [session_planet] survey did not finish")
 		return
 	site.cancel_despawn_timer()
 	site.preserve_level = TRUE
-	load_ground_counts["lava"][site.rd_native_ground ? "native" : "fallback"]++
-	session_mark("charted", list("worker_built" = site.rd_built, "native_ground" = site.rd_native_ground,
-		"slot" = site.footprint?.slot_index, "z" = site.footprint?.z_value))
+	load_ground_counts[session_planet][site.rd_native_ground ? "native" : "fallback"]++
+	session_mark("charted", list("planet" = session_planet, "worker_built" = site.rd_built, "native_ground" = site.rd_native_ground,
+		"slot" = site.footprint?.slot_index, "z" = site.footprint?.z_value,
+		"maxx" = world.maxx, "maxy" = world.maxy, "maxz" = world.maxz))
 
 /datum/controller/subsystem/rustdream_bench/proc/session_follow_landing()
 	set waitfor = FALSE
