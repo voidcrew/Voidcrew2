@@ -339,7 +339,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 			evidence.reasons += "source: movable Initialize writes a shared emissive blocker appearance"
 	if(ispath(atom_type, /obj/machinery))
 		evidence.reasons += "source: machine setup depends on subsystem registration and machine parts"
-	if(ispath(atom_type, /turf/open/misc/grass) && initial(atom_type.smoothing_flags))
+	if(ispath(atom_type, /turf/open/misc/grass) && initial(atom_type.smoothing_flags) && !claim?.smoothed_appearance(atom_type))
 		evidence.reasons += "source: creates a translated matrix and copies it into this turf's transform"
 	if(initial(atom_type.light_range) && initial(atom_type.light_power))
 		evidence.reasons += "source: Initialize can construct a per-instance light"

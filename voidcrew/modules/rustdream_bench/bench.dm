@@ -235,6 +235,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 		dump_verify_images = !!cfg["dump_verify_images"]
 	if(!isnull(cfg["dump_unload"]))
 		dump_unload = !!cfg["dump_unload"]
+	if(!isnull(cfg["dump_tile_parity"]))
+		dump_tile_parity = !!cfg["dump_tile_parity"]
 	wp244_detail_timers = !!cfg["wp244_detail_timers"]
 	wp244_round_profile = !!cfg["wp244_round_profile"]
 	wp244_world_profile = !!cfg["wp244_world_profile"]
