@@ -56,6 +56,12 @@
 	light_power = 0
 	tidal_swim = TRUE
 
+/// The water is clear enough to make out the depths below.
+/turf/open/water/beach/deep/tidal_open_sea/Initialize(mapload)
+	. = ..()
+	alpha = 165
+	ADD_TURF_TRANSPARENCY(src, INNATE_TRAIT)
+
 /turf/open/water/beach/deep/tidal_open_sea/Entered(atom/movable/arrived, atom/old_loc, list/atom/old_locs)
 	tidal_start_swimming(arrived)
 	return ..()
