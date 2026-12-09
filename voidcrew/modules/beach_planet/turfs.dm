@@ -47,6 +47,24 @@
 		return TRUE
 	return ..()
 
+/// Fresh water running down to the sea.
+/turf/open/water/beach/tidal_stream
+	name = "stream"
+	desc = "Clear fresh water running over pebbles."
+	color = "#7FD3E0"
+	baseturfs = /turf/open/water/beach/tidal_stream
+	light_range = 0
+	light_power = 0
+
+/// Still fresh water in a hollow.
+/turf/open/water/beach/tidal_pond
+	name = "pond"
+	desc = "Still, clear fresh water."
+	color = "#5FB8D0"
+	baseturfs = /turf/open/water/beach/tidal_pond
+	light_range = 0
+	light_power = 0
+
 /// Open sea. Deep enough to swim and to dive down to the reef.
 /turf/open/water/beach/deep/tidal_open_sea
 	name = "open sea"
