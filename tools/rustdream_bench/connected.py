@@ -13,6 +13,7 @@ class ConnectedRound:
         self.port = port
         self.players = config["load_players"]
         self.seconds = config["load_seconds"]
+        self.trace_walks = bool(config.get("response_planets") or config.get("response_concurrent"))
         if type(self.players) is not int or not 0 <= self.players <= 80:
             raise ValueError("load_players must be an integer from 0 to 80")
         if type(self.seconds) is not int or not 1 <= self.seconds <= 10800:
@@ -81,7 +82,8 @@ class ConnectedRound:
     def start_client(self, suffix, stop):
         walk = self.dest / "walk.txt"
         if self.script is None:
-            walk.write_text("".join(f"walk {d}\nidle 0.6\n" for d in ("east", "north", "west", "south")))
+            command = "timed-walk" if self.trace_walks else "walk"
+            walk.write_text("".join(f"{command} {d}\nidle 0.6\n" for d in ("east", "north", "west", "south")))
         else:
             walk.write_text("".join(line + "\n" for line in self.script), encoding="utf-8")
         records = []

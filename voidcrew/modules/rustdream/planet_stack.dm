@@ -187,7 +187,7 @@
 		var/area/space_area = GLOB.areas_by_type[world.area]
 		var/w = layer.get_width()
 		var/h = layer.get_height()
-		if((recipe_headroom || layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && rd_has("level_pristine"))
+		if((recipe_headroom || use_playing_budget() || layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET) && rd_has("level_pristine"))
 			if(RD_CALL("rd_region_pristine")(z, layer.low_x, layer.low_y, w, h, /turf/open/space/basic, space_area))
 				return TRUE
 			return can_replace_substrate(layer)
@@ -217,13 +217,21 @@
 /// Claim a distinct tick for each depth. The final live check and the one-shot install
 /// must fit together, since a new arrival can invalidate admission across any sleep.
 /datum/rd_planet_plan/proc/claim_stack_commit_tick(reserve_ms)
-	check_budget(reserve_ms)
-	while(build_owner_valid() && (Master.rd_stack_commit_tick == world.time || Master.rd_band_handle))
-		yield_budget(reserve_ms, next_tick = TRUE)
-	if(!build_owner_valid())
-		return FALSE
-	Master.rd_stack_commit_tick = world.time
-	return TRUE
+	while(build_owner_valid())
+		if(Master.rd_stack_commit_tick == world.time || Master.rd_band_handle)
+			if(use_playing_budget())
+				if(Master.rd_service_owner == src)
+					Master.rd_end_service()
+				sleep(world.tick_lag)
+			else
+				yield_budget(reserve_ms, next_tick = TRUE)
+			continue
+		if(!check_budget(reserve_ms))
+			return FALSE
+		if(Master.rd_stack_commit_tick != world.time && !Master.rd_band_handle)
+			Master.rd_stack_commit_tick = world.time
+			return TRUE
+	return FALSE
 
 /// Hold smoothers from the first replacement until the last depth has initialized.
 /datum/rd_planet_plan/proc/install_stack_terrain()
@@ -311,7 +319,7 @@
 			site.rd_failed_at = refused_at
 			return decline_build("Occupied stack substrate on z[layer.z_value]")
 		var/reserve_ms = layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS
-		if(recipe_headroom && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+		if((recipe_headroom || use_playing_budget()) && layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
 			reserve_ms = 2
 		if(!claim_stack_commit_tick(reserve_ms))
 			return FALSE

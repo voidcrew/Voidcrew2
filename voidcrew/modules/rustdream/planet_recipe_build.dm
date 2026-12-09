@@ -44,6 +44,9 @@
 	plan.seed = isnull(seed_override) ? rand(1, 999999) : seed_override
 	plan.use_level_commit = TRUE
 	plan.preparing_recipe = TRUE
+#ifdef RUSTDREAM_BENCH
+	plan.bench_label = "[type]:[plan.seed]:[REF(src)]"
+#endif
 	rd_prewarm = plan
 	rd_set_prewarm_expiry(TRUE)
 	INVOKE_ASYNC(src, PROC_REF(rd_submit_recipe), plan, initial(template.worldgen_type), initial(template.recipe_type))

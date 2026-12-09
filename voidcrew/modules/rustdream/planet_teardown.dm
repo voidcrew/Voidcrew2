@@ -27,6 +27,9 @@
 		budget = new /datum/rd_planet_plan/whole_release
 	else
 		budget = new /datum/rd_planet_plan/release_budget
+#ifdef RUSTDREAM_BENCH
+	budget.bench_label = "unload:[type]:[REF(src)]"
+#endif
 	var/checked_dm_stack = ispath(initial(planet.planet_template), /datum/planet/multiz) && CONFIG_GET(flag/rustdream_checked_unload) && rd_has("level_cleanup")
 	budget.require_checked_release = istype(rd_build, /datum/rd_planet_plan/authored) || (rd_native_ground && ispath(initial(planet.planet_template), /datum/planet/multiz))
 	budget.use_level_commit = rd_can_commit_planet() && (rd_native_ground || rd_build?.committed_areas || checked_dm_stack || budget.require_checked_release)
@@ -38,6 +41,7 @@
 	qdel(budget)
 
 /datum/rd_planet_plan/release_budget
+	playing_share_limit = RD_PLANET_RELEASE_SHARE
 
 /datum/rd_planet_plan/var/require_checked_release = FALSE
 
@@ -266,9 +270,21 @@
 	// across the atomic release, which requires a vacant rectangle.
 	if(banded)
 		// A peer may be finishing its install. Wait before the final live snapshot.
-		budget.check_budget(2)
-		while(Master.rd_band_handle)
-			budget.yield_budget(2, next_tick = TRUE)
+		while(TRUE)
+			if(Master.rd_band_handle)
+				if(budget.use_playing_budget())
+					if(Master.rd_service_owner == budget)
+						Master.rd_end_service()
+					sleep(world.tick_lag)
+					if(!budget.build_owner_valid())
+						return budget.decline_release("Lost release claim")
+				else if(!budget.yield_budget(2, next_tick = TRUE))
+					return budget.decline_release("Lost release claim")
+				continue
+			if(!budget.check_budget(2))
+				return budget.decline_release("Lost release claim")
+			if(!Master.rd_band_handle)
+				break
 		if(Master.rd_unclosed_band)
 			return budget.decline_release("unclosed native band [Master.rd_unclosed_band]")
 	else if(w * h >= MAP_SLOT_SIDE * MAP_SLOT_SIDE)
