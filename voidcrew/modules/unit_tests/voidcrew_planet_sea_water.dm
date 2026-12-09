@@ -309,10 +309,10 @@
 	TEST_ASSERT(spawned_mob.has_status_effect(/datum/status_effect/watery_tile_wetness), "new mob on planet sea did not get wetted")
 	qdel(spawned_mob, force = TRUE)
 
-	// Mapload path: simulate ruin/spawner atom created during INITIALIZATION_INNEW_MAPLOAD and initialized via InitAtom.
+	// Mapload path: simulate ruin/spawner atom deferred during INITIALIZATION_INSSATOMS and initialized via InitAtom.
 	var/turf/open/water/beach/planet/mapload_sea = room_turf(3, 2).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
 	var/old_init_state = SSatoms.initialized
-	SSatoms.initialized = INITIALIZATION_INNEW_MAPLOAD
+	SSatoms.initialized = INITIALIZATION_INSSATOMS
 	var/obj/item/flashlight/map_item = new(mapload_sea)
 	SSatoms.initialized = old_init_state
 	// Reset immerse_added & elements to also exercise the InitAtom hook when Entered was skipped (e.g. native mapload).
