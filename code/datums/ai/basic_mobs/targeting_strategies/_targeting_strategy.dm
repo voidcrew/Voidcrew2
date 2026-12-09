@@ -17,4 +17,11 @@
 /datum/targeting_strategy/fishing
 
 /datum/targeting_strategy/fishing/can_attack(mob/living/living_mob, atom/target, vision_range)
-	return HAS_TRAIT(target, TRAIT_FISHING_SPOT)
+	// VOIDCREW EDIT START: recognize lazy-init planet water turfs as fishing spots.
+	if(HAS_TRAIT(target, TRAIT_FISHING_SPOT))
+		return TRUE
+	if(isturf(target))
+		var/turf/target_turf = target
+		return !!target_turf.fish_source
+	return FALSE
+	// VOIDCREW EDIT END

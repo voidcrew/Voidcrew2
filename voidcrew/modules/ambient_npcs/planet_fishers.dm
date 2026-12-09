@@ -277,6 +277,10 @@
 	var/list/container[NPC_FISHING_SPOT]
 	SEND_SIGNAL(spot, COMSIG_NPC_FISHING, container)
 	var/datum/fish_source/source = container[NPC_FISHING_SPOT]
+	if(!source && isturf(spot))
+		var/turf/water = spot
+		if(water.fish_source)
+			source = GLOB.preset_fish_sources[water.fish_source]
 	return istype(source) ? source : null
 
 /**
