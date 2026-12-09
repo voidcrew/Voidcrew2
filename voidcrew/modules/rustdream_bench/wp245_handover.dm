@@ -76,6 +76,8 @@
 		record["census"] = RD_CALL("rd_ho_census")(list("rects" = rects, "out" = out, "label" = "[planet_key] rep [rep] seed [seed]",
 			"no_follow" = wp245_no_follow, "detail" = 600))
 		record["census_file"] = out
+		if(!isnull(wp245_planet_copy))
+			record["copy"] = wp245_copy_planet(rects, "[planet_key]_[rep]", wp245_planet_copy)
 	else
 		record["error"] = "no footprint after load"
 	target.cancel_despawn_timer()
@@ -91,6 +93,49 @@
 /datum/controller/subsystem/rustdream_bench
 	/// Field names the census does not follow out of a datum that is not an atom of the level.
 	var/list/wp245_no_follow = list("next", "prev")
+	/// Job key "wp245_planet_copy": install options. Set: every built planet is captured and installed on fresh pads.
+	var/list/wp245_planet_copy
+
+/**
+ * What a whole level costs to hand over: capture the built planet, install the capture on fresh
+ * reserved pads of the same sizes in this world. The copy is not a working planet (its planet
+ * datum is the original's); it measures the capture and the install at a real level's size.
+ */
+/datum/controller/subsystem/rustdream_bench/proc/wp245_copy_planet(list/rects, name, list/options)
+	var/list/record = list()
+	var/file = "[out_dir]/[name].capture"
+	record["capture"] = json_decode(RD_CALL("rd_ho_capture")(list("rects" = rects, "file" = file, "label" = name,
+		"no_follow" = wp245_no_follow, "time" = world.time)))
+	var/list/targets = list()
+	for(var/list/rect as anything in rects)
+		var/datum/turf_reservation/pad = SSmapping.request_turf_block_reservation(rect[4], rect[5],
+			turf_type_override = /turf/open/space/basic, requester = "wp245 planet copy")
+		if(!pad)
+			record["error"] = "no reservation of [rect[4]]x[rect[5]]"
+			return record
+		wp245_pads += pad
+		var/turf/start = pad.bottom_left_turfs[1]
+		targets += list(list(start.x, start.y, start.z, rect[4], rect[5]))
+	record["install_rects"] = targets
+	record["target_settle_ds"] = wp245_settle()
+	var/runtimes = GLOB.total_runtimes
+	RD_CALL("rd_ho_mark")()
+	rustg_time_reset("wp245i")
+	var/list/spec = list("rects" = targets, "file" = file, "time" = world.time)
+	for(var/key in options)
+		spec[key] = options[key]
+	var/result = RD_CALL("rd_ho_install")(spec)
+	record["install_wall_ms"] = rustg_time_milliseconds("wp245i")
+	record["install"] = istext(result) ? json_decode(result) : result
+	record["installed_census"] = RD_CALL("rd_ho_census")(list("rects" = targets, "out" = "[out_dir]/[name].installed.census.json",
+		"label" = "[name] installed from its capture", "no_follow" = wp245_no_follow, "detail" = 600))
+	record["install_runtimes"] = GLOB.total_runtimes - runtimes
+	rustg_time_reset("wp245i")
+	record["install_settle_ds"] = wp245_settle()
+	record["install_settle_wall_ms"] = rustg_time_milliseconds("wp245i")
+	sleep(10 SECONDS)
+	record["runtimes_after_10s"] = GLOB.total_runtimes - runtimes
+	return record
 
 /datum/controller/subsystem/rustdream_bench/proc/run_wp245_ties()
 	var/list/ss_init_ms = collect_subsystem_init_times()
@@ -100,6 +145,9 @@
 		"recipe_planets" = !!CONFIG_GET(flag/rustdream_recipe_planets), "handover" = rd_has("handover"),
 		"log_directory" = GLOB.log_directory)
 	busy_seeds = list()
+	var/list/job = json_decode(rustg_file_read("data/rustdream_bench_job.json"))
+	if(islist(job["wp245_planet_copy"]))
+		wp245_planet_copy = job["wp245_planet_copy"]
 	sleep(5 SECONDS)
 	summary["quiet_sec"] = wait_for_post_init_quiet(25)
 	var/list/builds = list()
