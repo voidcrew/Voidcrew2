@@ -88,6 +88,7 @@
 				TRANSLATE_MATRIX(LARGE_TURF_SMOOTHING_X_OFFSET, LARGE_TURF_SMOOTHING_Y_OFFSET))
 			groups += new /datum/rd_certified_class/bitmask(list(
 				/turf/closed/mineral/mycelial/terrace, /turf/closed/mineral/mycelial/abyss), matrix(), TRUE)
+		groups += new /datum/rd_certified_class(list(/turf/open/water/beach/planet, /turf/open/water/beach/deep/planet), null, null, "probe", 0)
 		by_path = list()
 		for(var/datum/rd_certified_class/group as anything in groups)
 			for(var/path in group.paths)

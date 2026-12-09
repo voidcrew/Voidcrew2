@@ -219,3 +219,258 @@
 	TEST_ASSERT(!shared_deep.skips_lighting_object(), "Shared deep beach water unexpectedly skipped lighting_object")
 	for(var/turf/tile in list(shared_shallow, shared_deep, planet_shallow, planet_deep))
 		tile.change_area(beach_area, orig_area)
+
+/turf/open/water/beach/deep/planet/swimming_test
+	is_swimming_tile = TRUE
+	exhaust_swimmer_prob = 100
+	baseturfs = /turf/open/water/beach/deep/planet/swimming_test
+
+/datum/unit_test/voidcrew_planet_sea_base/proc/has_immerse_overlay(atom/movable/target)
+	for(var/atom/movable/child in target.vis_contents)
+		if(istype(child, /atom/movable/immerse_overlay))
+			return TRUE
+	return FALSE
+
+/datum/unit_test/voidcrew_planet_sea_base/lazy_water
+
+/datum/unit_test/voidcrew_planet_sea_base/lazy_water/Run()
+	save_room()
+
+	// 1. Fresh untouched planet sea tiles have zero eager signals, traits, or components,
+	//    while keeping water footsteps and their compile-time fish_source.
+	var/turf/open/water/beach/shared = room_turf(0, 0).ChangeTurf(/turf/open/water/beach, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/planet/shallow = room_turf(1, 0).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/deep/planet/deep = room_turf(2, 0).ChangeTurf(/turf/open/water/beach/deep/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/dry_sand = room_turf(0, 1).ChangeTurf(/turf/open/misc/asteroid/sand/beach, flags = CHANGETURF_IGNORE_AIR)
+
+	TEST_ASSERT(HAS_TRAIT(shared, TRAIT_FISHING_SPOT), "Shared /turf/open/water/beach lost eager TRAIT_FISHING_SPOT")
+	TEST_ASSERT(HAS_TRAIT(shared, TRAIT_CATCH_AND_RELEASE), "Shared /turf/open/water/beach lost eager TRAIT_CATCH_AND_RELEASE")
+	TEST_ASSERT(HAS_TRAIT(shared, TRAIT_MESSAGE_IN_A_BOTTLE_LOCATION), "Shared /turf/open/water/beach lost eager TRAIT_MESSAGE_IN_A_BOTTLE_LOCATION")
+
+	for(var/turf/open/water/sea in list(shallow, deep))
+		TEST_ASSERT(sea.lazy_water_init, "[sea.type] missing lazy_water_init")
+		TEST_ASSERT(!sea.immerse_added, "[sea.type] attached immerse eagerly")
+		TEST_ASSERT(!length(sea._listen_lookup), "[sea.type] registered eager signals: [length(sea._listen_lookup)]")
+		TEST_ASSERT(!length(sea._signal_procs), "[sea.type] has eager signal_procs")
+		TEST_ASSERT(!length(sea._status_traits), "[sea.type] registered eager traits")
+		TEST_ASSERT(!length(sea._datum_components), "[sea.type] attached eager components")
+		TEST_ASSERT_EQUAL(sea.footstep, FOOTSTEP_WATER, "[sea.type] lost water footstep")
+		TEST_ASSERT_EQUAL(sea.barefootstep, FOOTSTEP_WATER, "[sea.type] lost water barefootstep")
+		TEST_ASSERT_EQUAL(sea.clawfootstep, FOOTSTEP_WATER, "[sea.type] lost water clawfootstep")
+		TEST_ASSERT_EQUAL(sea.heavyfootstep, FOOTSTEP_WATER, "[sea.type] lost water heavyfootstep")
+	TEST_ASSERT_EQUAL(shallow.fish_source, /datum/fish_source/ocean/beach, "Planet shallow sea wrong fish_source")
+	TEST_ASSERT_EQUAL(deep.fish_source, /datum/fish_source/ocean, "Planet deep sea wrong fish_source")
+
+	// 2. Walk-in wetting, extinguishing, and immerse overlay (plus clean exit removal).
+	var/mob/living/carbon/human/consistent/walker = new(dry_sand)
+	walker.adjust_fire_stacks(5)
+	walker.ignite_mob(silent = TRUE)
+	TEST_ASSERT(walker.on_fire, "Test human failed to ignite before entering planet sea")
+	TEST_ASSERT(!HAS_TRAIT(walker, TRAIT_IMMERSED), "Human had TRAIT_IMMERSED on dry sand")
+
+	walker.forceMove(shallow)
+	TEST_ASSERT(shallow.immerse_added, "Walking into planet sea did not trigger lazy immerse")
+	TEST_ASSERT(!walker.on_fire, "Walking into planet sea did not extinguish burning human")
+	TEST_ASSERT(walker.has_status_effect(/datum/status_effect/watery_tile_wetness), "Walking into planet sea did not apply watery_tile_wetness")
+	TEST_ASSERT(walker.has_status_effect(/datum/status_effect/fire_handler/wet_stacks), "Walking into planet sea did not apply wet stacks")
+	TEST_ASSERT(HAS_TRAIT(walker, TRAIT_IMMERSED), "Walking into planet sea did not add TRAIT_IMMERSED")
+	TEST_ASSERT(has_immerse_overlay(walker), "Walking into planet sea did not add immerse overlay to vis_contents")
+
+	// Moving from shallow planet sea onto untouched deep planet sea preserves immersion & wetness.
+	walker.forceMove(deep)
+	TEST_ASSERT(deep.immerse_added, "Walking into planet deep sea did not trigger lazy immerse")
+	TEST_ASSERT(HAS_TRAIT(walker, TRAIT_IMMERSED), "Human lost TRAIT_IMMERSED on planet deep sea")
+	TEST_ASSERT(has_immerse_overlay(walker), "Human lost immerse overlay on planet deep sea")
+	TEST_ASSERT(walker.has_status_effect(/datum/status_effect/watery_tile_wetness), "Human lost watery_tile_wetness on planet deep sea")
+
+	// Exiting onto dry sand cleans up both immersion and wetness.
+	walker.forceMove(dry_sand)
+	TEST_ASSERT(!HAS_TRAIT(walker, TRAIT_IMMERSED), "Exiting planet sea did not remove TRAIT_IMMERSED")
+	TEST_ASSERT(!has_immerse_overlay(walker), "Exiting planet sea did not remove immerse overlay")
+	TEST_ASSERT(!walker.has_status_effect(/datum/status_effect/watery_tile_wetness), "Exiting planet sea did not remove watery_tile_wetness")
+	qdel(walker, force = TRUE)
+
+	// 3. Items and mobs spawned directly on untouched sea tiles (regular new + mapload InitAtom).
+	var/turf/open/water/beach/planet/spawn_sea_new = room_turf(1, 2).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/obj/item/flashlight/spawned_item = new(spawn_sea_new)
+	TEST_ASSERT(spawn_sea_new.immerse_added, "new item on planet sea did not trigger lazy immerse")
+	TEST_ASSERT(HAS_TRAIT(spawned_item, TRAIT_IMMERSED), "new item on planet sea did not receive TRAIT_IMMERSED")
+	TEST_ASSERT(has_immerse_overlay(spawned_item), "new item on planet sea did not receive immerse overlay")
+	qdel(spawned_item, force = TRUE)
+
+	var/turf/open/water/beach/planet/spawn_sea_mob = room_turf(2, 2).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/mob/living/carbon/human/consistent/spawned_mob = new(spawn_sea_mob)
+	TEST_ASSERT(spawn_sea_mob.immerse_added, "new mob on planet sea did not trigger lazy immerse")
+	TEST_ASSERT(HAS_TRAIT(spawned_mob, TRAIT_IMMERSED), "new mob on planet sea did not receive TRAIT_IMMERSED")
+	TEST_ASSERT(spawned_mob.has_status_effect(/datum/status_effect/watery_tile_wetness), "new mob on planet sea did not get wetted")
+	qdel(spawned_mob, force = TRUE)
+
+	// Mapload path: simulate ruin/spawner atom created during INITIALIZATION_INNEW_MAPLOAD and initialized via InitAtom.
+	var/turf/open/water/beach/planet/mapload_sea = room_turf(3, 2).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/old_init_state = SSatoms.initialized
+	SSatoms.initialized = INITIALIZATION_INNEW_MAPLOAD
+	var/obj/item/flashlight/map_item = new(mapload_sea)
+	SSatoms.initialized = old_init_state
+	// Reset immerse_added & elements to also exercise the InitAtom hook when Entered was skipped (e.g. native mapload).
+	mapload_sea.RemoveElement(/datum/element/immerse, mapload_sea.icon, mapload_sea.icon_state, mapload_sea.immerse_overlay, mapload_sea.immerse_overlay_color, alpha = mapload_sea.immerse_overlay_alpha)
+	mapload_sea.RemoveElement(/datum/element/watery_tile)
+	mapload_sea.immerse_added = FALSE
+	SSatoms.InitAtom(map_item, FALSE, list(TRUE))
+	TEST_ASSERT(mapload_sea.immerse_added, "Mapload InitAtom on planet sea did not trigger lazy immerse")
+	TEST_ASSERT(HAS_TRAIT(map_item, TRAIT_IMMERSED), "Mapload item on planet sea did not receive TRAIT_IMMERSED")
+	TEST_ASSERT(has_immerse_overlay(map_item), "Mapload item on planet sea did not receive immerse overlay")
+	qdel(map_item, force = TRUE)
+
+	// 4. Thrown object landing on untouched planet sea tile: no immerse overlay mid-flight, immersed on landing.
+	var/turf/open/water/beach/planet/throw_sea = room_turf(3, 1).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/obj/item/flashlight/thrown_item = new(dry_sand)
+	thrown_item.throw_at(throw_sea, range = 4, speed = 2, spin = FALSE)
+	var/throw_deadline = world.time + 3 SECONDS
+	while(thrown_item.throwing && world.time < throw_deadline)
+		stoplag(1)
+	TEST_ASSERT_EQUAL(get_turf(thrown_item), throw_sea, "Thrown item did not land on target planet sea tile")
+	TEST_ASSERT(throw_sea.immerse_added, "Thrown item landing on planet sea did not trigger lazy immerse")
+	TEST_ASSERT(HAS_TRAIT(thrown_item, TRAIT_IMMERSED), "Thrown item landing on planet sea did not receive TRAIT_IMMERSED")
+	TEST_ASSERT(has_immerse_overlay(thrown_item), "Thrown item landing on planet sea did not receive immerse overlay")
+	qdel(thrown_item, force = TRUE)
+
+	// 5. Message-in-a-bottle screentip context and right-click toss onto untouched planet sea tile.
+	var/turf/open/water/beach/planet/bottle_sea = room_turf(4, 1).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/mob/living/carbon/human/consistent/tosser = new(dry_sand)
+	var/obj/item/reagent_containers/cup/glass/bottle/bottle = new(dry_sand)
+	var/obj/item/paper/note = new(bottle)
+	bottle.message_in_a_bottle = note
+	tosser.put_in_hands(bottle)
+	var/list/bottle_ctx = list()
+	TEST_ASSERT_EQUAL(bottle.add_item_context(bottle, bottle_ctx, bottle_sea, tosser), CONTEXTUAL_SCREENTIP_SET, "Message bottle did not show RMB screentip on planet sea")
+	TEST_ASSERT_EQUAL(bottle_ctx[SCREENTIP_CONTEXT_RMB], "Toss message", "Message bottle screentip text mismatch on planet sea")
+	TEST_ASSERT_EQUAL(bottle.interact_with_atom_secondary(bottle_sea, tosser), ITEM_INTERACT_SUCCESS, "Tossing message bottle into planet sea failed")
+	TEST_ASSERT(QDELETED(bottle), "Tossed message bottle was not consumed on planet sea")
+	TEST_ASSERT(!length(bottle_sea._listen_lookup), "Message bottle check unexpectedly registered signals on planet sea")
+	qdel(tosser, force = TRUE)
+
+/datum/unit_test/voidcrew_planet_sea_base/lazy_swimming
+
+/datum/unit_test/voidcrew_planet_sea_base/lazy_swimming/Run()
+	save_room()
+
+	var/turf/open/dry_sand = room_turf(0, 1).ChangeTurf(/turf/open/misc/asteroid/sand/beach, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/deep/shared_deep = room_turf(1, 0).ChangeTurf(/turf/open/water/beach/deep, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/deep/planet/planet_deep = room_turf(2, 0).ChangeTurf(/turf/open/water/beach/deep/planet, flags = CHANGETURF_IGNORE_AIR)
+	TEST_ASSERT_EQUAL(planet_deep.is_swimming_tile, shared_deep.is_swimming_tile, "Planet deep sea changed is_swimming_tile relative to shared /turf/open/water/beach/deep")
+
+	// Verify lazy swimming tile stamina drain & drowning on a lazy subtype with is_swimming_tile = TRUE.
+	var/turf/open/water/beach/deep/planet/swimming_test/swim_sea = room_turf(1, 1).ChangeTurf(/turf/open/water/beach/deep/planet/swimming_test, flags = CHANGETURF_IGNORE_AIR)
+	TEST_ASSERT(!length(swim_sea._listen_lookup) && !swim_sea.immerse_added, "Lazy swimming sea attached elements eagerly")
+
+	var/mob/living/carbon/human/consistent/swimmer = new(dry_sand)
+	swimmer.forceMove(swim_sea)
+	TEST_ASSERT(swim_sea.immerse_added, "Lazy swimming sea did not attach elements on walk-in")
+	TEST_ASSERT(HAS_TRAIT(swimmer, TRAIT_IMMERSED), "Swimmer did not get TRAIT_IMMERSED on lazy swimming sea")
+	var/datum/status_effect/swimming/swim_effect = swimmer.has_status_effect(/datum/status_effect/swimming)
+	TEST_ASSERT_NOTNULL(swim_effect, "Swimmer did not receive /datum/status_effect/swimming on lazy swimming sea")
+	TEST_ASSERT(swimmer.getStaminaLoss() > 0, "Swimmer did not take stamina entry drain on lazy swimming sea")
+
+	// Prone drowning check: ticking swimming while lying down deals OXY damage.
+	var/stam_before_tick = swimmer.getStaminaLoss()
+	var/oxy_before_tick = swimmer.getOxyLoss()
+	swimmer.set_resting(TRUE, silent = TRUE, instant = TRUE)
+	swim_effect.tick(5)
+	TEST_ASSERT(swimmer.getStaminaLoss() > stam_before_tick, "Swimmer did not take ticking stamina loss in lazy swimming sea")
+	TEST_ASSERT(swimmer.getOxyLoss() > oxy_before_tick, "Prone swimmer did not take drowning OXY loss in lazy swimming sea")
+
+	// Stepping back onto sand stops swimming.
+	swimmer.forceMove(dry_sand)
+	TEST_ASSERT_NULL(swimmer.has_status_effect(/datum/status_effect/swimming), "Swimmer kept swimming status effect after exiting to dry sand")
+	qdel(swimmer, force = TRUE)
+
+/datum/unit_test/voidcrew_planet_sea_base/lazy_fishing
+
+/datum/unit_test/voidcrew_planet_sea_base/lazy_fishing/Run()
+	save_room()
+
+	var/turf/open/dry_sand = room_turf(0, 1).ChangeTurf(/turf/open/misc/asteroid/sand/beach, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/planet/cast_sea = room_turf(1, 1).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/deep/planet/deep_sea = room_turf(2, 1).ChangeTurf(/turf/open/water/beach/deep/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/planet/release_sea = room_turf(1, 2).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/planet/portal_sea = room_turf(2, 2).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/planet/examine_sea = room_turf(3, 2).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
+	var/turf/open/water/beach/planet/boom_sea = room_turf(4, 2).ChangeTurf(/turf/open/water/beach/planet, flags = CHANGETURF_IGNORE_AIR)
+
+	var/datum/fish_source/beach_src = GLOB.preset_fish_sources[/datum/fish_source/ocean/beach]
+	var/datum/fish_source/ocean_src = GLOB.preset_fish_sources[/datum/fish_source/ocean]
+	var/mob/living/carbon/human/consistent/angler = new(dry_sand)
+
+	// 1. NPC fishing: ambient_fish_source, targeting strategy, and profound_fisher all recognize untouched planet sea.
+	TEST_ASSERT_EQUAL(ambient_fish_source(cast_sea), beach_src, "ambient_fish_source failed on untouched planet shallow sea")
+	TEST_ASSERT_EQUAL(ambient_fish_source(deep_sea), ocean_src, "ambient_fish_source failed on untouched planet deep sea")
+	TEST_ASSERT(!length(cast_sea._listen_lookup), "ambient_fish_source unexpectedly registered signals on planet sea")
+
+	var/datum/targeting_strategy/fishing/strat = new
+	TEST_ASSERT(strat.can_attack(angler, cast_sea, 7), "Fishing AI targeting strategy rejected untouched planet shallow sea")
+	TEST_ASSERT(strat.can_attack(angler, deep_sea, 7), "Fishing AI targeting strategy rejected untouched planet deep sea")
+	TEST_ASSERT(!strat.can_attack(angler, dry_sand, 7), "Fishing AI targeting strategy accepted dry sand")
+	qdel(strat)
+
+	var/datum/component/profound_fisher/npc_fisher = angler.AddComponent(/datum/component/profound_fisher)
+	TEST_ASSERT(npc_fisher.should_fish_on(angler, cast_sea), "profound_fisher.should_fish_on rejected untouched planet sea")
+	qdel(npc_fisher)
+
+	// 2. Rod cast promotes untouched planet sea to /datum/component/fishing_spot with the right fish source.
+	var/obj/item/fishing_rod/rod = new(dry_sand)
+	rod.hook_hit(cast_sea, angler)
+	var/datum/component/fishing_spot/spot_comp = cast_sea.GetComponent(/datum/component/fishing_spot)
+	TEST_ASSERT_NOTNULL(spot_comp, "Casting fishing rod into untouched planet sea did not attach fishing_spot component")
+	TEST_ASSERT_EQUAL(spot_comp?.fish_source, beach_src, "Promoted planet shallow sea got wrong fish_source")
+	TEST_ASSERT(HAS_TRAIT(cast_sea, TRAIT_FISHING_SPOT), "Promoted planet shallow sea missing TRAIT_FISHING_SPOT")
+	TEST_ASSERT_NULL(cast_sea.fish_source, "Promoted planet shallow sea did not clear raw fish_source")
+	if(GLOB.fishing_challenges_by_user[angler])
+		qdel(GLOB.fishing_challenges_by_user[angler])
+	qdel(rod, force = TRUE)
+
+	// Also verify deep sea promotes to /datum/fish_source/ocean.
+	var/obj/item/fishing_rod/deep_rod = new(dry_sand)
+	deep_rod.hook_hit(deep_sea, angler)
+	var/datum/component/fishing_spot/deep_comp = deep_sea.GetComponent(/datum/component/fishing_spot)
+	TEST_ASSERT_NOTNULL(deep_comp, "Casting fishing rod into untouched planet deep sea did not attach fishing_spot component")
+	TEST_ASSERT_EQUAL(deep_comp?.fish_source, ocean_src, "Promoted planet deep sea got wrong fish_source")
+	if(GLOB.fishing_challenges_by_user[angler])
+		qdel(GLOB.fishing_challenges_by_user[angler])
+	qdel(deep_rod, force = TRUE)
+
+	// 3. Catch-and-release screentip and release into untouched planet sea.
+	var/obj/item/fish/clownfish/fish = new(dry_sand)
+	var/list/fish_ctx = list()
+	TEST_ASSERT_EQUAL(fish.add_item_context(release_sea, fish_ctx, fish, angler), CONTEXTUAL_SCREENTIP_SET, "Fish did not show Release screentip on untouched planet sea")
+	TEST_ASSERT_EQUAL(fish_ctx[SCREENTIP_CONTEXT_RMB], "Release", "Fish screentip text mismatch on untouched planet sea")
+	fish.released(release_sea, angler)
+	TEST_ASSERT(QDELETED(fish), "Released fish was not qdeleted on untouched planet sea")
+
+	// 4. Fishing portal generator link + unlink on ChangeTurf.
+	var/obj/machinery/fishing_portal_generator/portal = new(dry_sand)
+	var/obj/item/multitool/tool = new(dry_sand)
+	portal.multitool_act(angler, tool)
+	var/list/portal_ctx = list()
+	TEST_ASSERT_EQUAL(portal.multitool_context(tool, portal_ctx, portal_sea, angler), CONTEXTUAL_SCREENTIP_SET, "Fish-porter multitool context rejected untouched planet sea")
+	TEST_ASSERT_EQUAL(portal_ctx[SCREENTIP_CONTEXT_LMB], "Link to fish-porter", "Fish-porter multitool context text mismatch")
+	tool.melee_attack_chain(angler, portal_sea)
+	TEST_ASSERT_EQUAL(LAZYACCESS(portal.linked_fishing_spots, portal_sea), beach_src, "Multitool failed to link fish-porter to untouched planet sea")
+	TEST_ASSERT(HAS_TRAIT(portal_sea, TRAIT_FISHING_SPOT), "Linking fish-porter did not promote TRAIT_FISHING_SPOT on planet sea")
+	portal_sea.ChangeTurf(/turf/open/floor/iron, flags = CHANGETURF_IGNORE_AIR)
+	TEST_ASSERT(!length(portal.linked_fishing_spots), "Changing linked planet sea turf did not unlink fish-porter")
+	qdel(tool, force = TRUE)
+	qdel(portal, force = TRUE)
+
+	// 5. Examine and examine_more on untouched planet sea with TRAIT_EXAMINE_FISHING_SPOT.
+	ADD_TRAIT(angler, TRAIT_EXAMINE_FISHING_SPOT, INNATE_TRAIT)
+	var/list/exam_list = examine_sea.examine(angler)
+	var/exam_text = jointext(exam_list, "\n")
+	TEST_ASSERT(findtext(exam_text, "This is a fishing spot"), "examine() on untouched planet sea omitted fishing spot notice")
+	var/list/exam_more_list = examine_sea.examine_more(angler)
+	TEST_ASSERT(length(exam_more_list) > 0, "examine_more() on untouched planet sea returned no catchable fish")
+	TEST_ASSERT(!length(examine_sea._listen_lookup), "examine() unexpectedly registered signals on planet sea")
+
+	// 6. Explosive fishing on untouched planet sea runs cleanly.
+	boom_sea.ex_act(EXPLODE_HEAVY)
+	TEST_ASSERT_EQUAL(boom_sea.fish_source, /datum/fish_source/ocean/beach, "ex_act corrupted fish_source on untouched planet sea")
+	qdel(angler, force = TRUE)

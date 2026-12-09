@@ -21,6 +21,8 @@
 	light_range = 0
 	light_power = 0
 	light_color = null
+	lazy_water_init = TRUE
+	fish_source = /datum/fish_source/ocean/beach
 
 /turf/open/water/beach/deep/planet
 	planetary_atmos = TRUE
@@ -28,6 +30,8 @@
 	light_range = 0
 	light_power = 0
 	light_color = null
+	lazy_water_init = TRUE
+	fish_source = /datum/fish_source/ocean
 
 
 
