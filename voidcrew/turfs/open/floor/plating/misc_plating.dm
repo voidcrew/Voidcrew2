@@ -24,6 +24,16 @@
 	baseturfs = /turf/open/misc/beach/sand
 	planetary_atmos = TRUE
 
+/turf/open/misc/grass/planet/Initialize(mapload)
+	if(GLOB.rd_baked_appearance_target != src)
+		return ..()
+	var/saved_flags = smoothing_flags
+	smoothing_flags = NONE
+	. = ..()
+	smoothing_flags = saved_flags
+	if(smoothing_flags)
+		QUEUE_SMOOTH(src)
+
 /turf/open/misc/ice/lit
 	light_range = 2
 	light_power = 1

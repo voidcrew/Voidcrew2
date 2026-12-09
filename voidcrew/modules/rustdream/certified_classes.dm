@@ -64,7 +64,7 @@
 		var/list/groups = list(
 			new /datum/rd_certified_class(list(/turf/open/misc/asteroid/basalt, /turf/open/misc/asteroid/basalt/lava_land_surface), basalt, list("basalt1", "basalt2", "basalt3", "basalt5", "basalt9"), "reviewed", 3),
 			new /datum/rd_certified_class(list(/turf/open/misc/asteroid/snow/icemoon/breathable), snow, null, "reviewed", 3),
-			new /datum/rd_certified_class(list(/turf/closed/mineral/random/volcanic/voidcrew, /turf/closed/mineral/random/high_chance/volcanic/voidcrew, /turf/closed/mineral/random/snow), null, null, "reviewed", 3),
+			new /datum/rd_certified_class(list(/turf/closed/mineral/random/volcanic/voidcrew, /turf/closed/mineral/random/high_chance/volcanic/voidcrew, /turf/closed/mineral/random/snow, /turf/closed/mineral/random/beach), null, null, "reviewed", 3),
 			new /datum/rd_certified_class(list(/turf/open/floor/plating/mossy_stone), null, null, "reviewed", 2),
 			new /datum/rd_certified_class(list(/turf/open/floor/plating/rubble), list("rubblefull", "rubbleslab", "rubbleplate", "rubblepillar"), null, "reviewed", 2),
 			new /datum/rd_certified_class(list(/turf/open/floor/plating/tunnel), list("tunnelintact", "tunneldirty", "tunnelrusty", "tunnelchess", "tunnelchess2", "tunnelhole", "tunnelwastelandfull", "tunnelwastelandfullvar", "tunnelwasteland"), null, "reviewed", 2),
@@ -88,6 +88,10 @@
 				TRANSLATE_MATRIX(LARGE_TURF_SMOOTHING_X_OFFSET, LARGE_TURF_SMOOTHING_Y_OFFSET))
 			groups += new /datum/rd_certified_class/bitmask(list(
 				/turf/closed/mineral/mycelial/terrace, /turf/closed/mineral/mycelial/abyss), matrix(), TRUE)
+			groups += new /datum/rd_certified_class/bitmask(list(
+				/turf/open/misc/grass/planet),
+				TRANSLATE_MATRIX(LARGE_TURF_SMOOTHING_X_OFFSET, LARGE_TURF_SMOOTHING_Y_OFFSET),
+				FALSE, 'icons/turf/floors/grass.dmi')
 		groups += new /datum/rd_certified_class(list(/turf/open/water/beach/planet, /turf/open/water/beach/deep/planet), null, null, "probe", 0)
 		by_path = list()
 		for(var/datum/rd_certified_class/group as anything in groups)
