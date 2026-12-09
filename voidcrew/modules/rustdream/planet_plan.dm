@@ -232,14 +232,24 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	var/datum/planet/recipe = initial(planet.planet_template)
 	if(ispath(recipe, /datum/planet/multiz))
 		var/datum/planet_recipe/definition = initial(recipe.recipe_type)
-		var/block = definition ? rd_recipe_route_block(definition) : "no recipe"
-		if(!block)
-			var/handle = rd_recipe_handle(definition)
-			if(handle)
-				return rd_prepare_recipe(recipe, handle, isnull(worker_seed) ? worldgen_seed : worker_seed)
-			block = "recipe [definition] was not defined (see mapping.log)"
-		rd_plan_route_reason = block
-		rd_route_decline("planet [recipe] uses the DM generator: [block]")
+		if(definition)
+			var/block = rd_recipe_route_block(definition)
+			if(!block)
+				var/handle = rd_recipe_handle(definition)
+				if(handle)
+					return rd_prepare_recipe(recipe, handle, isnull(worker_seed) ? worldgen_seed : worker_seed)
+				block = "recipe [definition] was not defined (see mapping.log)"
+			rd_plan_route_reason = block
+			rd_route_decline("planet [recipe] uses the DM generator: [block]")
+			rd_drop_prewarm()
+			return
+		var/datum/planet/multiz/multiz_recipe = recipe
+		var/datum/worldgen_v2/worldgen_type = initial(multiz_recipe.worldgen_type)
+		var/table_block = rd_table_route_block(worldgen_type)
+		if(!table_block)
+			return rd_prepare_table(recipe, worldgen_type, isnull(worker_seed) ? worldgen_seed : worker_seed)
+		rd_plan_route_reason = table_block
+		rd_route_decline("planet [recipe] uses the DM generator: [table_block]")
 		rd_drop_prewarm()
 		return
 	var/levels = initial(recipe.planet_levels)
@@ -391,6 +401,10 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		return
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_phase_end("acquire_await_worker")
+#endif
+	if(istype(plan, /datum/rd_planet_plan/authored/table) && !plan.job)
+		return plan
+#ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_phase_begin("acquire_planet_info")
 #endif
 	try
@@ -445,6 +459,16 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		return
 	if(rd_prewarm.preparing_recipe)
 		rd_schedule_approach_poll()
+		return
+	if(istype(rd_prewarm, /datum/rd_planet_plan/authored/table))
+		var/datum/rd_planet_plan/authored/table/table_prewarm = rd_prewarm
+		if(!table_prewarm.table_planned)
+			rd_drop_prewarm()
+			return
+		rd_approach_release_at = 0
+		load_level()
+		if(!loaded)
+			rd_approach_release_at = null
 		return
 	if(!rd_prewarm.job)
 		rd_drop_prewarm()

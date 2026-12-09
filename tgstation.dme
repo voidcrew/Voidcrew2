@@ -7845,6 +7845,7 @@
 #include "voidcrew\modules\rustdream\planet_recipe_build.dm"
 #include "voidcrew\modules\rustdream\planet_stack.dm"
 #include "voidcrew\modules\rustdream\planet_substrate.dm"
+#include "voidcrew\modules\rustdream\planet_table_build.dm"
 #include "voidcrew\modules\rustdream\planet_teardown.dm"
 #include "voidcrew\modules\rustdream\recipe.dm"
 #include "voidcrew\modules\rustdream\recipe_validate.dm"
@@ -8114,6 +8115,7 @@
 #include "voidcrew\modules\unit_tests\rustdream_planet_export.dm"
 #include "voidcrew\modules\unit_tests\rustdream_planet_fallback.dm"
 #include "voidcrew\modules\unit_tests\rustdream_planet_invariants.dm"
+#include "voidcrew\modules\unit_tests\rustdream_planet_table.dm"
 #include "voidcrew\modules\unit_tests\rustdream_route_log.dm"
 #include "voidcrew\modules\unit_tests\voidcrew_planet_recipes.dm"
 #endif
