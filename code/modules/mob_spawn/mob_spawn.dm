@@ -64,8 +64,10 @@
 		spawned_mob.faction = faction
 	if(ishuman(spawned_mob))
 		var/mob/living/carbon/human/spawned_human = spawned_mob
-		if(mob_species)
+		// VOIDCREW EDIT CHANGE START: skip redundant species swap when the body was built as mob_species.
+		if(mob_species && !(spawned_human.dna.species?.type == mob_species && spawned_human.dna.species.properly_gained))
 			spawned_human.set_species(mob_species)
+		// VOIDCREW EDIT CHANGE END
 		spawned_human.dna.species.give_important_for_life(spawned_human) // for preventing plasmamen from combusting immediately upon spawning
 		spawned_human.underwear = "Nude"
 		spawned_human.undershirt = "Nude"
@@ -86,6 +88,7 @@
 			spawned_human.set_haircolor(haircolor, update = FALSE)
 		if(facial_haircolor)
 			spawned_human.set_facial_haircolor(facial_haircolor, update = FALSE)
+		spawned_human.preparing_spawn_look = FALSE // VOIDCREW EDIT: draw a prepared corpse's final look once here.
 		spawned_human.update_body(is_creating = TRUE)
 
 /obj/effect/mob_spawn/proc/name_mob(mob/living/spawned_mob, forced_name)

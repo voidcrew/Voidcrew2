@@ -80,11 +80,18 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 	var/datum/human_spawn_anatomy/anatomy = GLOB.human_spawn_anatomy
 	if(anatomy && anatomy.constructing_type == type)
 		spawn_anatomy = anatomy
-		preparing_spawn_look = ishumannpc(src)
+		preparing_spawn_look = ishumannpc(src) || anatomy.defer_spawn_look
 		GLOB.human_spawn_anatomy = null
 	. = ..()
-	finish_spawn_look()
+	if(!spawn_anatomy?.defer_spawn_look)
+		finish_spawn_look()
 	spawn_anatomy = null
+
+/mob/living/carbon/human/create_dna()
+	. = ..()
+	if(spawn_anatomy?.initial_species)
+		QDEL_NULL(dna.species)
+		dna.species = new spawn_anatomy.initial_species
 
 /// The ordinary fresh human body starts with these limbs and organs before any species change.
 /// Stage only the detached parts. There is no mob, AI or destination-turf content between steps.
@@ -96,8 +103,23 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 	var/list/resume_organs = list()
 	var/next_part = 1
 	var/constructing_type
+	var/initial_species
+	var/defer_spawn_look = FALSE
 
-/datum/human_spawn_anatomy/New(replacement_species)
+/datum/human_spawn_anatomy/New(replacement_species, direct_species, defer_look = FALSE)
+	defer_spawn_look = defer_look
+	if(direct_species)
+		initial_species = direct_species
+		var/datum/species/direct = GLOB.species_prototypes[direct_species]
+		limb_types = list()
+		for(var/zone in direct.bodypart_overrides)
+			limb_types += direct.bodypart_overrides[zone]
+		organ_types = list()
+		for(var/slot in get_all_slots())
+			var/organ_type = direct.get_mutant_organ_type_for_slot(slot)
+			if(organ_type)
+				organ_types += organ_type
+		return
 	var/static/list/fresh_limbs
 	var/static/list/fresh_organs
 	if(isnull(fresh_limbs))
