@@ -57,8 +57,8 @@
 			rd_z_by_depth[depth] = level.z_value
 	return plan(seed, size, throttled) && realize_stack(primary_fp, levels, layer_areas, zone_band, throttled)
 
-/// Smooth bilinear value noise over a 1-based flat list [1 .. size*size].
-/datum/worldgen_v2/proc/build_smooth_noise(size, period, seed, throttled = FALSE)
+/// Reference DM implementation of smooth bilinear value noise over a 1-based flat list [1 .. size*size].
+/datum/worldgen_v2/proc/dm_build_smooth_noise(size, period, seed, throttled = FALSE)
 	var/datum/wg2_rng/rng = new(seed)
 	var/gw = round(size / period) + 4
 	var/gh = round(size / period) + 4
@@ -88,15 +88,22 @@
 			var/bot_v = v01 + (v11 - v01) * sx
 			out[out_row + lx] = top_v + (bot_v - top_v) * sy
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 	return out
 
-/// Domain-warped 2-octave fBm matching our Python Worldgen v2 prototype.
-/datum/worldgen_v2/proc/build_warped_fbm(size, seed, scale = 24, warp_amp = 8, throttled = FALSE)
-	var/list/wx = build_smooth_noise(size, 32, seed + 101, throttled)
-	var/list/wy = build_smooth_noise(size, 32, seed + 202, throttled)
-	var/list/b1 = build_smooth_noise(size, scale, seed + 303, throttled)
-	var/list/b2 = build_smooth_noise(size, max(4, scale * 0.48), seed + 404, throttled)
+/// Smooth bilinear value noise over a 1-based flat list [1 .. size*size].
+/datum/worldgen_v2/proc/build_smooth_noise(size, period, seed, throttled = FALSE)
+	var/list/native = rd_grid_smooth_noise(size, period, seed, throttled)
+	if(native)
+		return native
+	return dm_build_smooth_noise(size, period, seed, throttled)
+
+/// Reference DM implementation of domain-warped 2-octave fBm.
+/datum/worldgen_v2/proc/dm_build_warped_fbm(size, seed, scale = 24, warp_amp = 8, throttled = FALSE)
+	var/list/wx = dm_build_smooth_noise(size, 32, seed + 101, throttled)
+	var/list/wy = dm_build_smooth_noise(size, 32, seed + 202, throttled)
+	var/list/b1 = dm_build_smooth_noise(size, scale, seed + 303, throttled)
+	var/list/b2 = dm_build_smooth_noise(size, max(4, scale * 0.48), seed + 404, throttled)
 	var/list/out = new /list(size * size)
 	for(var/ly in 1 to size)
 		var/row_base = (ly - 1) * size
@@ -107,11 +114,18 @@
 			var/sidx = (sy - 1) * size + sx
 			out[idx] = clamp(0.68 * b1[sidx] + 0.32 * b2[sidx], 0, 1)
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 	return out
 
-/// Majority-rule smoothing pass on a flat boolean mask (eliminates 1-tile pinholes).
-/datum/worldgen_v2/proc/smooth_bool_mask(list/mask, size, passes = 2, throttled = FALSE)
+/// Domain-warped 2-octave fBm matching our Python Worldgen v2 prototype.
+/datum/worldgen_v2/proc/build_warped_fbm(size, seed, scale = 24, warp_amp = 8, throttled = FALSE)
+	var/list/native = rd_grid_warped_fbm(size, seed, scale, warp_amp, throttled)
+	if(native)
+		return native
+	return dm_build_warped_fbm(size, seed, scale, warp_amp, throttled)
+
+/// Reference DM implementation of majority-rule smoothing on a flat boolean mask.
+/datum/worldgen_v2/proc/dm_smooth_bool_mask(list/mask, size, passes = 2, throttled = FALSE)
 	var/list/cur = mask
 	for(var/p in 1 to passes)
 		var/list/nxt = cur.Copy()
@@ -125,9 +139,111 @@
 				else if(nb <= 1)
 					nxt[idx] = FALSE
 			if(throttled)
-				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				SSovermap.worldgen_yield(throttled, min_iterations = 1)
 		cur = nxt
 	return cur
+
+/// Majority-rule smoothing pass on a flat boolean mask (eliminates 1-tile pinholes).
+/datum/worldgen_v2/proc/smooth_bool_mask(list/mask, size, passes = 2, throttled = FALSE)
+	if(passes <= 0 || size <= 2)
+		return mask
+	var/list/native = rd_grid_smooth_mask(mask, size, passes, throttled)
+	if(native)
+		return native
+	return dm_smooth_bool_mask(mask, size, passes, throttled)
+
+/// Reference DM implementation of 4-connected Manhattan distance field.
+/// When from_truthy is TRUE, measures steps on truthy mask cells to the nearest falsy cell (and vice versa).
+/datum/worldgen_v2/proc/dm_build_distance_field(list/mask, size, from_truthy = TRUE, throttled = FALSE)
+	var/count = size * size
+	var/target = !!from_truthy
+	var/list/dist = new /list(count)
+	var/list/queue = new /list(count)
+	var/tail = 0
+	for(var/idx in 1 to count)
+		if(!!mask[idx] == target)
+			dist[idx] = -1
+		else
+			dist[idx] = 0
+			queue[++tail] = idx
+	var/head = 1
+	while(head <= tail)
+		var/idx = queue[head++]
+		if(throttled && !(head % 2048))
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
+		var/lx = (idx - 1) % size + 1
+		var/ly = round((idx - 1) / size) + 1
+		var/next_dist = dist[idx] + 1
+		if(lx < size && dist[idx + 1] == -1)
+			dist[idx + 1] = next_dist
+			queue[++tail] = idx + 1
+		if(lx > 1 && dist[idx - 1] == -1)
+			dist[idx - 1] = next_dist
+			queue[++tail] = idx - 1
+		if(ly < size && dist[idx + size] == -1)
+			dist[idx + size] = next_dist
+			queue[++tail] = idx + size
+		if(ly > 1 && dist[idx - size] == -1)
+			dist[idx - size] = next_dist
+			queue[++tail] = idx - size
+	for(var/idx in 1 to count)
+		if(dist[idx] == -1)
+			dist[idx] = size
+	return dist
+
+/// 4-connected Manhattan distance field over a flat mask [1 .. size*size].
+/datum/worldgen_v2/proc/build_distance_field(list/mask, size, from_truthy = TRUE, throttled = FALSE)
+	var/list/native = rd_grid_distance_field(mask, size, from_truthy, throttled)
+	if(native)
+		return native
+	return dm_build_distance_field(mask, size, from_truthy, throttled)
+
+/// Reference DM implementation of 4-connected flood reachability over walkable cells.
+/// When seed_truthy is null, seeds is a list of 1-based cell indices; otherwise seeds is a flat mask
+/// where cells matching !!seeds[idx] == !!seed_truthy act as initial seeds.
+/datum/worldgen_v2/proc/dm_build_flood_reach(list/walkable, list/seeds, size, seed_truthy = null, throttled = FALSE)
+	var/count = size * size
+	var/list/reached = new /list(count)
+	var/list/queue = new /list(count)
+	var/tail = 0
+	if(isnull(seed_truthy))
+		for(var/idx in seeds)
+			if(idx >= 1 && idx <= count && !reached[idx])
+				reached[idx] = TRUE
+				queue[++tail] = idx
+	else
+		var/want = !!seed_truthy
+		for(var/idx in 1 to count)
+			if(!!seeds[idx] == want)
+				reached[idx] = TRUE
+				queue[++tail] = idx
+	var/head = 1
+	while(head <= tail)
+		var/idx = queue[head++]
+		if(throttled && !(head % 2048))
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
+		var/lx = (idx - 1) % size + 1
+		var/ly = round((idx - 1) / size) + 1
+		if(lx < size && !reached[idx + 1] && walkable[idx + 1])
+			reached[idx + 1] = TRUE
+			queue[++tail] = idx + 1
+		if(lx > 1 && !reached[idx - 1] && walkable[idx - 1])
+			reached[idx - 1] = TRUE
+			queue[++tail] = idx - 1
+		if(ly < size && !reached[idx + size] && walkable[idx + size])
+			reached[idx + size] = TRUE
+			queue[++tail] = idx + size
+		if(ly > 1 && !reached[idx - size] && walkable[idx - size])
+			reached[idx - size] = TRUE
+			queue[++tail] = idx - size
+	return reached
+
+/// 4-connected flood reachability over walkable cells from seed indices or a seed mask.
+/datum/worldgen_v2/proc/build_flood_reach(list/walkable, list/seeds, size, seed_truthy = null, throttled = FALSE)
+	var/list/native = rd_grid_flood_reach(walkable, seeds, size, seed_truthy, throttled)
+	if(native)
+		return native
+	return dm_build_flood_reach(walkable, seeds, size, seed_truthy, throttled)
 
 // =============================================================================
 // MYCELIAL ABYSS 3-TIER WORLDGEN V2 IMPLEMENTATION
@@ -191,7 +307,7 @@
 	. = ..()
 	var/total = size * size
 	var/datum/wg2_rng/rng = new(seed)
-	var/datum/rd_planet_plan/recipe_budget = throttled ? SSovermap.worldgen_recipe_budget : null
+	var/datum/rd_planet_plan/recipe_budget = istype(throttled, /datum/rd_planet_plan) ? throttled : (throttled ? SSovermap.worldgen_recipe_budget : null)
 
 	z3_grid = new /list(total)
 	z2_grid = new /list(total)
@@ -219,11 +335,30 @@
 	// =========================================================================
 	// PASS 1: Coupled 3D Macro-Geology + Multi-Biome Regions (9 Sub-Biomes!)
 	// =========================================================================
-	var/list/canopy_f = build_warped_fbm(size, seed + 1, 24, 9, throttled)
-	var/list/terrace_f = build_warped_fbm(size, seed + 2, 22, 8, throttled)
-	var/list/cavern_f = build_warped_fbm(size, seed + 3, 20, 7.5, throttled)
-	var/list/moisture_f = build_warped_fbm(size, seed + 4, 18, 6, throttled)
-	var/list/biome_f = build_warped_fbm(size, seed + 5, 26, 8, throttled)
+	var/list/canopy_f
+	var/list/terrace_f
+	var/list/cavern_f
+	var/list/moisture_f
+	var/list/biome_f
+	var/list/fbm_batch = rd_grid_pipeline(size, list(
+		list("name" = "canopy_f", "op" = "warped_fbm", "seed" = seed + 1, "scale" = 24, "warp_amp" = 9),
+		list("name" = "terrace_f", "op" = "warped_fbm", "seed" = seed + 2, "scale" = 22, "warp_amp" = 8),
+		list("name" = "cavern_f", "op" = "warped_fbm", "seed" = seed + 3, "scale" = 20, "warp_amp" = 7.5),
+		list("name" = "moisture_f", "op" = "warped_fbm", "seed" = seed + 4, "scale" = 18, "warp_amp" = 6),
+		list("name" = "biome_f", "op" = "warped_fbm", "seed" = seed + 5, "scale" = 26, "warp_amp" = 8),
+	), null, null, throttled)
+	if(fbm_batch)
+		canopy_f = fbm_batch["canopy_f"]
+		terrace_f = fbm_batch["terrace_f"]
+		cavern_f = fbm_batch["cavern_f"]
+		moisture_f = fbm_batch["moisture_f"]
+		biome_f = fbm_batch["biome_f"]
+	else
+		canopy_f = build_warped_fbm(size, seed + 1, 24, 9, throttled)
+		terrace_f = build_warped_fbm(size, seed + 2, 22, 8, throttled)
+		cavern_f = build_warped_fbm(size, seed + 3, 20, 7.5, throttled)
+		moisture_f = build_warped_fbm(size, seed + 4, 18, 6, throttled)
+		biome_f = build_warped_fbm(size, seed + 5, 26, 8, throttled)
 
 	var/list/z3_solid = new /list(total)
 	var/list/z2_open = new /list(total)
@@ -249,7 +384,7 @@
 			z2_open[idx] = (z2_e < 0.41 && edge_d > 7 && ly > 10)
 			z1_open[idx] = (cavern_f[idx] > 0.38 && edge_d >= 5)
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 
 	z3_solid = smooth_bool_mask(z3_solid, size, 2, throttled)
 	z2_open = smooth_bool_mask(z2_open, size, 2, throttled)
@@ -310,7 +445,7 @@
 			else
 				z1_grid[idx] = WG2_Z1_BASALT
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 
 	// Stamp vaulted Sovereign Sanctum in the deep northern Z1 interior
 	sanctum_cx = rng.rand_range(24, size - 24)
@@ -400,7 +535,7 @@
 		used_wf_x += lx
 		used_wf_y += ly
 		if(throttled)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 
 	// =========================================================================
 	// PASS 3B: CHASM-SPANNING ROOT BRIDGES (Straight 3..7 tile E-W Z2 Openspace Spans)
@@ -1021,7 +1156,7 @@
 					c = par
 		steps++
 		if(throttled && (steps % 128) == 0)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 
 	if(!found)
 		return
@@ -1136,7 +1271,7 @@
 						queue += ukey
 
 		if(throttled && (q_head % 256) == 0)
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 
 	return vis
 
