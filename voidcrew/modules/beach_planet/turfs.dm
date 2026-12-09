@@ -7,13 +7,17 @@
 
 /// Water a living thing swims in rather than stands in.
 /turf/open/var/tidal_swim = FALSE
-/// Under the sea. Air never mixes between underwater and dry turfs.
-/turf/open/var/tidal_underwater = FALSE
 
-/turf/open/can_atmos_pass(turf/target_turf, vertical = FALSE)
-	var/turf/open/other = target_turf
-	if(istype(other) && other.tidal_underwater != tidal_underwater)
-		return FALSE
+/// Keeps the cave air out of the sea where a cave opens onto the water.
+/obj/effect/abstract/tidal_seal
+	can_atmos_pass = ATMOS_PASS_NO
+
+/obj/effect/abstract/tidal_seal/Initialize(mapload)
+	. = ..()
+	air_update_turf(TRUE, TRUE)
+
+/obj/effect/abstract/tidal_seal/Destroy(force)
+	air_update_turf(TRUE, FALSE)
 	return ..()
 
 /proc/tidal_start_swimming(atom/movable/arrived)
@@ -87,7 +91,6 @@
 	initial_gas_mix = TIDAL_UNDERWATER_ATMOS
 	planetary_atmos = TRUE
 	tidal_swim = TRUE
-	tidal_underwater = TRUE
 
 /turf/open/openspace/tidal_water/Initialize(mapload)
 	. = ..()
@@ -113,7 +116,6 @@
 	initial_gas_mix = TIDAL_UNDERWATER_ATMOS
 	planetary_atmos = TRUE
 	tidal_swim = TRUE
-	tidal_underwater = TRUE
 	footstep = FOOTSTEP_SAND
 	barefootstep = FOOTSTEP_SAND
 	clawfootstep = FOOTSTEP_SAND

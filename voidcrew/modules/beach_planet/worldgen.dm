@@ -267,6 +267,15 @@
 			if(!land[idx])
 				placed.change_area(get_area(placed), sea_area)
 	sea_area.reg_in_areas_in_z()
+	// Seal the water where a cave opens onto it.
+	for(var/ly in 2 to size - 1)
+		var/row = (ly - 1) * size
+		for(var/lx in 2 to size - 1)
+			var/idx = row + lx
+			if(land[idx])
+				continue
+			if(cave_open[idx + 1] || cave_open[idx - 1] || cave_open[idx + size] || cave_open[idx - size])
+				new /obj/effect/abstract/tidal_seal(locate(ox + lx - 1, oy + ly - 1, cave_z))
 
 	for(var/ly in 1 to size)
 		var/row = (ly - 1) * size
