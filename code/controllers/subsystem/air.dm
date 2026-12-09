@@ -60,6 +60,24 @@ SUBSYSTEM_DEF(air)
 
 	var/list/reaction_handbook
 	var/list/gas_handbook
+	// VOIDCREW EDIT: rectangles currently undergoing checked planet unload; SSair skips work inside them.
+	var/list/rd_releasing_rects
+
+// VOIDCREW EDIT START: check whether an atom or turf lies inside a planet footprint being unloaded.
+/datum/controller/subsystem/air/proc/rd_in_releasing_rect(atom/target)
+	if(!length(rd_releasing_rects) || !target)
+		return FALSE
+	var/turf/tile = isturf(target) ? target : get_turf(target)
+	if(!tile)
+		return FALSE
+	var/tz = tile.z
+	var/tx = tile.x
+	var/ty = tile.y
+	for(var/list/rect as anything in rd_releasing_rects)
+		if(tz == rect[1] && tx >= rect[2] && tx <= rect[4] && ty >= rect[3] && ty <= rect[5])
+			return TRUE
+	return FALSE
+// VOIDCREW EDIT END
 
 
 /datum/controller/subsystem/air/stat_entry(msg)
@@ -276,6 +294,9 @@ SUBSYSTEM_DEF(air)
 		var/turf/currT = queue[1]
 		var/goal = queue[currT]
 		queue.Cut(1,2)
+		// VOIDCREW EDIT: skip adjacency rebuilds inside a planet footprint being unloaded.
+		if(length(rd_releasing_rects) && rd_in_releasing_rect(currT))
+			continue
 
 		currT.immediate_calculate_adjacent_turfs()
 		if(goal == MAKE_ACTIVE)
@@ -313,6 +334,9 @@ SUBSYSTEM_DEF(air)
 	if(QDELETED(atmos_machine))
 		// VOIDCREW EDIT: Keep atmos rebuild cleanup safe across repeated site loads (voidcrew/edits/controllers/subsystem/air.dm).
 		return
+	// VOIDCREW EDIT: skip pipenet rebuilds inside a planet footprint being unloaded.
+	if(length(rd_releasing_rects) && rd_in_releasing_rect(atmos_machine))
+		return
 	if(istype(atmos_machine, /obj/machinery/atmospherics) && !atmos_machine.rebuilding)
 		rebuild_queue += atmos_machine
 		atmos_machine.rebuilding = TRUE
@@ -341,7 +365,9 @@ SUBSYSTEM_DEF(air)
 		currentrun.len--
 		if(!talk_to)
 			return
-		talk_to.process_exposure()
+		// VOIDCREW EDIT: skip exposure ticks inside a planet footprint being unloaded.
+		if(!(length(rd_releasing_rects) && rd_in_releasing_rect(talk_to)))
+			talk_to.process_exposure()
 		if(MC_TICK_CHECK)
 			return
 
@@ -355,7 +381,7 @@ SUBSYSTEM_DEF(air)
 		currentrun.len--
 		if(!M)
 			atmos_machinery -= M
-		if(!QDELETED(M) && !M.rd_template_atmos_pending && M.process_atmos() == PROCESS_KILL) // VOIDCREW EDIT: a yielded ruin has not connected its pipes yet.
+		if(!QDELETED(M) && !M.rd_template_atmos_pending && !(length(rd_releasing_rects) && rd_in_releasing_rect(M)) && M.process_atmos() == PROCESS_KILL) // VOIDCREW EDIT: a yielded ruin has not connected its pipes yet or is unloading.
 			stop_processing_machine(M)
 		if(MC_TICK_CHECK)
 			return
@@ -369,7 +395,9 @@ SUBSYSTEM_DEF(air)
 	while(currentrun.len)
 		var/turf/T = currentrun[currentrun.len]
 		currentrun.len--
-		T.super_conduct()
+		// VOIDCREW EDIT: skip superconductivity inside a planet footprint being unloaded.
+		if(!(length(rd_releasing_rects) && rd_in_releasing_rect(T)))
+			T.super_conduct()
 		if(MC_TICK_CHECK)
 			return
 
@@ -382,7 +410,9 @@ SUBSYSTEM_DEF(air)
 		var/obj/effect/hotspot/H = currentrun[currentrun.len]
 		currentrun.len--
 		if (H)
-			H.process()
+			// VOIDCREW EDIT: skip hotspots inside a planet footprint being unloaded.
+			if(!(length(rd_releasing_rects) && rd_in_releasing_rect(H)))
+				H.process()
 		else
 			hotspots -= H
 		if(MC_TICK_CHECK)
@@ -392,7 +422,9 @@ SUBSYSTEM_DEF(air)
 	while (high_pressure_delta.len)
 		var/turf/open/T = high_pressure_delta[high_pressure_delta.len]
 		high_pressure_delta.len--
-		T.high_pressure_movements()
+		// VOIDCREW EDIT: skip high-pressure wind inside a planet footprint being unloaded.
+		if(!(length(rd_releasing_rects) && rd_in_releasing_rect(T)))
+			T.high_pressure_movements()
 		T.pressure_difference = 0
 		if(MC_TICK_CHECK)
 			return
@@ -408,7 +440,11 @@ SUBSYSTEM_DEF(air)
 		var/turf/open/T = currentrun[currentrun.len]
 		currentrun.len--
 		if (T)
-			T.process_cell(fire_count)
+			// VOIDCREW EDIT: drop active turfs inside a planet footprint being unloaded instead of simulating venting ruins.
+			if(length(rd_releasing_rects) && rd_in_releasing_rect(T))
+				remove_from_active(T)
+			else
+				T.process_cell(fire_count)
 		if (MC_TICK_CHECK)
 			return
 
@@ -444,6 +480,10 @@ SUBSYSTEM_DEF(air)
 			// that - a queued-for-deletion machine is still a live ref. Rebuilding one
 			// mints a pipeline its Destroy() has already stopped being able to clean up.
 			if (!remake || QDELETED(remake) || remake.rd_template_atmos_pending) // VOIDCREW EDIT: the template explicitly builds this network below.
+				continue
+			// VOIDCREW EDIT: skip pipenet rebuilds inside a planet footprint being unloaded.
+			if(length(rd_releasing_rects) && rd_in_releasing_rect(remake))
+				remake.rebuilding = FALSE
 				continue
 			remake.rebuild_pipes()
 			if (MC_TICK_CHECK)
@@ -552,6 +592,9 @@ SUBSYSTEM_DEF(air)
 
 ///Adds a turf to active processing, handles duplicates. Call this with blockchanges == TRUE if you want to nuke the assoc excited group
 /datum/controller/subsystem/air/proc/add_to_active(turf/open/activate, blockchanges = FALSE)
+	// VOIDCREW EDIT: do not activate turfs inside a planet footprint being unloaded.
+	if(length(rd_releasing_rects) && rd_in_releasing_rect(activate))
+		return
 	if(istype(activate) && activate.air)
 		activate.significant_share_ticker = 0
 		if(blockchanges && activate.excited_group) //This is used almost exclusivly for shuttles, so the excited group doesn't stay behind

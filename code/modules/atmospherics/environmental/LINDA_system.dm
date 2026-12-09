@@ -227,6 +227,9 @@
 /turf/air_update_turf(update = FALSE, remove = FALSE, rd_hull_transfer = FALSE)
 	if(!SSair.initialized) // I'm sorry for polutting user code, I'll do 10 hail giacom's
 		return
+	// VOIDCREW EDIT: skip adjacency and activation work inside a planet footprint being unloaded.
+	if(length(SSair.rd_releasing_rects) && SSair.rd_in_releasing_rect(src))
+		return
 	if(update)
 		// VOIDCREW EDIT START: opt in only from a native shuttle move with the standard turf methods.
 		if(rd_hull_transfer)

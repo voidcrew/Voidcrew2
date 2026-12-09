@@ -40,8 +40,40 @@ SUBSYSTEM_DEF(rd_cleanup)
 /datum/map_footprint/var/rd_cleanup_pending = FALSE
 /datum/rd_planet_plan/var/cleanup_deadline
 /datum/rd_planet_plan/var/driving_cleanup_index = FALSE
+/// Air-suppression rectangles registered in SSair.rd_releasing_rects by this release plan.
+/datum/rd_planet_plan/var/list/air_release_rects
 /// A single rectangle can stay under its native write watch right up to publication.
 /datum/rd_planet_plan/var/single_wide_release = FALSE
+
+/datum/rd_planet_plan/proc/begin_release_air(list/regions)
+	if(!SSair?.initialized || !length(regions))
+		return
+	finish_release_air()
+	var/list/registered = list()
+	LAZYINITLIST(SSair.rd_releasing_rects)
+	for(var/list/region as anything in regions)
+		var/datum/space_level/level = region[1]
+		var/list/rect = region[2]
+		var/list/box = list(level.z_value, rect[1], rect[2], rect[3], rect[4])
+		registered += list(box)
+		SSair.rd_releasing_rects += list(box)
+	air_release_rects = registered
+	for(var/list/region as anything in regions)
+		var/datum/space_level/level = region[1]
+		var/list/rect = region[2]
+		level.rd_scrub_release_air(rect)
+
+/datum/rd_planet_plan/proc/finish_release_air()
+	var/list/registered = air_release_rects
+	if(!registered)
+		return
+	air_release_rects = null
+	if(SSair?.rd_releasing_rects)
+		for(var/list/box as anything in registered)
+			var/idx = SSair.rd_releasing_rects.Find(box)
+			if(idx)
+				SSair.rd_releasing_rects.Cut(idx, idx + 1)
+		UNSETEMPTY(SSair.rd_releasing_rects)
 
 /datum/rd_planet_plan/proc/bounded_cleanup()
 	return recipe_headroom || use_playing_budget()
@@ -75,6 +107,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		driving_cleanup_index = TRUE
 		SSrd_cleanup.active_recipe_releases++
 	. = release_checked_regions(zone, root, whole_level)
+	finish_release_air()
 	finish_cleanup_index()
 
 /datum/rd_planet_plan/proc/finish_cleanup_index()
@@ -126,6 +159,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 	return TRUE
 
 /datum/rd_planet_plan/proc/certify_release_regions(datum/map_zone/zone, datum/map_footprint/root, whole_level, list/regions, area/reset, turf/holding, list/observers, prepare_whole_stack)
+	begin_release_air(regions)
 	for(var/list/region as anything in regions)
 		var/datum/space_level/level = region[1]
 		var/list/rect = region[2]
@@ -162,6 +196,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			level.rd_scrub_release_air(rect)
 			if(!level.rd_certify_region(rect, src, reset, holding, observers))
 				return FALSE
+	finish_release_air()
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_phase_begin("td_station_turfs_and_border")
 #endif

@@ -166,6 +166,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	return !!playing_share
 
 /datum/rd_planet_plan/Destroy()
+	finish_release_air()
 	finish_cleanup_index()
 	finish_deferred_areasize()
 	Master.rd_budget_waiters -= src
