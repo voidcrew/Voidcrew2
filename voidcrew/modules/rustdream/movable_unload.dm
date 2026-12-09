@@ -58,6 +58,8 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		var/list/ctor_report = RD_CALL("rd_probe_end")(token)
 		var/result
 		if(inst && !QDELETED(inst) && inst.type == path && (inst.flags_1 & INITIALIZED_1) && inst.loc == scratch && !length(inst.contents) && !length(inst.light_sources))
+			// Match qdel()'s pre-Destroy state so on_changed_z_level sees QDELETED(src).
+			inst.gc_destroyed = world.time
 			var/dtoken = RD_CALL("rd_probe_begin")(inst)
 			inst.Destroy()
 			var/list/dtor_report = RD_CALL("rd_probe_end")(dtoken)
@@ -68,8 +70,10 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 			))
 		else
 			result = "constructor did not leave a clean initialized instance on scratch turf"
-		if(inst && !QDELETED(inst))
-			qdel(inst, force = TRUE)
+		if(inst)
+			if(inst.loc || !QDELETED(inst))
+				inst.gc_destroyed = null
+				qdel(inst, force = TRUE)
 		for(var/atom/movable/leftover in scratch.contents.Copy())
 			if(!QDELETED(leftover))
 				qdel(leftover, force = TRUE)

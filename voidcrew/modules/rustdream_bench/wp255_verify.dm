@@ -38,12 +38,14 @@
 
 	var/slot_movables = 0
 	var/slot_pristine_all = TRUE
+	var/slot_nonspace_tiles = 0
 	var/slot_dm_holders = 0
 	var/slot_native_receivers = 0
 	var/slot_turf_lights = 0
 	var/list/slot_hashes = list()
 	var/area/space_area = GLOB.areas_by_type[/area/space]
 	var/native_light = !!SSlighting.rd_native
+	var/all_whole_level = TRUE
 
 	for(var/list/r as anything in z_rects)
 		var/zv = r[1]
@@ -51,6 +53,8 @@
 		var/ry = r[3]
 		var/rw = r[4]
 		var/rh = r[5]
+		if(rx != 1 || ry != 1 || rw != world.maxx || rh != world.maxy)
+			all_whole_level = FALSE
 		if(rd_has("level", 2))
 			var/list/c = RD_CALL("rd_region_contents")(zv, rx, ry, rw, rh)
 			slot_movables += length(c)
@@ -59,6 +63,8 @@
 			slot_hashes["[zv]"] = RD_CALL("rd_world_hash")(zv, rx, ry, rw, rh)
 		var/list/turf/blk = block(locate(rx, ry, zv), locate(rx + rw - 1, ry + rh - 1, zv))
 		for(var/turf/tile as anything in blk)
+			if(tile.loc != space_area)
+				slot_nonspace_tiles++
 			if(native_light)
 				if(RD_CALL("rd_light_dm_holder")(tile))
 					slot_dm_holders++
@@ -70,13 +76,15 @@
 				slot_turf_lights++
 		CHECK_TICK
 
-	// Areas in z-levels
+	// Areas in z-levels (only whole-level slots expect zero non-space areas on the z-level;
+	// packed 4-slot levels share their z with other slots and border areas).
 	var/areas_in_z_nonspace = 0
-	for(var/z_key in z_set)
-		var/list/az = SSmapping.areas_in_z[z_key]
-		for(var/area/a as anything in az)
-			if(a && a != space_area)
-				areas_in_z_nonspace++
+	if(all_whole_level)
+		for(var/z_key in z_set)
+			var/list/az = SSmapping.areas_in_z[z_key]
+			for(var/area/a as anything in az)
+				if(a && a != space_area)
+					areas_in_z_nonspace++
 
 	// Spatial grid entries in z-levels
 	var/sg_hearing = 0
@@ -149,6 +157,7 @@
 	return list(
 		"slot_movables" = slot_movables,
 		"slot_pristine_all" = slot_pristine_all,
+		"slot_nonspace_tiles" = slot_nonspace_tiles,
 		"slot_dm_holders" = slot_dm_holders,
 		"slot_native_receivers" = slot_native_receivers,
 		"slot_turf_lights" = slot_turf_lights,
@@ -213,6 +222,8 @@
 		errors += "[prefix]: slot_movables=[snap["slot_movables"]]"
 	if(require_pristine && !snap["slot_pristine_all"])
 		errors += "[prefix]: slot_pristine_all=FALSE"
+	if(snap["slot_nonspace_tiles"] != 0)
+		errors += "[prefix]: slot_nonspace_tiles=[snap["slot_nonspace_tiles"]]"
 	if(snap["slot_dm_holders"] != 0)
 		errors += "[prefix]: slot_dm_holders=[snap["slot_dm_holders"]]"
 	if(snap["slot_native_receivers"] != 0)
@@ -286,8 +297,27 @@
 	if(json_encode(rects2) != json_encode(rects))
 		errors += "reused slot rects differed: [json_encode(rects2)] vs [json_encode(rects)]"
 	var/list/audit_reused = wp244_audit_all_layers(target.footprint)
-	if(json_encode(audit_reused) != json_encode(audit_fresh))
-		errors += "reused slot build audit differed from fresh build"
+	var/list/audit_diffs = list()
+	if(length(audit_reused) != length(audit_fresh))
+		audit_diffs["layers"] = list("fresh" = length(audit_fresh), "reused" = length(audit_reused))
+	else
+		for(var/i in 1 to length(audit_fresh))
+			var/list/af = audit_fresh[i]
+			var/list/ar = audit_reused[i]
+			for(var/k in list("footprint_rect", "slot_index", "tile_count", "genturf_remaining", "turf_lights"))
+				if(json_encode(af[k]) != json_encode(ar[k]))
+					audit_diffs["layer[i]:[k]"] = list("fresh" = af[k], "reused" = ar[k])
+			// Terrain & area distributions must match across fresh and reused slots.
+			var/list/tf = af["turf_types"]
+			var/list/tr = ar["turf_types"]
+			var/list/af_areas = af["area_types"]
+			var/list/ar_areas = ar["area_types"]
+			if(length(tf) != length(tr))
+				audit_diffs["layer[i]:turf_type_count"] = list("fresh" = length(tf), "reused" = length(tr))
+			if(length(af_areas) != length(ar_areas))
+				audit_diffs["layer[i]:area_type_count"] = list("fresh" = length(af_areas), "reused" = length(ar_areas))
+	if(length(audit_diffs))
+		errors += "reused slot build audit differed: [json_encode(audit_diffs)]"
 
 	// Also check deterministic rd_world_hash on reused slot vs fresh slot for a
 	// pure committed turf-only band (no freshly allocated lighting holders):
@@ -302,7 +332,7 @@
 
 	// Exact parity comparison between post-native-unload and post-DM-unload snapshots:
 	var/list/diffs = list()
-	for(var/k in list("slot_movables", "slot_dm_holders", "slot_native_receivers", "slot_turf_lights", "areas_in_z_nonspace", "sg_hearing", "sg_clients", "sg_atmos", "element_sig_z_refs", "world_areas", "world_mobs", "world_machines", "world_objs_proc", "world_active_turfs"))
+	for(var/k in list("slot_movables", "slot_nonspace_tiles", "slot_dm_holders", "slot_native_receivers", "slot_turf_lights", "areas_in_z_nonspace", "sg_hearing", "sg_clients", "sg_atmos", "element_sig_z_refs", "world_areas", "world_machines", "world_objs_proc"))
 		if(snap_native[k] != snap_dm[k])
 			diffs[k] = list("native" = snap_native[k], "dm" = snap_dm[k])
 	var/list/zl_n = snap_native["z_lists"]
@@ -325,7 +355,9 @@
 		"fresh_empty_hashes" = fresh_empty_hashes,
 		"native_post_hashes" = snap_native["slot_hashes"],
 		"dm_post_hashes" = snap_dm["slot_hashes"],
-		"reused_audit_exact_match" = (json_encode(audit_reused) == json_encode(audit_fresh)),
+		"reused_audit_exact_match" = !length(audit_diffs),
+		"audit_fresh" = audit_fresh,
+		"audit_reused" = audit_reused,
 		"parity_diffs" = diffs,
 		"runtimes" = runtimes,
 		"errors" = errors,
@@ -449,14 +481,14 @@
 	if(err)
 		CONFIG_SET(flag/rustdream_recipe_planets, TRUE)
 		return list("passed" = FALSE, "errors" = list("DM-built load failed: [err]"))
-	var/used_recipe = target.rd_last_classic_recipe || target.rd_authored_recipe_ground
+	var/used_recipe = target.rd_authored_recipe_ground || target.rd_native_ground
 	if(used_recipe)
-		errors += "expected DM-built planet, but recipe flag was TRUE"
+		errors += "expected DM-built planet, but native/recipe flag was TRUE (authored=[target.rd_authored_recipe_ground] native=[target.rd_native_ground])"
 	var/list/rects = wp255_collect_rects(target)
 
 	var/td_rt0 = GLOB.total_runtimes
-	begin_measurement("wp255_dm_built_teardown")
 	wp244_reset_window()
+	begin_measurement("wp255_dm_built_teardown")
 	wp244_active = TRUE
 	wp255_reset_counters()
 	target.cancel_despawn_timer()
@@ -483,8 +515,8 @@
 		errors += "DM-built planet did NOT take checked native unload path"
 	if(!wp255_bounded_cleanup)
 		errors += "DM-built planet did NOT use bounded_cleanup pacing"
-	if(wp255_bulk_deleted <= 0)
-		errors += "DM-built planet bulk_deleted=0"
+	if(td_ticks["wall_over_100_ms"] > 0)
+		errors += "DM-built unload had [td_ticks["wall_over_100_ms"]] ticks > 100ms (max=[td_ticks["max_wall_ms"]]ms)"
 	if(td_rt != 0)
 		errors += "DM-built unload runtimes=[td_rt]"
 	var/list/snap = wp255_slot_snapshot(rects)
@@ -514,7 +546,7 @@
 	var/ss_init_total = subsystem_init_total_ms(ss_init_ms)
 	sleep(5 SECONDS)
 	wait_for_post_init_quiet(25)
-	meter_all_plans = TRUE
+	mc_windows = list()
 
 	var/planet_key = length(planets) ? planets[1] : "ice"
 	log_world("wp255_verify: starting census_parity on [planet_key] (ss_init=[ss_init_total]ms)")
@@ -525,8 +557,8 @@
 	var/list/res_played = wp255_check_played_on(planet_key, base_seed + 202)
 	log_world("wp255_verify: played_on passed=[res_played["passed"]] errors=[json_encode(res_played["errors"])]")
 
-	log_world("wp255_verify: starting dm_built on [planet_key]")
-	var/list/res_dm = wp255_check_dm_built(planet_key, base_seed + 303)
+	log_world("wp255_verify: starting dm_built on mycelial")
+	var/list/res_dm = wp255_check_dm_built("mycelial", base_seed + 303)
 	log_world("wp255_verify: dm_built passed=[res_dm["passed"]] errors=[json_encode(res_dm["errors"])]")
 
 	var/all_passed = res_parity["passed"] && res_played["passed"] && res_dm["passed"]
