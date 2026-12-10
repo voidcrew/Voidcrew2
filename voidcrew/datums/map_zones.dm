@@ -261,6 +261,10 @@
 				SSrustdream_bench.wp250_unload_info["route"] = "checked_stack"
 				SSrustdream_bench.wp250_unload_info["certified"] = TRUE
 #endif
+		else if(budget.release_fallback_reason == "Lost release claim" && budget.recipe_ticket && budget.recipe_ticket != SSovermap.worldgen_active_ticket)
+			// The worldgen watchdog already reclaimed this footprint and owns its cleanup.
+			worldgen_end(probe, "superseded")
+			return
 		else if(!Master.rd_unclosed_band && !QDELETED(src) && !QDELETED(root))
 			var/fallback_reason = budget.release_fallback_reason || "missing release certificate"
 			log_mapping("Checked release declined on [root.describe()] ([fallback_reason]); running fallback sweep and re-certification")
