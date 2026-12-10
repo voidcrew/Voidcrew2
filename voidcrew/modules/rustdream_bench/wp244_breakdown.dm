@@ -7,6 +7,44 @@
  * other benchmark modes (all hooks gated on SSrustdream_bench?.wp244_active).
  */
 
+/// Bench-only stacked 510x510x3 classic recipe beach for cold-vs-warm measurement.
+/datum/planet_ruins/beach/rd_bench_510
+	budget_multiplier = 5
+	mineral_budget = 100
+
+/datum/planet/beach/rd_bench_510
+	whole_level = TRUE
+	planet_size = PLANET_LARGE_SIZE
+	planet_levels = PLANET_STACK_DEPTH
+	ruin_settings = /datum/planet_ruins/beach/rd_bench_510
+
+/datum/planet/beach/rd_bench_510/rd_level_specs()
+	return list(
+		list(
+			"cave_only" = FALSE,
+			"links_down" = 8,
+			"link_spacing" = 48,
+			"link_type" = /obj/structure/stairs/stone,
+		),
+		list(
+			"cave_only" = TRUE,
+			"links_down" = 6,
+			"link_spacing" = 48,
+			"link_type" = /obj/structure/stairs/stone,
+		),
+		list(
+			"cave_only" = TRUE,
+		),
+	)
+
+/datum/overmap/planet/beach/rd_bench_510
+	name = "Large Classic Beach"
+	spawn_rate = -1
+	planet_template = /datum/planet/beach/rd_bench_510
+
+/obj/structure/overmap/planet/beach/rd_bench_510
+	planet = /datum/planet/beach/rd_bench_510
+
 /datum/controller/master/OnConfigLoad()
 	var/job_path = "data/rustdream_bench_job.json"
 	if(fexists(job_path))
@@ -16,6 +54,8 @@
 			CONFIG_SET(flag/rustdream_checked_unload, TRUE)
 			CONFIG_SET(flag/rustdream_recipe_planets, TRUE)
 			CONFIG_SET(flag/enable_stacked_planets, TRUE)
+			if(job["rustdream_big_planet"])
+				CONFIG_SET(string/rustdream_big_planet, "[job["rustdream_big_planet"]]")
 			CONFIG_SET(string/tts_http_url, "")
 	return ..()
 
@@ -30,6 +70,8 @@
 	var/wp244_world_profile = FALSE
 	/// Run the post-build world-tie census on rep 1 of each planet (outside timed window).
 	var/wp244_do_census = FALSE
+	/// Reuse the rep-1 seed for warmup so cold and warm builds share one seed.
+	var/wp244_same_seed = FALSE
 	/// Class probe specs for mode == "wp244_probe".
 	var/list/wp244_probe_classes
 
@@ -391,6 +433,8 @@
 	result["mobs"] = mobs
 	result["objs"] = objs
 	result["genturf_remaining"] = genturf_remaining
+	if(rd_has("level_vertical"))
+		result["vertical_stats"] = RD_CALL("rd_vertical_stats")(fp.z_value, fp.low_x, fp.low_y, fp.get_width(), fp.get_height())
 	return result
 
 /// Audit all layers of a planet footprint (single-level or stacked).
@@ -1069,10 +1113,12 @@
 	// Audit footprint (outside timed window)
 	var/list/audit_layers = wp244_audit_all_layers(target.footprint)
 
-	// World-tie census (outside timed window, once per planet type on rep 1)
-	if(wp244_do_census && !is_warmup && rep == 1)
+	// World-tie census (outside timed window; emit per-tag when enabled plus legacy filename on rep 1)
+	if(wp244_do_census)
 		var/list/census = wp244_census_planet(target)
-		rustg_file_write(json_encode(census), "[out_dir]/census_[planet_key].json")
+		rustg_file_write(json_encode(census), "[out_dir]/census_[detail_tag].json")
+		if(!is_warmup && rep == 1)
+			rustg_file_write(json_encode(census), "[out_dir]/census_[planet_key].json")
 
 	// Teardown measurement
 	var/pre_td_runtimes = GLOB.total_runtimes
@@ -1318,7 +1364,8 @@
 		var/w_idx = 0
 		for(var/planet_key in planets)
 			w_idx++
-			wp244_run_one(planet_key, 0, is_warmup = TRUE, seed = base_seed + w_idx * 10)
+			var/w_seed = wp244_same_seed ? (base_seed + w_idx * 100 + 1) : (base_seed + w_idx * 10)
+			wp244_run_one(planet_key, 0, is_warmup = TRUE, seed = w_seed)
 
 	// Measured builds: 3 seeds per planet
 	var/p_idx = 0

@@ -113,6 +113,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"ice_deep_full" = /obj/structure/overmap/planet/ice/deep/full,
 		"mycelial" = /obj/structure/overmap/planet/mycelial_abyss,
 		"beach" = /obj/structure/overmap/planet/beach,
+		"beach_classic_510" = /obj/structure/overmap/planet/beach/rd_bench_510,
 		"jungle" = /obj/structure/overmap/planet/jungle,
 		"wasteland" = /obj/structure/overmap/planet/wasteland,
 	)
@@ -249,6 +250,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	wp244_round_profile = !!cfg["wp244_round_profile"]
 	wp244_world_profile = !!cfg["wp244_world_profile"]
 	wp244_do_census = !!cfg["wp244_do_census"]
+	wp244_same_seed = !!cfg["same_seed"]
 	if(islist(cfg["wp244_probe_classes"]))
 		wp244_probe_classes = cfg["wp244_probe_classes"]
 
