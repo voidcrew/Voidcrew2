@@ -130,7 +130,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		// These isolated loopback worlds admit regular guest players without local admin powers.
 		CONFIG_SET(flag/guest_ban, FALSE)
 		CONFIG_SET(flag/enable_localhost_rank, FALSE)
-	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe")))
+	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe", "wp255_verify")))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -243,6 +243,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 		dump_verify_images = !!cfg["dump_verify_images"]
 	if(!isnull(cfg["dump_unload"]))
 		dump_unload = !!cfg["dump_unload"]
+	if(!isnull(cfg["dump_tile_parity"]))
+		dump_tile_parity = !!cfg["dump_tile_parity"]
 	wp244_detail_timers = !!cfg["wp244_detail_timers"]
 	wp244_round_profile = !!cfg["wp244_round_profile"]
 	wp244_world_profile = !!cfg["wp244_world_profile"]
@@ -1007,6 +1009,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		wp244_run_probe()
 		return
+	if(mode == "wp255_verify")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		wp255_run_verify()
+		return
 	if(mode == "planet_abandon")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_planet_abandon()
@@ -1356,6 +1362,16 @@ SUBSYSTEM_DEF(rustdream_bench)
 		shared_begin_release(shared_resident)
 		shared_resident.unload_level()
 		shared_end_release(shared_resident)
+	var/list/lifecycle_probe = list()
+	rd_release_lifecycle_probe(lifecycle_probe)
+	summary["lifecycle_probe"] = lifecycle_probe
+	if(!lifecycle_probe["ok"])
+		shared_errors += "rd_release_lifecycle_probe failed"
+	var/list/rim_probe = list()
+	rd_release_rim_adjacency_probe(rim_probe)
+	summary["rim_adjacency_probe"] = rim_probe
+	if(!rim_probe["ok"])
+		shared_errors += "rd_release_rim_adjacency_probe failed"
 	summary["final_runtimes"] = GLOB.total_runtimes
 	summary["passed"] = !length(shared_errors)
 	rustg_file_write(json_encode(summary), "[out_dir]/summary.json")

@@ -22,11 +22,16 @@
 				CONFIG_SET(string/rustdream_big_planet, "[job["rustdream_big_planet"]]")
 				CONFIG_SET(number/rustdream_native_lighting, 1)
 				CONFIG_SET(flag/rustdream_checked_unload, TRUE)
+			if(job["native_lighting"])
+				CONFIG_SET(number/rustdream_native_lighting, 1)
+			if(job["checked_unload"])
+				CONFIG_SET(flag/rustdream_checked_unload, TRUE)
 	return ..()
 
 /datum/controller/subsystem/rustdream_bench
 	var/dump_verify_images = TRUE
 	var/dump_unload = TRUE
+	var/dump_tile_parity = FALSE
 
 /// True if `plane` (shifted by `plane_offset * PLANE_RANGE` on lower stacked z-levels)
 /// belongs to fullbright game visuals rather than lighting, emissive, mask, weather or HUD planes.
@@ -264,6 +269,121 @@
 		"planet_type" = planet_type,
 		"slug" = rd_dump_slug(spec_name),
 	)
+
+/proc/rd_dump_parity_entry(turf/tile, area/region, plane_offset, list/inline_icons)
+	var/baseturfs_out
+	if(islist(tile.baseturfs))
+		var/list/bstack = list()
+		for(var/p in tile.baseturfs)
+			bstack += "[p]"
+		baseturfs_out = bstack
+	else
+		baseturfs_out = isnull(tile.baseturfs) ? null : "[tile.baseturfs]"
+	var/has_dm_holder = SSlighting.rd_native ? !!RD_CALL("rd_light_dm_holder")(tile) : !!tile.lighting_object
+	var/light_mask_state = null
+	var/light_mask_color = null
+	var/light_plane_target = LIGHTING_PLANE - plane_offset * PLANE_RANGE
+	for(var/mutable_appearance/under as anything in tile.underlays)
+		if(under && under.plane == light_plane_target)
+			light_mask_state = under.icon_state
+			light_mask_color = under.color
+			break
+	var/list/entry = list(
+		"type" = "[tile.type]",
+		"area" = region ? "[region.type]" : null,
+		"icon" = rd_dump_icon(tile.icon, inline_icons),
+		"icon_state" = tile.icon_state,
+		"junction" = tile.smoothing_junction,
+		"dir" = tile.dir,
+		"layer" = tile.layer,
+		"plane" = tile.plane,
+		"color" = tile.color,
+		"transform" = rd_dump_matrix(tile.transform),
+		"overlays_count" = length(tile.overlays),
+		"baseturfs" = baseturfs_out,
+		"opacity" = !!tile.opacity,
+		"directional_opacity" = tile.directional_opacity,
+		"density" = !!tile.density,
+		"luminosity" = tile.luminosity,
+		"light_range" = tile.light_range,
+		"light_power" = tile.light_power,
+		"light_color" = tile.light_color,
+		"space_lit" = !!tile.space_lit,
+		"receiver" = !!tile.rd_light_receiver(),
+		"dm_holder" = has_dm_holder,
+		"lumcount" = round(tile.get_lumcount(), 0.0001),
+		"light_colors" = SSlighting.rd_native ? tile.rd_light_colors() : null,
+		"light_mask_state" = light_mask_state,
+		"light_mask_color" = light_mask_color,
+	)
+	if(ismineralturf(tile))
+		var/turf/closed/mineral/rock = tile
+		entry["mineralType"] = rock.mineralType ? "[rock.mineralType]" : null
+		entry["spawned_boulder"] = rock.spawned_boulder ? "[rock.spawned_boulder]" : null
+		entry["mineralAmt"] = rock.mineralAmt
+		entry["scan_state"] = rock.scan_state
+		entry["turf_type"] = rock.turf_type ? "[rock.turf_type]" : null
+	else if(isopenturf(tile))
+		var/turf/open/open_tile = tile
+		entry["planetary_atmos"] = !!open_tile.planetary_atmos
+		entry["initial_gas_mix"] = open_tile.initial_gas_mix
+		var/datum/gas_mixture/mix = open_tile.air
+		if(mix)
+			entry["air_type"] = "[mix.type]"
+			entry["air_temp"] = round(mix.temperature, 0.01)
+			entry["air_pressure"] = round(mix.return_pressure(), 0.01)
+			var/list/gases_out = list()
+			var/list/mix_gases = mix.gases
+			for(var/gas_id in mix_gases)
+				var/moles = round(mix_gases[gas_id][MOLES], 0.0001)
+				if(moles > 0)
+					gases_out["[gas_id]"] = moles
+			entry["air_gases"] = gases_out
+		else
+			entry["air_type"] = null
+	return entry
+
+/datum/controller/subsystem/rustdream_bench/proc/dump_planet_parity_level(datum/map_footprint/layer, depth, list/inline_icons, slug)
+	var/plane_offset = GET_Z_PLANE_OFFSET(layer.z_value)
+	var/width = layer.get_width()
+	var/height = layer.get_height()
+	var/list/palette = list()
+	var/list/palette_by_key = list()
+	var/list/cells = new /list(width * height)
+	var/cell_index = 0
+	var/dm_holders_total = 0
+	var/dm_holders_border = 0
+	for(var/y in layer.low_y to layer.high_y)
+		for(var/x in layer.low_x to layer.high_x)
+			var/turf/tile = locate(x, y, layer.z_value)
+			var/list/entry = rd_dump_parity_entry(tile, tile.loc, plane_offset, inline_icons)
+			if(entry["dm_holder"])
+				dm_holders_total++
+				if(x == layer.low_x || x == layer.high_x || y == layer.low_y || y == layer.high_y)
+					dm_holders_border++
+			var/pal_key = json_encode(entry)
+			var/pal_id = palette_by_key[pal_key]
+			if(!pal_id)
+				palette += list(entry)
+				pal_id = length(palette)
+				palette_by_key[pal_key] = pal_id
+			cells[++cell_index] = pal_id - 1
+		CHECK_TICK
+	var/file_name = "dump_[slug]_parity_depth-[depth].json"
+	var/list/doc = list(
+		"depth" = depth,
+		"z" = layer.z_value,
+		"plane_offset" = plane_offset,
+		"origin" = list(layer.low_x, layer.low_y, layer.z_value),
+		"width" = width,
+		"height" = height,
+		"dm_holders_total" = dm_holders_total,
+		"dm_holders_border" = dm_holders_border,
+		"palette" = palette,
+		"cells" = cells,
+	)
+	rustg_file_write(json_encode(doc), "[out_dir]/[file_name]")
+	return list("file" = file_name, "palette_size" = length(palette), "dm_holders_total" = dm_holders_total, "dm_holders_border" = dm_holders_border)
 
 /datum/controller/subsystem/rustdream_bench/proc/dump_planet_level(datum/map_footprint/layer, depth, datum/planet_mob_tracker/tracker, list/inline_icons, slug, list/distinct_states_by_type)
 	var/plane_offset = GET_Z_PLANE_OFFSET(layer.z_value)
@@ -531,13 +651,16 @@
 		return list("requested" = spec_name, "slug" = slug, "planet_type" = "[planet_type]", "route" = route, "error" = msg)
 
 	contact.cancel_despawn_timer()
-	var/settle_deadline = world.time + 2 MINUTES
+	var/settle_deadline = world.time + 5 MINUTES
 	while(contact.rd_build && world.time < settle_deadline)
 		sleep(world.tick_lag)
 	var/t_after_settle = rustg_time_milliseconds("planet_dump")
 
-	var/smooth_deadline = world.time + 30 SECONDS
+	var/smooth_deadline = world.time + 2 MINUTES
 	while(rd_census_smoothing_pending() && world.time < smooth_deadline)
+		sleep(world.tick_lag)
+	var/light_deadline = world.time + 60 SECONDS
+	while(SSlighting.rd_native && (RD_CALL("rd_light_pending")() || length(SSlighting.rd_overlay_queue)) && world.time < light_deadline)
 		sleep(world.tick_lag)
 	var/t_after_smooth = rustg_time_milliseconds("planet_dump")
 
@@ -547,10 +670,18 @@
 	var/list/distinct_states_by_type = list()
 	var/list/levels = list()
 	var/list/all_links = list()
+	var/list/parity_by_depth = list()
 	var/depth = 0
+	if(dump_tile_parity)
+		for(var/datum/map_footprint/layer as anything in root.get_stack_footprints())
+			depth++
+			parity_by_depth += list(dump_planet_parity_level(layer, depth, inline_icons, slug))
+		depth = 0
 	for(var/datum/map_footprint/layer as anything in root.get_stack_footprints())
 		depth++
 		var/list/level_info = dump_planet_level(layer, depth, tracker, inline_icons, slug, distinct_states_by_type)
+		if(dump_tile_parity && depth <= length(parity_by_depth))
+			level_info["parity"] = parity_by_depth[depth]
 		for(var/list/lnk as anything in level_info["links"])
 			all_links += list(lnk)
 		level_info -= "links"

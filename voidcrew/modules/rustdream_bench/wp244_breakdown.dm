@@ -11,7 +11,7 @@
 	var/job_path = "data/rustdream_bench_job.json"
 	if(fexists(job_path))
 		var/list/job = json_decode(file2text(job_path))
-		if(islist(job) && (job["mode"] in list("wp244_breakdown", "wp244_probe")))
+		if(islist(job) && (job["mode"] in list("wp244_breakdown", "wp244_probe", "wp255_verify")))
 			CONFIG_SET(number/rustdream_native_lighting, 1)
 			CONFIG_SET(flag/rustdream_checked_unload, TRUE)
 			CONFIG_SET(flag/rustdream_recipe_planets, TRUE)
@@ -60,6 +60,10 @@
 	/// Teardown counters.
 	var/wp244_td_movables = 0
 	var/wp244_td_retired = 0
+	var/wp255_bulk_deleted = 0
+	var/wp255_bulk_skipped = 0
+	var/wp255_checked_unload_ran = FALSE
+	var/wp255_bounded_cleanup = FALSE
 	/// Current round-profile sample index (matches NDJSON "workload" rows).
 	var/wp244_prof_index = 0
 	/// Index of all round-profile windows emitted in this boot.
@@ -808,7 +812,7 @@
 	lists_counts["GLOB.areas_by_type"] = area_in_areas_by_type
 	lists_counts["SSmapping.areas_in_z"] = area_in_areas_in_z
 
-	return list(
+	var/list/result = list(
 		"planet_type" = "[target.type]",
 		"levels" = length(layers),
 		"dims" = list(root.get_width(), root.get_height(), length(layers)),
@@ -893,6 +897,18 @@
 		"movable_types" = movable_types,
 		"global_and_subsystem_lists" = lists_counts,
 	)
+	// Release census list references synchronously so teardown does not see
+	// stale refcounts from the benchmark census itself under the tick collector.
+	in_planet.Cut()
+	areas.Cut()
+	turfs.Cut()
+	top_movables.Cut()
+	nested_movables.Cut()
+	all_movables.Cut()
+	components.Cut()
+	ai_ctrls.Cut()
+	dm_holders.Cut()
+	return result
 
 /datum/controller/subsystem/rustdream_bench/proc/wp244_count_in(list/haystack, list/membership)
 	if(!length(haystack))

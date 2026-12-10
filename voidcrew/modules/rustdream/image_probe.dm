@@ -310,6 +310,9 @@ GLOBAL_VAR_INIT(rd_probing_class, FALSE)
 	if(ismovable(created) && !QDELETED(created))
 		qdel(created, force = TRUE)
 
+/proc/rd_probe_warm_station_level(z_level)
+	return is_station_level(z_level)
+
 /proc/rd_probe_class_at(atom/atom_type, samples, area_type, mapload, datum/rd_certified_class/claim, turf/probe_corner)
 	var/datum/rd_probe_evidence/evidence = new
 	var/list/domain = list()
@@ -346,7 +349,7 @@ GLOBAL_VAR_INIT(rd_probing_class, FALSE)
 			evidence.reasons += "source: movable Initialize writes a shared emissive blocker appearance"
 	if(ispath(atom_type, /obj/machinery))
 		evidence.reasons += "source: machine setup depends on subsystem registration and machine parts"
-	if(ispath(atom_type, /turf/open/misc/grass) && initial(atom_type.smoothing_flags))
+	if(ispath(atom_type, /turf/open/misc/grass) && initial(atom_type.smoothing_flags) && !claim?.smoothed_appearance(atom_type))
 		evidence.reasons += "source: creates a translated matrix and copies it into this turf's transform"
 	if(initial(atom_type.light_range) && initial(atom_type.light_power))
 		evidence.reasons += "source: Initialize can construct a per-instance light"
@@ -411,6 +414,11 @@ GLOBAL_VAR_INIT(rd_probing_class, FALSE)
 		var/list/previous_late
 		if(mapload)
 			previous_late = rd_probe_start_mapload("rd_probe_class")
+		if(is_turf)
+			// Warm is_station_level()'s scratch global and z-level cache outside
+			// the write barrier so turfs checking is_station_level(z) (such as
+			// /turf/open/misc/grass) do not trip a spurious station_level_z_scratch diff.
+			rd_probe_warm_station_level(tile.z)
 		var/turf/previous_target = GLOB.rd_baked_appearance_target
 		if(evidence.appearance_samples)
 			GLOB.rd_baked_appearance_target = tile
