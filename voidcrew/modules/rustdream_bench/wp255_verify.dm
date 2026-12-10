@@ -65,7 +65,16 @@
 				var/list/samples = list()
 				for(var/i in 1 to min(length(touched), 8))
 					var/turf/tt = touched[i]
-					samples += list(list("coord" = "[tt.x],[tt.y],[tt.z]", "type" = "[tt.type]", "area" = "[tt.loc?.type]", "vis" = length(tt.vis_contents), "flags_1" = tt.flags_1))
+					var/list/own_names = null
+					if(i <= 3 && rd_has("handover"))
+						var/cap_file = "[out_dir]/touched_z[zv]_[tt.x]_[tt.y].json"
+						RD_CALL("rd_ho_mark")(list("rects" = list(list(tt.x, tt.y, tt.z, 1, 1))))
+						RD_CALL("rd_ho_capture")(list("rects" = list(list(tt.x, tt.y, tt.z, 1, 1)), "file" = cap_file, "label" = "touched"))
+						var/raw_cap = rustg_file_read(cap_file)
+						if(istext(raw_cap) && length(raw_cap))
+							var/list/cap_doc = json_decode(raw_cap)
+							own_names = cap_doc?["fields"]
+					samples += list(list("coord" = "[tt.x],[tt.y],[tt.z]", "type" = "[tt.type]", "area" = "[tt.loc?.type]", "vis" = length(tt.vis_contents), "flags_1" = tt.flags_1, "own_fields" = own_names))
 				pristine_diag["z[zv]"] = list("touched_count" = length(touched), "samples" = samples)
 			slot_hashes["[zv]"] = RD_CALL("rd_world_hash")(zv, rx, ry, rw, rh)
 		var/list/turf/blk = block(locate(rx, ry, zv), locate(rx + rw - 1, ry + rh - 1, zv))
