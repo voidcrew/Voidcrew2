@@ -34,6 +34,7 @@
 				"key_len" = definition.key_len,
 				"models" = length(definition.grid_models),
 				"grid_sets" = length(definition.gridSets),
+				"def_hash" = SSrustdream_bench.proof_hash_parsed_map(definition),
 				"errors" = definition.check_for_errors(),
 			))
 #endif
@@ -228,6 +229,10 @@
 			return load
 
 /datum/map_template/proc/rd_initialize_bounds_atoms(list/atoms, list/bounds, datum/rd_planet_plan/budget, datum/rd_template_load/receipt)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.rd_record_ruin_parses && budget?.site && length(bounds))
+		SSrustdream_bench.proof_record_ruin_stamp(budget.site, bounds)
+#endif
 	if(!receipt && budget)
 		receipt = new(returns_created_atoms ? created_atoms : null)
 	if(!budget)
