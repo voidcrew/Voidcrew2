@@ -127,8 +127,8 @@
 			var/src_tag = r["source"] || "dm"
 			var/dump_file = "[out_dir]/ruin_[planet_key]_[r_idx].json"
 			var/list/rect = list(rx, ry, rz, rw, rh)
-			var/list/dump = wp245_dump_pad(rect, "[planet_key]_[r_idx]_[r["type"]]")
-			rustg_file_write(json_encode(dump), dump_file)
+			var/dump_time = world.time
+			wp245_dump_pad(rect, dump_file)
 			ruin_rows += list(list(
 				"index" = r_idx,
 				"name" = r["name"],
@@ -139,6 +139,7 @@
 				"source" = src_tag,
 				"wall_ms" = r["wall_ms"],
 				"active_ms" = r["active_ms"],
+				"dump_time" = dump_time,
 				"dump_file" = "ruin_[planet_key]_[r_idx].json",
 			))
 			all_behavior_entries += list(list(
