@@ -453,7 +453,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			// rechecking the member's current location and evacuating any new occupants.
 			var/reserve_ms = 0
 			if(is_recipe)
-				reserve_ms = min(first_destroy_tick == world.time ? 12 : 6, 24 * world.tick_lag)
+				reserve_ms = min(first_destroy_tick == world.time ? 4 : 1, 24 * world.tick_lag)
 			if(is_bounded)
 				if(ishuman(member))
 					reserve_ms = 26
