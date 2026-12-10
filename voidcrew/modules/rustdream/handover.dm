@@ -103,6 +103,8 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 			"/obj/machinery/telecomms.links_by_telecomms_type",
 			"/datum/component/overlay_lighting.rd_watched_cells",
 			"/datum/component/overlay_lighting.rd_overlay_origin",
+			"/datum/component/overlay_lighting.rd_overlay_reach",
+			"/datum/component/overlay_lighting.rd_overlay_origin",
 		),
 		"strip_out_classes" = list("/datum/spatial_grid_cell", "/datum/turf_reservation"),
 		"exclude_singletons" = TRUE,
@@ -791,12 +793,16 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		if(!QDELETED(sensor) && sensor.chamber_id && sensor.id_tag && !GLOB.map_loaded_sensors[sensor.chamber_id])
 			GLOB.map_loaded_sensors[sensor.chamber_id] = sensor.id_tag
 
-	for(var/datum/component/overlay_lighting/glow as anything in res["overlay_lights"])
-		if(QDELETED(glow))
-			continue
-		var/turf/glow_origin = get_turf(glow.current_holder || glow.parent)
-		if(glow_origin)
-			glow.rd_watch_overlay(glow_origin)
+	if(SSlighting.rd_native)
+		for(var/datum/component/overlay_lighting/glow as anything in res["overlay_lights"])
+			if(QDELETED(glow))
+				continue
+			glow.rd_overlay_origin = null
+			glow.rd_overlay_reach = null
+			if(glow.current_holder?.affected_dynamic_lights?[glow])
+				var/turf/glow_origin = get_turf(glow.current_holder)
+				if(glow_origin)
+					glow.rd_watch_overlay(glow_origin)
 
 	// --- Post-install border work (air, smoothing, lighting edge wakeups, levelupdate, ceiling) ---
 	var/list/reused_lights = list()

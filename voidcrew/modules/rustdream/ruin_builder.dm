@@ -95,9 +95,13 @@ GLOBAL_LIST_INIT(rd_ruin_builder_skip_suffixes, list(
 #endif
 	return TRUE
 
-/// TRUE on the live world when the config switch and v4 engine pool/session API are active.
+/// TRUE on the live world when the config switch, native lighting, and v4 engine pool/session API are active.
 /proc/rd_ruin_builder_enabled()
-	return CONFIG_GET(flag/rustdream_ruin_builder) && rd_has("handover", 4) && !rd_ho_is_builder()
+	if(!CONFIG_GET(flag/rustdream_ruin_builder) || !rd_has("handover", 4) || rd_ho_is_builder())
+		return FALSE
+	if(SSlighting?.rd_configured && !SSlighting.rd_native)
+		return FALSE
+	return TRUE
 
 /// Whether a ruin template is eligible for builder pre-building and hand-over.
 /proc/rd_ruin_builder_eligible(datum/map_template/ruin/ruin)
@@ -943,12 +947,16 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		if(!QDELETED(sensor) && sensor.chamber_id && sensor.id_tag && !GLOB.map_loaded_sensors[sensor.chamber_id])
 			GLOB.map_loaded_sensors[sensor.chamber_id] = sensor.id_tag
 
-	for(var/datum/component/overlay_lighting/glow as anything in cres["overlay_lights"])
-		if(QDELETED(glow))
-			continue
-		var/turf/glow_origin = get_turf(glow.current_holder || glow.parent)
-		if(glow_origin)
-			glow.rd_watch_overlay(glow_origin)
+	if(SSlighting.rd_native)
+		for(var/datum/component/overlay_lighting/glow as anything in cres["overlay_lights"])
+			if(QDELETED(glow))
+				continue
+			glow.rd_overlay_origin = null
+			glow.rd_overlay_reach = null
+			if(glow.current_holder?.affected_dynamic_lights?[glow])
+				var/turf/glow_origin = get_turf(glow.current_holder)
+				if(glow_origin)
+					glow.rd_watch_overlay(glow_origin)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_end("builder_semantic_joins")
 #endif
