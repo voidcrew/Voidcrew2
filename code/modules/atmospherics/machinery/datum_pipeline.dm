@@ -125,7 +125,10 @@
 	while(possible_expansions.len)
 		for(var/obj/machinery/atmospherics/borderline in possible_expansions)
 			if(rd_budget)
-				rd_budget.check_budget()
+				if(!rd_budget.check_budget())
+					if(!QDELETED(src))
+						building = was_building
+					return
 				if(QDELETED(src))
 					return
 				if(QDELETED(borderline))

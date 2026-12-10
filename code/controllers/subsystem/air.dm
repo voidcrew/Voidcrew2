@@ -853,11 +853,12 @@ GLOBAL_LIST_EMPTY(colored_images)
 	var/obj/machinery/atmospherics/AM
 	for(var/A in 1 to atmos_machines.len)
 		AM = atmos_machines[A]
-		if(QDELETED(AM)) // VOIDCREW EDIT: a sliced pipe can remove another stacked pipe.
+		if(QDELETED(AM) || (rd_budget && !(AM.flags_1 & INITIALIZED_1))) // VOIDCREW EDIT: a sliced pipe can remove another stacked pipe, and a cancelled ruin leaves pipes uninitialized.
 			continue
 		AM.atmos_init()
 		if(rd_budget) // VOIDCREW EDIT: live ruin eager phase.
-			rd_budget.check_budget()
+			if(!rd_budget.check_budget())
+				return
 		else
 			CHECK_TICK
 
@@ -866,14 +867,17 @@ GLOBAL_LIST_EMPTY(colored_images)
 		// VOIDCREW EDIT: a template's atmos machine can delete itself during atmos_init()
 		// (stacked pipes on one turf, which every voidcrew hull has some of). Minting a
 		// pipeline for it leaks one per template load, and this soak loads constantly.
-		if(QDELETED(AM))
+		if(QDELETED(AM) || (rd_budget && !(AM.flags_1 & INITIALIZED_1)))
 			// VOIDCREW EDIT: Keep atmos rebuild cleanup safe across repeated site loads (voidcrew/edits/controllers/subsystem/air.dm).
 			continue
 		var/list/targets = AM.get_rebuild_targets()
 		for(var/datum/pipeline/build_off as anything in targets)
 			build_off.build_pipeline_blocking(AM, rd_budget)
+			if(rd_budget && !rd_budget.build_owner_valid()) // VOIDCREW EDIT: abort on planet teardown.
+				return
 		if(rd_budget) // VOIDCREW EDIT: live ruin eager phase.
-			rd_budget.check_budget()
+			if(!rd_budget.check_budget())
+				return
 		else
 			CHECK_TICK
 
