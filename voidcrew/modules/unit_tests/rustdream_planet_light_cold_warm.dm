@@ -258,7 +258,7 @@
 	)
 
 /datum/unit_test/rustdream_planet_light_cold_warm/Run()
-	if(!rd_has("planet_table") || !rd_has("level_see_through") || !rd_has("level_vertical") || !rd_has("level_certify") || !rd_can_commit_planet())
+	if(!SSlighting.rd_native || !rd_has("planet_table") || !rd_has("level_see_through") || !rd_has("level_vertical") || !rd_has("level_certify") || !rd_can_commit_planet())
 		return
 
 	var/cert_err = certify_fixtures()
