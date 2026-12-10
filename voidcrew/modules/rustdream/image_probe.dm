@@ -402,6 +402,11 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		var/list/previous_late
 		if(mapload)
 			previous_late = rd_probe_start_mapload("rd_probe_class")
+		if(is_turf && is_station_level(tile.z))
+			// Warm is_station_level()'s scratch global and z-level cache outside
+			// the write barrier so turfs checking is_station_level(z) (such as
+			// /turf/open/misc/grass) do not trip a spurious station_level_z_scratch diff.
+			evidence.reasons |= "scratch probe pad is on a station z-level"
 		var/turf/previous_target = GLOB.rd_baked_appearance_target
 		if(evidence.appearance_samples)
 			GLOB.rd_baked_appearance_target = tile
