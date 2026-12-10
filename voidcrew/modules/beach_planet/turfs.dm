@@ -51,19 +51,49 @@
 /turf/open/water/beach/tidal_stream
 	name = "stream"
 	desc = "Clear fresh water running over pebbles."
-	color = "#7FD3E0"
+	color = "#48F0F6"
 	baseturfs = /turf/open/water/beach/tidal_stream
 	light_range = 0
 	light_power = 0
+
+/// The pool at the bottom of a gorge. Deep enough to break a fall.
+/turf/open/water/beach/tidal_stream/pool
+	name = "gorge pool"
+	desc = "Deep, still water at the foot of the rock."
+	baseturfs = /turf/open/water/beach/tidal_stream/pool
+
+/turf/open/water/beach/tidal_stream/pool/zImpact(atom/movable/falling, levels = 1, turf/prev_turf, flags = NONE)
+	playsound(src, 'sound/effects/splash.ogg', 60, TRUE)
+	return ..(falling, levels, prev_turf, flags | FALL_INTERCEPTED | FALL_NO_MESSAGE)
 
 /// Still fresh water in a hollow.
 /turf/open/water/beach/tidal_pond
 	name = "pond"
 	desc = "Still, clear fresh water."
-	color = "#5FB8D0"
+	color = "#48F0F6"
 	baseturfs = /turf/open/water/beach/tidal_pond
 	light_range = 0
 	light_power = 0
+
+/// The lake in an old crater.
+/turf/open/water/beach/tidal_pond/crater
+	name = "crater lake"
+	baseturfs = /turf/open/water/beach/tidal_pond/crater
+
+/// A hot spring.
+/turf/open/water/beach/tidal_pond/spring
+	name = "hot spring"
+	desc = "Steaming water, stained by whatever is dissolved in it."
+	color = "#37C8E8"
+	baseturfs = /turf/open/water/beach/tidal_pond/spring
+
+/turf/open/water/beach/tidal_pond/spring/teal
+	color = "#4FE0C4"
+	baseturfs = /turf/open/water/beach/tidal_pond/spring/teal
+
+/turf/open/water/beach/tidal_pond/spring/amber
+	color = "#F2B24A"
+	baseturfs = /turf/open/water/beach/tidal_pond/spring/amber
 
 /// Open sea. Deep enough to swim and to dive down to the reef.
 /turf/open/water/beach/deep/tidal_open_sea
@@ -97,6 +127,17 @@
 	if(direction == DOWN)
 		return TRUE
 	return ..()
+
+/// A round shaft in the sea floor, far deeper than the sea around it.
+/turf/open/water/beach/deep/tidal_open_sea/blue_hole
+	name = "blue hole"
+	desc = "The bottom drops away. There is no seeing how far."
+	color = "#003A8C"
+	baseturfs = /turf/open/water/beach/deep/tidal_open_sea/blue_hole
+
+/turf/open/water/beach/deep/tidal_open_sea/blue_hole/Initialize(mapload)
+	. = ..()
+	alpha = 235
 
 /// A gorge in the island. It looks down into the caves.
 /turf/open/openspace/tidal_canyon
@@ -160,6 +201,17 @@
 	base_icon_state = "light_sand"
 	color = "#6F8FA6"
 	baseturfs = /turf/open/misc/tidal_reef/rubble
+
+/turf/open/misc/tidal_reef/flats
+	name = "sand flats"
+	color = "#B9CDBE"
+	baseturfs = /turf/open/misc/tidal_reef/flats
+
+/turf/open/misc/tidal_reef/trench
+	name = "trench"
+	desc = "Black silt, a long way from the light."
+	color = "#3A5570"
+	baseturfs = /turf/open/misc/tidal_reef/trench
 
 /// Rock at the bottom of the sea. Tunnels dug into it flood.
 /turf/closed/mineral/tidal_seabed

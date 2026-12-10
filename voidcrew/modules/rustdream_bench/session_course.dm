@@ -375,6 +375,14 @@
 		if("end")
 			session_ended = TRUE
 			return TRUE
+	// "at <x> <y> <level>": stand at a spot on the charted planet, level 1 being the surface.
+	var/list/words = splittext(step, " ")
+	if(words[1] == "at" && length(words) == 4)
+		if(!session_site.loaded)
+			return "the contact is not charted"
+		var/list/stack = session_site.footprint.get_stack_z_values()
+		body.forceMove(locate(session_site.footprint.low_x + text2num(words[2]) - 1, session_site.footprint.low_y + text2num(words[3]) - 1, stack[text2num(words[4])]))
+		return TRUE
 	return "unknown step"
 
 /datum/controller/subsystem/rustdream_bench/proc/session_follow_chart()

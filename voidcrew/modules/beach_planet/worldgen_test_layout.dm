@@ -1,0 +1,151 @@
+// Planet test builds can load a drawn-up planet from data/planet_test/planet.json in place of a generated one.
+
+#if defined(PLANET_TEST) || defined(RUSTDREAM_BENCH)
+
+/// The layout on disk, else the one there was when this was compiled, else null.
+/proc/tidal_test_layout()
+	if(fexists("data/planet_test/planet.json"))
+		return file2text("data/planet_test/planet.json")
+#if fexists("data/planet_test/planet.json")
+	return file2text('data/planet_test/planet.json')
+#endif
+
+/datum/worldgen_v2/tidal/plan(seed, size = 123, throttled = FALSE)
+	if(!tidal_test_layout())
+		return ..()
+	plan_seed = seed
+	plan_size = size
+	return TRUE
+
+/datum/worldgen_v2/tidal/realize_stack(datum/map_footprint/primary_fp, list/datum/space_level/levels, list/area/layer_areas, zone_band = ZONE_GREEN, throttled = TRUE)
+	var/layout_text = tidal_test_layout()
+	if(!layout_text)
+		return ..()
+	var/list/layout = json_decode(layout_text)
+	var/size = layout["size"]
+	if(!primary_fp || length(levels) < PLANET_STACK_DEPTH || size > plan_size)
+		return FALSE
+	log_mapping("Tidal planet: test layout, seed [layout["seed"]]")
+	var/ox = primary_fp.low_x - 1
+	var/oy = primary_fp.low_y - 1
+	var/list/legend = list()
+	for(var/path in layout["legend"])
+		var/turf_path = text2path(path)
+		if(!ispath(turf_path, /turf))
+			log_mapping("Tidal planet: unknown turf [path]")
+			turf_path = /turf/open/misc/asteroid/sand/beach
+		legend += turf_path
+
+	var/cave_z = levels[2].z_value
+	var/area/overmap_encounter/planetoid/tidal_sea/sea_area = new(null, GET_Z_PLANE_OFFSET(cave_z))
+	sea_area.zone_band = zone_band
+	// Bottom up, so things dropped through a hole have something to land on.
+	for(var/depth in list(3, 2, 1))
+		var/z = levels[depth].z_value
+		var/list/cells = layout["levels"][depth]
+		for(var/ly in 1 to size)
+			for(var/lx in 1 to size)
+				if(throttled && !(lx % 16))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				var/turf/placed = place(locate(ox + lx, oy + ly, z), legend[cells[(ly - 1) * size + lx]])
+				if(istype(placed, /turf/open/openspace/tidal_water))
+					placed.change_area(get_area(placed), sea_area)
+		if(depth == 2)
+			seal_caves(primary_fp, size, cave_z, throttled)
+	sea_area.reg_in_areas_in_z()
+
+	var/count = 0
+	for(var/list/entry as anything in layout["objects"])
+		if(throttled && !(++count % 16))
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+		build_entry(entry, locate(ox + entry[2], oy + entry[3], levels[entry[1]].z_value), zone_band)
+	return TRUE
+
+/// Keeps the sea out where a cave opens onto it.
+/datum/worldgen_v2/tidal/proc/seal_caves(datum/map_footprint/primary_fp, size, z, throttled)
+	for(var/turf/open/openspace/tidal_water/water in block(primary_fp.low_x, primary_fp.low_y, z, primary_fp.low_x + size - 1, primary_fp.low_y + size - 1, z))
+		if(throttled)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+		for(var/dir in GLOB.cardinals)
+			var/turf/beside = get_step(water, dir)
+			if(isopenturf(beside) && !istype(beside, /turf/open/openspace/tidal_water))
+				new /obj/effect/abstract/tidal_seal(water)
+				break
+
+/datum/worldgen_v2/tidal/proc/build_entry(list/entry, turf/spot, zone_band)
+	var/static/list/icons = list(
+		"arch2" = 'voidcrew/icons/beach_planet/arch2.dmi',
+		"cavemouth" = 'voidcrew/icons/beach_planet/cavemouth.dmi',
+		"cliffs" = 'voidcrew/icons/beach_planet/cliffs.dmi',
+		"cluster" = 'voidcrew/icons/beach_planet/cluster.dmi',
+		"columns" = 'voidcrew/icons/beach_planet/columns.dmi',
+		"columns_low" = 'voidcrew/icons/beach_planet/columns_low.dmi',
+		"dunes" = 'voidcrew/icons/beach_planet/dunes.dmi',
+		"edges" = 'voidcrew/icons/beach_planet/edges.dmi',
+		"fall_cliff2" = 'voidcrew/icons/beach_planet/fall_cliff2.dmi',
+		"fall_cliff3" = 'voidcrew/icons/beach_planet/fall_cliff3.dmi',
+		"fall_gorge" = 'voidcrew/icons/beach_planet/fall_gorge.dmi',
+		"hexground" = 'voidcrew/icons/beach_planet/hexground.dmi',
+		"lightshaft" = 'voidcrew/icons/beach_planet/lightshaft.dmi',
+		"rimstone" = 'voidcrew/icons/beach_planet/rimstone.dmi',
+		"rockground" = 'voidcrew/icons/beach_planet/rockground.dmi',
+		"rocks" = 'voidcrew/icons/beach_planet/rocks.dmi',
+		"scree" = 'voidcrew/icons/beach_planet/scree.dmi',
+		"seastack" = 'voidcrew/icons/beach_planet/seastack.dmi',
+		"seastack_small" = 'voidcrew/icons/beach_planet/seastack_small.dmi',
+		"slab" = 'voidcrew/icons/beach_planet/slab.dmi',
+		"spire" = 'voidcrew/icons/beach_planet/spire.dmi',
+		"splash" = 'voidcrew/icons/beach_planet/splash.dmi',
+		"stack" = 'voidcrew/icons/beach_planet/stack.dmi',
+		"travertine" = 'voidcrew/icons/beach_planet/travertine.dmi',
+		"twin" = 'voidcrew/icons/beach_planet/twin.dmi',
+	)
+	var/obj/built
+	switch(entry[4])
+		if("t")
+			var/path = text2path(entry[5])
+			if(path)
+				new path(spot)
+			return
+		if("in")
+			new /obj/structure/tidal_cave_mouth(spot)
+			return
+		if("out")
+			new /obj/effect/tidal_cave_exit(spot)
+			return
+		if("d")
+			new /obj/effect/abstract/tidal_daylight(spot)
+			return
+		if("g")
+			tidal_ground_overlay(spot, icons[entry[5]], entry[6], entry[9], entry[7], entry[8], entry[11], entry[12])
+			return
+		if("c")
+			built = new /obj/structure/tidal_cliff(spot)
+		if("w")
+			built = new /obj/structure/tidal_ledge(spot)
+			switch(copytext(entry[6], 1, 2))
+				if("w")
+					built.setDir(WEST)
+				if("e")
+					built.setDir(EAST)
+				else
+					built.setDir(NORTH)
+		if("r")
+			var/obj/structure/flora/rock/tidal_boulder/boulder = new(spot)
+			boulder.ore_zone = zone_band
+			built = boulder
+		if("p")
+			built = new /obj/structure/flora/rock/pile/tidal_rubble(spot)
+		else
+			built = new /obj/effect/overlay/tidal_scenery(spot)
+	built.icon = icons[entry[5]]
+	built.icon_state = entry[6]
+	built.pixel_x = entry[7]
+	built.pixel_y = entry[8]
+	built.layer = entry[9]
+	if(entry[10])
+		SET_PLANE_EXPLICIT(built, FLOOR_PLANE, spot)
+	built.color = entry[11]
+	built.alpha = entry[12]
+
+#endif
