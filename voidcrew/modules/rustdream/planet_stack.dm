@@ -259,7 +259,7 @@
 	var/list/parked = list()
 	var/turf/holding = rd_pick_nonphysical_holding_turf(site.z_value, site.low_x, site.low_y, site.high_x, site.high_y, site.get_stack_z_values())
 	uninstalled_stack_layers = layers.Copy()
-	GLOB.rd_initializing_planets += src
+	GLOB.rd_initializing_planets |= src
 	var/installed = install_stack_depths(layers, areas_by_depth, receipts, parked, holding)
 	rd_restore_nonphysical_occupants(parked, holding)
 	if(!installed)

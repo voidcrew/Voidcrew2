@@ -148,6 +148,7 @@
 /datum/rd_template_load
 	var/list/late = list()
 	var/list/created
+	var/list/queued_deletions
 	var/datum/rd_planet_plan/budget
 	var/list/bounds
 	var/list/corpses

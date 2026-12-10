@@ -220,7 +220,7 @@
 	// A job's lighting cursor visits depths surface-first. Use each commit's
 	// own receipt so the abyss and terraces can finish before the shafts above.
 	use_terrain_light_cursor = FALSE
-	GLOB.rd_initializing_planets += src
+	GLOB.rd_initializing_planets |= src
 #ifdef RUSTDREAM_BENCH
 	stack_commit_ms = new /list(stack_levels)
 	stack_eager_counts = new /list(stack_levels)

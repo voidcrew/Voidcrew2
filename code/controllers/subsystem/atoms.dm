@@ -129,11 +129,18 @@ SUBSYSTEM_DEF(atoms)
 		atoms_to_return += created_atoms
 		created_atoms = null
 
-	for (var/queued_deletion in queued_deletions)
-		qdel(queued_deletion)
+	// VOIDCREW EDIT START: isolate queued deletions per live template receipt across concurrent builds.
+	if (rd_receipt)
+		for (var/queued_deletion in rd_receipt.queued_deletions)
+			qdel(queued_deletion)
+		rd_receipt.queued_deletions = null
+	else
+		for (var/queued_deletion in queued_deletions)
+			qdel(queued_deletion)
 
-	testing("[queued_deletions.len] atoms were queued for deletion.")
-	queued_deletions.Cut()
+		testing("[queued_deletions.len] atoms were queued for deletion.")
+		queued_deletions.Cut()
+	// VOIDCREW EDIT END
 
 	#ifdef PROFILE_MAPLOAD_INIT_ATOM
 	rustg_file_write(json_encode(mapload_init_times), "[GLOB.log_directory]/init_times.json")
@@ -292,7 +299,13 @@ SUBSYSTEM_DEF(atoms)
 		// Atoms SS has already completed, just kill it now.
 		qdel(target)
 	else
-		queued_deletions += WEAKREF(target)
+		// VOIDCREW EDIT START: keep live template deletions on the active receipt.
+		var/datum/rd_template_load/batch = rd_init_batches[get_initialized_source()]
+		if(batch)
+			LAZYADD(batch.queued_deletions, WEAKREF(target))
+		else
+			queued_deletions += WEAKREF(target)
+		// VOIDCREW EDIT END
 
 /datum/controller/subsystem/atoms/Shutdown()
 	var/initlog = InitLog()

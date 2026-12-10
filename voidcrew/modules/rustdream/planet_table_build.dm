@@ -399,7 +399,7 @@
 		var/datum/map_footprint/layer = layers[depth]
 		created[layer_areas[depth]] = layer.z_value
 	use_terrain_light_cursor = FALSE
-	GLOB.rd_initializing_planets += src
+	GLOB.rd_initializing_planets |= src
 #ifdef RUSTDREAM_BENCH
 	stack_commit_ms = new /list(stack_levels)
 	stack_eager_counts = new /list(stack_levels)
