@@ -449,12 +449,19 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "glob_cargo_ripley_singleton", "kind" = "global", "global" = "cargo_ripley", "action" = "keep_if_present"),
 
 		// --- 8. Area-owned lists when ruin atoms live inside an existing singleton area ---
+		// Match both `list` (warm area) and `field` (cold area created during build with new lists).
 		list("name" = "area_vents", "kind" = "list", "holder_class" = "/area", "field" = "air_vents", "action" = "set_if_empty"),
+		list("name" = "area_vents_f", "kind" = "field", "holder_class" = "/area", "field" = "air_vents", "action" = "set_or_merge_list"),
 		list("name" = "area_scrubbers", "kind" = "list", "holder_class" = "/area", "field" = "air_scrubbers", "action" = "set_if_empty"),
+		list("name" = "area_scrubbers_f", "kind" = "field", "holder_class" = "/area", "field" = "air_scrubbers", "action" = "set_or_merge_list"),
 		list("name" = "area_firedoors", "kind" = "list", "holder_class" = "/area", "field" = "firedoors", "action" = "append_unique"),
+		list("name" = "area_firedoors_f", "kind" = "field", "holder_class" = "/area", "field" = "firedoors", "action" = "set_or_merge_list"),
 		list("name" = "area_active_firelocks", "kind" = "list", "holder_class" = "/area", "field" = "active_firelocks", "action" = "append_unique"),
+		list("name" = "area_active_firelocks_f", "kind" = "field", "holder_class" = "/area", "field" = "active_firelocks", "action" = "set_or_merge_list"),
 		list("name" = "area_firealarms", "kind" = "list", "holder_class" = "/area", "field" = "firealarms", "action" = "append_unique"),
+		list("name" = "area_firealarms_f", "kind" = "field", "holder_class" = "/area", "field" = "firealarms", "action" = "set_or_merge_list"),
 		list("name" = "area_cameras", "kind" = "list", "holder_class" = "/area", "field" = "cameras", "action" = "append_unique"),
+		list("name" = "area_cameras_f", "kind" = "field", "holder_class" = "/area", "field" = "cameras", "action" = "set_or_merge_list"),
 		list("name" = "area_apc_field", "kind" = "field", "holder_class" = "/area", "field" = "apc", "action" = "set_if_empty"),
 	)
 

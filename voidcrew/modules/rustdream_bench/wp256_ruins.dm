@@ -541,7 +541,8 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 
 /datum/controller/subsystem/rustdream_bench/proc/wp256_open_turf_near(turf/origin, min_dist = 2, max_dist = 3)
 	for(var/turf/open/T in oview(max_dist, origin))
-		if(get_dist(T, origin) < min_dist)
+		var/d = get_dist(T, origin)
+		if(d < min_dist)
 			continue
 		if(T.density)
 			continue
@@ -550,6 +551,15 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 			if(M.density)
 				blocked = TRUE
 				break
+		if(!blocked && d >= 2)
+			var/turf/mid = get_step_towards(origin, T)
+			if(!mid || mid.density)
+				blocked = TRUE
+			else
+				for(var/atom/movable/M2 as anything in mid.contents)
+					if(M2.density)
+						blocked = TRUE
+						break
 		if(!blocked)
 			return T
 	return null
@@ -659,10 +669,13 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 		c_alarm["area"] = "[AA.my_area.type]"
 		c_alarm["vents"] = n_vents
 		c_alarm["scrubbers"] = n_scrub
+		var/was_locked = AA.locked
+		AA.locked = FALSE
 		var/mob/living/carbon/human/viewer = new(get_turf(AA))
 		var/list/data = AA.ui_data(viewer)
 		qdel(viewer)
-		c_alarm["ui_has_env"] = islist(data["environment_data"])
+		AA.locked = was_locked
+		c_alarm["ui_has_env"] = islist(data["envData"]) && length(data["envData"]) > 0
 		c_alarm["ui_vents"] = islist(data["vents"]) ? length(data["vents"]) : 0
 		c_alarm["ui_scrubbers"] = islist(data["scrubbers"]) ? length(data["scrubbers"]) : 0
 		c_alarm["passed"] = (c_alarm["ui_has_env"] && (c_alarm["ui_vents"] > 0 || c_alarm["ui_scrubbers"] > 0))
@@ -708,7 +721,7 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 	var/list/c_ai = list("found" = FALSE, "passed" = FALSE)
 	for(var/mob/living/M as anything in all_ai_mobs)
 		var/turf/start_t = get_turf(M)
-		var/turf/spawn_t = wp256_open_turf_near(start_t, 2, 3)
+		var/turf/spawn_t = wp256_open_turf_near(start_t, 2, 2) || wp256_open_turf_near(start_t, 2, 3)
 		if(!spawn_t)
 			continue
 		c_ai["found"] = TRUE
@@ -909,6 +922,8 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 				"id" = id,
 				"install_ok" = !!ires["ok"],
 				"install_refused" = !!ires["refused"],
+				"install_stage" = ires["stage"],
+				"install_refusals" = ires["prepare"]?["refusals"] || ires["install"]?["refusals"],
 				"install_runtimes" = inst_rt,
 				"normal_runtimes" = ctrl_rt,
 				"install_rect" = inst_pad["rect"],
