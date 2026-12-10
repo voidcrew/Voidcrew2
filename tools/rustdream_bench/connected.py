@@ -61,14 +61,17 @@ class ConnectedRound:
         self.seconds = config.get("load_seconds", 2400 if is_target else 180)
         self.walk_log = bool(config.get("walk_log", is_target))
         self.walk_idle_s = float(config.get("walk_idle_s", 0.8 if is_target else 0.6))
+        self.walk_stagger_explicit = "walk_stagger" in config
+        self.walk_stagger = bool(config.get("walk_stagger", is_target))
+        self.walk_stagger_ms_used = 0
         self.trace_walks = bool(config.get("response_planets") or config.get("response_concurrent") or self.walk_log)
-        if type(self.players) is not int or not 0 <= self.players <= 80:
-            raise ValueError("load_players must be an integer from 0 to 80")
+        if type(self.players) is not int or not 0 <= self.players <= 200:
+            raise ValueError("load_players must be an integer from 0 to 200")
         if type(self.seconds) is not int or not 1 <= self.seconds <= 10800:
             raise ValueError("load_seconds must be an integer from 1 to 10800")
         self.ramp = config.get("load_ramp", max(1, self.players // 2))
-        if type(self.ramp) is not int or not max(1, (self.players + 1) // 3) <= self.ramp <= 120:
-            raise ValueError("load_ramp must allow at most three joins per second and be at most 120 seconds")
+        if type(self.ramp) is not int or not max(1, (self.players + 1) // 3) <= self.ramp <= 240:
+            raise ValueError("load_ramp must allow at most three joins per second and be at most 240 seconds")
         self.censuses = set(config.get("census_flights", []))
         # Optional: the load client's own script instead of the walking square, and its
         # per-visit frame record and wire pictures for the first player (reconnect checks).
@@ -142,6 +145,7 @@ class ConnectedRound:
             "cpu_pct_1core": pct,
             "peak_rss_mib": round(self.client_peak_rss_bytes / (1024 * 1024), 2),
             "exit_code": self.client_exit_code,
+            "walk_stagger_ms": self.walk_stagger_ms_used,
         }
 
     def __exit__(self, *exc):
@@ -175,6 +179,19 @@ class ConnectedRound:
             records += ["--sequence", str(self.dest / f"client{suffix}-sequence.jsonl")]
         if self.picture:
             records += ["--picture", str(self.dest / f"client{suffix}-pictures.ndjson")]
+        if self.script is None and self.walk_stagger and self.players > 1:
+            stagger_ms = int(round((self.walk_idle_s + 0.2) * 1000))
+            if stagger_ms > 0:
+                probe = subprocess.run(
+                    [str(self.client_exe), "load-client", "--help"],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+                if "--walk-stagger-ms" in (probe.stdout or ""):
+                    records += ["--walk-stagger-ms", str(stagger_ms)]
+                    self.walk_stagger_ms_used = stagger_ms
+                elif self.walk_stagger_explicit:
+                    raise RuntimeError("walk_stagger requested but load-client does not support --walk-stagger-ms")
         return subprocess.Popen(
             [str(self.client_exe), "load-client", "--connect", f"127.0.0.1:{self.port}",
              "--clients", str(self.players), "--ramp", str(self.ramp),

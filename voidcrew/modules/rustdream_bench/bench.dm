@@ -167,7 +167,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["load_planet"]))
 		load_planet = cfg["load_planet"]
 	if(!isnull(cfg["load_players"]))
-		load_players = clamp(round(text2num("[cfg["load_players"]]")), 0, 80)
+		load_players = clamp(round(text2num("[cfg["load_players"]]")), 0, 200)
 	if(!isnull(cfg["load_seconds"]))
 		load_seconds = clamp(text2num("[cfg["load_seconds"]]"), 1, 21600)
 	if(!isnull(cfg["load_join_timeout"]))
