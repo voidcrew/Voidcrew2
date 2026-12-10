@@ -59,10 +59,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 		registered += list(box)
 		SSair.rd_releasing_rects += list(box)
 	air_release_rects = registered
+	check_budget()
 	for(var/list/region as anything in regions)
 		var/datum/space_level/level = region[1]
 		var/list/rect = region[2]
-		level.rd_scrub_release_air(rect)
+		level.rd_scrub_release_air(rect, src)
 
 /datum/rd_planet_plan/proc/finish_release_air()
 	var/list/registered = air_release_rects
@@ -185,7 +186,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_phase_begin("td_scrub_air")
 #endif
-			level.rd_scrub_release_air(rect)
+			level.rd_scrub_release_air(rect, src)
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_phase_end("td_scrub_air")
 			SSrustdream_bench?.wp244_phase_begin("td_certify_region")
@@ -202,7 +203,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		for(var/list/region as anything in regions)
 			var/datum/space_level/level = region[1]
 			var/list/rect = region[2]
-			level.rd_scrub_release_air(rect)
+			level.rd_scrub_release_air(rect, src)
 			if(!level.rd_certify_region(rect, src, reset, holding, observers))
 				return FALSE
 	finish_release_air()
@@ -213,16 +214,24 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/datum/map_footprint/layer = root.footprint_for_z(level.z_value)
 		if(layer in uninstalled_stack_layers)
 			continue
+		check_budget()
 		var/list/stale = list()
-		for(var/turf/registered as anything in GLOB.station_turfs)
+		var/checked = 0
+		for(var/turf/registered as anything in GLOB.station_turfs.Copy())
 			if(registered?.z == level.z_value && (whole_level || layer.contains_turf(registered)))
 				stale += registered
-		GLOB.station_turfs -= stale
+			if(!(++checked % 256))
+				check_budget()
+		if(length(stale))
+			GLOB.station_turfs -= stale
 		if(length(GLOB.dug_up_basalt))
 			var/list/stale_basalt = list()
-			for(var/turf/dug as anything in GLOB.dug_up_basalt)
+			checked = 0
+			for(var/turf/dug as anything in GLOB.dug_up_basalt.Copy())
 				if(dug?.z == level.z_value && (whole_level || layer.contains_turf(dug)))
 					stale_basalt += dug
+				if(!(++checked % 256))
+					check_budget()
 			if(length(stale_basalt))
 				GLOB.dug_up_basalt -= stale_basalt
 		if(whole_level)
@@ -233,6 +242,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			for(var/turf/border as anything in map_boundary_ring(layer.low_x, layer.low_y, layer.high_x, layer.high_y, level.z_value))
 				if(!istype(border, /turf/cordon))
 					border.air_update_turf(TRUE, TRUE)
+				check_budget()
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_phase_end("td_station_turfs_and_border")
 	SSrustdream_bench?.wp244_phase_begin("td_final_seal")
@@ -852,7 +862,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		// A replacement-only exception still needs another complete checked receipt.
 		if(!rd_prepare_checked(rect, budget, holding, observers, inspect_registrations = TRUE))
 			return FALSE
-		rd_scrub_release_air(rect)
+		rd_scrub_release_air(rect, budget)
 
 /datum/space_level/proc/rd_unregister_coordinate(turf/tile, datum/owner, field)
 	if(field == "starlight")

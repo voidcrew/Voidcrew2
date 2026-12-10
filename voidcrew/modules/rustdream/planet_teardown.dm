@@ -479,23 +479,119 @@
 		return locate(1, 1, z_value == 1 ? 2 : 1)
 
 /// SSair may reactivate a pressurized ruin while the touched-turf pass yields. Remove
-/// every remaining queued reference after the final yield, immediately before release.
-/datum/space_level/proc/rd_scrub_release_air(list/rect)
+/// every remaining queued reference in O(N) using in-place swap-with-last and budget yields
+/// so unloading never triggers an O(N^2) Timer or planet_ms tick spike.
+/datum/space_level/proc/rd_scrub_release_air(list/rect, datum/rd_planet_plan/budget = null)
 	if(!SSair.initialized)
 		return
 	var/x1 = rect[1]
 	var/y1 = rect[2]
-	for(var/turf/open/active_tile as anything in SSair.active_turfs.Copy())
-		if(active_tile && active_tile.z == z_value && ISINRANGE(active_tile.x, x1, rect[3]) && ISINRANGE(active_tile.y, y1, rect[4]))
-			SSair.remove_from_active(active_tile)
-	for(var/datum/excited_group/group as anything in SSair.excited_groups.Copy())
-		for(var/turf/open/member_turf as anything in group.turf_list)
-			if(member_turf && member_turf.z == z_value && ISINRANGE(member_turf.x, x1, rect[3]) && ISINRANGE(member_turf.y, y1, rect[4]))
-				group.garbage_collect()
+	var/x2 = rect[3]
+	var/y2 = rect[4]
+	var/steps = 0
+
+	// 1. In-place O(1) swap-removal over SSair.active_turfs (order-independent).
+	var/list/active = SSair.active_turfs
+	var/idx = length(active)
+	while(idx >= 1)
+		var/n = length(active)
+		if(idx > n)
+			idx = n
+			if(idx < 1)
 				break
-	for(var/turf/rebuild_tile as anything in SSair.adjacent_rebuild.Copy())
-		if(rebuild_tile && rebuild_tile.z == z_value && ISINRANGE(rebuild_tile.x, x1, rect[3]) && ISINRANGE(rebuild_tile.y, y1, rect[4]))
-			SSair.adjacent_rebuild -= rebuild_tile
+		var/turf/open/active_tile = active[idx]
+		if(active_tile && active_tile.z == z_value && ISINRANGE(active_tile.x, x1, x2) && ISINRANGE(active_tile.y, y1, y2))
+			if(idx < n)
+				active[idx] = active[n]
+			active.len = n - 1
+			#ifdef VISUALIZE_ACTIVE_TURFS
+			active_tile.remove_atom_colour(TEMPORARY_COLOUR_PRIORITY, COLOR_VIBRANT_LIME)
+			#endif
+			if(istype(active_tile))
+				active_tile.excited = FALSE
+		idx--
+		if(!(++steps % 512) && budget)
+			budget.check_budget()
+
+	// Also scrub SSair.currentrun if SSair is mid-pass over active_turfs.
+	if(SSair.currentpart == SSAIR_ACTIVETURFS && length(SSair.currentrun))
+		var/list/crun = SSair.currentrun
+		idx = length(crun)
+		while(idx >= 1)
+			if(SSair.currentpart != SSAIR_ACTIVETURFS || SSair.currentrun != crun)
+				break
+			var/n = length(crun)
+			if(idx > n)
+				idx = n
+				if(idx < 1)
+					break
+			var/turf/open/run_tile = crun[idx]
+			if(isturf(run_tile) && run_tile.z == z_value && ISINRANGE(run_tile.x, x1, x2) && ISINRANGE(run_tile.y, y1, y2))
+				if(idx < n)
+					crun[idx] = crun[n]
+				crun.len = n - 1
+			idx--
+			if(!(++steps % 512) && budget)
+				budget.check_budget()
+
+	// 2. In-place O(1) swap-removal over SSair.excited_groups (avoids O(N^2) excited_groups -= group).
+	var/list/groups = SSair.excited_groups
+	var/list/removed_groups
+	idx = length(groups)
+	while(idx >= 1)
+		var/n = length(groups)
+		if(idx > n)
+			idx = n
+			if(idx < 1)
+				break
+		var/datum/excited_group/group = groups[idx]
+		var/hit = FALSE
+		if(group)
+			for(var/turf/open/member_turf as anything in group.turf_list)
+				if(member_turf && member_turf.z == z_value && ISINRANGE(member_turf.x, x1, x2) && ISINRANGE(member_turf.y, y1, y2))
+					hit = TRUE
+					break
+		if(hit)
+			if(idx < n)
+				groups[idx] = groups[n]
+			groups.len = n - 1
+			if(group.display_id)
+				group.hide_turfs()
+			for(var/turf/open/current_turf as anything in group.turf_list)
+				current_turf.excited_group = null
+			group.turf_list.Cut()
+			LAZYSET(removed_groups, group, TRUE)
+		idx--
+		if(!(++steps % 64) && budget)
+			budget.check_budget()
+
+	if(length(removed_groups) && SSair.currentpart == SSAIR_EXCITEDGROUPS && length(SSair.currentrun))
+		var/list/grun = SSair.currentrun
+		idx = length(grun)
+		while(idx >= 1)
+			var/n = length(grun)
+			if(idx > n)
+				idx = n
+				if(idx < 1)
+					break
+			if(removed_groups[grun[idx]])
+				if(idx < n)
+					grun[idx] = grun[n]
+				grun.len = n - 1
+			idx--
+
+	// 3. O(N) associative filter for SSair.adjacent_rebuild (preserves queue order and goal values).
+	if(length(SSair.adjacent_rebuild))
+		var/list/old_rebuild = SSair.adjacent_rebuild
+		var/list/kept_rebuild = list()
+		var/dropped = FALSE
+		for(var/turf/rebuild_tile as anything in old_rebuild)
+			if(rebuild_tile && rebuild_tile.z == z_value && ISINRANGE(rebuild_tile.x, x1, x2) && ISINRANGE(rebuild_tile.y, y1, y2))
+				dropped = TRUE
+			else
+				kept_rebuild[rebuild_tile] = old_rebuild[rebuild_tile]
+		if(dropped)
+			SSair.adjacent_rebuild = kept_rebuild
 	for(var/turf/open/hp_tile as anything in SSair.high_pressure_delta.Copy())
 		if(hp_tile && hp_tile.z == z_value && ISINRANGE(hp_tile.x, x1, rect[3]) && ISINRANGE(hp_tile.y, y1, rect[4]))
 			SSair.high_pressure_delta -= hp_tile
