@@ -45,6 +45,8 @@ def run(spec, game, memory, terminate):
         settings = config_dir / "config.txt"
         settings.write_bytes(re.sub(rb"(?mi)^(HUB|TTS_HTTP_URL|TTS_HTTP_TOKEN|TOAST_NOTIFICATION_ON_INIT)(?=\s|$)",
                                     rb"#\1", settings.read_bytes()))
+        if config.get("native_lighting"):
+            settings.write_bytes(settings.read_bytes() + b"\nRUSTDREAM_NATIVE_LIGHTING 1\nRUSTDREAM_CHECKED_UNLOAD\n")
         log_dir = config_dir.name
         params = urlencode({"test_only": ",".join(focus), "test_skip": ",".join(skip),
                             "log-directory": log_dir, "config-directory": log_dir})
