@@ -154,6 +154,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 				rects = list(list(1, 1, world.maxx, world.maxy))
 		for(var/list/rect as anything in rects)
 			regions += list(list(level, rect))
+	// When every stack layer was refused before any terrain committed, nothing was
+	// installed to sweep or seal - avoid blocking behind other planets' active bands.
+	if(!length(regions))
+		return TRUE
 	// Do not park a nested observer on another level which this stack is retiring.
 	for(var/z in 1 to world.maxz)
 		if(!(z in levels))

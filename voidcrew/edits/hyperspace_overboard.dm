@@ -286,7 +286,7 @@
 /proc/find_site_landing(datum/map_footprint/footprint, atom/movable/castaway)
 	if(isnull(footprint?.low_x) || !footprint.z_value)
 		return null
-	var/ground_site = (footprint.tenant_class == MAP_TENANT_CLASS_PLANET)
+	var/ground_site = footprint.tenant_class in list(MAP_TENANT_CLASS_PLANET, MAP_TENANT_CLASS_PLANET_STACK, MAP_TENANT_CLASS_WHOLE_PLANET, MAP_TENANT_CLASS_LARGE_PLANET)
 	for(var/attempt in 1 to OVERBOARD_SAMPLE_TRIES)
 		var/turf/candidate = locate(rand(footprint.low_x, footprint.high_x), rand(footprint.low_y, footprint.high_y), footprint.z_value)
 		if(!overboard_turf_is_safe(candidate, castaway, need_gravity = ground_site))
@@ -341,8 +341,12 @@
 		for(var/datum/map_footprint/footprint as anything in zone.slots)
 			if(isnull(footprint) || isnull(footprint.low_x) || !footprint.z_value)
 				continue
-			if(QDELETED(footprint.owner))
+			if(QDELETED(footprint.owner) || footprint.rd_cleanup_pending || footprint.rd_failed_at)
 				continue
+			if(istype(footprint.owner, /obj/structure/overmap/planet))
+				var/obj/structure/overmap/planet/site_planet = footprint.owner
+				if(!site_planet.loaded || site_planet.loading || site_planet.unloading)
+					continue
 			if(!isnull(zone_type) && get_teleport_zone_type(footprint.owner) != zone_type)
 				continue
 			if(footprint.has_living_players())
@@ -426,6 +430,11 @@
 /proc/voidcrew_dump_in_space(atom/movable/dumpee)
 	if(QDELETED(dumpee))
 		return FALSE
+	// Cleanable decals (e.g. blood splatters left on a releasing hyperspace corridor)
+	// should never be teleported onto random sector z-levels or uncommitted planet space.
+	if(istype(dumpee, /obj/effect/decal/cleanable))
+		qdel(dumpee)
+		return TRUE
 
 	// Which ship's hyperspace corridor this came out of, if any. Doubles as the test for
 	// whether this IS an overboard at all: dump_in_space() is also how a bluespace anomaly
@@ -470,6 +479,24 @@
 		to_chat(castaway, span_userdanger("Hyperspace throws you out somewhere else entirely."))
 	log_shuttle("[key_name(castaway)] was dumped out of [origin ? "[origin]'s hyperspace corridor" : "space"] and landed at [AREACOORD(destination)].")
 	return TRUE
+
+/// Excludes dynamic map-zone z-levels from upstream dump_in_space()'s blind random-coordinate
+/// ZTRAIT_MINING fallback so uncommitted, loading, unloading, or free planet slots are never
+/// contaminated by stray movables dumped from hyperspace transit.
+/proc/voidcrew_safe_space_dump_zs(list/candidate_zs)
+	if(!length(candidate_zs) || !SSovermap)
+		return candidate_zs
+	var/list/zone_zs = list()
+	for(var/datum/map_zone/zone as anything in SSovermap.map_zones)
+		for(var/datum/space_level/level as anything in zone.z_levels)
+			zone_zs["[level.z_value]"] = TRUE
+	if(!length(zone_zs))
+		return candidate_zs
+	var/list/safe = list()
+	for(var/z_val in candidate_zs)
+		if(!zone_zs["[z_val]"])
+			safe += z_val
+	return safe
 
 /**
  * Whether hyperspace leaves this alone for any reason other than a jetpack it is flying on.
