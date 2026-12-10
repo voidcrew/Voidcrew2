@@ -974,6 +974,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			var/datum/owner = registration[2]
 			fields |= "[owner?.type].[registration[3]] qdeling=[owner ? !!QDELING(owner) : "n/a"]"
 		WRITE_LOG(GLOB.worldgen_log, "RD_CERTIFICATE_EXCEPTION at=[tile.x],[tile.y],[tile.z] type=[tile.type] flags=[example[2]] generation=[example[3]] registrations=[json_encode(fields)]")
+		log_mapping("RD_CERTIFICATE_EXCEPTION at=[tile.x],[tile.y],[tile.z] type=[tile.type] flags=[example[2]] generation=[example[3]] registrations=[json_encode(fields)]")
 #endif
 	return cert
 

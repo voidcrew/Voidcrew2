@@ -350,7 +350,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "elem_give_turf_traits", "kind" = "list", "holder_class" = "/datum/element/give_turf_traits", "field" = "trait_sources", "action" = "merge_assoc_list"),
 		list("name" = "elem_movetype_attached", "kind" = "list", "holder_class" = "/datum/element/movetype_handler", "field" = "attached_atoms", "action" = "set_if_empty"),
 		list("name" = "elem_immerse_attached", "kind" = "list", "holder_class" = "/datum/element/immerse", "field" = "attached_turfs_and_movables", "action" = "merge_assoc_list"),
-		list("name" = "elem_immerse_overlays", "kind" = "list", "holder_class" = "/datum/element/immerse", "field" = "generated_visual_overlays", "action" = "set_if_empty"),
+		list("name" = "elem_immerse_overlays", "kind" = "list", "holder_class" = "/datum/element/immerse", "field" = "generated_visual_overlays", "action" = "keep_if_present"),
 		list("name" = "elem_immerse_movables", "kind" = "list", "holder_class" = "/datum/element/immerse", "field" = "immersed_movables", "action" = "set_if_empty"),
 		list("name" = "hud_atoms_all_z", "kind" = "list", "holder_class" = "/datum/atom_hud", "field" = "hud_atoms_all_z_levels", "action" = "append_unique"),
 		list("name" = "hud_users_all_z", "kind" = "list", "holder_class" = "/datum/atom_hud", "field" = "hud_users_all_z_levels", "action" = "append_unique"),
@@ -449,6 +449,9 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "glob_movespeed_cache", "kind" = "list", "global" = "movespeed_modification_cache", "action" = "keep_if_present"),
 		list("name" = "glob_punpun_singleton", "kind" = "global", "global" = "the_one_and_only_punpun", "action" = "keep_if_present"),
 		list("name" = "glob_cargo_ripley_singleton", "kind" = "global", "global" = "cargo_ripley", "action" = "keep_if_present"),
+		list("name" = "glob_config_songs", "kind" = "list", "global" = "config_songs", "action" = "keep_if_present"),
+		list("name" = "glob_standard_outfit_options_g", "kind" = "global", "global" = "standard_outfit_options", "action" = "keep_if_present"),
+		list("name" = "glob_standard_outfit_options_l", "kind" = "list", "global" = "standard_outfit_options", "action" = "keep_if_present"),
 
 		// --- 8. Area-owned lists when ruin atoms live inside an existing singleton area ---
 		// Match both `list` (warm area) and `field` (cold area created during build with new lists).
@@ -668,6 +671,12 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 			sub_turf.atmos_adjacent_turfs?.Remove(border_turf)
 		border_turf.atmos_adjacent_turfs?.Cut()
 
+	var/native_light = !!SSlighting.rd_native
+	var/renderer_owned = native_light && !!SSlighting.rd_renderer_owned
+	for(var/turf/old_tile as anything in block(corner, locate(maxx, maxy, corner.z)))
+		if(!noop_set[old_tile])
+			rd_ho_scrub_replaced_turf(old_tile, native_light, renderer_owned)
+
 	var/list/inst_spec = list(
 		"rects" = list(rect),
 		"file" = file,
@@ -792,11 +801,15 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 	// --- Post-install border work (air, smoothing, lighting edge wakeups, levelupdate, ceiling) ---
 	var/list/reused_lights = list()
 	for(var/turf/rt as anything in res["replaced_turfs"])
-		var/datum/lighting_object/light = rt.lighting_object
-		if(!QDELETED(light) && light.affected_turf == rt)
-			reused_lights[rt] = TRUE
-			if(!SSlighting.rd_native && !light.needs_update)
-				light.update()
+		if(renderer_owned)
+			if(rt.rd_light_receiver())
+				reused_lights[rt] = TRUE
+		else
+			var/datum/lighting_object/light = rt.lighting_object
+			if(!QDELETED(light) && light.affected_turf == rt)
+				reused_lights[rt] = TRUE
+				if(!SSlighting.rd_native && !light.needs_update)
+					light.update()
 
 	for(var/turf/affected_turf as anything in edge_turfs)
 		if(SSair.initialized && SSair.adjacent_rebuild[affected_turf] == NORMAL_TURF)

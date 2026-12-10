@@ -42,13 +42,17 @@
 	rustg_time_reset("wp264_warm")
 	var/deadline = world.time + (wp264_warm_wait_sec SECONDS)
 	var/list/st = RD_CALL("rd_ho_pool_stats")()
+	var/idle_streak = 0
 	while(world.time < deadline)
 		st = RD_CALL("rd_ho_pool_stats")()
 		if(islist(st) && st["builder_ready"])
 			if(st["total_entries"] >= wp264_warm_min_entries)
 				break
 			if(!st["demand_len"] && !st["in_flight"] && st["total_entries"] > 0)
-				break
+				if(++idle_streak >= 10)
+					break
+			else
+				idle_streak = 0
 		sleep(0.5 SECONDS)
 	return list(
 		"enabled" = TRUE,

@@ -227,6 +227,12 @@ GLOBAL_VAR(restart_counter)
 		GLOB.picture_logging_prefix = "O_[override_dir]_"
 		GLOB.picture_log_directory = "data/picture_logs/[override_dir]"
 
+	// VOIDCREW EDIT START: keep background ruin builder logs separate from the live world's log directory.
+	if(rd_ho_is_builder())
+		GLOB.log_directory += "/builder"
+		GLOB.picture_log_directory += "/builder"
+	// VOIDCREW EDIT END
+
 	logger.init_logging()
 
 	if(Tracy.trace_path)

@@ -36,8 +36,49 @@ GLOBAL_LIST_INIT(rd_ruin_builder_skip_suffixes, list(
 ))
 
 /// TRUE only inside the background builder world process thread.
+/// Safe to call before logger/config initialization (e.g. from /world/proc/SetupLogs).
 /proc/rd_ho_is_builder()
-	return rd_has("handover", 3) && RD_CALL("rd_ho_role")() == "builder"
+	if(!rd_api())
+		return FALSE
+	var/static/cached = -1
+	if(cached == -1)
+		var/list/caps = RD_CALL("rd_caps")()
+		cached = (islist(caps) && isnum(caps["handover"]) && caps["handover"] >= 3 && RD_CALL("rd_ho_role")() == "builder") ? 1 : 0
+	return cached == 1
+
+/// Scrub an existing live turf's elements, components, signals, timers, air, and lighting
+/// right before a handover commit raw-replaces the turf in place. Without this, replacing
+/// a live terrain turf (e.g. a beach water turf carrying /datum/element/immerse) wipes the
+/// turf's _listen_lookup while leaving the coordinate orphaned in the element's tables.
+/proc/rd_ho_scrub_replaced_turf(turf/tile, native_light, renderer_owned)
+	tile.scrub_datum_state_for_raw_swap()
+	if(tile._listen_lookup || length(tile._signal_procs))
+		tile._clear_signal_refs(releasing_coordinate = TRUE)
+	if(tile._active_timers)
+		var/list/old_timers = tile._active_timers
+		tile._active_timers = null
+		for(var/datum/timedevent/timer as anything in old_timers)
+			if(timer.spent && !(timer.flags & TIMER_DELETE_ME))
+				continue
+			qdel(timer)
+	if(isopenturf(tile))
+		var/turf/open/open_tile = tile
+		if(open_tile.excited || open_tile.excited_group)
+			SSair.remove_from_active(open_tile)
+	SSair.adjacent_rebuild -= tile
+	if(length(tile.atmos_adjacent_turfs))
+		for(var/turf/sub_turf as anything in tile.atmos_adjacent_turfs)
+			sub_turf.atmos_adjacent_turfs?.Remove(tile)
+		tile.atmos_adjacent_turfs.Cut()
+	if(isspaceturf(tile))
+		GLOB.starlight -= tile
+	var/datum/lighting_object/old_holder = renderer_owned ? RD_CALL("rd_light_dm_holder")(tile) : tile.lighting_object
+	if(old_holder)
+		qdel(old_holder, force = TRUE)
+	if(!native_light && (tile.light || length(tile.light_sources) || tile.lighting_corner_NE || tile.lighting_corner_NW || tile.lighting_corner_SE || tile.lighting_corner_SW))
+		tile.scrub_lighting_for_teardown()
+	if(native_light && tile.rd_light_registered)
+		tile.rd_remove_light()
 
 /// TRUE when the background builder world should skip heavy overmap/NPC-ship boot work.
 /proc/rd_ho_builder_fast_boot()
@@ -168,8 +209,9 @@ GLOBAL_LIST_INIT(rd_ruin_builder_skip_suffixes, list(
 			qdel(gen)
 			generated++
 		if(ruin_area.static_lighting)
+			var/renderer_owned = SSlighting.rd_native && SSlighting.rd_renderer_owned
 			for(var/turf/tile as anything in gen_turfs)
-				var/has_recv = (SSlighting.rd_renderer_owned && tile.rd_light_receiver()) || !QDELETED(tile.lighting_object)
+				var/has_recv = renderer_owned ? tile.rd_light_receiver() : !QDELETED(tile.lighting_object)
 				if(!has_recv && tile.rd_wants_light_receiver())
 					tile.lighting_build_overlay()
 	return generated
@@ -361,7 +403,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	var/area/ground_area = new_planet_ruin_area(area_type)
 	for(var/turf/tile as anything in block(bl, tr))
 		tile.change_area(tile.loc, ground_area)
-		tile.ChangeTurf(turf_type, flags = CHANGETURF_IGNORE_AIR)
+		tile.ChangeTurf(turf_type, turf_type, flags = CHANGETURF_IGNORE_AIR)
 	rd_builder_settle()
 	var/turf/corner = locate(bl.x + margin, bl.y + margin, bz)
 	return list(
@@ -400,7 +442,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	for(var/turf/tile as anything in block(bl, tr))
 		if(space_area && tile.loc != space_area)
 			tile.change_area(tile.loc, space_area)
-		tile.ChangeTurf(/turf/open/space/basic, flags = CHANGETURF_IGNORE_AIR)
+		tile.ChangeTurf(/turf/open/space/basic, /turf/open/space/basic, flags = CHANGETURF_IGNORE_AIR)
 	if(istype(ground_area) && !QDELETED(ground_area))
 		qdel(ground_area)
 	for(var/area/ea as anything in extra_areas)
@@ -587,6 +629,15 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	if(!istype(ground_anchor))
 		return null
 
+	if(budget)
+		if(width * height >= 400 && TICK_USAGE_REAL > 15)
+			if(!budget.yield_budget(0, TRUE))
+				return null
+		else if(!budget.check_budget(min(22, world.tick_lag * 60)))
+			return null
+		if(!budget.build_owner_valid() || budget.cancel_ruins)
+			return null
+
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_begin("builder_session_begin")
 #endif
@@ -732,9 +783,20 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		SSrd_ruin_builder.live_aborts++
 		return null
 
-	// 4. Atomic commit onto the live map.
+	// 4. Scrub old live turfs about to be replaced, then atomically commit onto the live map.
+	var/native_light = !!SSlighting.rd_native
+	var/renderer_owned = native_light && !!SSlighting.rd_renderer_owned
+	var/scrub_stride = 0
+	for(var/turf/old_tile as anything in block(corner, locate(maxx, maxy, corner.z)))
+		if(!(++scrub_stride & 31))
+			budget?.check_budget()
+		if(!noop_set[old_tile])
+			rd_ho_scrub_replaced_turf(old_tile, native_light, renderer_owned)
 	if(budget)
-		budget.check_budget(12)
+		if(width * height >= 400 && TICK_USAGE_REAL > 20)
+			budget.yield_budget(0, TRUE)
+		else
+			budget.check_budget(min(25, world.tick_lag * 60))
 	else
 		CHECK_TICK
 	if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
@@ -801,24 +863,25 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 
 	// Reconcile lighting_object presence for replaced turfs whose kept live area differs
 	// in static_lighting from the builder pad's surface area (e.g. ruin straddling cave & surface).
+	// Never read rt.lighting_object directly when renderer_owned is TRUE, as that materializes a DM holder.
 	var/list/reused_lights = list()
-	var/native_light = !!SSlighting.rd_native
 	stride = 0
 	for(var/turf/rt as anything in cres["replaced_turfs"])
 		if(!(++stride & 63))
 			budget?.check_budget()
 		var/area/ta = rt.loc
-		var/datum/lighting_object/light = rt.lighting_object
+		var/datum/lighting_object/light = renderer_owned ? RD_CALL("rd_light_dm_holder")(rt) : rt.lighting_object
 		if(istype(ta))
 			var/wants = rt.rd_wants_light_receiver()
-			var/has_receiver = (SSlighting.rd_renderer_owned && rt.rd_light_receiver()) || !QDELETED(light)
+			var/has_receiver = renderer_owned ? (rt.rd_light_receiver() || !QDELETED(light)) : !QDELETED(light)
 			if(wants && !has_receiver)
 				rt.lighting_build_overlay()
-				light = rt.lighting_object
+				if(!renderer_owned)
+					light = rt.lighting_object
 			else if(!wants && has_receiver)
 				rt.lighting_clear_overlay()
 				light = null
-		if(!QDELETED(light) && light.affected_turf == rt)
+		if(renderer_owned ? rt.rd_light_receiver() : (!QDELETED(light) && light.affected_turf == rt))
 			reused_lights[rt] = TRUE
 			if(!native_light && !light.needs_update)
 				light.update()
