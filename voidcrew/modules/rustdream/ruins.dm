@@ -27,6 +27,16 @@
 		definition = new(file(mappath), rd_parse_budget = budget)
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_ruin_step_end("parse_dmm")
+		if(SSrustdream_bench?.rd_record_ruin_parses)
+			SSrustdream_bench.rd_ruin_parse_log += list(list(
+				"planet" = budget?.owner_planet ? REF(budget.owner_planet) : null,
+				"mappath" = mappath,
+				"key_len" = definition.key_len,
+				"models" = length(definition.grid_models),
+				"grid_sets" = length(definition.gridSets),
+				"def_hash" = SSrustdream_bench.proof_hash_parsed_map(definition),
+				"errors" = definition.check_for_errors(),
+			))
 #endif
 	if(keep_cached_map)
 		cached_map = definition
@@ -148,6 +158,7 @@
 /datum/rd_template_load
 	var/list/late = list()
 	var/list/created
+	var/list/queued_deletions
 	var/datum/rd_planet_plan/budget
 	var/list/bounds
 	var/list/corpses
@@ -166,7 +177,7 @@
 	if(isnull(ruin_smoothing))
 		return
 	ruin_smoothing -= load
-	if(!build_owner_valid())
+	if(!build_owner_valid() || cancel_ruins)
 		drop_stamp_smoothers(load)
 		return
 	if(SSicon_smooth.deferred_by_source[load])
@@ -218,6 +229,10 @@
 			return load
 
 /datum/map_template/proc/rd_initialize_bounds_atoms(list/atoms, list/bounds, datum/rd_planet_plan/budget, datum/rd_template_load/receipt)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.rd_record_ruin_parses && budget?.site && length(bounds))
+		SSrustdream_bench.proof_record_ruin_stamp(budget.site, bounds)
+#endif
 	if(!receipt && budget)
 		receipt = new(returns_created_atoms ? created_atoms : null)
 	if(!budget)
@@ -227,10 +242,12 @@
 	SSatoms.InitializeAtoms(atoms, rd_budget = budget, rd_receipt = receipt)
 	var/list/markers = receipt.corpses
 	receipt.corpses = null
-	budget.create_template_corpses(markers)
 	var/list/requests = receipt.appearances
 	receipt.appearances = null
-	budget.finish_template_appearances(requests)
+	if(budget.build_owner_valid())
+		budget.create_template_corpses(markers)
+	if(budget.build_owner_valid())
+		budget.finish_template_appearances(requests)
 	receipt.end_deferred()
 
 /// Only a footprint currently stamping ruins lends its budget to template work.
@@ -275,6 +292,8 @@
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_ruins_end(src)
 #endif
+	if(!rd_ruin_budget)
+		return
 	rd_ruin_budget.finish_deferred_areasize()
 	rd_ruin_budget.finish_terrain_smoothing()
 	if(rd_ruin_budget != rd_build)
@@ -760,7 +779,8 @@
 	// Mirror map_template/load's air detachment before any live turf replacement.
 	var/list/to_rebuild = SSair.adjacent_rebuild
 	for(var/turf/border as anything in CORNER_BLOCK_OFFSET(corner, width + 2, height + 2, -1, -1))
-		budget?.check_budget()
+		if(budget && !budget.check_budget())
+			return null
 		SSair.remove_from_active(border)
 		to_rebuild -= border
 		for(var/turf/neighbor as anything in border.atmos_adjacent_turfs)
@@ -782,7 +802,9 @@
 		budget?.release_stamp_smoothing(receipt)
 		CRASH("Invalid spawn result for [mappath]")
 	for(var/turf/tile as anything in block(corner, locate(bounds[MAP_MAXX], bounds[MAP_MAXY], corner.z)))
-		budget?.check_budget()
+		if(budget && !budget.check_budget())
+			budget.release_stamp_smoothing(receipt)
+			return null
 		tile.AfterChange(CHANGETURF_IGNORE_AIR)
 	require_area_resort()
 	if(!isnull(budget?.ruin_turfs))
@@ -817,8 +839,8 @@
 	var/list/pending = list()
 	var/scanned = 0
 	for(var/turf/tile as anything in turfs)
-		if(!(scanned++ % 16))
-			check_budget()
+		if(!(scanned++ % 16) && !check_budget())
+			return null
 		areas |= tile.loc
 		if(!(tile.flags_1 & INITIALIZED_1))
 			pending += tile
@@ -826,8 +848,8 @@
 	if(!islist(fixtures))
 		return null
 	for(var/atom/movable/member in fixtures)
-		if(!(scanned++ % 16))
-			check_budget()
+		if(!(scanned++ % 16) && !check_budget())
+			return null
 		if(QDELETED(member) || istype(member, /obj/docking_port/mobile))
 			continue
 		if(!(member.flags_1 & INITIALIZED_1))

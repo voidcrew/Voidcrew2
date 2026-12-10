@@ -31,15 +31,56 @@
 	if(rd_playing_output_tick == world.time)
 		return rd_playing_output_ms
 	var/publication_ms = SSlighting.rd_publication_timing ? RD_CALL("rd_light_publication_ms")() : 0
-	var/recent_peak = (world.time == rd_playing_output_tick + world.tick_lag) ? rd_playing_output_ms * 0.75 : 0
+	var/recent_peak = (world.time == rd_playing_output_tick + world.tick_lag) ? rd_playing_output_ms * 0.5 : 0
 	rd_playing_output_ms = max(world.map_cpu * world.tick_lag, publication_ms, recent_peak)
 	rd_playing_output_tick = world.time
 	return rd_playing_output_ms
 
+/// Total active game-thread planet build/unload time spent in this tick, including any open slice.
+/datum/controller/master/proc/rd_active_service_ms()
+	if(rd_service_tick != world.time)
+		return 0
+	var/open_ms = rd_service_owner ? max(0, TICK_USAGE_REAL * world.tick_lag - rd_service_start_ms) : 0
+	return rd_service_ms + open_ms
+
+/// Shared per-tick busy-tick floor across all active planet builds and unloads.
+/datum/controller/master/proc/rd_busy_floor_ms()
+	var/tick_ms = world.tick_lag * 100
+	return min(RD_PLANET_BUSY_FLOOR_MS, tick_ms * 0.24)
+
+/// True when an active foreground planet build or planet unload needs the shared
+/// busy-tick floor (so unapproached background deferred ruins defer to it).
+/datum/controller/master/proc/rd_has_foreground_planet_work(datum/rd_planet_plan/caller)
+	if(SSrd_cleanup?.active_recipe_releases > 0)
+		return TRUE
+	if(rd_service_owner && rd_service_owner != caller && (!rd_service_owner.late_running || istype(rd_service_owner, /datum/rd_planet_plan/release_budget)))
+		return TRUE
+	if(SSovermap && length(SSovermap.rd_active_planet_builds))
+		for(var/obj/structure/overmap/planet/active as anything in SSovermap.rd_active_planet_builds)
+			if(QDELETED(active) || active == caller?.owner_planet)
+				continue
+			if(active.loading || active.unloading)
+				return TRUE
+	for(var/datum/rd_planet_plan/peer as anything in rd_playing_queue)
+		if(peer == caller || QDELETED(peer) || !peer.build_owner_valid())
+			continue
+		if(!peer.late_running || istype(peer, /datum/rd_planet_plan/release_budget))
+			return TRUE
+	return FALSE
+
+/// Drop deleted, cancelled, or stale entries at the front of the fair turn queue.
+/datum/controller/master/proc/rd_prune_playing_queue(datum/rd_planet_plan/caller)
+	while(length(rd_playing_queue))
+		var/datum/rd_planet_plan/head = rd_playing_queue[1]
+		if(QDELETED(head) || !head.build_owner_valid() || (head != caller && world.time > head.playing_wait_tick + 2 * world.tick_lag))
+			rd_playing_queue.Cut(1, 2)
+			continue
+		break
+
 /// Close a continuous build slice before the VM runs a peer or the MC.
 /datum/controller/master/proc/rd_end_service()
 	if(rd_service_owner && rd_service_tick == world.time)
-		var/elapsed_ms = TICK_USAGE_REAL * world.tick_lag - rd_service_start_ms
+		var/elapsed_ms = max(0, TICK_USAGE_REAL * world.tick_lag - rd_service_start_ms)
 		rd_service_ms += elapsed_ms
 		if(rd_service_owner.playing_share && !rd_service_owner.legacy_ruin_budget)
 			rd_playing_charge_ds += elapsed_ms / rd_service_owner.playing_share
@@ -70,9 +111,9 @@
 		rd_end_service()
 	rd_budget_tick = -1 // Reopen the shared window after ordinary dispatches.
 	rd_budget_epoch++
-	if(!length(rd_budget_waiters))
+	if(!length(rd_budget_waiters) && !length(rd_playing_queue))
 		return 0
-	var/remaining_ms = max(0, RD_PLANET_GUARANTEE_MS - (rd_service_tick == world.time ? rd_service_ms : 0))
+	var/remaining_ms = max(0, rd_busy_floor_ms() - (rd_service_tick == world.time ? rd_service_ms : 0))
 	var/reserve_pct = remaining_ms / world.tick_lag
 	for(var/datum/rd_planet_plan/plan as anything in rd_budget_waiters)
 		if(world.time >= plan.waiting_since + RD_PLANET_SKIP_LIMIT * world.tick_lag)
@@ -82,6 +123,9 @@
 		if(plan.waiting_reserve_ms)
 			var/latest_start_ms = RD_PLANET_WALL_CEILING_MS - plan.waiting_reserve_ms - 1
 			reserve_pct = max(reserve_pct, TICK_LIMIT_RUNNING - latest_start_ms / world.tick_lag)
+	for(var/datum/rd_planet_plan/plan as anything in rd_playing_queue)
+		if(!QDELETED(plan) && !isnull(plan.waiting_since) && world.time >= plan.waiting_since + RD_PLANET_SKIP_LIMIT * world.tick_lag)
+			return TICK_LIMIT_RUNNING
 	return reserve_pct
 
 /// A live template may yield between Initialize and pipeline construction.
@@ -140,6 +184,7 @@
 	var/waiting_reserve_ms
 
 	var/datum/map_footprint/site
+	var/obj/structure/overmap/planet/owner_planet
 	var/area/overmap_encounter/planetoid/surface
 	var/area/overmap_encounter/planetoid/cave/cave
 
@@ -180,8 +225,12 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	discard_pending_ruins()
 	finish_terrain_smoothing()
 	if(job)
-		RD_CALL("rd_job_free")(job)
+		var/free_handle = job
 		job = null
+		try
+			RD_CALL("rd_job_free")(free_handle)
+		catch(var/exception/err)
+			log_mapping("Planet plan job free ignored stale handle [free_handle]: [err]")
 	template_loads = null
 	committed_areas = null
 	stack_population_areas = null
@@ -199,6 +248,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	repeated_ruin_maps = null
 	ruin_minerals = null
 	site = null
+	owner_planet = null
 	surface = null
 	cave = null
 	return ..()
@@ -261,8 +311,9 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	if(initial(recipe.whole_level))
 		if(size == PLANET_LARGE_SIZE)
 			// Prewarming uses the recipe dimensions. The first live survey grows the map.
-			if(!SSmapping.rd_original_maxx || type != rd_large_planet_marker() || !rd_can_commit_planet() || !rd_has("level_cleanup") || SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT)
-				rd_plan_route_reason = !SSmapping.rd_original_maxx ? "large planets not enabled" : type != rd_large_planet_marker() ? "not the configured large planet" : SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT ? "lease limit reached" : "native level commit or cleanup unavailable"
+			var/lease_refusal = SSovermap.large_planet_lease_refusal_reason(levels)
+			if(!SSmapping.rd_original_maxx || type != rd_large_planet_marker() || !rd_can_commit_planet() || !rd_has("level_cleanup") || lease_refusal)
+				rd_plan_route_reason = !SSmapping.rd_original_maxx ? "large planets not enabled" : type != rd_large_planet_marker() ? "not the configured large planet" : lease_refusal ? lease_refusal : "native level commit or cleanup unavailable"
 				rd_route_decline("large planet [type] has no plan: [rd_plan_route_reason]")
 				return
 		else
@@ -295,6 +346,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		rd_route_decline("planet [recipe] uses the DM generator (reason logged above)")
 		return
 	var/datum/rd_planet_plan/plan = new
+	plan.owner_planet = src
 	plan.recipe_handle = handle
 	plan.use_classic_recipe = use_classic
 	plan.use_level_commit = rd_can_commit_planet()
@@ -339,14 +391,20 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	return stack_levels > 1 && size > MAP_SLOT_SIDE && worker_attempts < 64 && rd_error_code(reason) == RD_ERR_RUINS_ISOLATE
 
 /datum/rd_planet_plan/proc/await_worker()
+	if(Master.rd_service_owner == src)
+		Master.rd_end_service()
 	var/static/clock_started = FALSE
 	if(!clock_started)
 		rustg_time_reset("rd_planet_workers")
 		clock_started = TRUE
 	var/start = rustg_time_milliseconds("rd_planet_workers")
 	while(job)
+		if(owner_planet?.rd_build_cancelled)
+			return FALSE
 		var/status = rd_job_wait(job)
 		worker_wait_ms = rustg_time_milliseconds("rd_planet_workers") - start
+		if(owner_planet?.rd_build_cancelled)
+			return FALSE
 		if(status == RD_JOB_DONE)
 			return TRUE
 		var/reason = RD_CALL("rd_job_error")(job)
@@ -516,84 +574,193 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		return
 	Master.rd_budget_tick = world.time
 	Master.rd_budget_epoch++
+	Master.rd_advance_playing_clock()
+	var/tick_ms = world.tick_lag * 100
+	var/output_ms = Master.rd_update_playing_output()
 	Master.rd_lighting_reserve_ms = SSlighting.rd_publication_timing ? RD_CALL("rd_light_publication_ms")() : 0
-	var/minimum_ms = max(0, RD_PLANET_GUARANTEE_MS - (Master.rd_service_tick == world.time ? Master.rd_service_ms : 0))
+	var/minimum_ms = max(0, Master.rd_busy_floor_ms() - Master.rd_active_service_ms())
+	var/floor_cap_ms = min(RD_PLANET_WALL_CEILING_MS, tick_ms)
 	if(RUNNING_BEFORE_MASTER)
 		// A fresh caller can arrive inside a dispatch, or before an MC that is
 		// sleeping. Never spend a full spare-time window ahead of a due queue.
-		Master.rd_tick_end_ms = min(RD_PLANET_WALL_CEILING_MS, now_ms + minimum_ms)
+		Master.rd_tick_end_ms = now_ms < floor_cap_ms ? min(floor_cap_ms, now_ms + minimum_ms) : now_ms
 		return
-	if(length(Master.rd_budget_waiters) > ((src in Master.rd_budget_waiters) ? 1 : 0))
-		// On a late entry, consume the remaining nominal tick before borrowing overtime.
-		minimum_ms = max(minimum_ms, min(RD_PLANET_BACKLOG_MS, 50 * world.tick_lag, 100 * world.tick_lag - now_ms))
-	Master.rd_tick_end_ms = min(RD_PLANET_WALL_CEILING_MS, max(RD_PLANET_TICK_CEILING * world.tick_lag - Master.rd_lighting_reserve_ms, now_ms + minimum_ms))
+	var/spare_end_ms = Master.queue_head ? now_ms : min(RD_PLANET_TICK_CEILING * world.tick_lag, tick_ms - max(4, tick_ms * 0.10) - output_ms)
+	var/floor_end_ms = now_ms < floor_cap_ms ? min(floor_cap_ms, now_ms + minimum_ms) : now_ms
+	Master.rd_tick_end_ms = max(spare_end_ms, floor_end_ms)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.on_worldgen_slice_start()
 #endif
 
-/// All times are elapsed from tick entry. The MC may reserve an additional share for
-/// its next dispatch. Map output and renderer publication still follow DM execution.
-/datum/rd_planet_plan/proc/open_recipe_tick()
+/// Shared busy-tick budget check for wide/authored planet builds and unloads.
+/// Uses genuine spare headroom on quiet ticks and falls back to one shared
+/// per-tick floor (RD_PLANET_BUSY_FLOOR_MS) across all concurrent plans when busy.
+/datum/rd_planet_plan/proc/recipe_due(reserve_ms, headroom_waits = 0)
+	if(RUNNING_BEFORE_MASTER)
+		return TRUE
+	if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
+		return TRUE
+	Master.rd_advance_playing_clock()
+	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 	var/tick_ms = world.tick_lag * 100
-	if(recipe_tick != world.time)
-		// Map output already includes the renderer publication. Keep a decaying
-		// peak across adjacent turns instead of charging one publication twice.
-		var/publication_ms = SSlighting.rd_publication_timing ? RD_CALL("rd_light_publication_ms")() : 0
-		var/recent_peak = (world.time == recipe_tick + world.tick_lag) ? recipe_output_ms * 0.75 : 0
-		recipe_output_ms = max(world.map_cpu * world.tick_lag, publication_ms, recent_peak)
-		recipe_tick = world.time
-	// Once the MC drains its queue, its running limit is the remaining map-adjusted
-	// budget. A pending dispatch still owns the tighter current allowance.
-	var/mc_limit = (RUNNING_BEFORE_MASTER || Master.queue_head) ? Master.current_ticklimit : TICK_LIMIT_RUNNING
-	recipe_end_ms = min(mc_limit * world.tick_lag, tick_ms - max(2, tick_ms * 0.08) - recipe_output_ms)
-	if(length(Master.rd_budget_waiters))
-		recipe_end_ms = min(recipe_end_ms, TICK_USAGE_REAL * world.tick_lag + RD_PLANET_QUANTUM_MS)
-	if(fast_budget && !active_ruin && !playing_share && !GLOB.rd_planet_pacing && !legacy_ruin_budget && !RUNNING_BEFORE_MASTER && !Master.queue_head && !length(Master.rd_budget_waiters))
-		fast_end_pct = recipe_end_ms / world.tick_lag
+	var/output_ms = Master.rd_update_playing_output()
+	var/continuing = Master.rd_service_owner == src && Master.rd_service_tick == world.time
+	if(!continuing)
+		if(Master.rd_service_owner)
+			Master.rd_end_service()
+		Master.rd_prune_playing_queue(src)
+		if(length(Master.rd_playing_queue) && Master.rd_playing_queue[1] != src)
+			return TRUE
+	var/spare_end_ms = Master.queue_head ? now_ms : min(TICK_LIMIT_RUNNING * world.tick_lag, tick_ms - max(4, tick_ms * 0.10) - output_ms)
+	var/floor_ms = Master.rd_busy_floor_ms()
+	var/spent_ms = Master.rd_active_service_ms()
+	var/floor_rem_ms = max(0, floor_ms - spent_ms)
+	var/floor_cap_ms = min(RD_PLANET_WALL_CEILING_MS, tick_ms)
+	var/skipped = headroom_waits >= RD_PLANET_SKIP_LIMIT
+	var/floor_end_ms = now_ms
+	if(floor_rem_ms > 0)
+		if(skipped)
+			floor_end_ms = min(RD_PLANET_WALL_CEILING_MS, now_ms + floor_rem_ms)
+			if(now_ms >= RD_PLANET_WALL_CEILING_MS && spent_ms == 0)
+				floor_end_ms = now_ms + min(4, floor_rem_ms)
+		else if(now_ms < floor_cap_ms)
+			floor_end_ms = min(floor_cap_ms, now_ms + floor_rem_ms)
+	var/end_ms = max(spare_end_ms, floor_end_ms)
+	recipe_tick = world.time
+	recipe_output_ms = output_ms
+	recipe_end_ms = end_ms
+	// Count live peers waiting behind us so multiple builds/unloads split one floor fairly.
+	var/peer_count = length(Master.rd_playing_queue) - ((src in Master.rd_playing_queue) ? 1 : 0) + length(Master.rd_budget_waiters)
+	var/quantum_ms = peer_count > 0 ? min(RD_PLANET_QUANTUM_MS, max(2, floor_ms / (peer_count + 1))) : end_ms
+	if(continuing && peer_count > 0 && now_ms - Master.rd_service_start_ms >= quantum_ms)
+		return TRUE
+	var/due = FALSE
+	if(reserve_ms <= 0)
+		due = now_ms >= end_ms
+	else if(reserve_ms <= floor_ms)
+		if(now_ms + reserve_ms > end_ms)
+			// On a fresh tick with no planet service spent yet, admit a bounded step
+			// that fits within the shared busy floor instead of starving.
+			due = !(spent_ms == 0 && (now_ms < floor_cap_ms || skipped))
+	else
+		// Large indivisible step (mob spawn, human qdel, seal). Prefer spare headroom
+		// first, then admit at most one per tick on a fresh turn so it never deadlocks.
+		if(Master.rd_indivisible_tick == world.time)
+			due = TRUE
+		else if(now_ms + reserve_ms <= spare_end_ms)
+			due = FALSE
+		else if(spent_ms > 0)
+			due = TRUE
+		else if(headroom_waits < 4 && !Master.queue_head && spare_end_ms >= tick_ms * 0.25 && now_ms > min(spare_end_ms, tick_ms * 0.35))
+			due = TRUE
+		else if(headroom_waits < RD_PLANET_SKIP_LIMIT && now_ms + reserve_ms > tick_ms)
+			due = TRUE
+		else
+			due = now_ms >= RD_PLANET_WALL_CEILING_MS && headroom_waits < RD_PLANET_SKIP_LIMIT + 2
+	if(due)
+		return TRUE
+	if(!continuing)
+		Master.rd_begin_service(src, now_ms)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.landing_budget_sample(src, now_ms)
+#endif
+	if(reserve_ms > floor_ms)
+		Master.rd_indivisible_tick = world.time
+	if(fast_budget && !reserve_ms && !active_ruin && !playing_share && !GLOB.rd_planet_pacing && !legacy_ruin_budget && !RUNNING_BEFORE_MASTER)
+		var/slice_end_ms = peer_count > 0 ? min(end_ms, Master.rd_service_start_ms + quantum_ms) : end_ms
+		fast_end_pct = slice_end_ms / world.tick_lag
 		fast_tick = world.time
 		fast_epoch = Master.rd_budget_epoch
 	else
 		fast_tick = -1
-
-/datum/rd_planet_plan/proc/recipe_due(reserve_ms)
-	if(recipe_tick != world.time)
-		if(RUNNING_BEFORE_MASTER)
-			return TRUE
-		open_recipe_tick()
-#ifdef RUSTDREAM_BENCH
-		SSrustdream_bench?.landing_budget_sample(src, TICK_USAGE_REAL * world.tick_lag)
-#endif
-	return TICK_USAGE_REAL * world.tick_lag + reserve_ms >= recipe_end_ms
+	return FALSE
 
 /datum/rd_planet_plan/proc/yield_recipe_tick(reserve_ms, next_tick)
 	fast_tick = -1
+	var/headroom_waits = 0
+	var/start_tick = world.time
+	var/peer_hops = 0
+	waiting_since = start_tick
+	waiting_reserve_ms = reserve_ms
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_budget_stop(src, "headroom")
 	SSrustdream_bench?.on_worldgen_slice_yield()
 	var/wp244_t0 = SSrustdream_bench?.wp244_active ? rustg_time_milliseconds("wp244_clock") : null
 #endif
-	if(next_tick || (recipe_tick == world.time && recipe_due(reserve_ms)))
-		sleep(world.tick_lag)
-	else
+	if(Master.rd_service_owner == src)
+		Master.rd_end_service()
+	// Move to the tail of the turn queue when handing off after running, or join at the tail if new.
+	var/was_in_queue = (src in Master.rd_playing_queue)
+	if(!was_in_queue || (!next_tick && Master.rd_service_tick == world.time))
+		Master.rd_playing_queue -= src
+		Master.rd_playing_queue += src
+		Master.rd_budget_epoch++
+	playing_wait_tick = world.time
+	var/now_ms = TICK_USAGE_REAL * world.tick_lag
+	var/remaining_this_tick = !next_tick && (Master.rd_active_service_ms() < Master.rd_busy_floor_ms() || now_ms < recipe_end_ms)
+	if(RUNNING_BEFORE_MASTER || (remaining_this_tick && length(Master.rd_playing_queue) > 1))
 		sleep(0)
+	else
+		sleep(world.tick_lag)
 	while(TRUE)
 		if(RUNNING_BEFORE_MASTER)
 			sleep(0)
 		if(!build_owner_valid())
+			Master.rd_playing_queue -= src
+			Master.rd_budget_epoch++
+			waiting_since = null
+			waiting_reserve_ms = null
 #ifdef RUSTDREAM_BENCH
 			if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
 				SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
 #endif
 			return FALSE
-		if(active_ruin && !check_ruin_turn())
+		if(active_ruin)
+			var/ruin_tick = world.time
+			if(!check_ruin_turn())
+				Master.rd_playing_queue -= src
+				Master.rd_budget_epoch++
+				waiting_since = null
+				waiting_reserve_ms = null
 #ifdef RUSTDREAM_BENCH
-			if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
-				SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
+				if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
+					SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp244_t0
 #endif
-			return FALSE
-		open_recipe_tick()
-		if(!recipe_due(reserve_ms))
+				return FALSE
+			if(world.time != ruin_tick)
+				Master.rd_playing_queue -= src
+				Master.rd_playing_queue += src
+				Master.rd_budget_epoch++
+				waiting_since = world.time
+				headroom_waits = 0
+		if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
+			if(Master.rd_service_owner == src)
+				Master.rd_end_service()
+			Master.rd_playing_queue -= src
+			Master.rd_budget_epoch++
+			headroom_waits = 0
+			sleep(world.tick_lag)
+			continue
+		if((!next_tick || world.time != start_tick) && !recipe_due(reserve_ms, headroom_waits))
+			Master.rd_playing_queue -= src
+			Master.rd_budget_epoch++
+			waiting_since = null
+			waiting_reserve_ms = null
 			break
+		if(Master.rd_service_owner == src)
+			Master.rd_end_service()
+		playing_wait_tick = world.time
+		Master.rd_playing_queue |= src
+		Master.rd_prune_playing_queue(src)
+		var/at_head = !length(Master.rd_playing_queue) || Master.rd_playing_queue[1] == src
+		now_ms = TICK_USAGE_REAL * world.tick_lag
+		if(!at_head && peer_hops < 2 && (!next_tick || world.time != start_tick) && (Master.rd_active_service_ms() < Master.rd_busy_floor_ms() || now_ms < recipe_end_ms))
+			peer_hops++
+			sleep(0)
+			continue
+		if(at_head)
+			headroom_waits++
+		peer_hops = 0
 		sleep(world.tick_lag)
 #ifdef RUSTDREAM_BENCH
 	if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
@@ -606,47 +773,59 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 /// Charge only the current continuation. RunQueue, preloader waits and explicit
 /// yields close the clock. Re-entry cannot grant a second allowance in this tick.
 /datum/rd_planet_plan/proc/playing_budget_due(reserve_ms, headroom_waits = 0)
-	// Never steal the tick ahead of the Master Controller or a backlogged MC queue.
-	if(RUNNING_BEFORE_MASTER || Master.queue_head)
+	// Never steal the tick ahead of the Master Controller.
+	if(RUNNING_BEFORE_MASTER)
+		return TRUE
+	if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
 		return TRUE
 	Master.rd_advance_playing_clock()
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 	var/tick_ms = world.tick_lag * 100
 	var/output_ms = Master.rd_update_playing_output()
 	// Leave at least 55% of the tick (and 25% margin plus recent map/lighting output)
-	// for SendMaps, lighting publication, and between-tick player input dispatch.
-	var/ceiling_ms = min(TICK_LIMIT_MC * world.tick_lag, tick_ms * 0.45, tick_ms - max(10, tick_ms * 0.25) - output_ms)
+	// for SendMaps, lighting publication, and between-tick player input dispatch,
+	// with a shared busy-tick floor so populated rounds never starve builds/unloads.
+	var/spare_ceiling_ms = Master.queue_head ? now_ms : min(TICK_LIMIT_MC * world.tick_lag, tick_ms * 0.45, tick_ms - max(10, tick_ms * 0.25) - output_ms)
 	var/continuing = Master.rd_service_owner == src && Master.rd_service_tick == world.time
 	if(!continuing)
 		if(Master.rd_service_owner)
 			Master.rd_end_service()
-		// Share playing ticks round-robin across waiting plans so one build cannot
-		// starve peers or concurrent teardowns.
-		while(length(Master.rd_playing_queue))
-			var/datum/rd_planet_plan/head = Master.rd_playing_queue[1]
-			if(QDELETED(head) || !head.build_owner_valid() || (head != src && world.time > head.playing_wait_tick + 2 * world.tick_lag))
-				Master.rd_playing_queue.Cut(1, 2)
-				continue
-			break
+		Master.rd_prune_playing_queue(src)
 		if(length(Master.rd_playing_queue) && Master.rd_playing_queue[1] != src)
 			return TRUE
-	var/active_ms = continuing ? (now_ms - Master.rd_service_start_ms) : 0
+	var/active_ms = continuing ? max(0, now_ms - Master.rd_service_start_ms) : 0
 	var/spent_ms = Master.rd_playing_charge_ds * playing_share + active_ms
 	var/share_ms = playing_share * world.tick_lag
+	var/floor_ms = Master.rd_busy_floor_ms()
+	var/effective_share_ms = max(share_ms, floor_ms)
+	var/floor_rem_ms = max(0, floor_ms - Master.rd_active_service_ms())
+	var/floor_cap_ms = min(RD_PLANET_WALL_CEILING_MS, tick_ms)
+	var/skipped = headroom_waits >= RD_PLANET_SKIP_LIMIT
+	var/floor_ceiling_ms = now_ms
+	if(floor_rem_ms > 0)
+		if(skipped)
+			floor_ceiling_ms = min(RD_PLANET_WALL_CEILING_MS, now_ms + floor_rem_ms)
+			if(now_ms >= RD_PLANET_WALL_CEILING_MS && Master.rd_active_service_ms() == 0)
+				floor_ceiling_ms = now_ms + min(4, floor_rem_ms)
+		else if(now_ms < floor_cap_ms)
+			floor_ceiling_ms = min(floor_cap_ms, now_ms + floor_rem_ms)
+	var/ceiling_ms = max(spare_ceiling_ms, floor_ceiling_ms)
 	// A reserve describes worst-case cost, including post-dispatch publication.
 	// Charge actual service. Wait for a quiet tick before launching an indivisible
 	// step larger than one slice, relaxing gradually to prevent starvation.
 	var/due
-	if(reserve_ms > share_ms)
-		if(spent_ms >= share_ms * 0.5 || Master.rd_indivisible_tick == world.time)
+	if(reserve_ms > effective_share_ms)
+		if(spent_ms >= effective_share_ms * 0.5 || Master.rd_indivisible_tick == world.time)
 			due = TRUE
 		else if(headroom_waits < 10)
 			var/quiet_entry_ms = min(ceiling_ms, max(12, tick_ms * 0.24) + headroom_waits * 2)
 			due = now_ms > quiet_entry_ms || now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2)
-		else
+		else if(headroom_waits < 14)
 			due = now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2) || now_ms >= 50 * world.tick_lag
+		else
+			due = now_ms >= RD_PLANET_WALL_CEILING_MS && headroom_waits < 16
 	else
-		due = spent_ms + reserve_ms >= share_ms || now_ms + reserve_ms >= ceiling_ms
+		due = spent_ms + reserve_ms >= effective_share_ms || (now_ms + reserve_ms >= ceiling_ms && !(Master.rd_active_service_ms() == 0 && reserve_ms <= floor_ms && (now_ms < RD_PLANET_WALL_CEILING_MS || skipped)))
 	if(due)
 		return TRUE
 	if(!continuing)
@@ -654,7 +833,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_budget_sample(src, now_ms)
 #endif
-	if(reserve_ms > share_ms)
+	if(reserve_ms > effective_share_ms)
 		Master.rd_indivisible_tick = world.time
 #ifdef RUSTDREAM_BENCH
 		if(SSrustdream_bench?.response_phase)
@@ -696,6 +875,10 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				return FALSE
 			if(world.time != ruin_tick)
 				Master.rd_playing_queue -= src
+		if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
+			Master.rd_playing_queue -= src
+			headroom_waits = 0
+			continue
 		if(!playing_budget_due(reserve_ms, headroom_waits))
 			Master.rd_playing_queue -= src
 			return TRUE
@@ -722,14 +905,18 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			SSrustdream_bench?.on_worldgen_slice_start()
 #endif
 		return TICK_CHECK || rustg_time_milliseconds("rd_legacy_ruin_budget") >= 35 * world.tick_lag
+	if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
+		return TRUE
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 	if(Master.rd_budget_tick != world.time)
 		open_budget_tick(now_ms)
+	var/peer_count = length(Master.rd_budget_waiters) - ((src in Master.rd_budget_waiters) ? 1 : 0) + length(Master.rd_playing_queue)
+	var/quantum_ms = peer_count > 0 ? min(RD_PLANET_QUANTUM_MS, max(2, Master.rd_busy_floor_ms() / (peer_count + 1))) : RD_PLANET_QUANTUM_MS
 	if(turn_tick != world.time)
 		if(now_ms >= 100 * world.tick_lag)
 			return TRUE
 		turn_tick = world.time
-		turn_end_ms = now_ms + RD_PLANET_QUANTUM_MS
+		turn_end_ms = now_ms + quantum_ms
 		Master.rd_begin_service(src, now_ms)
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_budget_sample(src, now_ms)
@@ -737,17 +924,17 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	// An indivisible unit larger than a normal tick share can start early
 	// enough to fit under the hard ceiling, including on its first request.
 	var/end_ms = Master.rd_tick_end_ms
-	if(use_spare_tick && reserve_ms <= 2 && !RUNNING_BEFORE_MASTER && !length(Master.rd_budget_waiters))
-		end_ms = max(end_ms, min(RD_PLANET_WALL_CEILING_MS, 100 * world.tick_lag - Master.rd_lighting_reserve_ms))
+	if(use_spare_tick && reserve_ms <= 2 && !RUNNING_BEFORE_MASTER && !Master.queue_head && !peer_count)
+		end_ms = max(end_ms, min(RD_PLANET_WALL_CEILING_MS, 100 * world.tick_lag - max(4, world.tick_lag * 10) - Master.rd_update_playing_output()))
 	if(now_ms >= end_ms)
 		return TRUE
 	if(reserve_ms)
 		var/reserve_end_ms = reserve_ms >= RD_PLANET_TICK_CEILING * world.tick_lag ? RD_PLANET_WALL_CEILING_MS : end_ms
 		if(now_ms + reserve_ms >= reserve_end_ms)
 			return TRUE
-	var/due = length(Master.rd_budget_waiters) && now_ms >= turn_end_ms
+	var/due = peer_count > 0 && now_ms >= turn_end_ms
 	if(!due && !reserve_ms && fast_budget && !active_ruin && !playing_share && !GLOB.rd_planet_pacing && !legacy_ruin_budget)
-		var/fast_end_ms = length(Master.rd_budget_waiters) ? min(end_ms, turn_end_ms) : end_ms
+		var/fast_end_ms = peer_count > 0 ? min(end_ms, turn_end_ms) : end_ms
 		fast_end_pct = fast_end_ms / world.tick_lag
 		fast_tick = world.time
 		fast_epoch = Master.rd_budget_epoch
@@ -825,10 +1012,24 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				return FALSE
 			Master.rd_budget_waiters |= src
 			Master.rd_budget_epoch++
+		if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
+			if(Master.rd_service_owner == src)
+				Master.rd_end_service()
+			Master.rd_budget_waiters -= src
+			Master.rd_budget_epoch++
+			start_tick = world.time
+			waiting_since = start_tick
+			sleep(world.tick_lag)
+			continue
+		Master.rd_budget_waiters |= src
 		now_ms = TICK_USAGE_REAL * world.tick_lag
 		open_budget_tick(now_ms)
-		var/reserve_end_ms = (large_unit || world.time != start_tick) ? RD_PLANET_WALL_CEILING_MS : Master.rd_tick_end_ms
-		if((!next_tick || world.time != start_tick) && now_ms < min(100 * world.tick_lag, Master.rd_tick_end_ms) && now_ms + reserve_ms < reserve_end_ms)
+		var/waited_skip = world.time >= start_tick + RD_PLANET_SKIP_LIMIT * world.tick_lag
+		var/entry_cap_ms = waited_skip ? max(Master.rd_tick_end_ms, min(RD_PLANET_WALL_CEILING_MS, now_ms + max(1, Master.rd_busy_floor_ms() - Master.rd_active_service_ms()))) : min(100 * world.tick_lag, Master.rd_tick_end_ms)
+		var/reserve_end_ms = (large_unit || world.time != start_tick) ? max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2) : Master.rd_tick_end_ms
+		if((!next_tick || world.time != start_tick) && (now_ms < entry_cap_ms || (waited_skip && Master.rd_active_service_ms() == 0)) && (now_ms + reserve_ms < reserve_end_ms || (waited_skip && Master.rd_active_service_ms() == 0)))
+			if(waited_skip && Master.rd_tick_end_ms <= now_ms)
+				Master.rd_tick_end_ms = min(RD_PLANET_WALL_CEILING_MS, now_ms + max(2, Master.rd_busy_floor_ms() - Master.rd_active_service_ms()))
 			break
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_wait(src, reserve_ms ? "headroom" : "tick")
@@ -840,8 +1041,10 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			sleep(0)
 	Master.rd_budget_waiters -= src
 	Master.rd_budget_epoch++
+	var/peer_count = length(Master.rd_budget_waiters) + length(Master.rd_playing_queue)
+	var/quantum_ms = peer_count > 0 ? min(RD_PLANET_QUANTUM_MS, max(2, Master.rd_busy_floor_ms() / (peer_count + 1))) : RD_PLANET_QUANTUM_MS
 	turn_tick = world.time
-	turn_end_ms = now_ms + RD_PLANET_QUANTUM_MS
+	turn_end_ms = now_ms + quantum_ms
 	Master.rd_begin_service(src, now_ms)
 #ifdef RUSTDREAM_BENCH
 	if(!isnull(wp244_t0) && SSrustdream_bench?.wp244_active)
@@ -853,7 +1056,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	return TRUE
 
 /datum/rd_planet_plan/proc/build_owner_valid()
-	return !cancel_ruins && !QDELETED(src) && (!recipe_ticket || recipe_ticket == SSovermap.worldgen_active_ticket) && (!site || (!QDELETED(site) && site.owner))
+	return !cancel_ruins && !QDELETED(src) && (!owner_planet || (!QDELETED(owner_planet) && !owner_planet.rd_build_cancelled)) && (!recipe_ticket || recipe_ticket == SSovermap.worldgen_active_ticket) && (!site || (!QDELETED(site) && site.owner))
 
 /// Claim the empty terrain rectangle using the strongest available bridge.
 /datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)
@@ -910,8 +1113,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			if(!length(rows))
 				return decline_build("Incomplete worker terrain")
 			for(var/list/row as anything in rows)
-				RD_CHECK_BUDGET(src)
-				if(!build_owner_valid())
+				if(!RD_CHECK_BUDGET(src) || !build_owner_valid())
 					return FALSE
 				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
 				var/area/destination = row[6] ? cave : surface
@@ -965,7 +1167,13 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				return FALSE
 			remaining -= length(rows)
 			for(var/list/row as anything in rows)
-				RD_CHECK_BUDGET(src)
+				if(!RD_CHECK_BUDGET(src) || !build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+					if(SSrustdream_bench?.wp244_active)
+						SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+					SSrustdream_bench?.wp244_phase_end("populate_[kind]")
+#endif
+					return FALSE
 				var/depth = row[3]
 				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value - depth + 1)
 				if(!tile || !areas[tile.loc])
@@ -1016,10 +1224,12 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		for(var/datum/lighting_object/light as anything in SSlighting.objects_queue.Copy())
 			if(!QDELETED(light) && light.needs_update && site.contains_turf(light.affected_turf))
 				light.update()
-			check_budget()
+			if(!check_budget())
+				return
 		return
 	for(var/turf/tile as anything in site.get_block())
-		check_budget()
+		if(!check_budget())
+			return
 		if(tile.lighting_object?.needs_update)
 			tile.lighting_object.update()
 
@@ -1031,7 +1241,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		SSrustdream_bench.wp244_init_tag = "ruin_corpse"
 #endif
 	for(var/obj/effect/mob_spawn/corpse/human/marker as anything in markers)
-		check_budget()
+		if(!check_budget())
+			break
 		if(QDELETED(marker) || !site.contains_turf(get_turf(marker)))
 			continue
 		marker.rd_spawn_budget = src
@@ -1050,7 +1261,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		SSrustdream_bench.wp244_init_tag = "ruin_appearance"
 #endif
 	for(var/list/request as anything in requests)
-		check_budget()
+		if(!check_budget())
+			break
 		set_dynamic_human_appearance(request, src)
 #ifdef RUSTDREAM_BENCH
 	if(SSrustdream_bench?.wp244_active)

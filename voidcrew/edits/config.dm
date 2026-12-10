@@ -135,3 +135,25 @@ GLOBAL_VAR_INIT(optimize_signal_updates, TRUE)
 	default = 18
 	integer = TRUE
 	min_val = 0
+
+/// Explicit upper bound on concurrent 510x510 large-planet leases.
+/// 0 derives the limit automatically from available z-level headroom and max_large_planet_memory_mib.
+/// A positive value caps concurrent large planets at this count without exceeding level or memory capacity.
+/datum/config_entry/number/max_large_planet_leases
+	default = 0
+	integer = TRUE
+	min_val = 0
+
+/// Memory pool (MiB) reserved for concurrent 510x510 large-planet z-levels.
+/// Sized at 6144 MiB (~5 concurrent 510x510x3 planets at 350 MiB/level) so at least three large
+/// stacked planets can run at once while protecting the host from unbounded OOM. 0 disables the cap.
+/datum/config_entry/number/max_large_planet_memory_mib
+	default = 6144
+	integer = TRUE
+	min_val = 0
+
+/// Estimated committed RAM per 510x510 z-level (MiB), used with max_large_planet_memory_mib.
+/datum/config_entry/number/large_planet_level_mib
+	default = 350
+	integer = TRUE
+	min_val = 1

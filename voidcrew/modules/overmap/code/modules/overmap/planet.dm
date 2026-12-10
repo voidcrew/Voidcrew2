@@ -53,6 +53,26 @@
 	var/despawn_timer_id
 	/// TRUE while the planet is tearing its z-levels down, blocks ship_act() and reload
 	var/unloading = FALSE
+	/// Monotonic id of the current load_level() attempt; guards async cancel/watchdog reclaim.
+	var/rd_build_generation = 0
+	/// world.time when the current build or unload began (monitored by SSovermap watchdog).
+	var/rd_build_started_at = 0
+	/// Set when an in-flight build is cancelled, timed out, or its requester left.
+	var/rd_build_cancelled = FALSE
+	/// Prevents overlapping teardown reclaim runs on the same aborted build.
+	var/rd_reclaiming = FALSE
+	/// TRUE if this in-flight build was started by a ship or connected client (not unattended).
+	var/rd_build_had_requester = FALSE
+	/// TRUE if at least one connected client initiated or joined this in-flight build.
+	var/rd_build_had_client = FALSE
+	/// Map of REF(ship) -> WEAKREF(ship) waiting on this in-flight planet build.
+	var/list/rd_waiting_ships
+	/// Map of REF(mob) -> WEAKREF(mob) for connected clients who requested this in-flight build.
+	var/list/rd_build_requesters
+#ifdef RUSTDREAM_BENCH
+	/// Test hook: forces seed_planet_ruins() to refuse after terrain is committed.
+	var/rd_bench_force_refuse_ruin = FALSE
+#endif
 
 /obj/structure/overmap/planet/get_interior_footprint()
 	return footprint
@@ -210,6 +230,13 @@
 	// it is simply waiting its turn, and every other caller has to see that instead of
 	// starting a second build behind our back.
 	loading = TRUE
+	var/my_gen = ++rd_build_generation
+	rd_build_started_at = world.time
+	rd_build_cancelled = FALSE
+	rd_build_had_requester = FALSE
+	rd_build_had_client = FALSE
+	rd_register_build_requester(user, waiting_ship)
+	SSovermap.rd_active_planet_builds |= src
 
 	var/datum/worldgen_probe/load_probe = worldgen_begin("planet-load", "[display_name || name]")
 
@@ -225,11 +252,20 @@
 		rd_last_ruin_ms = null
 #endif
 		rd_build = rd_acquire_plan()
+		if(rd_build_cancelled || rd_build_generation != my_gen)
+			QDEL_NULL(rd_build)
+			if(rd_build_generation == my_gen)
+				rd_clear_build_tracking()
+				loading = FALSE
+				SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
+			worldgen_end(load_probe, "cancelled")
+			return
 		var/datum/planet/requested_recipe = initial(planet.planet_template)
 		var/wide_refusal = !rd_build && initial(requested_recipe.planet_size) == PLANET_LARGE_SIZE
 		var/deep_refusal = !rd_build && rd_api() && get_planet_levels() > 1 && !ispath(requested_recipe, /datum/planet/multiz)
 		if(wide_refusal || deep_refusal)
 			rd_report_survey_route("survey refused", rd_plan_route_reason || "a native terrain plan is required")
+			rd_clear_build_tracking()
 			loading = FALSE
 			worldgen_end(load_probe, wide_refusal ? "no-large-plan" : "no-stack-plan")
 			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
@@ -244,10 +280,21 @@
 		var/needs_worldgen_claim = !rd_build || istype(recipe_build)
 		if(needs_worldgen_claim && !SSovermap.worldgen_claim(src, "planet build ([display_name || name])", user, queue_timeout, waiting_ship))
 			QDEL_NULL(rd_build)
+			rd_clear_build_tracking()
 			loading = FALSE
 			worldgen_end(load_probe, "queue-timeout")
 			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
 			return "Survey queue is backed up, try again shortly."
+		if(rd_build_cancelled || rd_build_generation != my_gen)
+			if(needs_worldgen_claim && SSovermap.worldgen_owner == src)
+				SSovermap.worldgen_release(src)
+			QDEL_NULL(rd_build)
+			if(rd_build_generation == my_gen)
+				rd_clear_build_tracking()
+				loading = FALSE
+				SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
+			worldgen_end(load_probe, "cancelled")
+			return
 
 		// Generation is throttled to a slice of each tick, so this is the better part of
 		// a minute - say what is going on. The helm is NOT held anymore (the ship keeps
@@ -272,54 +319,44 @@
 		var/build_result = build_planet(load_probe)
 		if(paused_cleanup)
 			SSrd_cleanup.active_builds--
-		if(!build_result && !rd_build)
-			rd_report_survey_route("terrain generation refused", rd_last_refusal_detail || "could not claim or build the terrain")
-		if(rd_build)
-			if(!build_result)
-				rd_report_survey_route("terrain installation refused", rd_build.refused_detail || rd_build.refused_reason)
-			if(!build_result && rd_build.refused_detail)
-				rd_last_refusal_detail = rd_build.refused_detail
-			if(!build_result && footprint)
-				if(planet_key)
-					SSplanet_mobs.unregister_planet(planet_key)
-					planet_key = null
-				remove_docks()
-				if(rd_build.committed_areas || rd_build.uninstalled_stack_layers)
-					rd_teardown()
-				else
-					remove_mapzone()
-			rd_built = build_result == TRUE
-			rd_native_ground = rd_built && !!rd_build.committed_areas
+		var/build_succeeded = (build_result == TRUE && !rd_build_cancelled && rd_build_generation == my_gen)
+		if(!build_succeeded)
+			if(!rd_build)
+				rd_report_survey_route("terrain generation refused", rd_last_refusal_detail || "could not claim or build the terrain")
+			else
+				rd_report_survey_route("terrain installation refused", rd_build.refused_detail || rd_build.refused_reason || (rd_build_cancelled ? "build cancelled" : null))
+				if(rd_build.refused_detail)
+					rd_last_refusal_detail = rd_build.refused_detail
+			rd_cleanup_failed_build()
+		else if(rd_build)
+			rd_built = TRUE
+			rd_native_ground = !!rd_build.committed_areas
 			rd_authored_recipe_ground = rd_native_ground && istype(recipe_build)
-			if(rd_built && length(rd_build.pending_ruins))
+			if(length(rd_build.pending_ruins))
 				rd_deferred_at_ready = length(rd_build.pending_ruins)
 				if(Master.rd_service_owner == rd_build)
 					Master.rd_end_service()
 			else
 				QDEL_NULL(rd_build)
-		else if(!build_result && footprint?.owner == src && get_planet_levels() > 1 && !ispath(initial(planet.planet_template), /datum/planet/multiz) && SSovermap.worldgen_owner == src && SSovermap.worldgen_active_ticket == build_ticket)
-			// A stock stack may fail after reserving terrain and registering fauna.
-			if(planet_key)
-				SSplanet_mobs.unregister_planet(planet_key)
-				planet_key = null
-			remove_docks()
-			remove_mapzone()
-		if(build_result == PLANET_BUILD_CANCELLED)
+		if(build_result == PLANET_BUILD_CANCELLED || rd_build_cancelled || rd_build_generation != my_gen)
 			// The watchdog already notified waiters if it took this claim away.
 			// A new job, even for this same planet, owns its own flags and signals.
-			if(SSovermap.worldgen_active_ticket == build_ticket)
+			if(SSovermap.worldgen_owner == src && (!build_ticket || SSovermap.worldgen_active_ticket == build_ticket))
 				SSovermap.worldgen_release(src)
+			if(rd_build_generation == my_gen)
+				rd_clear_build_tracking()
 				loading = FALSE
 				SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
 			worldgen_end(load_probe, "cancelled")
 			return
-		if(!build_result)
+		if(!build_succeeded)
 			// Refused before it started: no free slot, or world.maxz at its ceiling. The
 			// slot has already been handed back, so nothing here is holding memory - but a
 			// silent success would leave `loaded` set on a planet with no interior and
 			// every later Dock press would bounce off it.
 			if(SSovermap.worldgen_owner == src)
 				SSovermap.worldgen_release(src)
+			rd_clear_build_tracking()
 			loading = FALSE
 			worldgen_end(load_probe, "no-interior")
 			site_load_refused_for_capacity(waiting_ship)
@@ -354,6 +391,7 @@
 		// and queues like every other heavy job.
 		var/queued_encounter = planet && initial(planet.mapgen)
 		if(queued_encounter && !SSovermap.worldgen_claim(src, "encounter build ([display_name || name])", user, queue_timeout, waiting_ship))
+			rd_clear_build_tracking()
 			loading = FALSE
 			worldgen_end(load_probe, "queue-timeout")
 			SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
@@ -365,6 +403,7 @@
 		// no worldgen-queue watchdog, so a wedged flag reads "survey in progress"
 		// for the rest of the round with nothing left to ever clear it.
 		if(length(dynamic_encounter_values) < 3 || !dynamic_encounter_values[1] || !dynamic_encounter_values[2])
+			rd_clear_build_tracking()
 			loading = FALSE
 			log_mapping("SSovermap: dynamic encounter build failed for '[display_name || name]' at ([x],[y]) - dock aborted")
 			worldgen_end(load_probe, "failed")
@@ -384,6 +423,7 @@
 		footprint = LAZYACCESS(dynamic_encounter_values, 4)
 		SSovermap_zones?.interior_positions = null
 	worldgen_end(load_probe)
+	rd_clear_build_tracking()
 	loaded = TRUE
 	loading = FALSE
 	// Every loaded interior owns a countdown from the moment it exists, whoever built it.
@@ -540,7 +580,7 @@
 		surface_level = zone.z_levels[1]
 	else if(stacked || planet_size == PLANET_LARGE_SIZE)
 		zone.rd_minting = TRUE
-		var/list/minted = SSmapping.add_new_zlevel_stack(list("Planet surface", "Planet caverns", "Planet deep caverns"), surface_traits, stack_levels, mint_reason = "stacked planet '[name]'", native_planet = rd_build?.use_level_commit || (authored && rd_can_commit_planet()))
+		var/list/minted = SSmapping.add_new_zlevel_stack(list("Planet surface", "Planet caverns", "Planet deep caverns"), surface_traits, stack_levels, mint_reason = "stacked planet '[name]'", native_planet = rd_build?.use_level_commit || (authored && rd_can_commit_planet()), budget = rd_build)
 		zone.rd_minting = FALSE
 		if(zone.add_space_level_stack(minted))
 			surface_level = zone.z_levels[1]
@@ -638,6 +678,10 @@
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_phase_end("traits_areas_cordon")
 #endif
+	if(rd_build_is_cancelled())
+		qdel(authored)
+		worldgen_end(build_probe, "cancelled")
+		return PLANET_BUILD_CANCELLED
 
 	if(authored)
 		// One tracker indexes every z of a stack. Register before the generator submits fauna.
@@ -718,6 +762,9 @@
 		else
 			surface_area.RunTerrainGeneration()
 	worldgen_end(stage_probe)
+	if(rd_build_is_cancelled())
+		worldgen_end(build_probe, "cancelled")
+		return PLANET_BUILD_CANCELLED
 
 	// Reserve the landing strip before ANYTHING is placed on the ground. Both readers of the
 	// flag come after this point: populate_terrain() refuses to seed a nest or a megafauna on
@@ -761,6 +808,9 @@
 		worldgen_end(build_probe, "ruin-load-failed")
 		return FALSE
 	worldgen_end(stage_probe)
+	if(rd_build_is_cancelled())
+		worldgen_end(build_probe, "cancelled")
+		return PLANET_BUILD_CANCELLED
 	if(isnull(rd_build?.pending_ruins))
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_phase_begin("ruin_post_generate")
@@ -818,6 +868,9 @@
 		for(var/depth in 1 to stack_levels)
 			populate_planet_level(zone.z_levels[depth], footprint.footprint_for_depth(depth), landings)
 	worldgen_end(stage_probe)
+	if(rd_build_is_cancelled())
+		worldgen_end(build_probe, "cancelled")
+		return PLANET_BUILD_CANCELLED
 
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_phase_begin("faction_and_docks")
@@ -1213,6 +1266,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
  *   it. Omitted, it is derived here, which costs one extra ~15k-turf walk.
  */
 /obj/structure/overmap/planet/proc/seed_planet_ruins(datum/space_level/surface_level, planet_type, area/surface_area_type, list/owned_areas)
+#ifdef RUSTDREAM_BENCH
+	if(rd_bench_force_refuse_ruin)
+		rd_bench_force_refuse_ruin = FALSE
+		return FALSE
+#endif
 	// Zero placements is a complete native result. Keep the worker's budget and coordinates.
 	if(footprint?.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && !rd_build.info["ruins"])
 		return TRUE
@@ -1367,7 +1425,7 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		generated_turfs = ruin_area.get_turfs_from_all_zlevels()
 	if(!length(generated_turfs))
 		return
-	var/datum/rd_planet_plan/guard = (rd_build?.active_ruin || rd_build?.use_playing_budget()) ? rd_build : null
+	var/datum/rd_planet_plan/guard = rd_build || rd_ruin_budget
 	for(var/turf/tile as anything in generated_turfs)
 		tile.lighting_clear_overlay()
 		SSovermap.worldgen_yield(guard || FALSE)
@@ -1757,12 +1815,16 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 
 		unloading = TRUE
 		concerned = TRUE //Prevent someone to act with this while it reloads
+		rd_build_started_at = world.time
+		SSovermap.rd_active_planet_builds |= src
 
 		// No ship can have docked and STAYED past the re-check - but a ghost role, a
 		// drop pod or a transporter beam is enough to put someone back down there, and
 		// we are about to delete every atom on the level.
 		if(!can_release_interior())
 			SSovermap.worldgen_release(src)
+			SSovermap.rd_active_planet_builds -= src
+			rd_build_started_at = 0
 			unloading = FALSE
 			concerned = FALSE
 			worldgen_end(teardown_probe, "aborted")
@@ -1770,6 +1832,8 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	else
 		unloading = TRUE
 		concerned = TRUE //Prevent someone to act with this while it reloads
+		rd_build_started_at = world.time
+		SSovermap.rd_active_planet_builds |= src
 
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_phase_begin("td_preamble")
@@ -1817,6 +1881,8 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	second_dock_taken = FALSE
 	unloading = FALSE
 	concerned = FALSE //Now it can be raided again
+	rd_build_started_at = 0
+	SSovermap.rd_active_planet_builds -= src
 	if(queue_teardown && !footprint && rd_has("allocator_purge"))
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_phase_begin("td_allocator_purge")
@@ -1828,16 +1894,183 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	worldgen_end(teardown_probe)
 	return TRUE
 
+/obj/structure/overmap/planet/proc/rd_build_is_cancelled()
+	return rd_build_cancelled || rd_build?.cancel_ruins
+
+/obj/structure/overmap/planet/proc/rd_register_build_requester(mob/user, obj/structure/overmap/ship/waiting_ship)
+	if(istype(waiting_ship))
+		LAZYSET(rd_waiting_ships, REF(waiting_ship), WEAKREF(waiting_ship))
+		rd_build_had_requester = TRUE
+	if(istype(user) && user.client)
+		LAZYSET(rd_build_requesters, REF(user), WEAKREF(user))
+		RegisterSignals(user, list(COMSIG_MOB_LOGOUT, COMSIG_QDELETING), PROC_REF(rd_on_requester_left), override = TRUE)
+		rd_build_had_requester = TRUE
+		rd_build_had_client = TRUE
+
+/obj/structure/overmap/planet/proc/rd_clear_build_tracking()
+	if(length(rd_build_requesters))
+		for(var/key in rd_build_requesters)
+			var/datum/weakref/ref = rd_build_requesters[key]
+			var/mob/requester = ref?.resolve()
+			if(requester)
+				UnregisterSignal(requester, list(COMSIG_MOB_LOGOUT, COMSIG_QDELETING))
+	rd_build_requesters = null
+	rd_waiting_ships = null
+	rd_build_had_requester = FALSE
+	rd_build_had_client = FALSE
+	rd_build_started_at = 0
+	rd_build_cancelled = FALSE
+	SSovermap.rd_active_planet_builds -= src
+
+/obj/structure/overmap/planet/proc/rd_has_live_requester()
+	if(length(rd_courses))
+		return TRUE
+	if(length(rd_build_requesters))
+		for(var/key in rd_build_requesters.Copy())
+			var/datum/weakref/ref = rd_build_requesters[key]
+			var/mob/requester = ref?.resolve()
+			if(!QDELETED(requester) && requester.client)
+				return TRUE
+			LAZYREMOVE(rd_build_requesters, key)
+	if(length(rd_waiting_ships))
+		for(var/key in rd_waiting_ships.Copy())
+			var/datum/weakref/ref = rd_waiting_ships[key]
+			var/obj/structure/overmap/ship/waiting = ref?.resolve()
+			if(QDELETED(waiting))
+				LAZYREMOVE(rd_waiting_ships, key)
+				continue
+			// If a connected client initiated this ship's survey, keep building while any crew stays connected.
+			// If no client was passed (e.g. unmanned/automated hull), the waiting ship itself keeps it live.
+			if(!rd_build_had_client || waiting.has_active_crew())
+				return TRUE
+	return FALSE
+
+/obj/structure/overmap/planet/proc/rd_on_requester_left(datum/source)
+	SIGNAL_HANDLER
+	if(source)
+		UnregisterSignal(source, list(COMSIG_MOB_LOGOUT, COMSIG_QDELETING))
+		LAZYREMOVE(rd_build_requesters, REF(source))
+	if(!loading || rd_build_cancelled || !rd_build_had_requester)
+		return
+	// When a client leaves, also prune any waiting ship that now has no active crew aboard.
+	if(length(rd_waiting_ships))
+		for(var/key in rd_waiting_ships.Copy())
+			var/datum/weakref/ref = rd_waiting_ships[key]
+			var/obj/structure/overmap/ship/waiting = ref?.resolve()
+			if(QDELETED(waiting) || !waiting.has_active_crew())
+				LAZYREMOVE(rd_waiting_ships, key)
+	if(!rd_has_live_requester())
+		cancel_charting("client-left")
+
+/obj/structure/overmap/planet/proc/rd_on_ship_cancelled(obj/structure/overmap/ship/ship, reason = "ship-cancelled")
+	if(ship)
+		LAZYREMOVE(rd_waiting_ships, REF(ship))
+		rd_remove_course(ship, arrived = FALSE)
+	if(!loading || rd_build_cancelled || !rd_build_had_requester)
+		return
+	if(!length(rd_waiting_ships) && !length(rd_courses))
+		cancel_charting(reason)
+
+/// Cancels an in-flight planet charting build or prewarm so its lease and z-levels are returned immediately.
+/obj/structure/overmap/planet/proc/cancel_charting(reason = "cancelled")
+	if(!loading && !rd_prewarm && !length(rd_courses))
+		return FALSE
+	rd_courses = null
+	rd_approach_release_at = null
+	rd_drop_prewarm()
+	if(!loading)
+		return TRUE
+	rd_build_cancelled = TRUE
+	if(rd_build)
+		rd_build.cancel_ruins = TRUE
+		rd_build.discard_pending_ruins()
+	WRITE_LOG(GLOB.worldgen_log, "RD_BUILD_CANCELLED planet=[type] name=\"[display_name || name]\" reason=[reason]")
+	INVOKE_ASYNC(src, PROC_REF(rd_reclaim_aborted_build), rd_build_generation, reason)
+	return TRUE
+
+/// Unified teardown for any failed, cancelled, or timed-out planet build.
+/// Always clears pending ruins/smoothing/mobs/docks and releases mapzone and footprint.
+/obj/structure/overmap/planet/proc/rd_cleanup_failed_build()
+	if(rd_reclaiming)
+		while(rd_reclaiming && !QDELETED(src))
+			sleep(world.tick_lag)
+		return
+	rd_reclaiming = TRUE
+	var/datum/rd_planet_plan/plan = rd_build
+	if(plan)
+		plan.cancel_ruins = TRUE
+		plan.discard_pending_ruins()
+		rd_end_ruins()
+		plan.finish_terrain_smoothing()
+		if(Master.rd_service_owner == plan)
+			Master.rd_end_service()
+	while(mapzone?.rd_minting)
+		sleep(world.tick_lag)
+	if(planet_key)
+		SSplanet_mobs.unregister_planet(planet_key)
+		planet_key = null
+	remove_docks()
+	if(footprint || mapzone)
+		if(plan && (plan.committed_areas || plan.uninstalled_stack_layers || footprint?.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET || ispath(initial(planet.planet_template), /datum/planet/multiz)))
+			rd_teardown()
+		else
+			remove_mapzone()
+	QDEL_NULL(rd_build)
+	rd_built = FALSE
+	rd_native_ground = FALSE
+	rd_authored_recipe_ground = FALSE
+	rd_approach_release_at = null
+	rd_reclaiming = FALSE
+
+/// Safety fallback if a timed-out or cancelled load_level() unwound abnormally or wedged.
+/// Gives the live coroutine a few ticks to exit through its own teardown first.
+/obj/structure/overmap/planet/proc/rd_reclaim_aborted_build(expected_gen, reason = "aborted")
+	for(var/wait_step in 1 to 4)
+		if(QDELETED(src) || rd_build_generation != expected_gen)
+			return
+		if(!loading && !unloading && !mapzone && !footprint && !rd_build)
+			return
+		sleep(world.tick_lag)
+	if(QDELETED(src) || rd_build_generation != expected_gen || rd_reclaiming)
+		return
+	if(!loading && !unloading && !mapzone && !footprint && !rd_build)
+		return
+	rd_cleanup_failed_build()
+	if(SSovermap.worldgen_owner == src)
+		SSovermap.worldgen_clear()
+	rd_clear_build_tracking()
+	loaded = FALSE
+	loading = FALSE
+	unloading = FALSE
+	concerned = FALSE
+	SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
+	WRITE_LOG(GLOB.worldgen_log, "RD_BUILD_RECLAIMED planet=[type] name=\"[display_name || name]\" reason=[reason]")
+
 /// A wedged build or teardown leaves these set, and every entry point to the planet
 /// tests them - the contact would stay "survey in progress" for the rest of the round.
 /// Ships registered for the completion signal get the failure here too: the job that
 /// was going to send it is the thing that just died, and an unanswered registration
 /// holds its ship's approach forever.
 /obj/structure/overmap/planet/on_worldgen_timeout()
-	loading = FALSE
-	unloading = FALSE
-	concerned = FALSE
-	SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
+	rd_build_cancelled = TRUE
+	rd_courses = null
+	rd_approach_release_at = null
+	rd_drop_prewarm()
+	if(rd_build)
+		rd_build.cancel_ruins = TRUE
+		rd_build.discard_pending_ruins()
+		rd_end_ruins()
+		rd_build.finish_terrain_smoothing()
+		if(Master.rd_service_owner == rd_build)
+			Master.rd_end_service()
+	if(!mapzone && !footprint && !rd_build)
+		rd_clear_build_tracking()
+		loading = FALSE
+		unloading = FALSE
+		concerned = FALSE
+		SEND_SIGNAL(src, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, FALSE)
+		return
+	INVOKE_ASYNC(src, PROC_REF(rd_reclaim_aborted_build), rd_build_generation, "watchdog")
 
 /// `throttled` = whether the sweep shares the queued worldgen job's tick budget;
 /// unqueued flat-encounter teardowns pass FALSE - see worldgen_yield().
@@ -1857,6 +2090,8 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		departing_zone.clear_reservation(throttled, departing_footprint)
 		if(departing_footprint?.rd_failed_at || departing_footprint?.rd_cleanup_pending)
 			departing_footprint.set_owner(null)
+			if(departing_footprint.rd_cleanup_pending)
+				SSovermap.rd_enqueue_retained_cleanup(departing_zone, departing_footprint, departing_zone.is_last_occupant(departing_footprint))
 		else
 			departing_zone.release_slot(departing_footprint)
 		mapzone = null

@@ -259,7 +259,7 @@
 	var/list/parked = list()
 	var/turf/holding = rd_pick_nonphysical_holding_turf(site.z_value, site.low_x, site.low_y, site.high_x, site.high_y, site.get_stack_z_values())
 	uninstalled_stack_layers = layers.Copy()
-	GLOB.rd_initializing_planets += src
+	GLOB.rd_initializing_planets |= src
 	var/installed = install_stack_depths(layers, areas_by_depth, receipts, parked, holding)
 	rd_restore_nonphysical_occupants(parked, holding)
 	if(!installed)
@@ -462,7 +462,13 @@
 			return FALSE
 		remaining -= length(rows)
 		for(var/list/row as anything in rows)
-			check_budget()
+			if(!check_budget() || !build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+				if(SSrustdream_bench?.wp244_active)
+					SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+				SSrustdream_bench?.wp244_phase_end("stack_links")
+#endif
+				return FALSE
 			if(row[3] >= 1 && row[3] < stack_levels)
 				place_stack_link(row[1], row[2], row[3], row[4])
 #ifdef RUSTDREAM_BENCH

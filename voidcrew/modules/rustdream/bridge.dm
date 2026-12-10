@@ -45,7 +45,7 @@
 	var/max_strip_ms = 0
 #endif
 	while(world.maxx < PLANET_LARGE_SIZE || world.maxy < PLANET_LARGE_SIZE)
-		plan.check_budget(8)
+		plan.check_budget(2)
 		if(Master.rd_unclosed_band)
 			return FALSE
 		if(adding_new_zlevel || Master.rd_band_handle || Master.map_loading || Master.rd_map_reader)

@@ -35,9 +35,81 @@
 /datum/controller/subsystem/overmap/proc/large_planet_leases()
 	var/count = 0
 	for(var/datum/map_zone/zone as anything in map_zones)
-		if(zone.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && zone.used_slot_count() && !zone.has_free_slot(MAP_TENANT_CLASS_LARGE_PLANET))
+		if(zone.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && zone.used_slot_count() && !zone.has_free_slot(MAP_TENANT_CLASS_LARGE_PLANET, zone.stack_depth))
 			count++
 	return count
+
+/// Total z-levels currently occupied by active (or uncertified) large-planet leases.
+/datum/controller/subsystem/overmap/proc/large_planet_leased_levels()
+	var/levels = 0
+	for(var/datum/map_zone/zone as anything in map_zones)
+		if(zone.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && zone.used_slot_count() && !zone.has_free_slot(MAP_TENANT_CLASS_LARGE_PLANET, zone.stack_depth))
+			levels += max(1, zone.stack_depth)
+	return levels
+
+/// Empty zones of `stack_depth` already minted and ready to recycle without growing world.maxz.
+/datum/controller/subsystem/overmap/proc/free_reusable_large_zones(stack_depth = 1)
+	var/reusable = 0
+	for(var/datum/map_zone/zone as anything in map_zones)
+		if(zone.stack_depth != stack_depth)
+			continue
+		if(zone.used_slot_count() || zone.rd_clearing_last_slot || zone.rd_minting || zone.cordon_is_breached())
+			continue
+		if(length(zone.z_levels) >= stack_depth)
+			reusable++
+	return reusable
+
+/// Concurrent large-planet lease limit derived from z-level headroom, memory budget, and config.
+/datum/controller/subsystem/overmap/proc/large_planet_lease_limit(stack_depth = 1)
+	stack_depth = max(1, round(stack_depth))
+	var/active = large_planet_leases()
+	var/limit = null
+
+	var/configured = config ? CONFIG_GET(number/max_large_planet_leases) : 0
+	if(configured > 0)
+		limit = configured
+
+	if(config)
+		var/z_ceiling = SSmapping.effective_z_ceiling()
+		if(z_ceiling > 0)
+			var/z_limit = active + free_reusable_large_zones(stack_depth) + round(max(0, z_ceiling - world.maxz) / stack_depth)
+			limit = isnull(limit) ? z_limit : min(limit, z_limit)
+
+		var/mem_budget_mib = CONFIG_GET(number/max_large_planet_memory_mib)
+		var/per_level_mib = max(1, CONFIG_GET(number/large_planet_level_mib))
+		if(mem_budget_mib > 0)
+			var/used_levels = large_planet_leased_levels()
+			var/budget_levels = round(mem_budget_mib / per_level_mib)
+			var/mem_limit = active + round(max(0, budget_levels - used_levels) / stack_depth)
+			limit = isnull(limit) ? mem_limit : min(limit, mem_limit)
+
+	if(isnull(limit))
+		return max(active, PLANET_LARGE_LEASE_LIMIT_DEFAULT)
+	return max(0, limit)
+
+/// Null when another large planet of `stack_depth` levels may be leased; otherwise a short reason.
+/datum/controller/subsystem/overmap/proc/large_planet_lease_refusal_reason(stack_depth = 1)
+	stack_depth = max(1, round(stack_depth))
+	var/active = large_planet_leases()
+	var/configured = config ? CONFIG_GET(number/max_large_planet_leases) : 0
+	if(configured > 0 && active >= configured)
+		return "lease limit reached ([active]/[configured])"
+	if(config)
+		var/z_ceiling = SSmapping.effective_z_ceiling()
+		if(z_ceiling > 0)
+			var/z_limit = active + free_reusable_large_zones(stack_depth) + round(max(0, z_ceiling - world.maxz) / stack_depth)
+			if(active >= z_limit)
+				return "z-level capacity reached ([world.maxz]/[z_ceiling], need [stack_depth])"
+		var/mem_budget_mib = CONFIG_GET(number/max_large_planet_memory_mib)
+		var/per_level_mib = max(1, CONFIG_GET(number/large_planet_level_mib))
+		if(mem_budget_mib > 0)
+			var/used_levels = large_planet_leased_levels()
+			if((used_levels + stack_depth) * per_level_mib > mem_budget_mib)
+				return "large-planet memory budget reached ([(used_levels + stack_depth) * per_level_mib]/[mem_budget_mib] MiB)"
+	return null
+
+/datum/controller/subsystem/overmap/proc/can_lease_large_planet(stack_depth = 1)
+	return isnull(large_planet_lease_refusal_reason(stack_depth))
 
 /datum/map_footprint/proc/is_exclusive_planet()
 	return tenant_class == MAP_TENANT_CLASS_WHOLE_PLANET || tenant_class == MAP_TENANT_CLASS_LARGE_PLANET

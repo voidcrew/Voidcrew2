@@ -59,10 +59,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 		registered += list(box)
 		SSair.rd_releasing_rects += list(box)
 	air_release_rects = registered
+	check_budget()
 	for(var/list/region as anything in regions)
 		var/datum/space_level/level = region[1]
 		var/list/rect = region[2]
-		level.rd_scrub_release_air(rect)
+		level.rd_scrub_release_air(rect, src)
 
 /datum/rd_planet_plan/proc/finish_release_air()
 	var/list/registered = air_release_rects
@@ -98,11 +99,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 			Master.rd_end_service()
 		sleep(world.tick_lag)
 		return build_owner_valid() ? TRUE : decline_release("Lost release claim")
-	if(bounded_cleanup() && index_advanced)
-		// The last sync did bounded work. Take another slice if it fits after due MC work.
-		check_budget(2)
-	else
-		yield_budget(2)
+	var/ok = (bounded_cleanup() && index_advanced) ? check_budget(2) : yield_budget(2)
+	if(!ok)
+		return decline_release("Lost release claim")
 	return TRUE
 
 
@@ -126,7 +125,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			SSrd_cleanup.active_recipe_releases--
 
 /datum/rd_planet_plan/proc/release_checked_regions(datum/map_zone/zone, datum/map_footprint/root, whole_level)
-	cleanup_deadline = world.time + (use_playing_budget() ? 6 MINUTES : 4 MINUTES)
+	cleanup_deadline = world.time + (use_playing_budget() ? 10 MINUTES : 8 MINUTES)
 	var/list/regions = list()
 	var/area/reset = GLOB.areas_by_type[world.area]
 	var/list/observers = list()
@@ -153,6 +152,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 				rects = list(list(1, 1, world.maxx, world.maxy))
 		for(var/list/rect as anything in rects)
 			regions += list(list(level, rect))
+	// When every stack layer was refused before any terrain committed, nothing was
+	// installed to sweep or seal - avoid blocking behind other planets' active bands.
+	if(!length(regions))
+		return TRUE
 	// Do not park a nested observer on another level which this stack is retiring.
 	for(var/z in 1 to world.maxz)
 		if(!(z in levels))
@@ -185,7 +188,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_phase_begin("td_scrub_air")
 #endif
-			level.rd_scrub_release_air(rect)
+			level.rd_scrub_release_air(rect, src)
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_phase_end("td_scrub_air")
 			SSrustdream_bench?.wp244_phase_begin("td_certify_region")
@@ -202,7 +205,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		for(var/list/region as anything in regions)
 			var/datum/space_level/level = region[1]
 			var/list/rect = region[2]
-			level.rd_scrub_release_air(rect)
+			level.rd_scrub_release_air(rect, src)
 			if(!level.rd_certify_region(rect, src, reset, holding, observers))
 				return FALSE
 	finish_release_air()
@@ -213,16 +216,24 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/datum/map_footprint/layer = root.footprint_for_z(level.z_value)
 		if(layer in uninstalled_stack_layers)
 			continue
+		check_budget()
 		var/list/stale = list()
-		for(var/turf/registered as anything in GLOB.station_turfs)
+		var/checked = 0
+		for(var/turf/registered as anything in GLOB.station_turfs.Copy())
 			if(registered?.z == level.z_value && (whole_level || layer.contains_turf(registered)))
 				stale += registered
-		GLOB.station_turfs -= stale
+			if(!(++checked % 256))
+				check_budget()
+		if(length(stale))
+			GLOB.station_turfs -= stale
 		if(length(GLOB.dug_up_basalt))
 			var/list/stale_basalt = list()
-			for(var/turf/dug as anything in GLOB.dug_up_basalt)
+			checked = 0
+			for(var/turf/dug as anything in GLOB.dug_up_basalt.Copy())
 				if(dug?.z == level.z_value && (whole_level || layer.contains_turf(dug)))
 					stale_basalt += dug
+				if(!(++checked % 256))
+					check_budget()
 			if(length(stale_basalt))
 				GLOB.dug_up_basalt -= stale_basalt
 		if(whole_level)
@@ -233,6 +244,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			for(var/turf/border as anything in map_boundary_ring(layer.low_x, layer.low_y, layer.high_x, layer.high_y, level.z_value))
 				if(!istype(border, /turf/cordon))
 					border.air_update_turf(TRUE, TRUE)
+				check_budget()
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_phase_end("td_station_turfs_and_border")
 	SSrustdream_bench?.wp244_phase_begin("td_final_seal")
@@ -246,13 +258,15 @@ SUBSYSTEM_DEF(rd_cleanup)
 		if(attempt == 3 && !single_wide_release)
 			read_only_seal = FALSE
 		while(TRUE)
-			if(Master.rd_band_handle)
-				if(!wait_cleanup_index(index_advanced = FALSE))
+			// Drain the cleanup journal under normal 2 ms slices before reserving a
+			// large seal turn so each 2 ms sync call is not gated on seal_reserve.
+			while(Master.rd_band_handle || !RD_CALL("rd_cleanup_sync")())
+				if(!wait_cleanup_index(index_advanced = !Master.rd_band_handle))
 					return FALSE
-				continue
 			if(read_only_seal)
-				// The complete three-depth seal can take 17 ms in one turn.
-				if(!check_budget(single_wide_release ? 4 : min(18, 50 * world.tick_lag)))
+				// The complete three-depth seal can take 17 ms (255) or ~28 ms (510) in one turn.
+				var/seal_reserve = single_wide_release ? 4 : (root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET ? min(30, 60 * world.tick_lag) : min(18, 50 * world.tick_lag))
+				if(!check_budget(seal_reserve))
 					return decline_release("Lost release claim")
 			if(!Master.rd_band_handle && RD_CALL("rd_cleanup_sync")())
 				break
@@ -371,7 +385,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/bulk_end = rect[4]
 		var/bulk_strip = max(16, round(32768 / bulk_w))
 		while(bulk_y <= bulk_end)
-			budget.check_budget(2)
+			if(!budget.check_budget(2))
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("td_bulk_delete_movables")
+#endif
+				return budget.decline_release("Lost release claim")
 			var/bulk_h = min(bulk_strip, bulk_end - bulk_y + 1)
 			var/list/bulk = RD_CALL("rd_region_bulk_delete_movables")(z_value, rect[1], bulk_y, bulk_w, bulk_h, 2000)
 			if(!islist(bulk))
@@ -409,7 +427,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/visited = 0
 		for(var/atom/movable/member in members)
 			if(!(visited++ % 64) || (budget.recipe_headroom && length(member.contents)))
-				budget.check_budget()
+				if(!budget.check_budget())
+#ifdef RUSTDREAM_BENCH
+					SSrustdream_bench?.wp244_phase_end("td_clear_observers")
+#endif
+					return budget.decline_release("Lost release claim")
 			var/turf/tile = member.loc
 			if(!isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, rect[1], rect[3]) || !ISINRANGE(tile.y, rect[2], rect[4]))
 				continue
@@ -434,16 +456,17 @@ SUBSYSTEM_DEF(rd_cleanup)
 			// rechecking the member's current location and evacuating any new occupants.
 			var/reserve_ms = 0
 			if(is_recipe)
-				reserve_ms = min(first_destroy_tick == world.time ? 12 : 6, 24 * world.tick_lag)
+				reserve_ms = min(first_destroy_tick == world.time ? 4 : 1, 24 * world.tick_lag)
 			if(is_bounded)
 				if(ishuman(member))
 					reserve_ms = 26
 				else if(istype(member, /obj/structure/closet))
 					reserve_ms = 16
-			if(reserve_ms)
-				budget.check_budget(reserve_ms)
-			else
-				RD_CHECK_BUDGET(budget)
+			if(reserve_ms ? !budget.check_budget(reserve_ms) : !RD_CHECK_BUDGET(budget))
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("td_clear_qdel")
+#endif
+				return budget.decline_release("Lost release claim")
 			var/turf/tile = member.loc
 			if(QDELETED(member) || !isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, rect[1], rect[3]) || !ISINRANGE(tile.y, rect[2], rect[4]))
 				continue
@@ -550,9 +573,13 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/scrub_end = rect[4]
 		var/scrub_strip = max(32, round(32768 / width))
 		while(scrub_y <= scrub_end)
-			budget.check_budget(20)
+			if(!budget.check_budget(4))
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("td_scrub_signals")
+#endif
+				return budget.decline_release("Lost release claim")
 			var/scrub_h = min(scrub_strip, scrub_end - scrub_y + 1)
-			var/list/scrub = RD_CALL("rd_region_scrub_safe_signals")(z_value, rect[1], scrub_y, width, scrub_h, 15000)
+			var/list/scrub = RD_CALL("rd_region_scrub_safe_signals")(z_value, rect[1], scrub_y, width, scrub_h, 4000)
 			if(!islist(scrub))
 				break
 			var/next_y = scrub["done"] ? (scrub_y + scrub_h) : scrub["next_y"]
@@ -569,7 +596,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 	SSrustdream_bench?.wp244_phase_begin("td_cleanup_sync")
 #endif
 	while(TRUE)
-		budget.check_budget(2)
+		if(!budget.check_budget(2))
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("td_cleanup_sync")
+#endif
+			return budget.decline_release("Lost release claim")
 #ifdef RUSTDREAM_BENCH
 		var/start = rustg_time_milliseconds("bench_build")
 #endif
@@ -669,7 +700,12 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/count = 0
 		for(var/list/row as anything in bucket)
 			if(!(count++ % candidate_batch))
-				budget.check_budget(callback_reserve)
+				if(!budget.check_budget(callback_reserve))
+#ifdef RUSTDREAM_BENCH
+					SSrustdream_bench?.wp244_phase_end("td_clean_flag_[key]")
+					SSrustdream_bench?.wp244_phase_end("td_clean_candidates")
+#endif
+					return budget.decline_release("Lost release claim")
 			if(!rd_clean_candidate(row, budget, anonymous_holders))
 #ifdef RUSTDREAM_BENCH
 				SSrustdream_bench?.wp244_phase_end("td_clean_flag_[key]")
@@ -703,7 +739,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/retired = 0
 	for(var/list/row as anything in retiring)
 		if(!(retired++ % retirement_batch))
-			budget.check_budget(callback_reserve)
+			if(!budget.check_budget(callback_reserve))
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("td_retire_candidates")
+#endif
+				return budget.decline_release("Lost release claim")
 		var/turf/tile = row[1]
 		var/skip_air_recalc = vertical_air_covered && !(tile.turf_flags & RESERVATION_TURF) && tile.x > min_air_x && tile.x < max_air_x && tile.y > min_air_y && tile.y < max_air_y
 		if(!rd_retire_candidate(row, anonymous_holders, skip_air_recalc))
@@ -851,7 +891,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		// A replacement-only exception still needs another complete checked receipt.
 		if(!rd_prepare_checked(rect, budget, holding, observers, inspect_registrations = TRUE))
 			return FALSE
-		rd_scrub_release_air(rect)
+		rd_scrub_release_air(rect, budget)
 
 /datum/space_level/proc/rd_unregister_coordinate(turf/tile, datum/owner, field)
 	if(field == "starlight")

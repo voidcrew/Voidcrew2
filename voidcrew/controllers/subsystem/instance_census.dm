@@ -53,7 +53,7 @@ SUBSYSTEM_DEF(instance_census)
 	var/list/type_counts = list()
 	var/list/movables_by_z = list()
 	var/atoms_total = 0
-	var/paged = world.maxx > PLANET_FULL_SIZE && rd_has("census", 2) && rd_has("level")
+	var/paged = rd_has("census", 2) && rd_has("level")
 	if(paged)
 		atoms_total = count_instance_pages(type_counts, movables_by_z)
 	else
