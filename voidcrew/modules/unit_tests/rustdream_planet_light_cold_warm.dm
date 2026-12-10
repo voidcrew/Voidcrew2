@@ -127,7 +127,7 @@
 	planet_template = /datum/planet/multiz/rd_cw_light_test
 
 /obj/structure/overmap/planet/rd_cw_light_test
-	planet = /datum/planet/multiz/rd_cw_light_test
+	planet = /datum/overmap/planet/rd_cw_light_test
 
 /datum/unit_test/rustdream_planet_light_cold_warm
 	priority = TEST_LONGER
@@ -142,9 +142,6 @@
 		if(active_contact.loaded)
 			active_contact.cancel_despawn_timer()
 			active_contact.unload_level()
-			var/deadline = world.time + 30 SECONDS
-			while((active_contact.unloading || active_contact.mapzone) && world.time < deadline)
-				sleep(world.tick_lag)
 		qdel(active_contact)
 		active_contact = null
 	if(flags_saved)
