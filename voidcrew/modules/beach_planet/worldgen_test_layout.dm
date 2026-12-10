@@ -121,15 +121,6 @@
 			return
 		if("c")
 			built = new /obj/structure/tidal_cliff(spot)
-		if("w")
-			built = new /obj/structure/tidal_ledge(spot)
-			switch(copytext(entry[6], 1, 2))
-				if("w")
-					built.setDir(WEST)
-				if("e")
-					built.setDir(EAST)
-				else
-					built.setDir(NORTH)
 		if("r")
 			var/obj/structure/flora/rock/tidal_boulder/boulder = new(spot)
 			boulder.ore_zone = zone_band

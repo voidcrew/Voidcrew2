@@ -25,49 +25,6 @@
 	resistance_flags = INDESTRUCTIBLE
 	layer = BELOW_OPEN_DOOR_LAYER
 
-/// The lip of a plateau. Too steep to climb from below or walk off.
-/obj/structure/tidal_ledge
-	name = "ledge"
-	desc = "Broken rock, with a drop behind it."
-	icon = 'voidcrew/icons/beach_planet/edges.dmi'
-	anchored = TRUE
-	density = TRUE
-	flags_1 = ON_BORDER_1
-	obj_flags = CAN_BE_HIT | IGNORE_DENSITY
-	pass_flags_self = PASSTABLE | LETPASSTHROW
-	resistance_flags = INDESTRUCTIBLE
-	mouse_opacity = MOUSE_OPACITY_TRANSPARENT
-	plane = FLOOR_PLANE
-	layer = HIGH_TURF_LAYER
-
-/obj/structure/tidal_ledge/Initialize(mapload)
-	. = ..()
-	var/static/list/loc_connections = list(
-		COMSIG_ATOM_EXIT = PROC_REF(on_exit),
-	)
-	AddElement(/datum/element/connect_loc, loc_connections)
-
-/obj/structure/tidal_ledge/CanPass(atom/movable/mover, border_dir)
-	. = ..()
-	if(border_dir & dir)
-		return . || mover.throwing || (mover.movement_type & MOVETYPES_NOT_TOUCHING_GROUND)
-	return TRUE
-
-/obj/structure/tidal_ledge/CanAStarPass(to_dir, datum/can_pass_info/pass_info)
-	if(!(to_dir & dir))
-		return TRUE
-	return ..()
-
-/obj/structure/tidal_ledge/proc/on_exit(datum/source, atom/movable/leaving, direction)
-	SIGNAL_HANDLER
-
-	if(!(direction & dir) || leaving.throwing)
-		return
-	if(leaving.movement_type & (PHASING|MOVETYPES_NOT_TOUCHING_GROUND))
-		return
-	leaving.Bump(src)
-	return COMPONENT_ATOM_BLOCK_EXIT
-
 /// Way into the caves at the foot of a cliff. Walking into it comes out on the cave side.
 /obj/structure/tidal_cave_mouth
 	name = "cave mouth"
