@@ -126,7 +126,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			SSrd_cleanup.active_recipe_releases--
 
 /datum/rd_planet_plan/proc/release_checked_regions(datum/map_zone/zone, datum/map_footprint/root, whole_level)
-	cleanup_deadline = world.time + (use_playing_budget() ? 6 MINUTES : 4 MINUTES)
+	cleanup_deadline = world.time + (use_playing_budget() ? 10 MINUTES : 8 MINUTES)
 	var/list/regions = list()
 	var/area/reset = GLOB.areas_by_type[world.area]
 	var/list/observers = list()
@@ -251,8 +251,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 					return FALSE
 				continue
 			if(read_only_seal)
-				// The complete three-depth seal can take 17 ms in one turn.
-				if(!check_budget(single_wide_release ? 4 : min(18, 50 * world.tick_lag)))
+				// The complete three-depth seal can take 17 ms (255) or ~28 ms (510) in one turn.
+				var/seal_reserve = single_wide_release ? 4 : (root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET ? min(30, 60 * world.tick_lag) : min(18, 50 * world.tick_lag))
+				if(!check_budget(seal_reserve))
 					return decline_release("Lost release claim")
 			if(!Master.rd_band_handle && RD_CALL("rd_cleanup_sync")())
 				break

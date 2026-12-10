@@ -164,6 +164,7 @@
 	var/waiting_reserve_ms
 
 	var/datum/map_footprint/site
+	var/obj/structure/overmap/planet/owner_planet
 	var/area/overmap_encounter/planetoid/surface
 	var/area/overmap_encounter/planetoid/cave/cave
 
@@ -223,6 +224,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	repeated_ruin_maps = null
 	ruin_minerals = null
 	site = null
+	owner_planet = null
 	surface = null
 	cave = null
 	return ..()
@@ -320,6 +322,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		rd_route_decline("planet [recipe] uses the DM generator (reason logged above)")
 		return
 	var/datum/rd_planet_plan/plan = new
+	plan.owner_planet = src
 	plan.recipe_handle = handle
 	plan.use_classic_recipe = use_classic
 	plan.use_level_commit = rd_can_commit_planet()
@@ -372,8 +375,12 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		clock_started = TRUE
 	var/start = rustg_time_milliseconds("rd_planet_workers")
 	while(job)
+		if(owner_planet?.rd_build_cancelled)
+			return FALSE
 		var/status = rd_job_wait(job)
 		worker_wait_ms = rustg_time_milliseconds("rd_planet_workers") - start
+		if(owner_planet?.rd_build_cancelled)
+			return FALSE
 		if(status == RD_JOB_DONE)
 			return TRUE
 		var/reason = RD_CALL("rd_job_error")(job)
@@ -994,7 +1001,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	return TRUE
 
 /datum/rd_planet_plan/proc/build_owner_valid()
-	return !cancel_ruins && !QDELETED(src) && (!recipe_ticket || recipe_ticket == SSovermap.worldgen_active_ticket) && (!site || (!QDELETED(site) && site.owner))
+	return !cancel_ruins && !QDELETED(src) && (!owner_planet || (!QDELETED(owner_planet) && !owner_planet.rd_build_cancelled)) && (!recipe_ticket || recipe_ticket == SSovermap.worldgen_active_ticket) && (!site || (!QDELETED(site) && site.owner))
 
 /// Claim the empty terrain rectangle using the strongest available bridge.
 /datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)
@@ -1051,8 +1058,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			if(!length(rows))
 				return decline_build("Incomplete worker terrain")
 			for(var/list/row as anything in rows)
-				RD_CHECK_BUDGET(src)
-				if(!build_owner_valid())
+				if(!RD_CHECK_BUDGET(src) || !build_owner_valid())
 					return FALSE
 				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value)
 				var/area/destination = row[6] ? cave : surface
@@ -1106,7 +1112,13 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				return FALSE
 			remaining -= length(rows)
 			for(var/list/row as anything in rows)
-				RD_CHECK_BUDGET(src)
+				if(!RD_CHECK_BUDGET(src) || !build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+					if(SSrustdream_bench?.wp244_active)
+						SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+					SSrustdream_bench?.wp244_phase_end("populate_[kind]")
+#endif
+					return FALSE
 				var/depth = row[3]
 				var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value - depth + 1)
 				if(!tile || !areas[tile.loc])

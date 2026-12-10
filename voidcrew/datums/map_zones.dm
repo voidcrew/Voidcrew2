@@ -256,10 +256,17 @@
 		root.rd_cleanup_pending = TRUE
 		if(budget.release_checked_stack(src, root, whole_level))
 			root.rd_cleanup_pending = FALSE
-		else
+		else if(!Master.rd_unclosed_band && !QDELETED(src) && !QDELETED(root))
+			var/fallback_reason = budget.release_fallback_reason || "missing release certificate"
+			log_mapping("Checked release declined on [root.describe()] ([fallback_reason]); running fallback sweep and re-certification")
+			WRITE_LOG(GLOB.worldgen_log, "RD_RELEASE_FALLBACK [root.describe()] reason=[fallback_reason]")
+			if(rd_fallback_certify_release(root, whole_level, budget))
+				root.rd_cleanup_pending = FALSE
+		if(root.rd_cleanup_pending)
 			var/reason = budget.release_fallback_reason || "missing release certificate"
 			log_mapping("Retained uncertified planet slot [root.describe()]: [reason]")
 			WRITE_LOG(GLOB.worldgen_log, "RD_RELEASE_RETAINED [root.describe()] reason=[reason]")
+			SSovermap.rd_enqueue_retained_cleanup(src, root, whole_level)
 		rd_clearing_last_slot = whole_level && root.rd_cleanup_pending
 		worldgen_end(probe, root.rd_cleanup_pending ? "retained" : "certified")
 		return
@@ -297,6 +304,29 @@
 		zlevel.clear_to_uninitialized_space(layer_footprint, whole_level, budget)
 	rd_clearing_last_slot = FALSE
 	worldgen_end(probe)
+
+/// Fallback recovery when checked native release declines (e.g. deadline expired or a
+/// transient movable raced the seal): runs the sliced ordinary reset sweep and then
+/// re-certifies under a fresh budget so leases and z-levels are never stranded permanently.
+/datum/map_zone/proc/rd_fallback_certify_release(datum/map_footprint/root, whole_level, datum/rd_planet_plan/previous_budget = null)
+	if(QDELETED(src) || QDELETED(root) || Master.rd_unclosed_band)
+		return FALSE
+	var/datum/rd_planet_plan/release_budget/fallback = new
+	fallback.use_level_commit = TRUE
+	fallback.recipe_headroom = root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
+	fallback.uninstalled_stack_layers = previous_budget?.uninstalled_stack_layers
+	for(var/depth in 1 to length(z_levels))
+		var/datum/space_level/zlevel = z_levels[depth]
+		var/datum/map_footprint/layer_footprint = root.footprint_for_depth(depth)
+		if(whole_level)
+			SSweather.set_z_level_weather_trait(zlevel, null)
+		if(fallback.uninstalled_stack_layers && (layer_footprint in fallback.uninstalled_stack_layers))
+			continue
+		zlevel.clear_reservation(fallback, layer_footprint, whole_level)
+		zlevel.clear_to_uninitialized_space(layer_footprint, whole_level, fallback)
+	var/certified = !QDELETED(src) && !QDELETED(root) && fallback.release_checked_stack(src, root, whole_level)
+	qdel(fallback)
+	return certified
 
 /// Clears contents and resets turfs to uninitialized space (for empty space cleanup).
 /// Same per-slot contract as clear_reservation() above.

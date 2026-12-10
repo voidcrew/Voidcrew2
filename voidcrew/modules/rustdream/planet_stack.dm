@@ -462,7 +462,13 @@
 			return FALSE
 		remaining -= length(rows)
 		for(var/list/row as anything in rows)
-			check_budget()
+			if(!check_budget() || !build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+				if(SSrustdream_bench?.wp244_active)
+					SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+				SSrustdream_bench?.wp244_phase_end("stack_links")
+#endif
+				return FALSE
 			if(row[3] >= 1 && row[3] < stack_levels)
 				place_stack_link(row[1], row[2], row[3], row[4])
 #ifdef RUSTDREAM_BENCH

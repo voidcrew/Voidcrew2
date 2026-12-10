@@ -45,6 +45,14 @@ SUBSYSTEM_DEF(overmap)
 	var/list/map_zones = list()
 	///List of all simulated ships
 	var/list/simulated_ships = list()
+	/// Active planet builds and teardowns monitored by the watchdog (includes unqueued native builds).
+	var/list/obj/structure/overmap/planet/rd_active_planet_builds = list()
+	/// Watchdog ceiling for any planet build or unload (deciseconds). Matches WORLDGEN_JOB_TIMEOUT.
+	var/rd_planet_build_timeout = 10 MINUTES
+	/// Uncertified slots retained after a declined checked release, retried automatically until reclaimed.
+	var/list/rd_retained_cleanups = list()
+	/// Prevents overlapping async retries of retained cleanups.
+	var/rd_retrying_retained = FALSE
 	/// world.time of the next derelict occupancy sweep - see sweep_derelicts()
 	var/next_derelict_sweep = 0
 	/// List of NPC ships that need mass recalculated (damaged ships)
@@ -146,6 +154,76 @@ SUBSYSTEM_DEF(overmap)
 	// A build or teardown that runtimed partway through never released the worldgen
 	// queue, and everything waiting on it would sit there for the rest of the round.
 	worldgen_watchdog()
+	rd_planet_build_watchdog()
+	rd_retry_retained_cleanups()
+
+/// Watches all active planet builds and unloads (including unqueued native worker builds)
+/// so a wedged or orphaned build always times out and returns its lease and z-levels.
+/datum/controller/subsystem/overmap/proc/rd_planet_build_watchdog()
+	if(!length(rd_active_planet_builds))
+		return
+	for(var/obj/structure/overmap/planet/target as anything in rd_active_planet_builds.Copy())
+		if(QDELETED(target) || (!target.loading && !target.unloading))
+			rd_active_planet_builds -= target
+			continue
+		if(target.loading && target.rd_build_had_requester && !target.rd_build_cancelled && !target.rd_has_live_requester())
+			log_mapping("SSovermap: planet build '[target.display_name || target.name]' has no live requester - cancelling and reclaiming")
+			target.cancel_charting("requester-left")
+			continue
+		if(target.rd_build_started_at && rd_planet_build_timeout > 0 && world.time - target.rd_build_started_at > rd_planet_build_timeout)
+			log_mapping("SSovermap: planet '[target.display_name || target.name]' ([target.type]) exceeded build/unload watchdog ([round((world.time - target.rd_build_started_at) / 10, 0.1)]s) - cancelling and reclaiming")
+			WRITE_LOG(GLOB.worldgen_log, "RD_PLANET_WATCHDOG planet=[target.type] name=\"[target.display_name || target.name]\" loading=[target.loading] unloading=[target.unloading] held=[round((world.time - target.rd_build_started_at) / 10, 0.1)]s")
+			rd_active_planet_builds -= target
+			if(worldgen_owner == target)
+				worldgen_clear()
+			target.on_worldgen_timeout()
+
+/// Registers an uncertified slot so SSovermap automatically sweeps and releases it
+/// instead of stranding its lease and z-levels for the rest of the round.
+/datum/controller/subsystem/overmap/proc/rd_enqueue_retained_cleanup(datum/map_zone/zone, datum/map_footprint/root, whole_level)
+	if(QDELETED(zone) || QDELETED(root))
+		return
+	for(var/list/entry as anything in rd_retained_cleanups)
+		if(entry[1] == zone && entry[2] == root)
+			entry[3] = entry[3] || whole_level
+			return
+	rd_retained_cleanups += list(list(zone, root, whole_level, world.time + 5 SECONDS))
+
+/datum/controller/subsystem/overmap/proc/rd_retry_retained_cleanups()
+	if(rd_retrying_retained || !length(rd_retained_cleanups))
+		return
+	for(var/idx in 1 to length(rd_retained_cleanups))
+		var/list/entry = rd_retained_cleanups[idx]
+		var/datum/map_zone/zone = entry[1]
+		var/datum/map_footprint/root = entry[2]
+		if(QDELETED(zone) || QDELETED(root) || !root.rd_cleanup_pending)
+			rd_retained_cleanups.Cut(idx, idx + 1)
+			return
+		if(world.time < entry[4])
+			continue
+		if(Master.rd_unclosed_band)
+			entry[4] = world.time + 15 SECONDS
+			return
+		rd_retrying_retained = TRUE
+		entry[4] = world.time + 10 SECONDS
+		INVOKE_ASYNC(src, PROC_REF(rd_run_retained_cleanup_retry), zone, root, entry[3])
+		return
+
+/datum/controller/subsystem/overmap/proc/rd_run_retained_cleanup_retry(datum/map_zone/zone, datum/map_footprint/root, whole_level)
+	if(!QDELETED(zone) && !QDELETED(root) && root.rd_cleanup_pending && !Master.rd_unclosed_band)
+		var/is_last = whole_level || zone.is_last_occupant(root)
+		if(zone.rd_fallback_certify_release(root, is_last, null))
+			root.rd_cleanup_pending = FALSE
+			zone.rd_clearing_last_slot = FALSE
+			zone.release_slot(root)
+			log_mapping("Recovered previously retained planet slot on [zone.name]")
+			WRITE_LOG(GLOB.worldgen_log, "RD_RELEASE_RECOVERED zone=[zone.name]")
+			for(var/idx in 1 to length(rd_retained_cleanups))
+				var/list/entry = rd_retained_cleanups[idx]
+				if(entry[1] == zone && entry[2] == root)
+					rd_retained_cleanups.Cut(idx, idx + 1)
+					break
+	rd_retrying_retained = FALSE
 
 /**
  * Once-a-minute derelict bookkeeping over the whole fleet. Occupancy is the only

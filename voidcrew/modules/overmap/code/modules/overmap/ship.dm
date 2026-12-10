@@ -2435,6 +2435,8 @@
 		return
 	if(old_site)
 		UnregisterSignal(old_site, list(COMSIG_VOIDCREW_SITE_LOAD_FINISHED, COMSIG_QDELETING))
+		var/obj/structure/overmap/planet/old_planet = astype(old_site, /obj/structure/overmap/planet)
+		old_planet?.rd_on_ship_cancelled(src)
 		ship_notify("Survey request for [old_site.get_site_label()] superseded by a new approach.", "SURVEY", SHIP_NOTIFY_NOTICE)
 
 	awaiting_load_site = WEAKREF(site)
@@ -2458,9 +2460,24 @@
 	if(site.is_loading())
 		// Another crew (or our own earlier press) already started this one; its
 		// load sends the same completion signal we just registered for.
+		var/obj/structure/overmap/planet/loading_planet = astype(site, /obj/structure/overmap/planet)
+		loading_planet?.rd_register_build_requester(user, src)
 		ship_notify("A survey of this site is already underway - the approach resumes on its own when it charts.", "SURVEY", SHIP_NOTIFY_NOTICE)
 	else
 		site.start_level_load(user, src)
+
+/// Explicitly cancels any in-flight survey request owned by this ship, allowing
+/// an unshared planet build to abort and return its lease and z-levels immediately.
+/obj/structure/overmap/ship/proc/cancel_site_load(reason = "ship-cancelled")
+	var/obj/structure/overmap/old_site = awaiting_load_site?.resolve()
+	awaiting_load_site = null
+	awaiting_load_user = null
+	if(!old_site)
+		return FALSE
+	UnregisterSignal(old_site, list(COMSIG_VOIDCREW_SITE_LOAD_FINISHED, COMSIG_QDELETING))
+	var/obj/structure/overmap/planet/old_planet = astype(old_site, /obj/structure/overmap/planet)
+	old_planet?.rd_on_ship_cancelled(src, reason)
+	return TRUE
 
 /**
  * Signal handler - a site we were waiting on finished (or failed) its generation.

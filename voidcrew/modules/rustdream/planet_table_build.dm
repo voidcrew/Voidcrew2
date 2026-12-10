@@ -192,6 +192,7 @@
 		return rd_prewarm
 	rd_drop_prewarm()
 	var/datum/rd_planet_plan/authored/table/plan = new
+	plan.owner_planet = src
 	plan.recipe = template
 	plan.stack_levels = initial(template.planet_levels)
 	plan.size = size

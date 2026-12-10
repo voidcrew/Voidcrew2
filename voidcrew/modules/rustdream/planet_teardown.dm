@@ -34,7 +34,7 @@
 	budget.require_checked_release = istype(rd_build, /datum/rd_planet_plan/authored) || (rd_native_ground && ispath(initial(planet.planet_template), /datum/planet/multiz))
 	budget.use_level_commit = rd_can_commit_planet() && (rd_native_ground || rd_build?.committed_areas || checked_dm_stack || budget.require_checked_release)
 	budget.recipe_headroom = footprint?.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET || rd_authored_recipe_ground || istype(rd_build, /datum/rd_planet_plan/authored)
-	if(budget.recipe_headroom && SSovermap.worldgen_owner == src)
+	if(budget.recipe_headroom && SSovermap.worldgen_owner == src && !rd_build_cancelled)
 		budget.recipe_ticket = SSovermap.worldgen_active_ticket
 	budget.uninstalled_stack_layers = rd_build?.uninstalled_stack_layers
 	remove_mapzone(throttled = budget)
