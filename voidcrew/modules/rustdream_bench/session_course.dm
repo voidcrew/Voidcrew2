@@ -139,9 +139,12 @@
 /client/verb/rd_session_step(step as text)
 	set name = "rdsession"
 	set hidden = TRUE
-	if(!rd_load_slot || !SSrustdream_bench?.session_course)
+	if(!rd_load_slot)
 		return
-	SSrustdream_bench.session_step(src, step)
+	if(SSrustdream_bench?.session_course)
+		SSrustdream_bench.session_step(src, step)
+	else if(SSrustdream_bench?.mode == "target_goal" && SSrustdream_bench.tg_real_client && rd_load_slot == SSrustdream_bench.load_players + 1)
+		SSrustdream_bench.tg_real_step(src, step)
 
 /datum/controller/subsystem/rustdream_bench/proc/session_step(client/player, step)
 	set waitfor = FALSE
