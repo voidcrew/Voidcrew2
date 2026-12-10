@@ -212,7 +212,7 @@
  * Returns a list of /datum/space_level ordered surface-first ([1] = top/surface,
  * [depth] = bottom/deepest), or null if headroom is insufficient (without growing maxz).
  */
-/datum/controller/subsystem/mapping/proc/add_new_zlevel_stack(level_names, level_traits, depth = PLANET_STACK_DEPTH, z_type = /datum/space_level, contain_turfs = TRUE, mint_reason = null, native_planet = FALSE)
+/datum/controller/subsystem/mapping/proc/add_new_zlevel_stack(level_names, level_traits, depth = PLANET_STACK_DEPTH, z_type = /datum/space_level, contain_turfs = TRUE, mint_reason = null, native_planet = FALSE, datum/rd_planet_plan/budget = null)
 	if(!isnum(depth) || depth < 1)
 		return null
 	UNTIL(!adding_new_zlevel)
@@ -225,10 +225,15 @@
 
 	var/list/datum/space_level/minted = new /list(depth)
 	var/has_per_layer_traits = islist(level_traits) && length(level_traits) && islist(level_traits[1])
+	var/datum/rd_planet_plan/active_budget = istype(budget) && !QDELETED(budget) ? budget : null
 	for(var/layer = depth; layer >= 1; layer--)
 		// Keep a cold offset's HUD construction and map growth out of the preceding level's tick.
 		if(native_planet)
-			sleep(world.tick_lag)
+			if(active_budget && !QDELETED(active_budget))
+				if(!active_budget.yield_budget(0, TRUE))
+					active_budget = null
+			else
+				sleep(world.tick_lag)
 		var/layer_name
 		if(islist(level_names) && length(level_names) >= layer && level_names[layer])
 			layer_name = level_names[layer]
@@ -255,11 +260,24 @@
 			traits[ZTRAIT_DOWN] = TRUE
 
 		var/new_z = length(z_list) + 1
+		if(SSspatial_grid?.initialized)
+			SSspatial_grid.rd_prepare_grid_for_z(new_z, active_budget)
+		if(layer == depth && budget && (QDELETED(budget) || !budget.build_owner_valid()))
+			LAZYREMOVE(SSspatial_grid?.rd_prepared_grids, "[new_z]")
+			adding_new_zlevel = FALSE
+			return null
 		if(world.maxz < new_z)
+			if(active_budget && !QDELETED(active_budget))
+				if(!active_budget.check_budget(8))
+					active_budget = null
 			world.incrementMaxZ()
 			if(native_planet)
 				// Keep the mint lock until the level and its lookup tables are complete.
-				sleep(world.tick_lag)
+				if(active_budget && !QDELETED(active_budget))
+					if(!active_budget.yield_budget(0, TRUE))
+						active_budget = null
+				else
+					sleep(world.tick_lag)
 			else
 				CHECK_TICK
 		var/datum/space_level/level = new z_type(new_z, layer_name, traits)

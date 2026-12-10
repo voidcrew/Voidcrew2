@@ -181,8 +181,10 @@
 /obj/structure/overmap/planet/proc/rd_prepare_table(datum/planet/multiz/template, generator_type, seed_override)
 	var/size = initial(template.whole_level) ? initial(template.planet_size) : min(initial(template.planet_size), MAP_SLOT_SIDE)
 	if(size == PLANET_LARGE_SIZE)
-		if(!SSmapping.rd_original_maxx || !rd_can_commit_planet() || !rd_has("level_cleanup") || SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT)
-			rd_plan_route_reason = !SSmapping.rd_original_maxx ? "large planets not enabled" : SSovermap.large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT ? "lease limit reached" : "native level commit or cleanup unavailable"
+		var/table_levels = initial(template.planet_levels)
+		var/lease_refusal = SSovermap.large_planet_lease_refusal_reason(table_levels)
+		if(!SSmapping.rd_original_maxx || !rd_can_commit_planet() || !rd_has("level_cleanup") || lease_refusal)
+			rd_plan_route_reason = !SSmapping.rd_original_maxx ? "large planets not enabled" : lease_refusal ? lease_refusal : "native level commit or cleanup unavailable"
 			rd_route_decline("large planet [type] has no terrain table plan: [rd_plan_route_reason]")
 			return
 	var/band = clamp(get_effective_zone_band() - ZONE_GREEN, 0, 2)
@@ -190,6 +192,7 @@
 		return rd_prewarm
 	rd_drop_prewarm()
 	var/datum/rd_planet_plan/authored/table/plan = new
+	plan.owner_planet = src
 	plan.recipe = template
 	plan.stack_levels = initial(template.planet_levels)
 	plan.size = size
@@ -399,7 +402,7 @@
 		var/datum/map_footprint/layer = layers[depth]
 		created[layer_areas[depth]] = layer.z_value
 	use_terrain_light_cursor = FALSE
-	GLOB.rd_initializing_planets += src
+	GLOB.rd_initializing_planets |= src
 #ifdef RUSTDREAM_BENCH
 	stack_commit_ms = new /list(stack_levels)
 	stack_eager_counts = new /list(stack_levels)

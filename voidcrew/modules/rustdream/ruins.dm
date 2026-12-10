@@ -27,6 +27,15 @@
 		definition = new(file(mappath), rd_parse_budget = budget)
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_ruin_step_end("parse_dmm")
+		if(SSrustdream_bench?.rd_record_ruin_parses)
+			SSrustdream_bench.rd_ruin_parse_log += list(list(
+				"planet" = budget?.owner_planet ? REF(budget.owner_planet) : null,
+				"mappath" = mappath,
+				"key_len" = definition.key_len,
+				"models" = length(definition.grid_models),
+				"grid_sets" = length(definition.gridSets),
+				"errors" = definition.check_for_errors(),
+			))
 #endif
 	if(keep_cached_map)
 		cached_map = definition
@@ -148,6 +157,7 @@
 /datum/rd_template_load
 	var/list/late = list()
 	var/list/created
+	var/list/queued_deletions
 	var/datum/rd_planet_plan/budget
 	var/list/bounds
 	var/list/corpses

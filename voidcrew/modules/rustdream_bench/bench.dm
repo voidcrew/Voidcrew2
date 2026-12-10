@@ -126,11 +126,11 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	load_job_config()
 
-	if(mode in list("connected_round", "viewport_tour", "planet_abandon", "target_goal"))
+	if(mode in list("connected_round", "viewport_tour", "planet_abandon", "target_goal", "failure_reclaim"))
 		// These isolated loopback worlds admit regular guest players without local admin powers.
 		CONFIG_SET(flag/guest_ban, FALSE)
 		CONFIG_SET(flag/enable_localhost_rank, FALSE)
-	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "target_goal", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe", "wp255_verify")))
+	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "failure_reclaim", "live_round", "busy_round", "connected_round", "target_goal", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe", "wp255_verify")))
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -178,6 +178,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		landing_stay = clamp(text2num("[cfg["landing_stay"]]"), 1, 120) SECONDS
 	session_course = !!cfg["session_course"] && cfg["mode"] == "connected_round"
 	overlay_levels = !!cfg["overlay_levels"] && cfg["mode"] == "connected_round"
+	failure_reclaim_proof = !!cfg["failure_reclaim"] && cfg["mode"] == "connected_round"
 	if(!isnull(cfg["overlay_levels_moves"]))
 		overlay_levels_moves = clamp(round(text2num("[cfg["overlay_levels_moves"]]")), 1, 100)
 	if(!isnull(cfg["liquids_scenario"]) && cfg["mode"] == "connected_round")
@@ -1073,6 +1074,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 		if(overlay_levels)
 			run_wp248_overlay_levels()
 			return
+		if(failure_reclaim_proof)
+			run_failure_reclaim_proof()
+			return
 		run_busy_round()
 		return
 	if(mode == "loaded_round")
@@ -1099,8 +1103,16 @@ SUBSYSTEM_DEF(rustdream_bench)
 		sleep(5 SECONDS)
 		run_concurrent_landings()
 		return
+	if(mode == "failure_reclaim")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_failure_reclaim_proof()
+		return
 	if(mode != "throttled")
 		SSticker.timeLeft = -1
+
+	if(mode == "ruin_parse_parity")
+		run_ruin_parse_parity_proof()
+		return
 
 	if(mode == "classic_parity")
 		run_classic_parity()

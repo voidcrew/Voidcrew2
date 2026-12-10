@@ -98,13 +98,15 @@
 
 	// raw strings used to represent regexes more accurately
 	// '' used to avoid confusing syntax highlighting
-	var/static/regex/dmm_regex = new(@'"([a-zA-Z]+)" = (?:\(\n|\()((?:.|\n)*?)\)\n(?!\t)|\((\d+),(\d+),(\d+)\) = \{"([a-zA-Z\n]*)"\}', "g")
+	// VOIDCREW EDIT: drop "g" so concurrent yielded parses do not share a regex cursor.
+	var/static/regex/dmm_regex = new(@'"([a-zA-Z]+)" = (?:\(\n|\()((?:.|\n)*?)\)\n(?!\t)|\((\d+),(\d+),(\d+)\) = \{"([a-zA-Z\n]*)"\}')
 	/// Matches key formats in TMG (IE: newline after the \()
 	var/static/regex/matches_tgm = new(@'^"[A-z]*"[\s]*=[\s]*\([\s]*\n', "m")
 	/// Pulls out key value pairs for TGM
 	var/static/regex/var_edits_tgm = new(@'^\t([A-z]*) = (.*?);?$')
 	/// Pulls out model paths for DMM
-	var/static/regex/model_path = new(@'(\/[^\{]*?(?:\{.*?\})?)(?:,|$)', "g")
+	// VOIDCREW EDIT: drop "g" so concurrent yielded DMM cache builds do not share a regex cursor.
+	var/static/regex/model_path = new(@'(\/[^\{]*?(?:\{.*?\})?)(?:,|$)')
 
 	/// If we are currently loading this map
 	var/loading = FALSE
@@ -204,7 +206,7 @@
 	var/list/regexOutput
 	//multiz lool
 	while(dmm_regex.Find(tfile, stored_index))
-		stored_index = dmm_regex.next
+		stored_index = dmm_regex.index + max(1, length(dmm_regex.match)) // VOIDCREW EDIT: advance without shared global cursor.
 		// Datum var lookup is expensive, this isn't
 		regexOutput = dmm_regex.group
 
@@ -893,7 +895,7 @@ GLOBAL_LIST_EMPTY(map_model_default)
 		while(model_path.Find(model, model_index))
 			var/variables_start = 0
 			var/member_string = model_path.group[1]
-			model_index = model_path.next
+			model_index = model_path.index + max(1, length(model_path.match)) // VOIDCREW EDIT: advance without shared global cursor.
 			//findtext is a bit expensive, lets only do this if the last char of our string is a } (IE: we know we have vars)
 			//this saves about 25 miliseconds on my machine. Not a major optimization
 			if(member_string[length(member_string)] == "}")

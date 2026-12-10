@@ -291,7 +291,7 @@
 	info = RD_CALL("rd_planet_info")(job)
 	if(!islist(info))
 		return FALSE
-	GLOB.rd_initializing_planets += src
+	GLOB.rd_initializing_planets |= src
 	var/initialized = initialize_committed_turfs(receipt, site, surface, cave)
 	finish_terrain_smoothing()
 	return initialized
