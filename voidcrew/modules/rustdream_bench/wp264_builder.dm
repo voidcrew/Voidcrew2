@@ -410,7 +410,7 @@
 					if(st && B.id)
 						for(var/turf/T2 as anything in block(bl, tr))
 							for(var/obj/machinery/door/poddoor/PD in T2.contents)
-								if(PD.id == B.id && get_dist(st, PD) <= 5)
+								if(PD.id == B.id && PD.density && get_dist(st, PD) <= 5)
 									found_btn = B
 									found_door = PD
 									door_stand = st
@@ -427,11 +427,14 @@
 			if(!found_switch && istype(M, /obj/machinery/light_switch))
 				var/obj/machinery/light_switch/LS = M
 				var/area/la = LS.area
-				if(istype(la) && !(LS.machine_stat & (NOPOWER|BROKEN)))
+				if(istype(la) && la.static_lighting && !(LS.machine_stat & (NOPOWER|BROKEN)))
 					var/has_lamp = FALSE
 					for(var/turf/T2 as anything in RANGE_TURFS(5, get_turf(LS)))
-						if(locate(/obj/machinery/light) in T2.contents)
-							has_lamp = TRUE
+						for(var/obj/machinery/light/L in T2.contents)
+							if(get_area(L) == la && L.status == LIGHT_OK)
+								has_lamp = TRUE
+								break
+						if(has_lamp)
 							break
 					if(has_lamp)
 						var/turf/st = wp264_find_open_adjacent(LS, 1)
