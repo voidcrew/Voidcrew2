@@ -171,3 +171,17 @@
 	cordon_placed = TRUE
 	LAZYINITLIST(cordon_strips)
 	cordon_strips += strips
+
+/// A whole-level template at the large size. Any such template may chart, stacked or not.
+/proc/rd_large_planet_template(datum/planet/template)
+	return ispath(template, /datum/planet) && initial(template.whole_level) && initial(template.planet_size) == PLANET_LARGE_SIZE
+
+/// Whether this round can chart a large planet: the configured contact, or a large family
+/// in the ordinary dynamic rotation (spawn_rate -1 marks admin and test contacts).
+/proc/rd_large_planets_charted()
+	if(rd_large_planet_marker())
+		return TRUE
+	for(var/datum/overmap/planet/kind as anything in subtypesof(/datum/overmap/planet))
+		if(initial(kind.spawn_rate) > 0 && rd_large_planet_template(initial(kind.planet_template)))
+			return TRUE
+	return FALSE

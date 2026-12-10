@@ -7881,6 +7881,7 @@
 #include "voidcrew\modules\rustdream_bench\session_course.dm"
 #include "voidcrew\modules\rustdream_bench\stack_retry.dm"
 #include "voidcrew\modules\rustdream_bench\target_goal.dm"
+#include "voidcrew\modules\rustdream_bench\target_goal_beach510.dm"
 #include "voidcrew\modules\rustdream_bench\viewport.dm"
 #include "voidcrew\modules\rustdream_bench\wide_planet.dm"
 #include "voidcrew\modules\rustdream_bench\wp244_breakdown.dm"

@@ -441,6 +441,14 @@
 
 	var/obj/structure/overmap/stuck = worldgen_owner
 	var/stuck_label = worldgen_label
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp250_watchdog_events += list(list(
+			"wt" = world.time,
+			"label" = stuck_label,
+			"held_s" = round((world.time - worldgen_claimed_at) / 10, 0.01),
+		))
+#endif
 	log_mapping("SSovermap: worldgen job '[stuck_label]' ([stuck.type]) held the queue for over [WORLDGEN_JOB_TIMEOUT / 600] minutes - force-releasing")
 	WRITE_LOG(GLOB.worldgen_log, "QUEUE wt=[world.time] label=\"[stuck_label]\" note=\"watchdog-release-timeout\" held=[round((world.time - worldgen_claimed_at) / 10, 0.01)]s")
 	message_admins("Worldgen queue: '[stuck_label]' ran over [WORLDGEN_JOB_TIMEOUT / 600] minutes and was force-released so other locations can load. That location may be in a broken state.")

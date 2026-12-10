@@ -312,8 +312,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		if(size == PLANET_LARGE_SIZE)
 			// Prewarming uses the recipe dimensions. The first live survey grows the map.
 			var/lease_refusal = SSovermap.large_planet_lease_refusal_reason(levels)
-			if(!SSmapping.rd_original_maxx || type != rd_large_planet_marker() || !rd_can_commit_planet() || !rd_has("level_cleanup") || lease_refusal)
-				rd_plan_route_reason = !SSmapping.rd_original_maxx ? "large planets not enabled" : type != rd_large_planet_marker() ? "not the configured large planet" : lease_refusal ? lease_refusal : "native level commit or cleanup unavailable"
+			if(!SSmapping.rd_original_maxx || !rd_large_planet_template(recipe) || !rd_can_commit_planet() || !rd_has("level_cleanup") || lease_refusal)
+				rd_plan_route_reason = !SSmapping.rd_original_maxx ? "large planets not enabled" : !rd_large_planet_template(recipe) ? "not a large planet template" : lease_refusal ? lease_refusal : "native level commit or cleanup unavailable"
 				rd_route_decline("large planet [type] has no plan: [rd_plan_route_reason]")
 				return
 		else
@@ -443,10 +443,21 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		return
 	rd_prewarm = null
 	rd_drop_prewarm()
-	if(plan.size == PLANET_LARGE_SIZE && !SSmapping.rd_grow_large_planet_world(plan))
-		rd_plan_route_reason = "could not grow the world to the requested size"
-		qdel(plan)
-		return
+	if(plan.size == PLANET_LARGE_SIZE)
+#ifdef RUSTDREAM_BENCH
+		var/wp250_need_grow = world.maxx < PLANET_LARGE_SIZE || world.maxy < PLANET_LARGE_SIZE
+		if(wp250_need_grow)
+			SSrustdream_bench?.wp244_phase_begin("world_grow_255_to_510")
+#endif
+		var/grew_ok = SSmapping.rd_grow_large_planet_world(plan)
+#ifdef RUSTDREAM_BENCH
+		if(wp250_need_grow)
+			SSrustdream_bench?.wp244_phase_end("world_grow_255_to_510")
+#endif
+		if(!grew_ok)
+			rd_plan_route_reason = "could not grow the world to the requested size"
+			qdel(plan)
+			return
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_phase_begin("acquire_await_worker")
 #endif

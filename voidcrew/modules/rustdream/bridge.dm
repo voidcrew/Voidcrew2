@@ -41,6 +41,9 @@
 		return FALSE
 #ifdef RUSTDREAM_BENCH
 	var/start = world.time
+	var/grow_pre_maxx = world.maxx
+	var/grow_pre_maxy = world.maxy
+	var/grow_pre_maxz = world.maxz
 	var/strips = 0
 	var/max_strip_ms = 0
 #endif
@@ -51,7 +54,14 @@
 		if(adding_new_zlevel || Master.rd_band_handle || Master.map_loading || Master.rd_map_reader)
 			if(Master.rd_service_owner == plan)
 				Master.rd_end_service()
+#ifdef RUSTDREAM_BENCH
+			var/wp250_s0 = SSrustdream_bench?.wp244_active ? rustg_time_milliseconds("wp244_clock") : null
+#endif
 			sleep(world.tick_lag)
+#ifdef RUSTDREAM_BENCH
+			if(!isnull(wp250_s0) && SSrustdream_bench?.wp244_active)
+				SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp250_s0
+#endif
 			continue
 		var/old_x = world.maxx
 		var/old_y = world.maxy
@@ -65,7 +75,14 @@
 			if(isnull(edge_levels))
 				if(Master.rd_service_owner == plan)
 					Master.rd_end_service()
+#ifdef RUSTDREAM_BENCH
+				var/wp250_s1 = SSrustdream_bench?.wp244_active ? rustg_time_milliseconds("wp244_clock") : null
+#endif
 				sleep(world.tick_lag)
+#ifdef RUSTDREAM_BENCH
+				if(!isnull(wp250_s1) && SSrustdream_bench?.wp244_active)
+					SSrustdream_bench.wp244_sleep_ms += rustg_time_milliseconds("wp244_clock") - wp250_s1
+#endif
 				continue
 #ifdef RUSTDREAM_BENCH
 		var/strip_start = TICK_USAGE_REAL
@@ -91,6 +108,20 @@
 #ifdef RUSTDREAM_BENCH
 		strips++
 		max_strip_ms = max(max_strip_ms, (TICK_USAGE_REAL - strip_start) * world.tick_lag)
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp250_grow_info = list(
+			"pre_maxx" = grow_pre_maxx,
+			"pre_maxy" = grow_pre_maxy,
+			"pre_maxz" = grow_pre_maxz,
+			"post_maxx" = world.maxx,
+			"post_maxy" = world.maxy,
+			"post_maxz" = world.maxz,
+			"start_wt" = start,
+			"end_wt" = world.time,
+			"strips" = strips,
+			"max_strip_ms" = round(max_strip_ms, 0.01),
+			"elapsed_ticks" = 1 + (world.time - start) / world.tick_lag,
+		)
 	WRITE_LOG(GLOB.worldgen_log, "RD_WORLD_GROW strips=[strips] max_strip_ms=[max_strip_ms] elapsed_ticks=[1 + (world.time - start) / world.tick_lag] world=[world.maxx]x[world.maxy]x[world.maxz]")
 #endif
 	return world.maxx == PLANET_LARGE_SIZE && world.maxy == PLANET_LARGE_SIZE

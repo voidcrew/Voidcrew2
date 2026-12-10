@@ -60,6 +60,9 @@
 	theme = ZTRAIT_ICE_RUINS
 /datum/planet_ruins/beach
 	theme = ZTRAIT_BEACH_RUINS
+	// The most validation_error() allows. A 510x510 surface is about 17 slots of area.
+	budget_multiplier = 5
+	mineral_budget = 100
 /datum/planet_ruins/jungle
 	theme = ZTRAIT_JUNGLE_RUINS
 /datum/planet_ruins/wasteland
@@ -217,7 +220,9 @@
 	return traits
 
 /datum/planet/proc/validation_error()
-	if(definition_version != 1 || !isnum(planet_size) || planet_size < PLANET_MIN_SIZE || planet_size > world.maxx)
+	// A large whole-level planet widens the world on its first survey, so it may exceed the boot extent.
+	var/max_side = (whole_level && planet_size == PLANET_LARGE_SIZE) ? PLANET_LARGE_SIZE : world.maxx
+	if(definition_version != 1 || !isnum(planet_size) || planet_size < PLANET_MIN_SIZE || planet_size > max_side)
 		return "Unsupported planet definition or footprint size."
 	if(!ispath(terrain_generator, /datum/map_generator/planet_generator))
 		return "Planet needs a terrain generator."

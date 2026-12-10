@@ -2,6 +2,9 @@
 // table, recognizable floor, background loop, and one-shot sound.
 /datum/planet/beach/level_fixture
 	planet_levels = 3
+	// Beach planets are large whole levels; the fixture keeps the ordinary stack slot.
+	whole_level = FALSE
+	planet_size = 123
 	ruin_settings = null
 	river_settings = null
 

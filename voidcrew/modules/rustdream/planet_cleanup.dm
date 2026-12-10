@@ -320,6 +320,12 @@ SUBSYSTEM_DEF(rd_cleanup)
 		if(complete)
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_phase_end("td_final_seal")
+			if(SSrustdream_bench?.wp244_active)
+				SSrustdream_bench.wp250_unload_info["single_wide_release"] = !!single_wide_release
+				SSrustdream_bench.wp250_unload_info["read_only_seal"] = !!read_only_seal
+				SSrustdream_bench.wp250_unload_info["regions"] = length(regions)
+				SSrustdream_bench.wp250_unload_info["seal_attempts"] = attempt
+				SSrustdream_bench.wp250_unload_info["recipe_headroom"] = !!recipe_headroom
 			WRITE_LOG(GLOB.worldgen_log, "RD_STACK_CERTIFICATE regions=[length(regions)] clean=1 wait_ms=[release_wait_ms] readonly=[read_only_seal]")
 #endif
 			return TRUE
@@ -493,6 +499,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			var/member_type = member.type
 			if(SSrustdream_bench?.wp244_active)
 				SSrustdream_bench.wp244_td_movables++
+				SSrustdream_bench.wp250_td_movables_by_z["[z_value]"]++
 #endif
 			qdel(member)
 #ifdef RUSTDREAM_BENCH
@@ -667,6 +674,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 				if(SSrustdream_bench?.wp244_active)
 					SSrustdream_bench.wp244_td_flag_counts["[flags]"]++
+					var/list/zf = SSrustdream_bench.wp250_td_flags_by_z["[z_value]"]
+					if(!zf)
+						zf = list()
+						SSrustdream_bench.wp250_td_flags_by_z["[z_value]"] = zf
+					zf["[flags]"]++
 #endif
 				if(flags & (RD_CLEAN_UNKNOWN | RD_CLEAN_SHAFT))
 					var/turf/tile = row[1]
@@ -754,6 +766,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 		if(SSrustdream_bench?.wp244_active)
 			SSrustdream_bench.wp244_td_retired++
+			SSrustdream_bench.wp250_td_retired_by_z["[z_value]"]++
 #endif
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_phase_end("td_retire_candidates")
@@ -1006,6 +1019,24 @@ SUBSYSTEM_DEF(rd_cleanup)
 		throw EXCEPTION("Incomplete checked release receipt on z[z_value]")
 #ifdef RUSTDREAM_BENCH
 	WRITE_LOG(GLOB.worldgen_log, "RD_CERTIFICATE z=[z_value] rect=[json_encode(rect)] checked=[cert["checked"]] clean=[cert["clean"]] exceptions=[cert["exception_count"]] registrations=[cert["registration_count"]] behind=[length(cert["written_behind"])] conflicts=[length(cert["conflicts"])] native_ms=[receipt["ms"]] publication=[atomic] band_wall_ms=[rustg_time_milliseconds("bench_build") - band_start] band_wait_ms=[budget.release_wait_ms - band_wait]")
+	if(SSrustdream_bench?.wp244_active)
+		SSrustdream_bench.wp250_unload_certs += list(list(
+			"z" = z_value,
+			"width" = width,
+			"height" = height,
+			"checked" = cert["checked"],
+			"clean" = !!cert["clean"],
+			"exceptions" = cert["exception_count"],
+			"registrations" = cert["registration_count"],
+			"behind" = length(cert["written_behind"]),
+			"conflicts" = length(cert["conflicts"]),
+			"native_ms" = receipt["ms"],
+			"atomic" = !!atomic,
+			"verify_rows" = verify_rows,
+			"recipe_rows" = 0,
+			"band_wall_ms" = round(rustg_time_milliseconds("bench_build") - band_start, 0.01),
+			"band_wait_ms" = round(budget.release_wait_ms - band_wait, 0.01),
+		))
 	if(!cert["clean"] && length(cert["exceptions"]))
 		var/list/example = cert["exceptions"][1]
 		var/turf/tile = example[1]

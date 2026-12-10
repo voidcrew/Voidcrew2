@@ -68,6 +68,26 @@
 	var/wp244_prof_index = 0
 	/// Index of all round-profile windows emitted in this boot.
 	var/list/wp244_prof_manifest
+	/// WP-250: world growth telemetry (255 -> 510, first large load only).
+	var/list/wp250_grow_info
+	/// WP-250: per-depth preparation & native/fallback route records.
+	var/list/wp250_depth_prep
+	var/list/wp250_depth_routes
+	var/wp250_last_bulk_receivers = FALSE
+	var/wp250_last_unregistered = FALSE
+	/// WP-250: unload route & per-level certificate records.
+	var/list/wp250_unload_info
+	var/list/wp250_unload_certs
+	var/list/wp250_td_flags_by_z
+	var/list/wp250_td_retired_by_z
+	var/list/wp250_td_movables_by_z
+	/// WP-250: worldgen watchdog events fired during this window.
+	var/list/wp250_watchdog_events
+	/// WP-250: tidal DM generator counters (wp250b).
+	var/wp250_tidal_connect_attempts = 0
+	var/wp250_tidal_tunnels = 0
+	var/wp250_tidal_seals = 0
+	var/wp250_tidal_ladders = 0
 
 /datum/controller/subsystem/rustdream_bench/proc/wp244_reset_window()
 	rustg_time_reset("wp244_clock")
@@ -85,6 +105,21 @@
 	wp244_td_flag_counts = list()
 	wp244_td_movables = 0
 	wp244_td_retired = 0
+	wp250_grow_info = null
+	wp250_depth_prep = list()
+	wp250_depth_routes = list()
+	wp250_last_bulk_receivers = FALSE
+	wp250_last_unregistered = FALSE
+	wp250_unload_info = list()
+	wp250_unload_certs = list()
+	wp250_td_flags_by_z = list()
+	wp250_td_retired_by_z = list()
+	wp250_td_movables_by_z = list()
+	wp250_watchdog_events = list()
+	wp250_tidal_connect_attempts = 0
+	wp250_tidal_tunnels = 0
+	wp250_tidal_seals = 0
+	wp250_tidal_ladders = 0
 
 /datum/controller/subsystem/rustdream_bench/proc/wp244_phase_begin(name)
 	if(!wp244_active)
@@ -962,6 +997,8 @@
 	LAZYSET(busy_seeds, target, seed)
 	rand_seed(seed)
 
+	var/pre_maxx = world.maxx
+	var/pre_maxy = world.maxy
 	var/pre_maxz = world.maxz
 	var/pre_runtimes = GLOB.total_runtimes
 	var/list/gc_before_build = wp244_gc_snapshot()
@@ -969,6 +1006,7 @@
 
 	var/detail_tag = is_warmup ? "warmup_[planet_key]_[rep]" : "[planet_key]_[rep]"
 	mycelial_phases = list()
+	request_memory_sample("[detail_tag]_pre_build", planet_key, rep)
 
 	// Align to clean tick boundary with meter_all_plans = TRUE BEFORE resetting wp244_clock
 	begin_measurement("[detail_tag]_build")
@@ -995,7 +1033,7 @@
 
 	// Wait for deferred ruins (whole-level planets)
 	var/deferred_wait_start = rustg_time_milliseconds("wp244_clock")
-	var/ruin_deadline = world.time + 3 MINUTES
+	var/ruin_deadline = world.time + 10 MINUTES
 	while(target.rd_build && world.time < ruin_deadline)
 		sleep(world.tick_lag)
 	var/ruins_done_wall_ms = rustg_time_milliseconds("wp244_clock")
@@ -1003,7 +1041,7 @@
 
 	// Wait for smoothing, air adjacent_rebuild, and native lighting drain
 	var/settle_start_ms = rustg_time_milliseconds("wp244_clock")
-	var/list/settle_info = wp244_wait_full_settle(120 SECONDS)
+	var/list/settle_info = wp244_wait_full_settle(300 SECONDS)
 	var/full_ready_wall_ms = rustg_time_milliseconds("wp244_clock")
 	var/settle_wall_ms = full_ready_wall_ms - settle_start_ms
 	var/full_ready_wt = world.time
@@ -1020,6 +1058,7 @@
 
 	wp244_active = FALSE
 	var/total_load_window_ms = end_measurement()
+	request_memory_sample("[detail_tag]_post_build", planet_key, rep)
 	var/list/build_ticks = tick_samples.Copy()
 	var/list/build_stages = stage_records.Copy()
 	var/list/build_phases = wp244_phases.Copy()
@@ -1027,6 +1066,15 @@
 	var/list/build_init_stats = wp244_init_stats.Copy()
 	var/list/build_late_stats = wp244_late_stats.Copy()
 	var/list/build_mycelial_phases = mycelial_phases.Copy()
+	var/list/build_grow_info = islist(wp250_grow_info) ? wp250_grow_info.Copy() : null
+	var/list/build_depth_routes = wp250_depth_routes.Copy()
+	var/list/build_watchdog_events = wp250_watchdog_events.Copy()
+	var/list/build_tidal_counts = list(
+		"connect_attempts" = wp250_tidal_connect_attempts,
+		"tunnels" = wp250_tidal_tunnels,
+		"seals" = wp250_tidal_seals,
+		"ladders" = wp250_tidal_ladders,
+	)
 	mycelial_phases = null
 	mycelial_inputs = null
 
@@ -1035,6 +1083,8 @@
 	var/list/build_gc_delta = wp244_gc_delta(gc_before_build, gc_after_build)
 	var/list/build_light_delta = wp244_lighting_delta(light_before_build, light_after_build)
 
+	var/post_maxx = world.maxx
+	var/post_maxy = world.maxy
 	var/post_maxz = world.maxz
 	var/build_runtimes = GLOB.total_runtimes - pre_runtimes
 	var/build_atoms = GLOB.rustdream_bench_atoms_created
@@ -1044,6 +1094,7 @@
 	var/used_plan = target.rd_built
 	var/used_classic = target.rd_last_classic_recipe
 	var/used_authored = target.rd_authored_recipe_ground
+	var/plan_route_reason = target.rd_plan_route_reason
 	var/planned_ruins = target.rd_planned_ruins
 	var/stamped_ruins = target.rd_stamped_ruins
 	var/list/stack_metrics = islist(target.rd_stack_last_metrics) ? target.rd_stack_last_metrics.Copy() : null
@@ -1062,6 +1113,7 @@
 	if(wp244_round_profile)
 		rdprof_end_sample()
 	end_measurement()
+	request_memory_sample("[detail_tag]_post_build_gc", planet_key, rep)
 	var/list/post_build_gc_ticks = tick_samples.Copy()
 	var/list/gc_after_build_tail = wp244_gc_snapshot()
 	var/list/post_build_gc_delta = wp244_gc_delta(gc_after_build, gc_after_build_tail)
@@ -1079,6 +1131,7 @@
 	var/list/gc_before_td = wp244_gc_snapshot()
 	var/list/light_before_td = wp244_lighting_snapshot()
 	target.cancel_despawn_timer()
+	request_memory_sample("[detail_tag]_pre_teardown", planet_key, rep)
 
 	begin_measurement("[detail_tag]_teardown")
 	wp244_reset_window()
@@ -1114,10 +1167,17 @@
 
 	wp244_active = FALSE
 	var/total_td_window_ms = end_measurement()
+	request_memory_sample("[detail_tag]_post_teardown", planet_key, rep)
 	var/list/td_ticks = tick_samples.Copy()
 	var/list/td_stages = stage_records.Copy()
 	var/list/td_phases = wp244_phases.Copy()
 	var/list/td_flag_counts = wp244_td_flag_counts.Copy()
+	var/list/td_unload_info = wp250_unload_info.Copy()
+	var/list/td_unload_certs = wp250_unload_certs.Copy()
+	var/list/td_flags_by_z = wp250_td_flags_by_z.Copy()
+	var/list/td_retired_by_z = wp250_td_retired_by_z.Copy()
+	var/list/td_movables_by_z = wp250_td_movables_by_z.Copy()
+	var/list/td_watchdog_events = wp250_watchdog_events.Copy()
 	var/td_movables = wp244_td_movables
 	var/td_retired = wp244_td_retired
 	var/td_runtimes = GLOB.total_runtimes - pre_td_runtimes
@@ -1142,6 +1202,7 @@
 	if(wp244_round_profile)
 		rdprof_end_sample()
 	end_measurement()
+	request_memory_sample("[detail_tag]_post_teardown_gc", planet_key, rep)
 	var/list/post_td_gc_ticks = tick_samples.Copy()
 	var/list/gc_after_td_tail = wp244_gc_snapshot()
 	var/list/post_td_gc_delta = wp244_gc_delta(gc_after_td, gc_after_td_tail)
@@ -1189,8 +1250,17 @@
 		"seed" = seed,
 		"zone_band" = band,
 		"z_minted" = (post_maxz > pre_maxz),
+		"pre_maxx" = pre_maxx,
+		"pre_maxy" = pre_maxy,
 		"pre_maxz" = pre_maxz,
+		"post_maxx" = post_maxx,
+		"post_maxy" = post_maxy,
 		"post_maxz" = post_maxz,
+		"grow_info" = build_grow_info,
+		"depth_routes" = build_depth_routes,
+		"plan_route_reason" = plan_route_reason,
+		"tidal_counts" = build_tidal_counts,
+		"build_watchdog_events" = build_watchdog_events,
 		"load_result" = load_result,
 		"plan_built" = used_plan,
 		"used_classic_recipe" = !!used_classic,
@@ -1249,6 +1319,12 @@
 		"td_movables" = td_movables,
 		"td_retired" = td_retired,
 		"td_flag_counts" = td_flag_counts,
+		"td_unload_info" = td_unload_info,
+		"td_unload_certs" = td_unload_certs,
+		"td_flags_by_z" = td_flags_by_z,
+		"td_retired_by_z" = td_retired_by_z,
+		"td_movables_by_z" = td_movables_by_z,
+		"td_watchdog_events" = td_watchdog_events,
 		"td_changeturfs" = td_changeturfs,
 		"td_atoms_created" = td_atoms,
 		"td_runtimes" = td_runtimes,
@@ -1286,6 +1362,7 @@
 	sleep(5 SECONDS)
 	var/settled_sec = wait_for_post_init_quiet(25)
 	log_world("wp244: post-init quiet reached after [settled_sec + 5]s")
+	request_memory_sample("post_init", "", 0)
 
 	rd_log_route_table()
 	var/list/cert_table = wp244_collect_certification_table()
