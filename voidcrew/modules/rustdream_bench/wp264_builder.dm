@@ -41,7 +41,9 @@
 	else
 		for(var/pk in planet_keys)
 			var/trait = wp264_planet_ruin_trait(pk)
-			extras += list(list(trait, band))
+			var/obj/structure/overmap/planet/P = find_or_spawn_planet(pk)
+			var/resolved = P ? rd_ruin_builder_zone_band(P) : band
+			extras += list(list(trait, resolved))
 	SSrd_ruin_builder.refresh_background_targets(extras, TRUE)
 
 	rustg_time_reset("wp264_warm")
