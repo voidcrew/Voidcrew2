@@ -94,6 +94,7 @@
 		"edges" = 'voidcrew/icons/beach_planet/edges.dmi',
 		"fall_cliff2" = 'voidcrew/icons/beach_planet/fall_cliff2.dmi',
 		"fall_cliff3" = 'voidcrew/icons/beach_planet/fall_cliff3.dmi',
+		"fresh" = 'voidcrew/icons/beach_planet/fresh.dmi',
 		"fall_gorge" = 'voidcrew/icons/beach_planet/fall_gorge.dmi',
 		"hexground" = 'voidcrew/icons/beach_planet/hexground.dmi',
 		"lightshaft" = 'voidcrew/icons/beach_planet/lightshaft.dmi',
