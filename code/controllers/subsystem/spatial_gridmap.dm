@@ -106,6 +106,10 @@ SUBSYSTEM_DEF(spatial_grid)
 
 	///for debugging, stores a list of grids with colors to paint atoms with
 	var/list/cells_with_color
+	// VOIDCREW EDIT ADDITION START - pre-sliced grids prepared under SSmapping.adding_new_zlevel.
+	/// Associative "[z_value]" -> list(cells_x, cells_y, grid_rows) ready for O(1) adoption on COMSIG_GLOB_NEW_Z.
+	var/list/rd_prepared_grids
+	// VOIDCREW EDIT ADDITION END
 
 /datum/controller/subsystem/spatial_grid/Initialize()
 	cells_on_x_axis = SPATIAL_GRID_CELLS_PER_SIDE(world.maxx)
@@ -164,9 +168,45 @@ SUBSYSTEM_DEF(spatial_grid)
 	SIGNAL_HANDLER
 	remove_from_pre_init_queue(movable_being_deleted, null)
 
+// VOIDCREW EDIT ADDITION START - slice spatial grid allocation across ticks before COMSIG_GLOB_NEW_Z fires.
+/// Pre-allocates the spatial grid for `z_value` row by row so 510x510 z-mints never stall one tick.
+/// Caller must hold SSmapping.adding_new_zlevel = TRUE so z_list and world dimensions stay fixed.
+/datum/controller/subsystem/spatial_grid/proc/rd_prepare_grid_for_z(z_value, datum/rd_planet_plan/budget = null)
+	if(!initialized || !cells_on_x_axis || !cells_on_y_axis)
+		return
+	var/target_x = cells_on_x_axis
+	var/target_y = cells_on_y_axis
+	var/list/new_cell_grid = new /list(target_y)
+	var/use_budget = istype(budget) && !QDELETED(budget)
+	for(var/y in 1 to target_y)
+		var/list/row = new /list(target_x)
+		for(var/x in 1 to target_x)
+			row[x] = new /datum/spatial_grid_cell(x, y, z_value)
+		new_cell_grid[y] = row
+		if(use_budget)
+			if(QDELETED(budget) || !budget.check_budget())
+				use_budget = FALSE
+				CHECK_TICK
+		else
+			CHECK_TICK
+		if(cells_on_x_axis != target_x || cells_on_y_axis != target_y)
+			return
+	LAZYSET(rd_prepared_grids, "[z_value]", list(target_x, target_y, new_cell_grid))
+// VOIDCREW EDIT ADDITION END
+
 ///creates the spatial grid for a new z level
 /datum/controller/subsystem/spatial_grid/proc/propogate_spatial_grid_to_new_z(datum/controller/subsystem/processing/dcs/fucking_dcs, datum/space_level/z_level)
 	SIGNAL_HANDLER
+
+	// VOIDCREW EDIT ADDITION START - adopt pre-sliced grid in O(1) when prepared under adding_new_zlevel.
+	var/prepared_key = "[z_level.z_value]"
+	var/list/prepared = LAZYACCESS(rd_prepared_grids, prepared_key)
+	if(prepared)
+		LAZYREMOVE(rd_prepared_grids, prepared_key)
+		if(prepared[1] == cells_on_x_axis && prepared[2] == cells_on_y_axis)
+			grids_by_z_level += list(prepared[3])
+			return
+	// VOIDCREW EDIT ADDITION END
 
 	var/list/new_cell_grid = list()
 

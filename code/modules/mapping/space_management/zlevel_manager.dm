@@ -28,6 +28,10 @@
 	UNTIL(!adding_new_zlevel)
 	adding_new_zlevel = TRUE
 	var/new_z = z_list.len + 1
+	// VOIDCREW EDIT ADDITION START - pre-slice spatial grid cells before COMSIG_GLOB_NEW_Z so wide z-mints never stall one tick.
+	if(SSspatial_grid?.initialized)
+		SSspatial_grid.rd_prepare_grid_for_z(new_z)
+	// VOIDCREW EDIT ADDITION END
 	if (world.maxz < new_z)
 		world.incrementMaxZ()
 		CHECK_TICK

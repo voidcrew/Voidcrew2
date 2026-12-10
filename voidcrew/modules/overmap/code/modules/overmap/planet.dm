@@ -540,7 +540,7 @@
 		surface_level = zone.z_levels[1]
 	else if(stacked || planet_size == PLANET_LARGE_SIZE)
 		zone.rd_minting = TRUE
-		var/list/minted = SSmapping.add_new_zlevel_stack(list("Planet surface", "Planet caverns", "Planet deep caverns"), surface_traits, stack_levels, mint_reason = "stacked planet '[name]'", native_planet = rd_build?.use_level_commit || (authored && rd_can_commit_planet()))
+		var/list/minted = SSmapping.add_new_zlevel_stack(list("Planet surface", "Planet caverns", "Planet deep caverns"), surface_traits, stack_levels, mint_reason = "stacked planet '[name]'", native_planet = rd_build?.use_level_commit || (authored && rd_can_commit_planet()), budget = rd_build)
 		zone.rd_minting = FALSE
 		if(zone.add_space_level_stack(minted))
 			surface_level = zone.z_levels[1]
