@@ -22,6 +22,10 @@
 /datum/element/watery_tile/proc/enter_water(atom/source, atom/movable/entered)
 	SIGNAL_HANDLER
 
+	// VOIDCREW EDIT START - immerse-ignored movables (e.g. abstract effects/z_holders) never receive TRAIT_IMMERSED.
+	if(is_type_in_typecache(entered, GLOB.immerse_ignored_movable))
+		return
+	// VOIDCREW EDIT END
 	// VOIDCREW EDIT START - override: Attach() and the entered signal can both reach something already on
 	// the tile (a railing over a ship's pool whose water turf is rebuilt as the hull moves).
 	RegisterSignal(entered, SIGNAL_ADDTRAIT(TRAIT_IMMERSED), PROC_REF(dip_in), override = TRUE)
@@ -42,6 +46,10 @@
 
 /datum/element/watery_tile/proc/out_of_water(atom/source, atom/movable/gone)
 	SIGNAL_HANDLER
+	// VOIDCREW EDIT START - match enter_water() ignore guard.
+	if(is_type_in_typecache(gone, GLOB.immerse_ignored_movable))
+		return
+	// VOIDCREW EDIT END
 	UnregisterSignal(gone, list(SIGNAL_ADDTRAIT(TRAIT_IMMERSED), SIGNAL_REMOVETRAIT(TRAIT_IMMERSED)))
 	if(isliving(gone))
 		dip_out(gone)

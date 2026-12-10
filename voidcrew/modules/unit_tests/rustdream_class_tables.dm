@@ -35,6 +35,8 @@
 		var/list/seen = list()
 		var/list/lit = list()
 		var/list/other_types = list()
+		var/previous_probing = GLOB.rd_probing_class
+		GLOB.rd_probing_class = TRUE
 		for(var/i in 1 to trials)
 			spot = spot.ChangeTurf(path)
 			if(spot.type != path)
@@ -44,6 +46,7 @@
 			if(spot.light_range > 0 && spot.light_power)
 				lit[spot.icon_state] = TRUE
 		spot = spot.ChangeTurf(original_type)
+		GLOB.rd_probing_class = previous_probing
 		if(!length(seen))
 			TEST_FAIL("[path] never stayed itself in [trials] rolls (became [jointext(other_types, ", ")]).")
 			continue
