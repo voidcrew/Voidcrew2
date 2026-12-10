@@ -165,6 +165,15 @@ GLOBAL_LIST_INIT(rd_ruin_builder_skip_suffixes, list(
 		else
 			return list("turf" = /turf/open/misc/asteroid/basalt/lava_land_surface, "area" = /area/overmap_encounter/planetoid/lava)
 
+/// Resolve the overmap danger band matching live ruin loot and NPC zone scalers.
+/proc/rd_ruin_builder_zone_band(obj/structure/overmap/planet/owner, turf/corner)
+	var/band = corner ? SSovermap_zones?.get_zone_type_anywhere(corner) : null
+	if(isnull(band) && owner)
+		band = SSovermap_zones?.get_zone_type_anywhere(get_turf(owner))
+	if(isnull(band) && owner)
+		band = owner.get_effective_zone_band()
+	return band || ZONE_YELLOW
+
 /// Canonical pool key combining exact template type and overmap zone danger band.
 /proc/rd_ruin_builder_pool_key(datum/map_template/ruin/ruin, zone_band)
 	return "[ruin.type]|[zone_band || ZONE_YELLOW]"
@@ -340,7 +349,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 						theme = initial(rs.theme)
 			if(!theme)
 				continue
-			var/band = P.get_effective_zone_band() || ZONE_YELLOW
+			var/band = rd_ruin_builder_zone_band(P)
 			var/tb_key = "[theme]|[band]"
 			theme_bands[tb_key] = list(theme, band)
 	if(islist(extra_themes_bands))
@@ -604,7 +613,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 
 	if(!length(needed_by_type))
 		return 0
-	var/band = owner.get_effective_zone_band() || ZONE_YELLOW
+	var/band = rd_ruin_builder_zone_band(owner)
 	var/list/reqs = list()
 	for(var/tkey in needed_by_type)
 		var/datum/map_template/ruin/ruin = template_for_type[tkey]
@@ -645,7 +654,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	var/datum/rd_ruin_site/nxt = pending_ruins[2]
 	if(!nxt?.ruin || !nxt.corner || !nxt.ruin.rd_can_use_builder(nxt.corner))
 		return
-	var/band = owner?.get_effective_zone_band() || ZONE_YELLOW
+	var/band = rd_ruin_builder_zone_band(owner, nxt.corner)
 	var/nxt_pkey = rd_ruin_builder_pool_key(nxt.ruin, band)
 	var/pjob = RD_CALL("rd_ho_pool_take_async")(nxt_pkey)
 	if(isnum(pjob) && pjob > 0)
@@ -658,7 +667,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 /datum/map_template/ruin/proc/rd_install_from_builder(turf/corner, obj/structure/overmap/planet/owner, datum/rd_planet_plan/budget)
 	if(!rd_can_use_builder(corner))
 		return null
-	var/band = owner?.get_effective_zone_band() || ZONE_YELLOW
+	var/band = rd_ruin_builder_zone_band(owner, corner)
 	var/pkey = rd_ruin_builder_pool_key(src, band)
 	var/area/ground_anchor = budget?.surface || get_area(corner)
 	if(!istype(ground_anchor))
