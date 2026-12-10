@@ -34,6 +34,7 @@
 				"key_len" = definition.key_len,
 				"models" = length(definition.grid_models),
 				"grid_sets" = length(definition.gridSets),
+				"def_hash" = SSrustdream_bench.proof_hash_parsed_map(definition),
 				"errors" = definition.check_for_errors(),
 			))
 #endif
@@ -176,7 +177,7 @@
 	if(isnull(ruin_smoothing))
 		return
 	ruin_smoothing -= load
-	if(!build_owner_valid())
+	if(!build_owner_valid() || cancel_ruins)
 		drop_stamp_smoothers(load)
 		return
 	if(SSicon_smooth.deferred_by_source[load])
@@ -228,6 +229,10 @@
 			return load
 
 /datum/map_template/proc/rd_initialize_bounds_atoms(list/atoms, list/bounds, datum/rd_planet_plan/budget, datum/rd_template_load/receipt)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.rd_record_ruin_parses && budget?.site && length(bounds))
+		SSrustdream_bench.proof_record_ruin_stamp(budget.site, bounds)
+#endif
 	if(!receipt && budget)
 		receipt = new(returns_created_atoms ? created_atoms : null)
 	if(!budget)
@@ -285,6 +290,8 @@
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_ruins_end(src)
 #endif
+	if(!rd_ruin_budget)
+		return
 	rd_ruin_budget.finish_deferred_areasize()
 	rd_ruin_budget.finish_terrain_smoothing()
 	if(rd_ruin_budget != rd_build)

@@ -6,6 +6,7 @@
 	/// When TRUE, rd_reader_for_load() appends parse receipts to rd_ruin_parse_log.
 	var/rd_record_ruin_parses = FALSE
 	var/list/rd_ruin_parse_log
+	var/list/rd_ruin_stamp_snaps
 
 /// Forces all four failure-reclaim cases (watchdog expiry, refused ruin, cancelled charting,
 /// and client leaving mid-build) plus post-failure slot/level reuse and retained-release
@@ -16,6 +17,8 @@
 	SSticker.delay_end = TRUE
 	SSticker.roundend_check_paused = TRUE
 	sleep(3 SECONDS)
+	// Signal connected.py to connect the live load client for the client_left failure case.
+	rustg_file_write("ready", "[out_dir]/load_ready.txt")
 
 	// Enable 510x510 large planets so the proof exercises real large-planet leases and z-levels.
 	CONFIG_SET(string/rustdream_big_planet, "ice")
@@ -79,6 +82,7 @@
 	)
 	rustg_file_write(json_encode(report), "[out_dir]/failure_reclaim.json")
 	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
+	rustg_file_write("finished", "[out_dir]/load_finished.txt")
 	rustg_file_write("done", "[out_dir]/done.txt")
 	log_world("rustdream_bench: failure_reclaim all_passed=[all_passed] leases_end=[SSovermap.large_planet_leases()] new_rt=[GLOB.total_runtimes - init_runtimes]")
 	sleep(5)
@@ -286,8 +290,11 @@
 	var/total_parse_errors = 0
 	var/total_parses = 0
 	var/total_shared_templates = 0
+	var/total_def_mismatches = 0
 	var/total_tile_mismatches = 0
 	var/total_object_mismatches = 0
+	var/total_terrain_mismatches = 0
+	var/total_leftover_spawners = 0
 	var/all_passed = TRUE
 
 	var/obj/structure/overmap/planet/pa = new planet_path(SSovermap.get_unused_overmap_square())
@@ -296,6 +303,8 @@
 	pb.zone_band = ZONE_YELLOW
 	pa.rd_defer_ruins = FALSE
 	pb.rd_defer_ruins = FALSE
+	var/ref_a = REF(pa)
+	var/ref_b = REF(pb)
 
 	for(var/iter in 1 to iterations)
 		var/seed_a = base_seed + iter * 2 - 1
@@ -304,20 +313,33 @@
 
 		// ---- Sequential baseline (A then B) ----
 		proof_clear_ruin_caches()
+		rd_ruin_parse_log = list()
+		rd_ruin_stamp_snaps = list()
+		rd_record_ruin_parses = TRUE
 		pa.worldgen_seed = seed_a
 		pa.load_level()
-		var/list/seq_a = proof_snapshot_planet(pa)
+		rd_record_ruin_parses = FALSE
+		var/list/seq_parses_a = proof_collect_def_hashes(rd_ruin_parse_log, ref_a)
+		var/list/seq_stamp_a = rd_ruin_stamp_snaps[ref_a] || list("tiles" = list(), "objects" = list())
+		var/list/seq_terrain_a = proof_snapshot_terrain(pa)
 		pa.unload_level()
 
 		proof_clear_ruin_caches()
+		rd_ruin_parse_log = list()
+		rd_ruin_stamp_snaps = list()
+		rd_record_ruin_parses = TRUE
 		pb.worldgen_seed = seed_b
 		pb.load_level()
-		var/list/seq_b = proof_snapshot_planet(pb)
+		rd_record_ruin_parses = FALSE
+		var/list/seq_parses_b = proof_collect_def_hashes(rd_ruin_parse_log, ref_b)
+		var/list/seq_stamp_b = rd_ruin_stamp_snaps[ref_b] || list("tiles" = list(), "objects" = list())
+		var/list/seq_terrain_b = proof_snapshot_terrain(pb)
 		pb.unload_level()
 
 		// ---- Same-tick concurrent pair (A and B launched together) ----
 		proof_clear_ruin_caches()
 		rd_ruin_parse_log = list()
+		rd_ruin_stamp_snaps = list()
 		rd_record_ruin_parses = TRUE
 		pa.worldgen_seed = seed_a
 		pb.worldgen_seed = seed_b
@@ -331,8 +353,12 @@
 
 		var/same_tick = (pa.rd_build_started_at == 0 || pb.rd_build_started_at == 0) ? TRUE : (pa.rd_build_started_at == pb.rd_build_started_at)
 		var/both_loaded = pa.loaded && pb.loaded
-		var/list/con_a = pa.loaded ? proof_snapshot_planet(pa) : null
-		var/list/con_b = pb.loaded ? proof_snapshot_planet(pb) : null
+		var/list/con_parses_a = proof_collect_def_hashes(rd_ruin_parse_log, ref_a)
+		var/list/con_parses_b = proof_collect_def_hashes(rd_ruin_parse_log, ref_b)
+		var/list/con_stamp_a = rd_ruin_stamp_snaps[ref_a] || list("tiles" = list(), "objects" = list())
+		var/list/con_stamp_b = rd_ruin_stamp_snaps[ref_b] || list("tiles" = list(), "objects" = list())
+		var/list/con_terrain_a = pa.loaded ? proof_snapshot_terrain(pa) : null
+		var/list/con_terrain_b = pb.loaded ? proof_snapshot_terrain(pb) : null
 		if(pa.loaded)
 			pa.unload_level()
 		if(pb.loaded)
@@ -343,8 +369,6 @@
 		var/iter_parse_errors = 0
 		var/list/seen_a = list()
 		var/list/seen_b = list()
-		var/ref_a = REF(pa)
-		var/ref_b = REF(pb)
 		for(var/list/rec as anything in rd_ruin_parse_log)
 			if(rec["errors"])
 				iter_parse_errors++
@@ -357,19 +381,27 @@
 			if(seen_b[path])
 				shared_count++
 
-		var/list/cmp_a = proof_compare_snapshots(seq_a, con_a)
-		var/list/cmp_b = proof_compare_snapshots(seq_b, con_b)
+		var/iter_def_diff = proof_compare_def_hashes(seq_parses_a, con_parses_a) + proof_compare_def_hashes(seq_parses_b, con_parses_b)
+		var/list/cmp_a = proof_compare_snapshots(seq_stamp_a, con_stamp_a)
+		var/list/cmp_b = proof_compare_snapshots(seq_stamp_b, con_stamp_b)
+		var/list/cmp_ta = proof_compare_snapshots(seq_terrain_a, con_terrain_a)
+		var/list/cmp_tb = proof_compare_snapshots(seq_terrain_b, con_terrain_b)
 		var/iter_rt = GLOB.total_runtimes - rt_iter_before
 		var/iter_tile_diff = cmp_a["tile_mismatches"] + cmp_b["tile_mismatches"]
 		var/iter_obj_diff = cmp_a["object_mismatches"] + cmp_b["object_mismatches"]
-		var/iter_ok = both_loaded && same_tick && iter_parse_errors == 0 && iter_rt == 0 && iter_tile_diff == 0 && iter_obj_diff == 0
+		var/iter_terrain_diff = cmp_ta["tile_mismatches"] + cmp_tb["tile_mismatches"]
+		var/iter_spawners = (con_terrain_a ? con_terrain_a["leftover_spawners"] : 1) + (con_terrain_b ? con_terrain_b["leftover_spawners"] : 1)
+		var/iter_ok = both_loaded && same_tick && iter_parse_errors == 0 && iter_rt == 0 && iter_def_diff == 0 && iter_tile_diff == 0 && iter_obj_diff == 0 && iter_terrain_diff == 0 && iter_spawners == 0
 		if(!iter_ok)
 			all_passed = FALSE
 		total_parses += iter_parses
 		total_parse_errors += iter_parse_errors
 		total_shared_templates += shared_count
+		total_def_mismatches += iter_def_diff
 		total_tile_mismatches += iter_tile_diff
 		total_object_mismatches += iter_obj_diff
+		total_terrain_mismatches += iter_terrain_diff
+		total_leftover_spawners += iter_spawners
 
 		iter_reports += list(list(
 			"iter" = iter,
@@ -381,13 +413,18 @@
 			"shared_templates" = shared_count,
 			"parse_errors" = iter_parse_errors,
 			"runtimes" = iter_rt,
+			"def_mismatches" = iter_def_diff,
+			"stamp_tiles_a" = length(con_stamp_a["tiles"]),
+			"stamp_tiles_b" = length(con_stamp_b["tiles"]),
 			"tile_mismatches" = iter_tile_diff,
 			"object_mismatches" = iter_obj_diff,
+			"terrain_mismatches" = iter_terrain_diff,
+			"leftover_spawners" = iter_spawners,
 			"sample_diffs_a" = cmp_a["samples"],
 			"sample_diffs_b" = cmp_b["samples"],
 			"passed" = iter_ok,
 		))
-		log_world("rustdream_bench: ruin_parse_parity iter=[iter]/[iterations] ok=[iter_ok] parses=[iter_parses] shared=[shared_count] err=[iter_parse_errors] rt=[iter_rt] tile_diff=[iter_tile_diff] obj_diff=[iter_obj_diff]")
+		log_world("rustdream_bench: ruin_parse_parity iter=[iter]/[iterations] ok=[iter_ok] parses=[iter_parses] shared=[shared_count] err=[iter_parse_errors] rt=[iter_rt] def_diff=[iter_def_diff] tile_diff=[iter_tile_diff] obj_diff=[iter_obj_diff] terrain_diff=[iter_terrain_diff] spawners=[iter_spawners]")
 
 	qdel(pa)
 	qdel(pb)
@@ -401,8 +438,11 @@
 		"total_parses" = total_parses,
 		"total_shared_templates" = total_shared_templates,
 		"total_parse_errors" = total_parse_errors,
+		"total_def_mismatches" = total_def_mismatches,
 		"total_tile_mismatches" = total_tile_mismatches,
 		"total_object_mismatches" = total_object_mismatches,
+		"total_terrain_mismatches" = total_terrain_mismatches,
+		"total_leftover_spawners" = total_leftover_spawners,
 		"init_runtimes" = init_runtimes,
 		"total_runtimes_end" = GLOB.total_runtimes,
 		"new_runtimes" = GLOB.total_runtimes - init_runtimes,
@@ -412,9 +452,94 @@
 	rustg_file_write(json_encode(report), "[out_dir]/ruin_parse_parity.json")
 	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
 	rustg_file_write("done", "[out_dir]/done.txt")
-	log_world("rustdream_bench: ruin_parse_parity COMPLETE all_passed=[all_passed] iters=[iterations] shared=[total_shared_templates] parse_err=[total_parse_errors] tile_diff=[total_tile_mismatches] obj_diff=[total_object_mismatches] new_rt=[GLOB.total_runtimes - init_runtimes]")
+	log_world("rustdream_bench: ruin_parse_parity COMPLETE all_passed=[all_passed] iters=[iterations] shared=[total_shared_templates] parse_err=[total_parse_errors] def_diff=[total_def_mismatches] tile_diff=[total_tile_mismatches] obj_diff=[total_object_mismatches] terrain_diff=[total_terrain_mismatches] new_rt=[GLOB.total_runtimes - init_runtimes]")
 	sleep(5)
 	shutdown()
+
+/datum/controller/subsystem/rustdream_bench/proc/proof_hash_parsed_map(datum/parsed_map/definition)
+	if(!definition)
+		return ""
+	var/list/grids = list()
+	for(var/datum/grid_set/gs as anything in definition.gridSets)
+		grids += list(list(gs.xcrd, gs.ycrd, gs.zcrd, gs.gridLines))
+	return md5(json_encode(list(
+		definition.key_len,
+		definition.line_len,
+		definition.parsed_bounds,
+		definition.grid_models,
+		grids,
+	)))
+
+/datum/controller/subsystem/rustdream_bench/proc/proof_collect_def_hashes(list/parse_log, planet_ref)
+	var/list/hashes = list()
+	for(var/list/rec as anything in parse_log)
+		if(rec["planet"] == planet_ref)
+			hashes[rec["mappath"]] = rec["def_hash"]
+	return hashes
+
+/datum/controller/subsystem/rustdream_bench/proc/proof_compare_def_hashes(list/seq_hashes, list/con_hashes)
+	var/diff = 0
+	for(var/path in seq_hashes)
+		if(seq_hashes[path] != con_hashes[path])
+			diff++
+	for(var/path in con_hashes)
+		if(!(path in seq_hashes))
+			diff++
+	return diff
+
+/datum/controller/subsystem/rustdream_bench/proc/proof_record_ruin_stamp(datum/map_footprint/site, list/bounds)
+	var/owner = site?.owner
+	if(!owner)
+		return
+	var/owner_ref = REF(owner)
+	var/list/snap = rd_ruin_stamp_snaps?[owner_ref]
+	if(!snap)
+		snap = list("tiles" = list(), "objects" = list())
+		LAZYSET(rd_ruin_stamp_snaps, owner_ref, snap)
+	var/list/tiles = snap["tiles"]
+	var/list/objects = snap["objects"]
+	var/lx = site.low_x
+	var/ly = site.low_y
+	var/z = bounds[MAP_MINZ]
+	for(var/y in bounds[MAP_MINY] to bounds[MAP_MAXY])
+		for(var/x in bounds[MAP_MINX] to bounds[MAP_MAXX])
+			var/turf/tile = locate(x, y, z)
+			var/area/a = tile.loc
+			var/coord = "[x - lx],[y - ly]"
+			tiles[coord] = "[tile.type]|[a?.type]|[tile.dir]"
+			var/list/items
+			for(var/atom/movable/item in tile)
+				if(QDELETED(item) || item == tile.lighting_object || istype(item, /obj/effect/abstract) || istype(item, /obj/docking_port/stationary) || isobserver(item))
+					continue
+				LAZYADD(items, "[item.type]|[item.dir]|[item.name]")
+			if(length(items))
+				sortTim(items, GLOBAL_PROC_REF(cmp_text_asc))
+				objects[coord] = jointext(items, ",")
+			else
+				objects -= coord
+
+/datum/controller/subsystem/rustdream_bench/proc/proof_snapshot_terrain(obj/structure/overmap/planet/owner)
+	var/datum/map_footprint/root = owner.footprint?.get_stack_root()
+	if(!root)
+		return null
+	var/list/tiles = list()
+	var/leftover_spawners = 0
+	var/depth_idx = 0
+	for(var/datum/map_footprint/layer as anything in root.get_stack_footprints())
+		depth_idx++
+		var/lx = layer.low_x
+		var/ly = layer.low_y
+		for(var/y in ly to layer.high_y)
+			for(var/x in lx to layer.high_x)
+				var/turf/tile = locate(x, y, layer.z_value)
+				var/area/a = tile.loc
+				if(istype(a, /area/overmap_encounter/planetoid))
+					tiles["[depth_idx]:[x - lx],[y - ly]"] = "[tile.type]|[a.type]|[tile.dir]"
+				for(var/obj/effect/spawner/random/spawner in tile)
+					if(!QDELETED(spawner))
+						leftover_spawners++
+			CHECK_TICK
+	return list("tiles" = tiles, "objects" = list(), "leftover_spawners" = leftover_spawners)
 
 /datum/controller/subsystem/rustdream_bench/proc/proof_clear_ruin_caches()
 	for(var/key in SSmapping.ruins_templates)
