@@ -862,7 +862,14 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		SSrd_ruin_builder.live_aborts++
 		return null
 
-	// 4. Scrub old live turfs about to be replaced, then commit onto the live map in bounded slices.
+	// 4. Suppress SSair over the ruin + border while scrubbing old live turfs and sliced-committing,
+	// so SSair cannot re-attach a scrubbed open tile into an excited_group before it becomes a closed turf.
+	var/list/air_box = null
+	if(SSair?.initialized)
+		air_box = list(corner.z, max(1, minx - 1), max(1, miny - 1), min(world.maxx, maxx + 1), min(world.maxy, maxy + 1))
+		LAZYINITLIST(SSair.rd_releasing_rects)
+		SSair.rd_releasing_rects += list(air_box)
+
 	var/native_light = !!SSlighting.rd_native
 	var/renderer_owned = native_light && !!SSlighting.rd_renderer_owned
 	var/scrub_stride = 0
@@ -876,6 +883,11 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	else
 		CHECK_TICK
 	if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
+		if(air_box && SSair?.rd_releasing_rects)
+			var/aidx = SSair.rd_releasing_rects.Find(air_box)
+			if(aidx)
+				SSair.rd_releasing_rects.Cut(aidx, aidx + 1)
+			UNSETEMPTY(SSair.rd_releasing_rects)
 		for(var/turf/border_turf as anything in edge_turfs)
 			border_turf.air_update_turf(TRUE, TRUE)
 		RD_CALL("rd_ho_session_abort")(handle)
@@ -905,6 +917,11 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_end("builder_commit")
 #endif
+	if(air_box && SSair?.rd_releasing_rects)
+		var/aidx = SSair.rd_releasing_rects.Find(air_box)
+		if(aidx)
+			SSair.rd_releasing_rects.Cut(aidx, aidx + 1)
+		UNSETEMPTY(SSair.rd_releasing_rects)
 	if(!islist(cres) || !cres["ok"])
 		for(var/turf/border_turf as anything in edge_turfs)
 			border_turf.air_update_turf(TRUE, TRUE)
