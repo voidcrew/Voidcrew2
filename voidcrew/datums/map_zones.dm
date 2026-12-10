@@ -306,8 +306,9 @@
 	worldgen_end(probe)
 
 /// Fallback recovery when checked native release declines (e.g. deadline expired or a
-/// transient movable raced the seal): runs the sliced ordinary reset sweep and then
-/// re-certifies under a fresh budget so leases and z-levels are never stranded permanently.
+/// transient movable raced the seal): retries native checked release under a fresh budget
+/// first, then falls back to the direct uninitialized-space sweep and re-certifies so
+/// leases and z-levels are never stranded permanently.
 /datum/map_zone/proc/rd_fallback_certify_release(datum/map_footprint/root, whole_level, datum/rd_planet_plan/previous_budget = null)
 	if(QDELETED(src) || QDELETED(root) || Master.rd_unclosed_band)
 		return FALSE
@@ -315,16 +316,18 @@
 	fallback.use_level_commit = TRUE
 	fallback.recipe_headroom = root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET
 	fallback.uninstalled_stack_layers = previous_budget?.uninstalled_stack_layers
-	for(var/depth in 1 to length(z_levels))
-		var/datum/space_level/zlevel = z_levels[depth]
-		var/datum/map_footprint/layer_footprint = root.footprint_for_depth(depth)
-		if(whole_level)
-			SSweather.set_z_level_weather_trait(zlevel, null)
-		if(fallback.uninstalled_stack_layers && (layer_footprint in fallback.uninstalled_stack_layers))
-			continue
-		zlevel.clear_reservation(fallback, layer_footprint, whole_level)
-		zlevel.clear_to_uninitialized_space(layer_footprint, whole_level, fallback)
-	var/certified = !QDELETED(src) && !QDELETED(root) && fallback.release_checked_stack(src, root, whole_level)
+	var/certified = fallback.release_checked_stack(src, root, whole_level)
+	if(!certified && !QDELETED(src) && !QDELETED(root) && !Master.rd_unclosed_band)
+		for(var/depth in 1 to length(z_levels))
+			var/datum/space_level/zlevel = z_levels[depth]
+			var/datum/map_footprint/layer_footprint = root.footprint_for_depth(depth)
+			if(whole_level)
+				SSweather.set_z_level_weather_trait(zlevel, null)
+			if(fallback.uninstalled_stack_layers && (layer_footprint in fallback.uninstalled_stack_layers))
+				continue
+			zlevel.clear_to_uninitialized_space(layer_footprint, whole_level, fallback)
+		if(!QDELETED(src) && !QDELETED(root) && !Master.rd_unclosed_band)
+			certified = fallback.release_checked_stack(src, root, whole_level)
 	qdel(fallback)
 	return certified
 
@@ -1041,7 +1044,8 @@
 	var/list/turf/contents_turfs = get_teardown_contents_block(footprint, whole_level)
 	ghostize_teardown_mobs(contents_turfs)
 	for(var/turf/T as anything in contents_turfs)
-		budget?.check_budget()
+		if(budget && !budget.check_budget())
+			return
 		// Iterate a COPY. /atom/movable/Destroy() nullspaces the atom, which removes it from
 		// the turf's contents mid-iteration, and BYOND's `for(x in list)` walks by index -
 		// every removal skips the following entry. Half of a ruin's floor decals, cult turfs
@@ -1139,7 +1143,11 @@
 		T.immediate_calculate_adjacent_turfs()
 		// Every caller is an unqueued flat-encounter/outpost teardown: never wait
 		// behind a queued planet job - see worldgen_yield() in worldgen_queue.dm
-		SSovermap.worldgen_yield(throttled = budget || FALSE)
+		if(budget)
+			if(!budget.check_budget())
+				return
+		else
+			SSovermap.worldgen_yield(throttled = FALSE)
 
 	// The swaps removed null-air adjacency immediately. Also retire the outside ring's
 	// active/excited-group state after changing its neighbours. Interior turfs already
@@ -1151,7 +1159,11 @@
 			// because its neighbour set just changed under it and its excited group is a lie.
 			edge_turf.air_update_turf(TRUE, TRUE)
 			// Unqueued teardown, same as the sweep above - never wait behind a planet job.
-			SSovermap.worldgen_yield(throttled = budget || FALSE)
+			if(budget)
+				if(!budget.check_budget())
+					return
+			else
+				SSovermap.worldgen_yield(throttled = FALSE)
 
 	// Third member of the raw-swap scrub family, alongside SSair.active_turfs and
 	// GLOB.starlight above: /turf/closed/wall, /turf/open/floor and /turf/open/misc/grass
