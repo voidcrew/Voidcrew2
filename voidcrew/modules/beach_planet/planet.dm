@@ -6,7 +6,7 @@
 	baseturf = /turf/open/misc/asteroid/sand/beach
 	weather_type = /datum/weather/rain_storm
 	weather_trait = ZTRAIT_RAINSTORM
-	light_color = LIGHT_COLOR_TUNGSTEN
+	light_color = "#FFF9EE"
 
 /datum/planet_layer/tidal_reef
 	layer_name = "Reef"
@@ -19,14 +19,14 @@
 	layer_name = "Sea Caves"
 	area_type = /area/overmap_encounter/planetoid/tidal_grotto
 	baseturf = /turf/open/misc/asteroid/sand/beach/dense
-	light_color = "#3D5A66"
-	light_alpha = 40
+	light_color = "#7FA3B0"
+	light_alpha = 70
 
 /datum/planet_layer/tidal_isles
 	layer_name = "Islands"
 	area_type = /area/overmap_encounter/planetoid/tidal_isles
 	baseturf = /turf/open/misc/asteroid/sand/beach
-	light_color = LIGHT_COLOR_TUNGSTEN
+	light_color = "#FFF9EE"
 	light_alpha = 255
 	static_lighting = FALSE
 	ambient_lighting = TRUE
@@ -53,7 +53,7 @@
 	outdoors = TRUE
 	static_lighting = FALSE
 	ambient_lighting = TRUE
-	base_lighting_color = LIGHT_COLOR_TUNGSTEN
+	base_lighting_color = "#FFF9EE"
 	base_lighting_alpha = 255
 
 /area/overmap_encounter/planetoid/tidal_grotto
@@ -64,8 +64,8 @@
 	outdoors = FALSE
 	static_lighting = TRUE
 	ambient_lighting = FALSE
-	base_lighting_color = "#3D5A66"
-	base_lighting_alpha = 40
+	base_lighting_color = "#7FA3B0"
+	base_lighting_alpha = 70
 
 /// The water under the sea on the cave level. Dim, but lamps and flares light it.
 /area/overmap_encounter/planetoid/tidal_sea

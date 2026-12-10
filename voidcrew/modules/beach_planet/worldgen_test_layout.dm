@@ -6,7 +6,7 @@
 /proc/tidal_test_layout()
 	if(fexists("data/planet_test/planet.json"))
 		return file2text("data/planet_test/planet.json")
-#if fexists("data/planet_test/planet.json")
+#if fexists("../../../data/planet_test/planet.json") // from this file, where the line below is from the project
 	return file2text('data/planet_test/planet.json')
 #endif
 
@@ -55,10 +55,19 @@
 	sea_area.reg_in_areas_in_z()
 
 	var/count = 0
+	var/list/ground = list()
 	for(var/list/entry as anything in layout["objects"])
 		if(throttled && !(++count % 16))
 			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
-		build_entry(entry, locate(ox + entry[2], oy + entry[3], levels[entry[1]].z_value), zone_band)
+		var/turf/spot = locate(ox + entry[2], oy + entry[3], levels[entry[1]].z_value)
+		if(entry[4] == "g")
+			LAZYADDASSOCLIST(ground, spot, ground_look(entry, spot))
+		else
+			build_entry(entry, spot, zone_band)
+	for(var/turf/spot as anything in ground)
+		spot.add_overlay(ground[spot])
+		if(throttled && !(++count % 16))
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 	return TRUE
 
 /// Keeps the sea out where a cave opens onto it.
@@ -72,12 +81,13 @@
 				new /obj/effect/abstract/tidal_seal(water)
 				break
 
-/datum/worldgen_v2/tidal/proc/build_entry(list/entry, turf/spot, zone_band)
+/datum/worldgen_v2/tidal/proc/layout_icon(name)
 	var/static/list/icons = list(
 		"arch2" = 'voidcrew/icons/beach_planet/arch2.dmi',
 		"cavemouth" = 'voidcrew/icons/beach_planet/cavemouth.dmi',
 		"cliffs" = 'voidcrew/icons/beach_planet/cliffs.dmi',
 		"cluster" = 'voidcrew/icons/beach_planet/cluster.dmi',
+		"coast" = 'voidcrew/icons/beach_planet/coast.dmi',
 		"columns" = 'voidcrew/icons/beach_planet/columns.dmi',
 		"columns_low" = 'voidcrew/icons/beach_planet/columns_low.dmi',
 		"dunes" = 'voidcrew/icons/beach_planet/dunes.dmi',
@@ -91,6 +101,7 @@
 		"rockground" = 'voidcrew/icons/beach_planet/rockground.dmi',
 		"rocks" = 'voidcrew/icons/beach_planet/rocks.dmi',
 		"scree" = 'voidcrew/icons/beach_planet/scree.dmi',
+		"sea" = 'voidcrew/icons/beach_planet/sea.dmi',
 		"seastack" = 'voidcrew/icons/beach_planet/seastack.dmi',
 		"seastack_small" = 'voidcrew/icons/beach_planet/seastack_small.dmi',
 		"slab" = 'voidcrew/icons/beach_planet/slab.dmi',
@@ -99,7 +110,28 @@
 		"stack" = 'voidcrew/icons/beach_planet/stack.dmi',
 		"travertine" = 'voidcrew/icons/beach_planet/travertine.dmi',
 		"twin" = 'voidcrew/icons/beach_planet/twin.dmi',
+		"waves" = 'voidcrew/icons/beach_planet/waves.dmi',
 	)
+	return icons[name]
+
+/// Ground that is worn, stained or under water, drawn over a turf. Shared between every turf it looks the same on.
+/datum/worldgen_v2/tidal/proc/ground_look(list/entry, turf/spot)
+	var/static/list/looks = list()
+	// The open sea is see-through, so its own sprite would show under the coast's.
+	if(entry[5] == "coast" && istype(spot, /turf/open/water/beach/deep/tidal_open_sea))
+		spot.icon = layout_icon("sea")
+		spot.icon_state = "none"
+		spot.alpha = 255
+	var/key = "[spot.z] [entry[5]] [entry[6]] [entry[7]] [entry[8]] [entry[9]] [entry[11]] [entry[12]]"
+	if(!looks[key])
+		var/mutable_appearance/look = mutable_appearance(layout_icon(entry[5]), entry[6], entry[9], spot, FLOOR_PLANE, entry[12], RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
+		look.pixel_x = entry[7]
+		look.pixel_y = entry[8]
+		look.color = entry[11]
+		looks[key] = look.appearance
+	return looks[key]
+
+/datum/worldgen_v2/tidal/proc/build_entry(list/entry, turf/spot, zone_band)
 	var/obj/built
 	switch(entry[4])
 		if("t")
@@ -116,8 +148,11 @@
 		if("d")
 			new /obj/effect/abstract/tidal_daylight(spot)
 			return
-		if("g")
-			tidal_ground_overlay(spot, icons[entry[5]], entry[6], entry[9], entry[7], entry[8], entry[11], entry[12])
+		if("s")
+			spot.icon = layout_icon("sea")
+			spot.icon_state = entry[6]
+			spot.color = null
+			spot.alpha = 255
 			return
 		if("c")
 			built = new /obj/structure/tidal_cliff(spot)
@@ -129,7 +164,7 @@
 			built = new /obj/structure/flora/rock/pile/tidal_rubble(spot)
 		else
 			built = new /obj/effect/overlay/tidal_scenery(spot)
-	built.icon = icons[entry[5]]
+	built.icon = layout_icon(entry[5])
 	built.icon_state = entry[6]
 	built.pixel_x = entry[7]
 	built.pixel_y = entry[8]

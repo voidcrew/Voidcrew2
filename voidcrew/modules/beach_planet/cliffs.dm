@@ -1,13 +1,5 @@
 // Cliffs, gorges and caves on the beach planet. None of it can be dug away or built over.
 
-/// Ground that has been worn, broken or stained, drawn over a turf.
-/proc/tidal_ground_overlay(turf/open/ground, icon, icon_state, layer, pixel_x, pixel_y, color, alpha = 255)
-	var/mutable_appearance/look = mutable_appearance(icon, icon_state, layer, ground, FLOOR_PLANE, alpha, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
-	look.pixel_x = pixel_x
-	look.pixel_y = pixel_y
-	look.color = color
-	ground.add_overlay(look)
-
 /// Rock walls around a hole, rubble slopes and waterfalls: scenery with nothing to bump into.
 /obj/effect/overlay/tidal_scenery
 	name = "rock"
