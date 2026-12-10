@@ -277,11 +277,11 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			ss.flags |= SS_NO_FIRE
 
 /// Publish background prewarm targets based on planets actually present on the overmap.
-/datum/controller/subsystem/rd_ruin_builder/proc/refresh_background_targets(list/extra_themes_bands)
+/datum/controller/subsystem/rd_ruin_builder/proc/refresh_background_targets(list/extra_themes_bands, exclusive = FALSE)
 	if(!rd_ruin_builder_enabled())
 		return 0
 	var/list/theme_bands = list()
-	if(length(GLOB.overmap_planets))
+	if(!exclusive && length(GLOB.overmap_planets))
 		for(var/obj/structure/overmap/planet/P as anything in GLOB.overmap_planets)
 			if(!P.is_terrain_planet() || !P.planet)
 				continue
@@ -316,6 +316,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		var/list/tbl = SSmapping.themed_ruins?[ruin_trait]
 		if(!islist(tbl))
 			continue
+		var/small_theme = (length(tbl) <= 10)
 		for(var/rname in tbl)
 			var/datum/map_template/ruin/ruin = tbl[rname]
 			if(!rd_ruin_builder_eligible(ruin))
@@ -325,10 +326,13 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 				continue
 			seen_keys[pkey] = TRUE
 			var/target = 1
-			if(ruin.allow_duplicates)
-				target = (ruin_trait == ZTRAIT_BEACH_RUINS) ? 4 : 2
-			else if(ruin_trait == ZTRAIT_BEACH_RUINS)
-				target = 2
+			if(small_theme)
+				target = exclusive ? 10 : 6
+			else if(ruin.allow_duplicates)
+				if(ruin.width * ruin.height <= 100)
+					target = exclusive ? 20 : 6
+				else
+					target = exclusive ? 3 : 2
 			rows += list(list(pkey, "[ruin.type]", rd_ruin_theme_for_template(ruin), band, target))
 	return RD_CALL("rd_ho_pool_set_targets")(rows)
 

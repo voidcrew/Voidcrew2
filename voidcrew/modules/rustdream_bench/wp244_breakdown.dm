@@ -1346,11 +1346,16 @@
 			w_idx++
 			wp244_run_one(planet_key, 0, is_warmup = TRUE, seed = base_seed + w_idx * 10)
 
-	// Measured builds: 3 seeds per planet
+	// Measured builds: wait for pool refill between reps when warm-pool builder is enabled (outside timed window).
+	var/list/builder_refill_info = list()
 	var/p_idx = 0
 	for(var/planet_key in planets)
 		p_idx++
 		for(var/rep in 1 to reps)
+			if(rd_ruin_builder_enabled() && !wp264_cold_builder)
+				var/list/rf = wp264_wait_builder_warm(list(planet_key), zone_band)
+				builder_refill_info += list(list("planet" = planet_key, "rep" = rep, "info" = rf))
+				log_world("wp244: builder refill before [planet_key] rep=[rep]: [json_encode(rf)]")
 			var/seed = base_seed + p_idx * 100 + rep
 			wp244_run_one(planet_key, rep, is_warmup = FALSE, seed = seed)
 
@@ -1369,6 +1374,7 @@
 		"native_ruins" = !!CONFIG_GET(flag/rustdream_native_ruins),
 		"ruin_builder" = !!rd_ruin_builder_enabled(),
 		"builder_warm_info" = builder_warm_info,
+		"builder_refill_info" = builder_refill_info,
 		"builder_stats_end" = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null,
 		"builder_live_totals" = SSrd_ruin_builder ? list("hits" = SSrd_ruin_builder.live_hits, "misses" = SSrd_ruin_builder.live_misses, "refusals" = SSrd_ruin_builder.live_refusals, "aborts" = SSrd_ruin_builder.live_aborts, "total_install_ms" = round(SSrd_ruin_builder.live_total_install_ms, 0.01), "last_refusals" = SSrd_ruin_builder.last_refusals) : null,
 		"world_fps" = world.fps,

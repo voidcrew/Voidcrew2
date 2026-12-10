@@ -37,7 +37,7 @@
 	for(var/pk in planet_keys)
 		var/trait = wp264_planet_ruin_trait(pk)
 		extras += list(list(trait, band))
-	SSrd_ruin_builder.refresh_background_targets(extras)
+	SSrd_ruin_builder.refresh_background_targets(extras, TRUE)
 
 	rustg_time_reset("wp264_warm")
 	var/deadline = world.time + (wp264_warm_wait_sec SECONDS)
