@@ -381,8 +381,17 @@ SUBSYSTEM_DEF(air)
 		currentrun.len--
 		if(!M)
 			atmos_machinery -= M
-		if(!QDELETED(M) && !M.rd_template_atmos_pending && !(length(rd_releasing_rects) && rd_in_releasing_rect(M)) && M.process_atmos() == PROCESS_KILL) // VOIDCREW EDIT: a yielded ruin has not connected its pipes yet or is unloading.
+		// VOIDCREW EDIT START - a yielded ruin has not connected its pipes yet or is unloading. Components (gas leakers) process here too and hold no template reservation.
+		var/rd_skip = FALSE
+		if(!QDELETED(M))
+			if(ismachinery(M))
+				rd_skip = M.rd_template_atmos_pending || (length(rd_releasing_rects) && rd_in_releasing_rect(M))
+			else if(length(rd_releasing_rects) && istype(M, /datum/component))
+				var/datum/component/rd_part = M
+				rd_skip = isatom(rd_part.parent) && rd_in_releasing_rect(rd_part.parent)
+		if(!QDELETED(M) && !rd_skip && M.process_atmos() == PROCESS_KILL)
 			stop_processing_machine(M)
+		// VOIDCREW EDIT END
 		if(MC_TICK_CHECK)
 			return
 

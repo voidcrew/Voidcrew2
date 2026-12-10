@@ -205,43 +205,48 @@
 	INVOKE_ASYNC(src, PROC_REF(rd_plan_table), plan, generator_type)
 	return plan
 
-/// Run the generator's pure-DM plan() under the shared worldgen budget before
+/// Run the generator's pure-DM plan() under its own worldgen budget before
 /// z-levels are claimed (same approach prewarm lifecycle as JSON recipes).
+/// Pure planning does not hold the serial worldgen_claim so multiple planets
+/// approaching at once can plan off-thread concurrently.
 /obj/structure/overmap/planet/proc/rd_plan_table(datum/rd_planet_plan/authored/table/plan, generator_type)
 	if(QDELETED(plan))
 		return
-	var/claimed = SSovermap.worldgen_claim(src, "planet terrain table plan ([name])")
-	var/ticket = SSovermap.worldgen_active_ticket
-	if(claimed && !QDELETED(plan))
-		SSovermap.worldgen_recipe_budget = plan
-		plan.recipe_ticket = ticket
-		if(SSmapping.max_plane_offset < plan.stack_levels - 1)
+	if(SSmapping.max_plane_offset < plan.stack_levels - 1)
+		var/claimed = SSovermap.worldgen_claim(src, "planet gas visuals ([name])")
+		var/ticket = SSovermap.worldgen_active_ticket
+		if(claimed && !QDELETED(plan))
+			SSovermap.worldgen_recipe_budget = plan
+			plan.recipe_ticket = ticket
+			if(SSmapping.max_plane_offset < plan.stack_levels - 1)
 #ifdef RUSTDREAM_BENCH
-			SSrustdream_bench?.wp244_phase_begin("table_gas_visuals")
+				SSrustdream_bench?.wp244_phase_begin("table_gas_visuals")
 #endif
-			SSmapping.ensure_gas_plane_overlays(plan.stack_levels - 1, plan)
+				SSmapping.ensure_gas_plane_overlays(plan.stack_levels - 1, plan)
 #ifdef RUSTDREAM_BENCH
-			SSrustdream_bench?.wp244_phase_end("table_gas_visuals")
+				SSrustdream_bench?.wp244_phase_end("table_gas_visuals")
 #endif
+		plan.recipe_ticket = null
+		if(claimed && SSovermap.worldgen_active_ticket == ticket)
+			SSovermap.worldgen_release(src)
+	if(!QDELETED(plan))
 		var/datum/worldgen_v2/generator = new generator_type
 #ifdef RUSTDREAM_BENCH
 		var/start = rustg_time_milliseconds("bench_build")
 		SSrustdream_bench?.wp244_phase_begin("table_plan")
 #endif
-		var/ok = generator.plan(plan.seed, plan.size, TRUE)
+		var/ok = generator.plan(plan.seed, plan.size, plan)
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_phase_end("table_plan")
 		plan.plan_ms = rustg_time_milliseconds("bench_build") - start
 #endif
-		if(ok && !QDELETED(plan) && SSovermap.worldgen_active_ticket == ticket)
+		if(ok && !QDELETED(plan))
 			plan.generator = generator
 			plan.table_planned = TRUE
 		else
 			qdel(generator)
 			if(!ok)
 				log_mapping("Terrain table plan for [name]: [generator_type] plan() returned false")
-	if(claimed && SSovermap.worldgen_active_ticket == ticket)
-		SSovermap.worldgen_release(src)
 	if(!QDELETED(plan))
 		plan.preparing_recipe = FALSE
 

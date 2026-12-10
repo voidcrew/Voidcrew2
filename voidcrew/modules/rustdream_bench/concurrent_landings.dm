@@ -24,7 +24,7 @@
 		var/dt = now_ms - landing_meter_ms
 		cur_tick_build_ms += dt
 		landing_last_build_ms = now_ms
-		if(response_phase && dt > 0)
+		if((response_phase || tg_active) && dt > 0)
 			record_plan_slice(plan, dt)
 	else
 		var/list/record = landing_plan_records?[REF(plan)]
@@ -47,7 +47,7 @@
 			landing_last_build_ms = TICK_USAGE_REAL * world.tick_lag
 			var/dt = landing_last_build_ms - landing_meter_ms
 			cur_tick_build_ms += dt
-			if(response_phase && dt > 0)
+			if((response_phase || tg_active) && dt > 0)
 				record_plan_slice(plan, dt)
 		landing_meter_owner = null
 	landing_wait(plan, reason)
