@@ -58,6 +58,7 @@
 	var/list/exceptions = list(
 		/datum/planet/multiz/mycelial_abyss = "The authored recipe is opt-in.",
 		/datum/planet/multiz/rd_table_test = "The terrain-table unit test fixture is opt-in.",
+		/datum/planet/multiz/rd_cw_light_test = "The cold/warm lighting unit test fixture is opt-in.",
 		/datum/planet/lava/big = "Wide planetary surveys are opt-in.",
 		/datum/planet/snow/big = "Wide planetary surveys are opt-in.",
 	)
