@@ -25,6 +25,8 @@
 			return ZTRAIT_JUNGLE_RUINS
 		if("wasteland")
 			return ZTRAIT_WASTELAND_RUINS
+		if("lava", "lava_big")
+			return ZTRAIT_LAVA_RUINS
 		else
 			return ZTRAIT_LAVA_RUINS
 
@@ -115,6 +117,19 @@
 		wp244_active = FALSE
 		target.cancel_despawn_timer()
 
+		var/whole_dump_file = null
+		var/whole_dump_time = null
+		var/list/fp_rect = null
+		if(target.footprint)
+			var/datum/map_footprint/fp = target.footprint
+			var/fw = fp.get_width()
+			var/fh = fp.get_height()
+			fp_rect = list(fp.low_x, fp.low_y, fp.z_value, fw, fh)
+			if(fw * fh <= 20000)
+				whole_dump_file = "whole_[planet_key].json"
+				whole_dump_time = world.time
+				wp245_dump_pad(fp_rect, "[out_dir]/[whole_dump_file]")
+
 		var/list/ruin_rows = list()
 		var/r_idx = 0
 		for(var/list/r as anything in wp244_ruins)
@@ -168,6 +183,9 @@
 			"dock_wall_ms" = round(dock_ms, 0.01),
 			"full_ready_wall_ms" = round(full_ms, 0.01),
 			"settle_info" = settle_info,
+			"footprint_rect" = fp_rect,
+			"whole_dump_file" = whole_dump_file,
+			"whole_dump_time" = whole_dump_time,
 			"planned_ruins" = target.rd_planned_ruins,
 			"stamped_ruins" = target.rd_stamped_ruins,
 			"builder_hits" = (SSrd_ruin_builder?.live_hits || 0) - hits0,
@@ -491,8 +509,8 @@
 			wp264_walk_r3 = null
 			wp264_walk_report = list("steps" = list(), "planets" = list())
 
-			var/list/try_planets = list("lava", "ice", "beach")
-			wp264_wait_builder_warm(try_planets, ZONE_YELLOW)
+			var/list/try_planets = list("ice", "beach", "lava")
+			wp264_wait_builder_warm(list("ice", "beach"), ZONE_YELLOW)
 
 			var/list/used_ruin_keys = list()
 			for(var/p_idx in 1 to length(try_planets))

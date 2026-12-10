@@ -373,7 +373,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			seen_keys[pkey] = TRUE
 			var/target = 1
 			if(small_theme)
-				target = exclusive ? 10 : 6
+				target = exclusive ? 12 : 6
 			else if(ruin.allow_duplicates)
 				if(ruin.width * ruin.height <= 100)
 					target = exclusive ? 20 : 6
@@ -621,6 +621,29 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		return FALSE
 	return TRUE
 
+/// Return any unused prefetched off-thread parse job back to the ruin pool cleanly.
+/datum/rd_planet_plan/proc/rd_ho_clear_prefetch()
+	if(rd_ho_prefetch_job && rd_has("handover", 5))
+		RD_CALL("rd_ho_pool_return_parsed")(rd_ho_prefetch_job)
+	rd_ho_prefetch_job = null
+	rd_ho_prefetch_key = null
+
+/// Start off-thread JSON parsing for the next pending ruin while the current ruin installs.
+/datum/rd_planet_plan/proc/rd_ho_prefetch_next(obj/structure/overmap/planet/owner)
+	if(rd_ho_prefetch_job || !rd_ruin_builder_enabled() || !rd_has("handover", 5) || !rd_has("job"))
+		return
+	if(!islist(pending_ruins) || length(pending_ruins) < 2)
+		return
+	var/datum/rd_ruin_site/nxt = pending_ruins[2]
+	if(!nxt?.ruin || !nxt.corner || !nxt.ruin.rd_can_use_builder(nxt.corner))
+		return
+	var/band = owner?.get_effective_zone_band() || ZONE_YELLOW
+	var/nxt_pkey = rd_ruin_builder_pool_key(nxt.ruin, band)
+	var/pjob = RD_CALL("rd_ho_pool_take_async")(nxt_pkey)
+	if(isnum(pjob) && pjob > 0)
+		rd_ho_prefetch_key = nxt_pkey
+		rd_ho_prefetch_job = pjob
+
 /// Try installing this ruin from the in-memory builder pool in tick-respecting detached slices.
 /// Returns `bounds` on success, or `null` on empty pool / refusal / cancellation (never leaving
 /// partial state on the live map).
@@ -633,13 +656,43 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	if(!istype(ground_anchor))
 		return null
 
-	if(budget)
-		if(width * height >= 400 && TICK_USAGE_REAL > 15)
-			if(!budget.yield_budget(0, TRUE))
+	var/parse_job = null
+	var/use_async_parse = rd_has("handover", 5) && rd_has("job")
+	if(use_async_parse)
+		if(budget?.rd_ho_prefetch_job)
+			if(budget.rd_ho_prefetch_key == pkey)
+				parse_job = budget.rd_ho_prefetch_job
+				budget.rd_ho_prefetch_job = null
+				budget.rd_ho_prefetch_key = null
+			else
+				budget.rd_ho_clear_prefetch()
+		if(!parse_job)
+			var/pjob = RD_CALL("rd_ho_pool_take_async")(pkey)
+			if(isnull(pjob))
+				SSrd_ruin_builder.live_misses++
 				return null
-		else if(!budget.check_budget(min(22, world.tick_lag * 60)))
+			if(isnum(pjob) && pjob > 0)
+				parse_job = pjob
+		if(parse_job)
+			if(budget && Master.rd_service_owner == budget)
+				Master.rd_end_service()
+			var/pstat = rd_job_wait(parse_job)
+			if(pstat != RD_JOB_DONE)
+				RD_CALL("rd_ho_pool_return_parsed")(parse_job)
+				return null
+			if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
+				RD_CALL("rd_ho_pool_return_parsed")(parse_job)
+				return null
+			budget?.rd_ho_prefetch_next(owner)
+
+	if(budget)
+		if(!budget.check_budget(RD_RUIN_BUILDER_STEP_MS + 2))
+			if(parse_job)
+				RD_CALL("rd_ho_pool_return_parsed")(parse_job)
 			return null
 		if(!budget.build_owner_valid() || budget.cancel_ruins)
+			if(parse_job)
+				RD_CALL("rd_ho_pool_return_parsed")(parse_job)
 			return null
 
 #ifdef RUSTDREAM_BENCH
@@ -648,11 +701,14 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	var/list/rect = list(corner.x, corner.y, corner.z, width, height)
 	var/list/begin_spec = list(
 		"rects" = list(rect),
-		"pool_key" = pkey,
 		"time" = world.time,
 		"anchors" = list("ground_area" = ground_anchor),
 		"area_noop_keep_existing" = TRUE,
 	)
+	if(parse_job)
+		begin_spec["parsed_job"] = parse_job
+	else
+		begin_spec["pool_key"] = pkey
 	var/list/bres = RD_CALL("rd_ho_session_begin")(begin_spec)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_end("builder_session_begin")
@@ -787,20 +843,17 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		SSrd_ruin_builder.live_aborts++
 		return null
 
-	// 4. Scrub old live turfs about to be replaced, then atomically commit onto the live map.
+	// 4. Scrub old live turfs about to be replaced, then commit onto the live map in bounded slices.
 	var/native_light = !!SSlighting.rd_native
 	var/renderer_owned = native_light && !!SSlighting.rd_renderer_owned
 	var/scrub_stride = 0
 	for(var/turf/old_tile as anything in block(corner, locate(maxx, maxy, corner.z)))
-		if(!(++scrub_stride & 31))
-			budget?.check_budget()
+		if(!(++scrub_stride & 15))
+			budget?.check_budget(RD_RUIN_BUILDER_STEP_MS)
 		if(!noop_set[old_tile])
 			rd_ho_scrub_replaced_turf(old_tile, native_light, renderer_owned)
 	if(budget)
-		if(width * height >= 400 && TICK_USAGE_REAL > 20)
-			budget.yield_budget(0, TRUE)
-		else
-			budget.check_budget(min(25, world.tick_lag * 60))
+		budget.check_budget(RD_RUIN_BUILDER_STEP_MS + 2)
 	else
 		CHECK_TICK
 	if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
@@ -813,7 +866,23 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_begin("builder_commit")
 #endif
-	var/list/cres = RD_CALL("rd_ho_session_commit")(handle)
+	var/list/cres = null
+	if(rd_has("handover", 5))
+		while(TRUE)
+			if(budget && !budget.cancel_ruins && budget.build_owner_valid())
+				budget.check_budget(RD_RUIN_BUILDER_STEP_MS + 2)
+			else if(!budget)
+				CHECK_TICK
+			var/list/cstep = RD_CALL("rd_ho_session_commit_step")(handle, RD_RUIN_BUILDER_STEP_MS)
+			if(!islist(cstep) || !cstep["ok"])
+				cres = null
+				break
+			max_slice_ms = max(max_slice_ms, cstep["slice_ms"] || 0)
+			if(cstep["done"])
+				cres = cstep
+				break
+	else
+		cres = RD_CALL("rd_ho_session_commit")(handle)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_end("builder_commit")
 #endif
@@ -967,8 +1036,8 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 #endif
 	stride = 0
 	for(var/turf/affected_turf as anything in edge_turfs)
-		if(!(++stride & 31))
-			budget?.check_budget()
+		if(!(++stride & 15))
+			budget?.check_budget(RD_RUIN_BUILDER_STEP_MS)
 		if(SSair.initialized && SSair.adjacent_rebuild[affected_turf] == NORMAL_TURF)
 			SSair.adjacent_rebuild -= affected_turf
 		if(length(reused_lights))

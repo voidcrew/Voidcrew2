@@ -108,6 +108,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	/// Cached map of planet key -> overmap contact typepath
 	var/static/list/planet_key_to_type = list(
 		"lava" = /obj/structure/overmap/planet/lava,
+		"lava_big" = /obj/structure/overmap/planet/lava/big,
 		"ice" = /obj/structure/overmap/planet/ice,
 		"ice_deep" = /obj/structure/overmap/planet/ice/deep,
 		"ice_deep_full" = /obj/structure/overmap/planet/ice/deep/full,

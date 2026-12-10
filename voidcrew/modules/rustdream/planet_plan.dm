@@ -115,6 +115,9 @@
 	var/list/planned_ruin_rows
 	/// Turfs already built by the background ruin builder (skip duplicate generate_ruin_terrain).
 	var/list/builder_ruin_turfs
+	/// Prefetched async off-thread JSON parse job for the next pending ruin.
+	var/rd_ho_prefetch_key
+	var/rd_ho_prefetch_job
 	/// Active initialization receipts, in entry order for nested loads on this footprint.
 	var/list/template_loads
 	/// Null during terrain initialization. During worker ruins each active stamp owns its halo.

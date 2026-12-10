@@ -275,6 +275,7 @@
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_ruins_end(src)
 #endif
+	rd_ruin_budget.rd_ho_clear_prefetch()
 	rd_ruin_budget.finish_deferred_areasize()
 	rd_ruin_budget.finish_terrain_smoothing()
 	if(rd_ruin_budget != rd_build)
@@ -467,6 +468,7 @@
 
 /datum/rd_planet_plan/proc/discard_pending_ruins()
 	cancel_ruins = TRUE
+	rd_ho_clear_prefetch()
 	for(var/datum/rd_ruin_site/placement as anything in pending_ruins)
 		placement.release()
 	pending_ruins = null
