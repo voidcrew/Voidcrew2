@@ -903,6 +903,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			SSrustdream_bench?.on_worldgen_slice_start()
 #endif
 		return TICK_CHECK || rustg_time_milliseconds("rd_legacy_ruin_budget") >= 35 * world.tick_lag
+	if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
+		return TRUE
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 	if(Master.rd_budget_tick != world.time)
 		open_budget_tick(now_ms)
@@ -1008,6 +1010,16 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				return FALSE
 			Master.rd_budget_waiters |= src
 			Master.rd_budget_epoch++
+		if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
+			if(Master.rd_service_owner == src)
+				Master.rd_end_service()
+			Master.rd_budget_waiters -= src
+			Master.rd_budget_epoch++
+			start_tick = world.time
+			waiting_since = start_tick
+			sleep(world.tick_lag)
+			continue
+		Master.rd_budget_waiters |= src
 		now_ms = TICK_USAGE_REAL * world.tick_lag
 		open_budget_tick(now_ms)
 		var/waited_skip = world.time >= start_tick + RD_PLANET_SKIP_LIMIT * world.tick_lag
