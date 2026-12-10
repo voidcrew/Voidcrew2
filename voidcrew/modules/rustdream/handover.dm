@@ -104,7 +104,8 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 			"/datum/component/overlay_lighting.rd_watched_cells",
 			"/datum/component/overlay_lighting.rd_overlay_origin",
 			"/datum/component/overlay_lighting.rd_overlay_reach",
-			"/datum/component/overlay_lighting.rd_overlay_origin",
+			"/area.turfs_by_zlevel",
+			"/area.turfs_to_uncontain_by_zlevel",
 		),
 		"strip_out_classes" = list("/datum/spatial_grid_cell", "/datum/turf_reservation"),
 		"exclude_singletons" = TRUE,
@@ -717,6 +718,8 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 
 	var/list/touched_areas = list()
 	for(var/area/A as anything in res["areas"])
+		A.turfs_by_zlevel = list()
+		A.turfs_to_uncontain_by_zlevel = list()
 		touched_areas |= A
 	for(var/list/ov as anything in res["area_overrides"])
 		var/turf/tile = ov[1]

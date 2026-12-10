@@ -913,6 +913,8 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 
 	var/list/touched_areas = list()
 	for(var/area/A as anything in cres["areas"])
+		A.turfs_by_zlevel = list()
+		A.turfs_to_uncontain_by_zlevel = list()
 		touched_areas |= A
 	stride = 0
 	for(var/list/ov as anything in cres["area_overrides"])
