@@ -991,7 +991,7 @@ GLOBAL_LIST_EMPTY(map_model_default)
 			// singleton is already in use somewhere gets its own instance instead. Nothing
 			// else in the game sets that flag, so station and space-ruin loading is unchanged.
 			var/instance_ruin_area = FALSE
-			if(rd_budget?.job && ispath(area_type, /area/ruin))
+			if((rd_budget?.job || GLOB.rd_force_ruin_area_instancing) && ispath(area_type, /area/ruin))
 				instance_ruin_area = TRUE
 			else if(ispath(area_type, /area/ruin) && (rd_budget || planet_ruin_area_instancing_on_z(crds.z)))
 				var/area/existing_singleton = GLOB.areas_by_type[area_type]
