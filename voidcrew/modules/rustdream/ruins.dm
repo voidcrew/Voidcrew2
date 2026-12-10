@@ -242,10 +242,12 @@
 	SSatoms.InitializeAtoms(atoms, rd_budget = budget, rd_receipt = receipt)
 	var/list/markers = receipt.corpses
 	receipt.corpses = null
-	budget.create_template_corpses(markers)
 	var/list/requests = receipt.appearances
 	receipt.appearances = null
-	budget.finish_template_appearances(requests)
+	if(budget.build_owner_valid())
+		budget.create_template_corpses(markers)
+	if(budget.build_owner_valid())
+		budget.finish_template_appearances(requests)
 	receipt.end_deferred()
 
 /// Only a footprint currently stamping ruins lends its budget to template work.
@@ -777,7 +779,8 @@
 	// Mirror map_template/load's air detachment before any live turf replacement.
 	var/list/to_rebuild = SSair.adjacent_rebuild
 	for(var/turf/border as anything in CORNER_BLOCK_OFFSET(corner, width + 2, height + 2, -1, -1))
-		budget?.check_budget()
+		if(budget && !budget.check_budget())
+			return null
 		SSair.remove_from_active(border)
 		to_rebuild -= border
 		for(var/turf/neighbor as anything in border.atmos_adjacent_turfs)
@@ -799,7 +802,9 @@
 		budget?.release_stamp_smoothing(receipt)
 		CRASH("Invalid spawn result for [mappath]")
 	for(var/turf/tile as anything in block(corner, locate(bounds[MAP_MAXX], bounds[MAP_MAXY], corner.z)))
-		budget?.check_budget()
+		if(budget && !budget.check_budget())
+			budget.release_stamp_smoothing(receipt)
+			return null
 		tile.AfterChange(CHANGETURF_IGNORE_AIR)
 	require_area_resort()
 	if(!isnull(budget?.ruin_turfs))
@@ -834,8 +839,8 @@
 	var/list/pending = list()
 	var/scanned = 0
 	for(var/turf/tile as anything in turfs)
-		if(!(scanned++ % 16))
-			check_budget()
+		if(!(scanned++ % 16) && !check_budget())
+			return null
 		areas |= tile.loc
 		if(!(tile.flags_1 & INITIALIZED_1))
 			pending += tile
@@ -843,8 +848,8 @@
 	if(!islist(fixtures))
 		return null
 	for(var/atom/movable/member in fixtures)
-		if(!(scanned++ % 16))
-			check_budget()
+		if(!(scanned++ % 16) && !check_budget())
+			return null
 		if(QDELETED(member) || istype(member, /obj/docking_port/mobile))
 			continue
 		if(!(member.flags_1 & INITIALIZED_1))

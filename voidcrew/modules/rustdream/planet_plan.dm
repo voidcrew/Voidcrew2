@@ -1222,10 +1222,12 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		for(var/datum/lighting_object/light as anything in SSlighting.objects_queue.Copy())
 			if(!QDELETED(light) && light.needs_update && site.contains_turf(light.affected_turf))
 				light.update()
-			check_budget()
+			if(!check_budget())
+				return
 		return
 	for(var/turf/tile as anything in site.get_block())
-		check_budget()
+		if(!check_budget())
+			return
 		if(tile.lighting_object?.needs_update)
 			tile.lighting_object.update()
 
@@ -1237,7 +1239,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		SSrustdream_bench.wp244_init_tag = "ruin_corpse"
 #endif
 	for(var/obj/effect/mob_spawn/corpse/human/marker as anything in markers)
-		check_budget()
+		if(!check_budget())
+			break
 		if(QDELETED(marker) || !site.contains_turf(get_turf(marker)))
 			continue
 		marker.rd_spawn_budget = src
@@ -1256,7 +1259,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		SSrustdream_bench.wp244_init_tag = "ruin_appearance"
 #endif
 	for(var/list/request as anything in requests)
-		check_budget()
+		if(!check_budget())
+			break
 		set_dynamic_human_appearance(request, src)
 #ifdef RUSTDREAM_BENCH
 	if(SSrustdream_bench?.wp244_active)

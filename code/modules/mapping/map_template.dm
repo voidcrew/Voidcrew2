@@ -85,11 +85,19 @@
 		rd_init_atoms = rd_budget.collect_template_atoms(bounds, turfs, areas, cables, atmos_machines)
 		if(islist(rd_init_atoms))
 			turfs_to_scan = null
+		else if(!rd_budget.build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_ruin_step_end("collect_atoms")
+#endif
+			return
 	// VOIDCREW EDIT ADDITION END
 	var/rd_collect_stride = 0
 	for(var/turf/current_turf as anything in turfs_to_scan) // VOIDCREW EDIT: legacy discovery.
-		if(rd_budget && !(++rd_collect_stride & 15)) // VOIDCREW EDIT: planet ruin eager phase.
-			RD_CHECK_BUDGET(rd_budget)
+		if(rd_budget && !(++rd_collect_stride & 15) && !RD_CHECK_BUDGET(rd_budget)) // VOIDCREW EDIT: planet ruin eager phase.
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_ruin_step_end("collect_atoms")
+#endif
+			return
 		var/area/current_turfs_area = current_turf.loc
 		areas |= current_turfs_area
 		if(!SSatoms.initialized)
@@ -125,6 +133,8 @@
 		return
 
 	rd_initialize_bounds_atoms(rd_init_atoms || (areas + turfs + movables), bounds, rd_budget, rd_receipt) // VOIDCREW EDIT: rustdream/ruins.dm; pending atoms in map order.
+	if(rd_budget && !rd_budget.build_owner_valid()) // VOIDCREW EDIT: CreateAtoms aborts on planet teardown; do not run post-init on uninitialized atoms.
+		return
 
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_begin("ruin_lighting")
@@ -132,8 +142,11 @@
 	var/list/reused_lights = rd_init_atoms ? list() : null // VOIDCREW EDIT: wake edge lights once per source turf.
 	var/rd_light_stride = 0
 	for(var/turf/unlit as anything in turfs)
-		if(rd_budget && !(++rd_light_stride & 15)) // VOIDCREW EDIT: planet ruin eager phase.
-			RD_CHECK_BUDGET(rd_budget)
+		if(rd_budget && !(++rd_light_stride & 15) && !RD_CHECK_BUDGET(rd_budget)) // VOIDCREW EDIT: planet ruin eager phase.
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_ruin_step_end("ruin_lighting")
+#endif
+			return
 		if(unlit.space_lit)
 			continue
 		var/area/loc_area = unlit.loc
@@ -164,11 +177,19 @@
 	SSmachines.setup_template_powernets(cables, rd_budget) // VOIDCREW EDIT: planet ruin eager phase.
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_end("powernets")
+#endif
+	if(rd_budget && !rd_budget.build_owner_valid()) // VOIDCREW EDIT: stop cancelled template setup before atmos machinery.
+		return
+#ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_begin("atmos_machinery")
 #endif
 	SSair.setup_template_machinery(atmos_machines, rd_budget) // VOIDCREW EDIT: budget and release this template's pipes.
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_end("atmos_machinery")
+#endif
+	if(rd_budget && !rd_budget.build_owner_valid()) // VOIDCREW EDIT: stop cancelled template setup before border finish.
+		return
+#ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_begin("border_finish")
 #endif
 
@@ -179,8 +200,11 @@
 	)
 	var/rd_border_stride = 0
 	for(var/turf/affected_turf as anything in template_and_bordering_turfs)
-		if(rd_budget && !(++rd_border_stride & 7)) // VOIDCREW EDIT: planet ruin eager phase.
-			RD_CHECK_BUDGET(rd_budget)
+		if(rd_budget && !(++rd_border_stride & 7) && !RD_CHECK_BUDGET(rd_budget)) // VOIDCREW EDIT: planet ruin eager phase.
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_ruin_step_end("border_finish")
+#endif
+			return
 		// VOIDCREW EDIT ADDITION START: settle the normal queued update now; preserve activation requests.
 		if(rd_init_atoms)
 			if(SSair.initialized && SSair.adjacent_rebuild[affected_turf] == NORMAL_TURF)
@@ -253,8 +277,12 @@
 	// iterate over turfs in the border and clear them from active atmos processing
 	var/rd_detach_stride = 0
 	for(var/turf/border_turf as anything in CORNER_BLOCK_OFFSET(T, width + 2, height + 2, -1, -1))
-		if(rd_budget && !(++rd_detach_stride & 15)) // VOIDCREW EDIT: planet ruin eager phase.
-			RD_CHECK_BUDGET(rd_budget)
+		if(rd_budget && !(++rd_detach_stride & 15) && !RD_CHECK_BUDGET(rd_budget)) // VOIDCREW EDIT: planet ruin eager phase.
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_ruin_step_end("border_air_detach")
+#endif
+			worldgen_end(probe, "cancelled")
+			return
 		SSair.remove_from_active(border_turf)
 		to_rebuild -= border_turf
 		for(var/turf/sub_turf as anything in border_turf.atmos_adjacent_turfs)
@@ -337,7 +365,8 @@
 // VOIDCREW EDIT END
 /datum/map_template/proc/generate_ceiling(affected_turfs, datum/rd_planet_plan/rd_budget)
 	for (var/turf/turf in affected_turfs)
-		rd_budget?.check_budget() // VOIDCREW EDIT: slice ceiling replacement on live planet ruins.
+		if(rd_budget && !rd_budget.check_budget()) // VOIDCREW EDIT: slice ceiling replacement on live planet ruins.
+			return
 		var/turf/ceiling = get_step_multiz(turf, UP)
 		if (ceiling)
 			if (istype(ceiling, /turf/open/openspace) || istype(ceiling, /turf/open/space/openspace))
