@@ -382,7 +382,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/bulk_end = rect[4]
 		var/bulk_strip = max(16, round(32768 / bulk_w))
 		while(bulk_y <= bulk_end)
-			budget.check_budget(2)
+			if(!budget.check_budget(2))
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("td_bulk_delete_movables")
+#endif
+				return budget.decline_release("Lost release claim")
 			var/bulk_h = min(bulk_strip, bulk_end - bulk_y + 1)
 			var/list/bulk = RD_CALL("rd_region_bulk_delete_movables")(z_value, rect[1], bulk_y, bulk_w, bulk_h, 2000)
 			if(!islist(bulk))
@@ -420,7 +424,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/visited = 0
 		for(var/atom/movable/member in members)
 			if(!(visited++ % 64) || (budget.recipe_headroom && length(member.contents)))
-				budget.check_budget()
+				if(!budget.check_budget())
+#ifdef RUSTDREAM_BENCH
+					SSrustdream_bench?.wp244_phase_end("td_clear_observers")
+#endif
+					return budget.decline_release("Lost release claim")
 			var/turf/tile = member.loc
 			if(!isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, rect[1], rect[3]) || !ISINRANGE(tile.y, rect[2], rect[4]))
 				continue
@@ -451,10 +459,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 					reserve_ms = 26
 				else if(istype(member, /obj/structure/closet))
 					reserve_ms = 16
-			if(reserve_ms)
-				budget.check_budget(reserve_ms)
-			else
-				RD_CHECK_BUDGET(budget)
+			if(reserve_ms ? !budget.check_budget(reserve_ms) : !RD_CHECK_BUDGET(budget))
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("td_clear_qdel")
+#endif
+				return budget.decline_release("Lost release claim")
 			var/turf/tile = member.loc
 			if(QDELETED(member) || !isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, rect[1], rect[3]) || !ISINRANGE(tile.y, rect[2], rect[4]))
 				continue
@@ -561,7 +570,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/scrub_end = rect[4]
 		var/scrub_strip = max(32, round(32768 / width))
 		while(scrub_y <= scrub_end)
-			budget.check_budget(4)
+			if(!budget.check_budget(4))
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("td_scrub_signals")
+#endif
+				return budget.decline_release("Lost release claim")
 			var/scrub_h = min(scrub_strip, scrub_end - scrub_y + 1)
 			var/list/scrub = RD_CALL("rd_region_scrub_safe_signals")(z_value, rect[1], scrub_y, width, scrub_h, 4000)
 			if(!islist(scrub))
@@ -580,7 +593,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 	SSrustdream_bench?.wp244_phase_begin("td_cleanup_sync")
 #endif
 	while(TRUE)
-		budget.check_budget(2)
+		if(!budget.check_budget(2))
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench?.wp244_phase_end("td_cleanup_sync")
+#endif
+			return budget.decline_release("Lost release claim")
 #ifdef RUSTDREAM_BENCH
 		var/start = rustg_time_milliseconds("bench_build")
 #endif
@@ -680,7 +697,12 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/count = 0
 		for(var/list/row as anything in bucket)
 			if(!(count++ % candidate_batch))
-				budget.check_budget(callback_reserve)
+				if(!budget.check_budget(callback_reserve))
+#ifdef RUSTDREAM_BENCH
+					SSrustdream_bench?.wp244_phase_end("td_clean_flag_[key]")
+					SSrustdream_bench?.wp244_phase_end("td_clean_candidates")
+#endif
+					return budget.decline_release("Lost release claim")
 			if(!rd_clean_candidate(row, budget, anonymous_holders))
 #ifdef RUSTDREAM_BENCH
 				SSrustdream_bench?.wp244_phase_end("td_clean_flag_[key]")
@@ -714,7 +736,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/retired = 0
 	for(var/list/row as anything in retiring)
 		if(!(retired++ % retirement_batch))
-			budget.check_budget(callback_reserve)
+			if(!budget.check_budget(callback_reserve))
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_phase_end("td_retire_candidates")
+#endif
+				return budget.decline_release("Lost release claim")
 		var/turf/tile = row[1]
 		var/skip_air_recalc = vertical_air_covered && !(tile.turf_flags & RESERVATION_TURF) && tile.x > min_air_x && tile.x < max_air_x && tile.y > min_air_y && tile.y < max_air_y
 		if(!rd_retire_candidate(row, anonymous_holders, skip_air_recalc))

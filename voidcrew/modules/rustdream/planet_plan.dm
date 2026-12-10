@@ -205,8 +205,12 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	discard_pending_ruins()
 	finish_terrain_smoothing()
 	if(job)
-		RD_CALL("rd_job_free")(job)
+		var/free_handle = job
 		job = null
+		try
+			RD_CALL("rd_job_free")(free_handle)
+		catch(var/exception/err)
+			log_mapping("Planet plan job free ignored stale handle [free_handle]: [err]")
 	template_loads = null
 	committed_areas = null
 	stack_population_areas = null
