@@ -443,10 +443,18 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 				var/obj/structure/transit_tube_pod/pod = thing
 				pod.moving = TRUE
 			qdel(thing)
+	var/native_light = !!SSlighting.rd_native
+	var/renderer_owned = native_light && !!SSlighting.rd_renderer_owned
 	for(var/turf/tile as anything in block(bl, tr))
 		if(space_area && tile.loc != space_area)
 			tile.change_area(tile.loc, space_area)
-		tile.ChangeTurf(/turf/open/space/basic, /turf/open/space/basic, flags = CHANGETURF_IGNORE_AIR)
+		rd_ho_scrub_replaced_turf(tile, native_light, renderer_owned)
+		tile.rcd_memory = null
+		tile.blueprint_data = null
+		tile.explosion_throw_details = null
+		tile.dynamic_lumcount = 0
+		tile.weak_reference = null
+		new /turf/open/space/basic(tile)
 	if(istype(ground_area) && !QDELETED(ground_area))
 		qdel(ground_area)
 	for(var/area/ea as anything in extra_areas)
