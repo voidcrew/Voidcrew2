@@ -149,9 +149,27 @@
 			var/atom/movable/blocker = rd_first_physical_occupant(conflict.contents)
 			substrate_refused(layer, conflict, blocker ? "movable [blocker.type]" : "substrate changed during banded terrain commit")
 		receipt["preserved_partial"] = TRUE
+	else
+		restore_stack_light_links(layer)
 	if(own_parked)
 		rd_restore_nonphysical_occupants(parked, holding)
 	return receipt
+
+/// Whole-plane native release drops the retired plane's stack topology in the
+/// engine so the release certificate can verify zero stale links. Re-register
+/// every stack level's links on reuse across banded, recipe, table, and
+/// one-shot commits (including 255x255 whole-level stacks after a 510x510 grow).
+/datum/rd_planet_plan/proc/restore_stack_light_links(datum/map_footprint/layer)
+	if(!SSlighting.rd_native || !layer)
+		return
+	var/list/stack_zs = SSmapping.z_level_to_stack[layer.z_value]
+	if(length(stack_zs) <= 1 && !(layer.low_x == 1 && layer.low_y == 1 && layer.high_x == world.maxx && layer.high_y == world.maxy))
+		return
+	for(var/stack_z in stack_zs)
+		SSmapping.rd_light_stack(stack_z)
+		// On v2 an install keeps external shafts and the stack registration live.
+		if(!SSlighting.rd_terrain_lighting_v2)
+			addtimer(CALLBACK(SSmapping, TYPE_PROC_REF(/datum/controller/subsystem/mapping, rd_refresh_level_links), stack_z), 0, TIMER_UNIQUE)
 
 /datum/rd_planet_plan/proc/commit_terrain_level(depth, datum/map_footprint/layer, list/areas, list/parked = null, turf/holding = null)
 #ifdef RUSTDREAM_BENCH
@@ -178,12 +196,8 @@
 	var/start = rustg_time_milliseconds("bench_build")
 	SSrustdream_bench?.wp244_phase_begin("terrain_sources")
 #endif
-	if(receipt && SSlighting.rd_native && layer.low_x == 1 && layer.low_y == 1 && layer.high_x == world.maxx && layer.high_y == world.maxy)
-		for(var/stack_z in SSmapping.z_level_to_stack[layer.z_value])
-			SSmapping.rd_light_stack(stack_z)
-			// On v2 an install keeps external shafts and the stack registration live.
-			if(!SSlighting.rd_terrain_lighting_v2)
-				addtimer(CALLBACK(SSmapping, TYPE_PROC_REF(/datum/controller/subsystem/mapping, rd_refresh_level_links), stack_z), 0, TIMER_UNIQUE)
+	if(receipt)
+		restore_stack_light_links(layer)
 	var/list/source_rows = SSlighting.rd_native && islist(receipt?["lighting_tiles"]) ? list() : null
 	for(var/turf/open/misc/asteroid/basalt/source as anything in receipt?["source_tiles"])
 		source.set_basalt_light(source_rows)
