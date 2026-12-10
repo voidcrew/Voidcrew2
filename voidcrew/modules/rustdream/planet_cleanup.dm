@@ -550,9 +550,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/scrub_end = rect[4]
 		var/scrub_strip = max(32, round(32768 / width))
 		while(scrub_y <= scrub_end)
-			budget.check_budget(20)
+			budget.check_budget(4)
 			var/scrub_h = min(scrub_strip, scrub_end - scrub_y + 1)
-			var/list/scrub = RD_CALL("rd_region_scrub_safe_signals")(z_value, rect[1], scrub_y, width, scrub_h, 15000)
+			var/list/scrub = RD_CALL("rd_region_scrub_safe_signals")(z_value, rect[1], scrub_y, width, scrub_h, 4000)
 			if(!islist(scrub))
 				break
 			var/next_y = scrub["done"] ? (scrub_y + scrub_h) : scrub["next_y"]

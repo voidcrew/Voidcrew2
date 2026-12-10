@@ -13,8 +13,6 @@
 		return null
 	if((force_worker || (throttled && size >= RD_GRID_WORKER_MIN_SIZE)) && rd_has("job"))
 		var/datum/rd_planet_plan/owner_plan = istype(throttled, /datum/rd_planet_plan) ? throttled : (throttled ? SSovermap.worldgen_recipe_budget : null)
-		if(owner_plan && !QDELETED(owner_plan))
-			owner_plan.check_budget(4)
 		var/job = RD_CALL("rd_grid_submit")(spec)
 		if(isnum(job) && job > 0)
 			if(owner_plan && Master.rd_service_owner == owner_plan)
@@ -22,7 +20,7 @@
 			var/status = rd_job_wait(job)
 			if(status == RD_JOB_DONE)
 				if(owner_plan && !QDELETED(owner_plan))
-					owner_plan.check_budget(6)
+					owner_plan.check_budget(2)
 				var/result = RD_CALL("rd_grid_take")(job)
 				RD_CALL("rd_job_free")(job)
 				return result

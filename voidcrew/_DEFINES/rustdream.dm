@@ -20,6 +20,9 @@
 #define RD_PLANET_RELEASE_SHARE 12
 /// Combined build/unload service reserved inside the master controller's allowance, in milliseconds.
 #define RD_PLANET_GUARANTEE_MS 10
+/// Shared busy-tick game-thread floor across all active builds and unloads, in milliseconds.
+/// Keeps 510x510x3 builds moving under 60-player load without stacking floors or blowing ticks.
+#define RD_PLANET_BUSY_FLOOR_MS 12
 /// After this many ticks waiting, give the continuation first claim on a fresh tick.
 #define RD_PLANET_SKIP_LIMIT 2
 /// Soft ceiling for spending spare time, as a percentage of the whole tick including other work.
