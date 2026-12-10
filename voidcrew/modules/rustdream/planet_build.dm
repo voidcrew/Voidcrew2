@@ -700,7 +700,7 @@
 		if((tile.x <= layer.low_x && layer.low_x > 1) || (tile.x >= layer.high_x && layer.high_x < world.maxx) || (tile.y <= layer.low_y && layer.low_y > 1) || (tile.y >= layer.high_y && layer.high_y < world.maxy))
 			built += rd_build_terrain_light(tile, FALSE)
 			continue
-		if(SSlighting.rd_renderer_owned && (tile.rd_explicit_light_links || (tile.turf_flags & RESERVATION_TURF) || istransparentturf(tile)))
+		if(SSlighting.rd_renderer_owned && (tile.rd_explicit_light_links || (tile.turf_flags & RESERVATION_TURF) || HAS_TRAIT(tile, TURF_Z_TRANSPARENT_TRAIT)))
 			built += rd_build_terrain_light(tile, TRUE)
 			continue
 		if(last && (tile.y != last.y || tile.x != last.x + 1))

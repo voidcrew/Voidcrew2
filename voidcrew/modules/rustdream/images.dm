@@ -76,6 +76,8 @@
 		row["flags_1"] |= HTML_USE_INITAL_ICON_1
 		row["icon"] = smoothed["icon"]
 		row["transform"] = smoothed["transform"]
+	if(group?.static_overlay)
+		row["static_overlay"] = group.static_overlay
 	var/list/handles = list()
 	if(is_wall)
 		// The engine specializes the static rock mask and worker junction per plane.

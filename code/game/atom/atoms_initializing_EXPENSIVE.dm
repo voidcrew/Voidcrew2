@@ -72,12 +72,17 @@
 		if(location)
 			/// Sends a signal that the new atom `src`, has been created at `loc`
 			SEND_SIGNAL(location, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON, A, arguments[1])
-			// VOIDCREW EDIT START: lazy-init planet water tiles attach immerse/watery elements when a movable initializes directly on them (mapload/spawner).
-			if(istype(location, /turf/open/water) && ismovable(A))
-				var/turf/open/water/water_loc = location
-				if(water_loc.lazy_water_init && !water_loc.immerse_added)
-					water_loc.make_immersed(A)
-			// VOIDCREW EDIT END
+			// VOIDCREW EDIT ADDITION START: lazy openspace fall and lazy water immerse without per-tile InitAtom signals.
+			if(ismovable(A))
+				if(isopenspaceturf(location))
+					var/turf/open/openspace/open_loc = location
+					if(open_loc.lazy_openspace_init)
+						open_loc.zfall_if_on_turf(A)
+				else if(istype(location, /turf/open/water))
+					var/turf/open/water/water_loc = location
+					if(water_loc.lazy_water_init && !water_loc.immerse_added)
+						water_loc.make_immersed(A)
+			// VOIDCREW EDIT ADDITION END
 		if(from_template && ispath(the_type, /atom/movable))
 			var/list/collect = planet_batch ? planet_batch.created : created_atoms // VOIDCREW EDIT: route by init source.
 			if(collect)

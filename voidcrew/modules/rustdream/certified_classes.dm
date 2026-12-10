@@ -1,6 +1,8 @@
 /// One declaration covers exact turf paths with the same constructor contract.
 /datum/rd_certified_class
 	var/vertical = "solid"
+	var/see_through = FALSE
+	var/mutable_appearance/static_overlay
 	var/list/paths
 	var/list/icon_states
 	var/list/emitting
@@ -8,19 +10,23 @@
 	/// Old engines only know these historical v2/v3 classes. New declarations leave this zero.
 	var/legacy_version = 0
 
-/datum/rd_certified_class/New(list/types, list/states, list/sources, kind = "probe", version = 0, vertical = "solid")
+/datum/rd_certified_class/New(list/types, list/states, list/sources, kind = "probe", version = 0, vertical = "solid", see_through = FALSE, mutable_appearance/static_overlay = null)
 	paths = types
 	icon_states = states
 	emitting = sources
 	evidence = kind
 	legacy_version = version
 	src.vertical = vertical
+	src.see_through = see_through
+	src.static_overlay = static_overlay
 
 /datum/rd_certified_class/proc/certify(turf/path)
 	var/list/claim = list("icon_states" = icon_states, "emitting" = emitting, "evidence" = evidence)
 	var/list/smoothed = smoothed_appearance(path)
 	if(smoothed)
 		claim["smoothed"] = smoothed
+	if(static_overlay)
+		claim["static_overlay"] = static_overlay
 	if(evidence == "probe")
 		claim["probe"] = rd_probe_class(path, 2, src)
 	return RD_CALL("rd_class_certify")(path, claim)

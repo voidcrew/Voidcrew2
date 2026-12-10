@@ -14,6 +14,9 @@
 	rust_resistance = RUST_RESISTANCE_ABSOLUTE
 	var/can_cover_up = TRUE
 	var/can_build_on = TRUE
+	// VOIDCREW EDIT ADDITION START - skip per-tile InitAtom signal on certified openspace subtypes.
+	var/lazy_openspace_init = FALSE
+	// VOIDCREW EDIT ADDITION END
 
 /turf/open/openspace/airless
 	initial_gas_mix = AIRLESS_ATMOS
@@ -25,19 +28,26 @@
 // I am so sorry
 /turf/open/openspace/Initialize(mapload) // handle plane and layer here so that they don't cover other obs/turfs in Dream Maker
 	. = ..()
-	if(PERFORM_ALL_TESTS(focus_only/openspace_clear) && !GET_TURF_BELOW(src))
+	// VOIDCREW EDIT - skip openspace_clear stack_trace during single-z class certification probe / table roll.
+	if(PERFORM_ALL_TESTS(focus_only/openspace_clear) && !GET_TURF_BELOW(src) && !GLOB.rd_probing_class)
 		stack_trace("[src] was inited as openspace with nothing below it at ([x], [y], [z])")
-	RegisterSignal(src, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON, PROC_REF(on_atom_created))
+	// VOIDCREW EDIT CHANGE START - lazy_openspace_init handles spawn fall in InitAtom, and engine see-through replaces ADD_TURF_TRANSPARENCY.
+	if(!lazy_openspace_init)
+		RegisterSignal(src, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON, PROC_REF(on_atom_created))
 	var/area/our_area = loc
 	if(istype(our_area, /area/space))
 		force_no_gravity = TRUE
+	if(rd_see_through && rd_has("level_see_through"))
+		return INITIALIZE_HINT_NORMAL
 	return INITIALIZE_HINT_LATELOAD
+	// VOIDCREW EDIT CHANGE END
 
 /turf/open/openspace/LateInitialize()
 	ADD_TURF_TRANSPARENCY(src, INNATE_TRAIT)
 
 /turf/open/openspace/ChangeTurf(path, list/new_baseturfs, flags)
-	UnregisterSignal(src, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
+	if(!lazy_openspace_init) // VOIDCREW EDIT - skip unregister when lazy_openspace_init skipped registration.
+		UnregisterSignal(src, COMSIG_ATOM_AFTER_SUCCESSFUL_INITIALIZED_ON)
 	return ..()
 
 /**
