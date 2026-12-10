@@ -444,6 +444,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "glob_joinable_mobs", "kind" = "list", "global" = "joinable_mobs", "action" = "append_unique"),
 		list("name" = "glob_suit_sensors_list", "kind" = "list", "global" = "suit_sensors_list", "action" = "append_unique"),
 		list("name" = "glob_tracked_implants", "kind" = "list", "global" = "tracked_implants", "action" = "append_unique"),
+		list("name" = "glob_movespeed_cache", "kind" = "list", "global" = "movespeed_modification_cache", "action" = "keep_if_present"),
 		list("name" = "glob_punpun_singleton", "kind" = "global", "global" = "the_one_and_only_punpun", "action" = "keep_if_present"),
 		list("name" = "glob_cargo_ripley_singleton", "kind" = "global", "global" = "cargo_ripley", "action" = "keep_if_present"),
 
@@ -738,7 +739,18 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 			if(!islist(tc.links))
 				tc.links = list()
 			if(length(tc.autolinkers))
-				tc.post_machine_initialize()
+				var/list/connected_zs = SSmapping.get_connected_levels(get_turf(tc))
+				for(var/obj/machinery/telecomms/other_tc as anything in GLOB.telecomm_machines)
+					if(other_tc == tc)
+						continue
+					var/turf/their_home = get_turf(other_tc)
+					if(!their_home)
+						continue
+					if(!(tc.long_range_link && other_tc.long_range_link) && !(GET_CARDINAL_DIST(tc, other_tc) <= 20 || (their_home.z in connected_zs)))
+						continue
+					if(!length(other_tc.autolinkers & tc.autolinkers))
+						continue
+					tc.add_new_link(other_tc)
 				telecomms_joined++
 
 	var/list/sp_uses = res["shared_particle_uses"]
@@ -782,7 +794,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 			affected_turf.levelupdate()
 			if(!replaced_set[affected_turf] && length(affected_turf.opacity_sources))
 				affected_turf.recalculate_directional_opacity()
-		else if(affected_turf.x == minx || affected_turf.x == maxx || affected_turf.y == miny || affected_turf.y == maxy)
+		else if(!isnull(affected_turf.smoothing_junction) && (affected_turf.x == minx || affected_turf.x == maxx || affected_turf.y == miny || affected_turf.y == maxy))
 			QUEUE_SMOOTH(affected_turf)
 		if(SSlighting.rd_native && isspaceturf(affected_turf))
 			var/turf/open/space/sky = affected_turf
