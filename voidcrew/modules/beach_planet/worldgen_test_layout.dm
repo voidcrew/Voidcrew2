@@ -96,6 +96,7 @@
 		"fall_cliff3" = 'voidcrew/icons/beach_planet/fall_cliff3.dmi',
 		"fresh" = 'voidcrew/icons/beach_planet/fresh.dmi',
 		"ground" = 'voidcrew/icons/beach_planet/ground.dmi',
+		"palms" = 'voidcrew/icons/beach_planet/palms.dmi',
 		"pools" = 'voidcrew/icons/beach_planet/pools.dmi',
 		"slabs" = 'voidcrew/icons/beach_planet/slabs.dmi',
 		"fall_gorge" = 'voidcrew/icons/beach_planet/fall_gorge.dmi',
@@ -111,6 +112,7 @@
 		"splash" = 'voidcrew/icons/beach_planet/splash.dmi',
 		"stack" = 'voidcrew/icons/beach_planet/stack.dmi',
 		"travertine" = 'voidcrew/icons/beach_planet/travertine.dmi',
+		"trees" = 'voidcrew/icons/beach_planet/trees.dmi',
 		"twin" = 'voidcrew/icons/beach_planet/twin.dmi',
 		"waves" = 'voidcrew/icons/beach_planet/waves.dmi',
 	)
@@ -162,6 +164,8 @@
 			var/obj/structure/flora/rock/tidal_boulder/boulder = new(spot)
 			boulder.ore_zone = zone_band
 			built = boulder
+		if("f")
+			built = entry[5] == "palms" ? new /obj/structure/flora/tree/palm/tidal(spot) : new /obj/structure/flora/tree/jungle/small/tidal(spot)
 		if("p")
 			built = new /obj/structure/flora/rock/pile/tidal_rubble(spot)
 		else

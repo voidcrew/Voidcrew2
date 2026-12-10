@@ -1,4 +1,4 @@
-// Rocks on the beach planet's rocky coasts. Placeholder sprites until the beach art pass.
+// Rocks and trees on the beach planet.
 
 /// A boulder on a rocky coast. Mined with a pickaxe for sand and a little ore.
 /obj/structure/flora/rock/tidal_boulder
@@ -53,3 +53,13 @@
 
 /obj/structure/flora/rock/pile/tidal_rubble/style_2
 	icon_state = "lavarocks2"
+
+/obj/structure/flora/tree/palm/tidal
+	icon = 'voidcrew/icons/beach_planet/palms.dmi'
+	icon_state = "palms"
+	pixel_x = -19
+
+/obj/structure/flora/tree/jungle/small/tidal
+	icon = 'voidcrew/icons/beach_planet/trees.dmi'
+	icon_state = "trees"
+	pixel_x = -40
