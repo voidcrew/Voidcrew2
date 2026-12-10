@@ -103,7 +103,6 @@
 		"lightshaft" = 'voidcrew/icons/beach_planet/lightshaft.dmi',
 		"rockground" = 'voidcrew/icons/beach_planet/rockground.dmi',
 		"rocks" = 'voidcrew/icons/beach_planet/rocks.dmi',
-		"scree" = 'voidcrew/icons/beach_planet/scree.dmi',
 		"sea" = 'voidcrew/icons/beach_planet/sea.dmi',
 		"seastack" = 'voidcrew/icons/beach_planet/seastack.dmi',
 		"seastack_small" = 'voidcrew/icons/beach_planet/seastack_small.dmi',
