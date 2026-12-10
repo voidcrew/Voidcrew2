@@ -51,6 +51,8 @@ GLOBAL_LIST_INIT(rd_ruin_builder_skip_suffixes, list(
 /// a live terrain turf (e.g. a beach water turf carrying /datum/element/immerse) wipes the
 /// turf's _listen_lookup while leaving the coordinate orphaned in the element's tables.
 /proc/rd_ho_scrub_replaced_turf(turf/tile, native_light, renderer_owned)
+	if((tile.datum_flags & DF_ISPROCESSING) && SSobj)
+		STOP_PROCESSING(SSobj, tile)
 	tile.scrub_datum_state_for_raw_swap()
 	if(tile._listen_lookup || length(tile._signal_procs))
 		tile._clear_signal_refs(releasing_coordinate = TRUE)
