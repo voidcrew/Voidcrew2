@@ -235,9 +235,10 @@
 	var/turf/mid_center = locate(mid_layer.low_x + 49, mid_layer.low_y + 49, mid_layer.z_value)
 	var/turf/deep_center = locate(deep_layer.low_x + 49, deep_layer.low_y + 49, deep_layer.z_value)
 	var/obj/item/wrench/lamp = new(deep_center)
-	lamp.set_light(4, 2, "#ffdd88", TRUE)
+	lamp.set_light(l_range = 4, l_power = 2, l_color = "#ffdd88", l_on = TRUE)
 	sleep(4 * world.tick_lag)
 	wait_lighting_settle(10 SECONDS)
+	var/deep_lum = deep_center.get_lumcount()
 	var/mid_lum = mid_center.get_lumcount()
 	var/mid_holder_after_light = native_light ? !!RD_CALL("rd_light_dm_holder")(mid_center) : !!mid_center.lighting_object
 	qdel(lamp)
@@ -251,6 +252,7 @@
 		"patch_dm_holders" = patch_dm_holders,
 		"patch_native_rx" = patch_native_rx,
 		"vstats" = vstats,
+		"deep_lum" = deep_lum,
 		"mid_lum" = mid_lum,
 		"mid_holder_after_light" = mid_holder_after_light,
 	)
@@ -345,4 +347,4 @@
 			return TEST_FAIL("Vertical lighting on declared aperture must stay anonymous without materializing a DM holder")
 
 	if(cold["mid_lum"] <= 0 || warm["mid_lum"] <= 0 || abs(cold["mid_lum"] - warm["mid_lum"]) > 0.01)
-		return TEST_FAIL("Vertical light from depth 3 into depth 2 override aperture differed: cold=[cold["mid_lum"]] warm=[warm["mid_lum"]]")
+		return TEST_FAIL("Vertical light from depth 3 into depth 2 override aperture differed: cold=[cold["mid_lum"]] (deep=[cold["deep_lum"]]) warm=[warm["mid_lum"]] (deep=[warm["deep_lum"]])")
