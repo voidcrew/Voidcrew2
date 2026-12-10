@@ -106,9 +106,17 @@
 		if (level.linkage == CROSSLINKED)
 			possible_transtitons += level.z_value
 	if(!length(possible_transtitons)) //No space to throw them to - try throwing them onto mining
-		possible_transtitons = SSmapping.levels_by_trait(ZTRAIT_MINING)
+		// VOIDCREW EDIT START - never dump blind random debris onto dynamic map-zone planet levels.
+		possible_transtitons = voidcrew_safe_space_dump_zs(SSmapping.levels_by_trait(ZTRAIT_MINING))
+		// VOIDCREW EDIT END
 		if(!length(possible_transtitons)) //Just throw them back on station, if not just runtime.
 			possible_transtitons = SSmapping.levels_by_trait(ZTRAIT_STATION)
+	// VOIDCREW EDIT ADDITION START - delete stray non-living debris rather than runtime or contaminate space when no safe level exists.
+	if(!length(possible_transtitons))
+		if(!isliving(dumpee))
+			qdel(dumpee)
+		return
+	// VOIDCREW EDIT ADDITION END
 
 	//move the dumpee to a random coordinate turf
 	dumpee.forceMove(locate(rand(min,max), rand(min,max), pick(possible_transtitons)))
