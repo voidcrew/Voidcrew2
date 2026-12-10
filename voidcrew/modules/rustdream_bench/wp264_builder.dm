@@ -31,14 +31,17 @@
 			return ZTRAIT_LAVA_RUINS
 
 /// Wait for the background builder to finish booting and prewarm eligible ruins for `planet_keys`.
-/datum/controller/subsystem/rustdream_bench/proc/wp264_wait_builder_warm(list/planet_keys, band = ZONE_YELLOW)
+/datum/controller/subsystem/rustdream_bench/proc/wp264_wait_builder_warm(list/planet_keys, band = ZONE_YELLOW, list/explicit_pairs = null)
 	if(!rd_ruin_builder_enabled() || !SSrd_ruin_builder)
 		return list("enabled" = FALSE)
 	SSrd_ruin_builder.ensure_live_started()
 	var/list/extras = list()
-	for(var/pk in planet_keys)
-		var/trait = wp264_planet_ruin_trait(pk)
-		extras += list(list(trait, band))
+	if(islist(explicit_pairs) && length(explicit_pairs))
+		extras = explicit_pairs
+	else
+		for(var/pk in planet_keys)
+			var/trait = wp264_planet_ruin_trait(pk)
+			extras += list(list(trait, band))
 	SSrd_ruin_builder.refresh_background_targets(extras, TRUE)
 
 	rustg_time_reset("wp264_warm")
@@ -75,9 +78,16 @@
 	var/rt_boot = GLOB.total_runtimes
 	sleep(3 SECONDS)
 	var/quiet_sec = wait_for_post_init_quiet(25)
+	var/list/resolved_contacts = list()
+	var/list/warm_pairs = list()
+	for(var/planet_key in planets)
+		var/obj/structure/overmap/planet/target = find_or_spawn_planet(planet_key)
+		resolved_contacts[planet_key] = target
+		if(target)
+			warm_pairs += list(list(wp264_planet_ruin_trait(planet_key), rd_ruin_builder_zone_band(target)))
 	var/list/warm_info = null
 	if(rd_ruin_builder_enabled() && !wp264_cold_builder)
-		warm_info = wp264_wait_builder_warm(planets, zone_band)
+		warm_info = wp264_wait_builder_warm(planets, zone_band, warm_pairs)
 
 	var/list/planet_records = list()
 	var/list/all_behavior_entries = list()
@@ -88,7 +98,7 @@
 	for(var/planet_key in planets)
 		p_idx++
 		var/seed = base_seed + p_idx * 100
-		var/obj/structure/overmap/planet/target = find_or_spawn_planet(planet_key)
+		var/obj/structure/overmap/planet/target = resolved_contacts[planet_key] || find_or_spawn_planet(planet_key)
 		if(!target)
 			planet_records += list(list("planet" = planet_key, "error" = "no planet contact"))
 			continue
@@ -209,6 +219,81 @@
 
 	var/list/behavior = wp256_run_behavior_checks(check_entries, rd_ruin_builder_enabled() ? "builder_planet" : "dm_planet")
 
+	// If the 4 fixed parity seeds did not roll a builder ruin with a human NPC or porta_turret,
+	// load extra real jungle planets (which roll jungle_pirate / jungle_syndicate) so all 8
+	// Stage 1 behavior checks run on genuine builder-installed planet ruins without altering
+	// the 4 parity planet dumps above.
+	if(rd_ruin_builder_enabled() && (!behavior["human_npc_routine"]["found"] || !behavior["turret_tracks"]["found"]))
+		var/obj/structure/overmap/planet/probe_j = find_or_spawn_planet("jungle")
+		if(probe_j)
+			var/j_band = rd_ruin_builder_zone_band(probe_j)
+			var/list/st0 = RD_CALL("rd_ho_pool_stats")()
+			var/built0 = islist(st0) ? (st0["built"] || 0) : 0
+			SSrd_ruin_builder.refresh_background_targets(list(list(ZTRAIT_JUNGLE_RUINS, j_band)), TRUE)
+			var/w_deadline = world.time + 60 SECONDS
+			var/j_idle = 0
+			while(world.time < w_deadline)
+				var/list/stj = RD_CALL("rd_ho_pool_stats")()
+				if(islist(stj) && stj["builder_ready"])
+					if((stj["built"] || 0) >= built0 + 18)
+						break
+					if(!stj["demand_len"] && !stj["in_flight"])
+						if(++j_idle >= 6)
+							break
+					else
+						j_idle = 0
+				sleep(0.5 SECONDS)
+			for(var/extra_i in 1 to 6)
+				if(behavior["human_npc_routine"]["found"] && behavior["turret_tracks"]["found"])
+					break
+				probe_j.preserve_level = TRUE
+				probe_j.cancel_despawn_timer()
+				probe_j.worldgen_seed = base_seed + 500 + extra_i * 100
+				LAZYSET(busy_seeds, probe_j, probe_j.worldgen_seed)
+				rand_seed(probe_j.worldgen_seed)
+
+				wp244_reset_window()
+				wp244_active = TRUE
+				probe_j.load_level()
+				var/jp_deadline = world.time + 2 MINUTES
+				while(probe_j.rd_build && world.time < jp_deadline)
+					sleep(world.tick_lag)
+				wp244_wait_full_settle(60 SECONDS)
+				wp244_active = FALSE
+				probe_j.cancel_despawn_timer()
+
+				var/list/jp_entries = list()
+				var/jr_idx = 0
+				for(var/list/r as anything in wp244_ruins)
+					jr_idx++
+					if(r["source"] == "builder")
+						jp_entries += list(list(
+							"id" = "jungle_extra_[extra_i]_[jr_idx]",
+							"ruin" = null,
+							"pad" = list("rect" = list(r["x"], r["y"], r["z"], r["width"], r["height"])),
+							"source" = "builder",
+						))
+				if(length(jp_entries) && probe_j.footprint)
+					var/jwz = probe_j.footprint.z_value
+					if(!wake_sentinels["[jwz]"])
+						var/mob/dead/observer/jsent = new(locate(1, 1, jwz))
+						LISTASSERTLEN(SSmobs.clients_by_zlevel, jwz, list())
+						SSmobs.clients_by_zlevel[jwz] |= jsent
+						wake_sentinels["[jwz]"] = jsent
+					for(var/datum/ai_controller/aic as anything in GLOB.ai_controllers_by_zlevel[jwz])
+						if(!QDELETED(aic))
+							aic.set_ai_status(aic.get_expected_ai_status())
+					var/list/eb = wp256_run_behavior_checks(jp_entries, "builder_planet_extra")
+					for(var/ck in list("human_npc_routine", "turret_tracks"))
+						if(!behavior[ck]["found"] && eb[ck]["found"])
+							behavior[ck] = eb[ck]
+					behavior["check_runtimes"] = (behavior["check_runtimes"] || 0) + (eb["check_runtimes"] || 0)
+				if(probe_j.footprint)
+					probe_j.preserve_level = FALSE
+					probe_j.unload_level()
+					LAZYREMOVE(busy_seeds, probe_j)
+					sleep(2 * world.tick_lag)
+
 	// Cleanup sentinels and unload all planets cleanly.
 	for(var/zk in wake_sentinels)
 		var/wz = text2num(zk)
@@ -261,11 +346,8 @@
 		var/idx = ((i - 1) % length(planets)) + 1
 		target_keys += planets[idx]
 
-	var/list/warm_info = null
-	if(rd_ruin_builder_enabled() && !wp264_cold_builder)
-		warm_info = wp264_wait_builder_warm(target_keys, zone_band)
-
 	var/list/contacts = list()
+	var/list/warm_pairs = list()
 	for(var/i in 1 to 3)
 		var/pk = target_keys[i]
 		var/p_type = planet_key_to_type[pk]
@@ -279,6 +361,11 @@
 		P.worldgen_seed = base_seed + i * 37
 		LAZYSET(busy_seeds, P, P.worldgen_seed)
 		contacts += P
+		warm_pairs += list(list(wp264_planet_ruin_trait(pk), rd_ruin_builder_zone_band(P)))
+
+	var/list/warm_info = null
+	if(rd_ruin_builder_enabled() && !wp264_cold_builder)
+		warm_info = wp264_wait_builder_warm(target_keys, zone_band, warm_pairs)
 
 	var/list/pool_before = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null
 	var/hits0 = SSrd_ruin_builder?.live_hits || 0
@@ -510,14 +597,21 @@
 			wp264_walk_report = list("steps" = list(), "planets" = list())
 
 			var/list/try_planets = list("ice", "beach", "lava")
-			wp264_wait_builder_warm(list("ice", "beach"), ZONE_YELLOW)
+			var/list/walk_contacts = list()
+			var/list/walk_warm_pairs = list()
+			for(var/pk in try_planets)
+				var/obj/structure/overmap/planet/P = find_or_spawn_planet(pk)
+				walk_contacts[pk] = P
+				if(P && (pk == "ice" || pk == "beach"))
+					walk_warm_pairs += list(list(wp264_planet_ruin_trait(pk), rd_ruin_builder_zone_band(P)))
+			wp264_wait_builder_warm(list("ice", "beach"), ZONE_YELLOW, walk_warm_pairs)
 
 			var/list/used_ruin_keys = list()
 			for(var/p_idx in 1 to length(try_planets))
 				if(wp264_walk_r1 && wp264_walk_r2 && wp264_walk_r3)
 					break
 				var/pk = try_planets[p_idx]
-				var/obj/structure/overmap/planet/P = find_or_spawn_planet(pk)
+				var/obj/structure/overmap/planet/P = walk_contacts[pk] || find_or_spawn_planet(pk)
 				if(!P)
 					continue
 				P.zone_band = ZONE_YELLOW

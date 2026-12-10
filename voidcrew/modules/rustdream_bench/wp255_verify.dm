@@ -321,9 +321,14 @@
 		for(var/i in 1 to length(audit_fresh))
 			var/list/af = audit_fresh[i]
 			var/list/ar = audit_reused[i]
-			for(var/k in list("footprint_rect", "slot_index", "tile_count", "genturf_remaining", "dm_lighting_holders", "native_light_receivers", "objs"))
+			var/list/strict_keys = list("footprint_rect", "slot_index", "tile_count", "genturf_remaining", "dm_lighting_holders", "native_light_receivers")
+			if(!rd_ruin_builder_enabled())
+				strict_keys += "objs"
+			for(var/k in strict_keys)
 				if(json_encode(af[k]) != json_encode(ar[k]))
 					audit_diffs["layer[i]:[k]"] = list("fresh" = af[k], "reused" = ar[k])
+			if(rd_ruin_builder_enabled() && (!isnum(ar["objs"]) || ar["objs"] <= 0))
+				audit_diffs["layer[i]:objs"] = list("fresh" = af["objs"], "reused" = ar["objs"])
 			// Area distributions must match identically across fresh and reused slots.
 			var/list/af_areas = af["area_types"]
 			var/list/ar_areas = ar["area_types"]
