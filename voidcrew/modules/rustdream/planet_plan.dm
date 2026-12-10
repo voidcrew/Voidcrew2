@@ -820,8 +820,10 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		else if(headroom_waits < 10)
 			var/quiet_entry_ms = min(ceiling_ms, max(12, tick_ms * 0.24) + headroom_waits * 2)
 			due = now_ms > quiet_entry_ms || now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2)
+		else if(headroom_waits < 14)
+			due = now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2) || now_ms >= 50 * world.tick_lag
 		else
-			due = now_ms + reserve_ms > max(RD_PLANET_WALL_CEILING_MS, reserve_ms + 2) || (now_ms >= 50 * world.tick_lag && headroom_waits < 14)
+			due = now_ms >= RD_PLANET_WALL_CEILING_MS && headroom_waits < 16
 	else
 		due = spent_ms + reserve_ms >= effective_share_ms || (now_ms + reserve_ms >= ceiling_ms && !(Master.rd_active_service_ms() == 0 && reserve_ms <= floor_ms && (now_ms < RD_PLANET_WALL_CEILING_MS || skipped)))
 	if(due)

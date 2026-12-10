@@ -256,6 +256,10 @@
 		root.rd_cleanup_pending = TRUE
 		if(budget.release_checked_stack(src, root, whole_level))
 			root.rd_cleanup_pending = FALSE
+		else if(budget.release_fallback_reason == "Lost release claim" && budget.recipe_ticket && budget.recipe_ticket != SSovermap.worldgen_active_ticket)
+			// The worldgen watchdog already reclaimed this footprint and owns its cleanup.
+			worldgen_end(probe, "superseded")
+			return
 		else if(!Master.rd_unclosed_band && !QDELETED(src) && !QDELETED(root))
 			var/fallback_reason = budget.release_fallback_reason || "missing release certificate"
 			log_mapping("Checked release declined on [root.describe()] ([fallback_reason]); running fallback sweep and re-certification")

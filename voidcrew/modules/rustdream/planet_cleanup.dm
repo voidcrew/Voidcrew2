@@ -99,11 +99,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 			Master.rd_end_service()
 		sleep(world.tick_lag)
 		return build_owner_valid() ? TRUE : decline_release("Lost release claim")
-	if(bounded_cleanup() && index_advanced)
-		// The last sync did bounded work. Take another slice if it fits after due MC work.
-		check_budget(2)
-	else
-		yield_budget(2)
+	var/ok = (bounded_cleanup() && index_advanced) ? check_budget(2) : yield_budget(2)
+	if(!ok)
+		return decline_release("Lost release claim")
 	return TRUE
 
 
@@ -260,10 +258,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 		if(attempt == 3 && !single_wide_release)
 			read_only_seal = FALSE
 		while(TRUE)
-			if(Master.rd_band_handle)
-				if(!wait_cleanup_index(index_advanced = FALSE))
+			// Drain the cleanup journal under normal 2 ms slices before reserving a
+			// large seal turn so each 2 ms sync call is not gated on seal_reserve.
+			while(Master.rd_band_handle || !RD_CALL("rd_cleanup_sync")())
+				if(!wait_cleanup_index(index_advanced = !Master.rd_band_handle))
 					return FALSE
-				continue
 			if(read_only_seal)
 				// The complete three-depth seal can take 17 ms (255) or ~28 ms (510) in one turn.
 				var/seal_reserve = single_wide_release ? 4 : (root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET ? min(30, 60 * world.tick_lag) : min(18, 50 * world.tick_lag))
