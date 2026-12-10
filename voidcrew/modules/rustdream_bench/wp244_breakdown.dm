@@ -8,17 +8,17 @@
  */
 
 /// Bench-only stacked 510x510x3 classic recipe beach for cold-vs-warm measurement.
-/datum/planet_ruins/beach/rd_bench_510
+/datum/planet_ruins/beach/rd_wp267_beach_510
 	budget_multiplier = 5
 	mineral_budget = 100
 
-/datum/planet/beach/rd_bench_510
+/datum/planet/beach/rd_wp267_beach_510
 	whole_level = TRUE
 	planet_size = PLANET_LARGE_SIZE
 	planet_levels = PLANET_STACK_DEPTH
-	ruin_settings = /datum/planet_ruins/beach/rd_bench_510
+	ruin_settings = /datum/planet_ruins/beach/rd_wp267_beach_510
 
-/datum/planet/beach/rd_bench_510/rd_level_specs()
+/datum/planet/beach/rd_wp267_beach_510/rd_level_specs()
 	return list(
 		list(
 			"cave_only" = FALSE,
@@ -37,13 +37,13 @@
 		),
 	)
 
-/datum/overmap/planet/beach/rd_bench_510
+/datum/overmap/planet/beach/rd_wp267_beach_510
 	name = "Large Classic Beach"
 	spawn_rate = -1
-	planet_template = /datum/planet/beach/rd_bench_510
+	planet_template = /datum/planet/beach/rd_wp267_beach_510
 
-/obj/structure/overmap/planet/beach/rd_bench_510
-	planet = /datum/planet/beach/rd_bench_510
+/obj/structure/overmap/planet/beach/rd_wp267_beach_510
+	planet = /datum/overmap/planet/beach/rd_wp267_beach_510
 
 /datum/controller/master/OnConfigLoad()
 	var/job_path = "data/rustdream_bench_job.json"

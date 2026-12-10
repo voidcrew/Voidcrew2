@@ -113,7 +113,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		"ice_deep_full" = /obj/structure/overmap/planet/ice/deep/full,
 		"mycelial" = /obj/structure/overmap/planet/mycelial_abyss,
 		"beach" = /obj/structure/overmap/planet/beach,
-		"beach_classic_510" = /obj/structure/overmap/planet/beach/rd_bench_510,
+		"beach_classic_510" = /obj/structure/overmap/planet/beach/rd_wp267_beach_510,
 		"jungle" = /obj/structure/overmap/planet/jungle,
 		"wasteland" = /obj/structure/overmap/planet/wasteland,
 	)
