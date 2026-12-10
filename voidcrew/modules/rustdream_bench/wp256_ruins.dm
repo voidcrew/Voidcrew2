@@ -714,13 +714,15 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 		break
 	results["corpse_loot"] = c_corpse
 
-	// 6. Mob with AI moves and attacks a dummy
+	// 6. Mob with AI moves and attacks a dummy (try up to 6 AI mobs in case a passive mob like a beach turtle appears first)
 	var/list/c_ai = list("found" = FALSE, "passed" = FALSE)
+	var/ai_attempts = 0
 	for(var/mob/living/M as anything in all_ai_mobs)
 		var/turf/start_t = get_turf(M)
 		var/turf/spawn_t = wp256_open_turf_near(start_t, 2, 2) || wp256_open_turf_near(start_t, 2, 3)
 		if(!spawn_t)
 			continue
+		ai_attempts++
 		c_ai["found"] = TRUE
 		c_ai["mob"] = "[M.type]"
 		var/mob/living/carbon/human/dummy = new(spawn_t)
@@ -743,7 +745,8 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 		c_ai["hp_after"] = dummy.health
 		c_ai["passed"] = (moved && damaged)
 		qdel(dummy)
-		break
+		if(c_ai["passed"] || ai_attempts >= 6)
+			break
 	results["ai_mob_attacks_dummy"] = c_ai
 
 	// 7. Human NPC routine runs

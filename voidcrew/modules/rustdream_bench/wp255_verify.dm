@@ -563,6 +563,9 @@
 	mc_windows = list()
 
 	var/planet_key = length(planets) ? planets[1] : "ice"
+	var/list/warm_info = null
+	if(rd_ruin_builder_enabled() && !wp264_cold_builder)
+		warm_info = wp264_wait_builder_warm(list(planet_key), zone_band)
 	log_world("wp255_verify: starting census_parity on [planet_key] (ss_init=[ss_init_total]ms)")
 	var/list/res_parity = wp255_check_census_parity(planet_key, base_seed + 101)
 	log_world("wp255_verify: census_parity passed=[res_parity["passed"]] errors=[json_encode(res_parity["errors"])]")
@@ -580,6 +583,9 @@
 		"run_id" = run_id,
 		"mode" = mode,
 		"subsystem_init_total_ms" = ss_init_total,
+		"ruin_builder" = !!rd_ruin_builder_enabled(),
+		"builder_warm_info" = warm_info,
+		"builder_stats" = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null,
 		"passed" = !!all_passed,
 		"total_runtimes_end" = GLOB.total_runtimes,
 		"census_parity" = res_parity,

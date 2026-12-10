@@ -658,7 +658,9 @@
 /datum/controller/subsystem/rustdream_bench/proc/run_planet_abandon()
 	rustg_time_reset("planet_abandon")
 	var/list/report = list("mode" = mode, "subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()),
-		"log_directory" = GLOB.log_directory)
+		"log_directory" = GLOB.log_directory, "native_lighting" = !!SSlighting.rd_native, "ruin_builder" = !!rd_ruin_builder_enabled())
+	if(rd_ruin_builder_enabled() && !wp264_cold_builder)
+		report["builder_warm_info"] = wp264_wait_builder_warm(list("ice_deep_full"), ZONE_GREEN)
 	try
 		var/list/job = json_decode(rustg_file_read("data/rustdream_bench_job.json"))
 		var/variant = job["replay_variant"] || "owner"
@@ -682,6 +684,8 @@
 	catch(var/exception/error)
 		report["error"] = "[error.name] [error.desc] ([error.file]:[error.line])"
 	report["passed"] = !report["error"]
+	if(rd_ruin_builder_enabled() && rd_has("handover", 4))
+		report["builder_stats"] = RD_CALL("rd_ho_pool_stats")()
 	abandon_mark("finished", report)
 	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
 	rustg_file_write("done", "[out_dir]/done.txt")

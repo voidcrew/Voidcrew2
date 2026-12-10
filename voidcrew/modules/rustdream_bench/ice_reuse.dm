@@ -7,6 +7,8 @@
 	var/list/summary = list("log_directory" = GLOB.log_directory, "cycles" = cycles, "errors" = errors,
 		"subsystem_init_total_ms" = subsystem_init_total_ms(collect_subsystem_init_times()), "repair_active" = connected_active)
 	summary["initial_runtimes"] = GLOB.total_runtimes
+	if(rd_ruin_builder_enabled() && !wp264_cold_builder)
+		summary["builder_warm_info"] = wp264_wait_builder_warm(list("ice"), zone_band)
 	var/obj/structure/overmap/planet/ice = find_or_spawn_planet("ice")
 	if(!ice)
 		errors += "No ice contact"
@@ -36,6 +38,9 @@
 			errors += "Cycle [cycle] did not release"
 			break
 	summary["final_runtimes"] = GLOB.total_runtimes
+	summary["ruin_builder"] = !!rd_ruin_builder_enabled()
+	if(rd_ruin_builder_enabled() && rd_has("handover", 4))
+		summary["builder_stats"] = RD_CALL("rd_ho_pool_stats")()
 	summary["passed"] = !length(errors)
 	rustg_file_write(json_encode(summary), "[out_dir]/summary.json")
 	rustg_file_write("done", "[out_dir]/done.txt")
