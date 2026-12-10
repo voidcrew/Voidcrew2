@@ -431,6 +431,8 @@
 	/// One-based worker index. The native stamp API uses this even after a reorder.
 	var/worker_index
 	var/berth_distance
+	/// TRUE when this placement was installed from the background ruin builder pool.
+	var/built_by_builder = FALSE
 
 /datum/rd_ruin_site/New(datum/map_template/ruin/template, turf/placement, list/worker_row, index)
 	ruin = template
@@ -487,8 +489,15 @@
 	var/defer = isnull(owner.rd_defer_ruins) ? (site.is_whole_level() || site.is_exclusive_planet()) : owner.rd_defer_ruins
 	if(defer && !isnull(ruin_turfs))
 		pending_ruins = list()
+	var/list/cached_rows = planned_ruin_rows
+	planned_ruin_rows = null
 	while(consumed < count)
-		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - consumed, 8))
+		var/list/rows
+		if(islist(cached_rows))
+			var/batch_end = min(consumed + 8, length(cached_rows))
+			rows = cached_rows.Copy(consumed + 1, batch_end + 1)
+		else
+			rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - consumed, 8))
 		if(!length(rows) || length(rows) > count - consumed)
 			log_mapping("Invalid worker ruin count after [consumed]/[count] on [owner].")
 			return FALSE
@@ -541,10 +550,29 @@
 			SSrustdream_bench.wp244_ruin_end()
 #endif
 		return FALSE
-	if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
-		bounds = ruin.rd_load_planned(job, placement.worker_index, locate(site.low_x, site.low_y, site.z_value), placement.row)
-	else
-		bounds = ruin.load(corner)
+	var/used_builder = FALSE
+	if(rd_ruin_builder_enabled() && ruin.rd_can_use_builder(corner))
+		bounds = ruin.rd_install_from_builder(corner, owner, src)
+		if(bounds)
+			used_builder = TRUE
+			placement.built_by_builder = TRUE
+			if(isnull(pending_ruins))
+				LAZYINITLIST(builder_ruin_turfs)
+				var/turf/b_bl = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
+				var/turf/b_tr = locate(bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ])
+				for(var/turf/bt as anything in block(b_bl, b_tr))
+					builder_ruin_turfs[bt] = TRUE
+	if(!used_builder)
+		if(!build_owner_valid() || cancel_ruins)
+#ifdef RUSTDREAM_BENCH
+			if(wp244_own_ruin)
+				SSrustdream_bench.wp244_ruin_end()
+#endif
+			return FALSE
+		if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
+			bounds = ruin.rd_load_planned(job, placement.worker_index, locate(site.low_x, site.low_y, site.z_value), placement.row)
+		else
+			bounds = ruin.load(corner)
 
 	if(!bounds || !build_owner_valid() || site.owner != owner)
 #ifdef RUSTDREAM_BENCH
@@ -607,7 +635,10 @@
 	if(SSrustdream_bench?.wp244_active)
 		SSrustdream_bench.wp244_init_tag = "ruin_gen"
 #endif
-	owner.generate_ruin_terrain(site.level)
+	if(placement.built_by_builder)
+		owner.fill_orphaned_genturf(ruin_turfs)
+	else
+		owner.generate_ruin_terrain(site.level)
 #ifdef RUSTDREAM_BENCH
 	if(SSrustdream_bench?.wp244_active)
 		SSrustdream_bench.wp244_init_tag = wp244_prev_tag

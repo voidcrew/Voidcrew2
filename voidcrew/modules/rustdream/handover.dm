@@ -101,6 +101,8 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 			"/datum/alarm_listener.allowed_areas",
 			"/obj/machinery/telecomms.links",
 			"/obj/machinery/telecomms.links_by_telecomms_type",
+			"/datum/component/overlay_lighting.rd_watched_cells",
+			"/datum/component/overlay_lighting.rd_overlay_origin",
 		),
 		"strip_out_classes" = list("/datum/spatial_grid_cell", "/datum/turf_reservation"),
 		"exclude_singletons" = TRUE,
@@ -409,7 +411,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "glob_mod_link_ids", "kind" = "list", "global" = "mod_link_ids", "action" = "set_if_empty"),
 		list("name" = "glob_human_npc_singletons", "kind" = "list", "global" = "human_npc_singletons", "action" = "keep_if_present"),
 		list("name" = "glob_scanned_fish", "kind" = "list", "global" = "scanned_fish_by_techweb", "action" = "set_if_empty"),
-		list("name" = "glob_rd_overlay_watchers", "kind" = "list", "global" = "rd_overlay_watchers", "action" = "merge_assoc_list"),
+		list("name" = "glob_rd_overlay_watchers", "kind" = "list", "global" = "rd_overlay_watchers", "action" = "skip_semantic"),
 		list("name" = "glob_all_radios_k", "kind" = "list", "path_prefix" = "g:all_radios/k", "action" = "append_unique"),
 		list("name" = "glob_all_radios", "kind" = "list", "global" = "all_radios", "action" = "merge_assoc_list"),
 		list("name" = "glob_conveyors_k", "kind" = "list", "path_prefix" = "g:conveyors_by_id/k", "action" = "append_unique"),
@@ -780,13 +782,20 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		if(!QDELETED(sensor) && sensor.chamber_id && sensor.id_tag && !GLOB.map_loaded_sensors[sensor.chamber_id])
 			GLOB.map_loaded_sensors[sensor.chamber_id] = sensor.id_tag
 
+	for(var/datum/component/overlay_lighting/glow as anything in res["overlay_lights"])
+		if(QDELETED(glow))
+			continue
+		var/turf/glow_origin = get_turf(glow.current_holder || glow.parent)
+		if(glow_origin)
+			glow.rd_watch_overlay(glow_origin)
+
 	// --- Post-install border work (air, smoothing, lighting edge wakeups, levelupdate, ceiling) ---
 	var/list/reused_lights = list()
 	for(var/turf/rt as anything in res["replaced_turfs"])
 		var/datum/lighting_object/light = rt.lighting_object
 		if(!QDELETED(light) && light.affected_turf == rt)
 			reused_lights[rt] = TRUE
-			if(!light.needs_update)
+			if(!SSlighting.rd_native && !light.needs_update)
 				light.update()
 
 	for(var/turf/affected_turf as anything in edge_turfs)

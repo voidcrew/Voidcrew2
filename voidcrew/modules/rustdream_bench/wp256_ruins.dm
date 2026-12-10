@@ -120,11 +120,6 @@
 /// reservations) and resolve SSovermap_zones synchronously, matching real planet levels.
 GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 
-/datum/controller/subsystem/overmap_zones/get_zone_type_anywhere(turf/T)
-	if(T && GLOB.wp256_scratch_zs["[T.z]"])
-		return ZONE_YELLOW
-	return ..()
-
 /datum/controller/subsystem/rustdream_bench
 	var/wp256_scratch_z = 0
 	var/wp256_cursor_x = 4
@@ -146,6 +141,7 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 			return null
 		wp256_scratch_z = lvl.z_value
 		GLOB.wp256_scratch_zs["[wp256_scratch_z]"] = TRUE
+		GLOB.rd_builder_pad_zone["[wp256_scratch_z]"] = ZONE_YELLOW
 		wp256_cursor_x = 4
 		wp256_cursor_y = 4
 		wp256_row_h = 0
@@ -159,6 +155,7 @@ GLOBAL_LIST_EMPTY(wp256_scratch_zs)
 			return null
 		wp256_scratch_z = lvl.z_value
 		GLOB.wp256_scratch_zs["[wp256_scratch_z]"] = TRUE
+		GLOB.rd_builder_pad_zone["[wp256_scratch_z]"] = ZONE_YELLOW
 		wp256_cursor_x = 4
 		wp256_cursor_y = 4
 		wp256_row_h = 0

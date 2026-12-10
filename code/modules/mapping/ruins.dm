@@ -86,7 +86,10 @@
 		if(clear_below)
 			clear_ruin_footprint(affected_turfs, rd_budget) // VOIDCREW EDIT: share successful placement cleanup.
 
-		load(central_turf,centered = TRUE)
+		// VOIDCREW EDIT START - try background ruin builder hand-over before DM load.
+		if(!rd_try_builder_place(central_turf, TRUE, rd_budget))
+			load(central_turf,centered = TRUE)
+		// VOIDCREW EDIT END
 		loaded++
 
 		for(var/turf/T in affected_turfs)

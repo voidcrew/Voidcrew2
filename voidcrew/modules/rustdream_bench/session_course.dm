@@ -279,6 +279,8 @@
 		return TRUE
 	if(!istype(body) || !player.rd_load_seated)
 		return "the player has no body yet"
+	if(findtext(step, "wp264_") == 1)
+		return wp264_session_do(player, step)
 	switch(step)
 		if("spot")
 			var/turf/spot = session_walk_spot()
