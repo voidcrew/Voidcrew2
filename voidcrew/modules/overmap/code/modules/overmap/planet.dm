@@ -1266,6 +1266,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
  *   it. Omitted, it is derived here, which costs one extra ~15k-turf walk.
  */
 /obj/structure/overmap/planet/proc/seed_planet_ruins(datum/space_level/surface_level, planet_type, area/surface_area_type, list/owned_areas)
+#ifdef RUSTDREAM_BENCH
+	if(rd_bench_force_refuse_ruin)
+		rd_bench_force_refuse_ruin = FALSE
+		return FALSE
+#endif
 	// Zero placements is a complete native result. Keep the worker's budget and coordinates.
 	if(footprint?.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && !rd_build.info["ruins"])
 		return TRUE
@@ -1276,15 +1281,6 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		load = rd_begin_ruins(owned_areas)
 	else
 		planet_ruin_area_instancing_begin(surface_level.z_value)
-#ifdef RUSTDREAM_BENCH
-	if(rd_bench_force_refuse_ruin)
-		rd_bench_force_refuse_ruin = FALSE
-		if(load && rd_ruin_budget == load)
-			rd_end_ruins()
-		else if(!load)
-			planet_ruin_area_instancing_end(surface_level.z_value)
-		return FALSE
-#endif
 	var/success = TRUE
 	if(rd_build?.info?["ruins"])
 		success = rd_build.stamp_ruins(src)

@@ -176,7 +176,7 @@
 	if(isnull(ruin_smoothing))
 		return
 	ruin_smoothing -= load
-	if(!build_owner_valid())
+	if(!build_owner_valid() || cancel_ruins)
 		drop_stamp_smoothers(load)
 		return
 	if(SSicon_smooth.deferred_by_source[load])
@@ -285,6 +285,8 @@
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_ruins_end(src)
 #endif
+	if(!rd_ruin_budget)
+		return
 	rd_ruin_budget.finish_deferred_areasize()
 	rd_ruin_budget.finish_terrain_smoothing()
 	if(rd_ruin_budget != rd_build)
