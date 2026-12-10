@@ -69,6 +69,10 @@
 	var/list/rd_waiting_ships
 	/// Map of REF(mob) -> WEAKREF(mob) for connected clients who requested this in-flight build.
 	var/list/rd_build_requesters
+#ifdef RUSTDREAM_BENCH
+	/// Test hook: forces seed_planet_ruins() to refuse after terrain is committed.
+	var/rd_bench_force_refuse_ruin = FALSE
+#endif
 
 /obj/structure/overmap/planet/get_interior_footprint()
 	return footprint
@@ -1272,6 +1276,15 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		load = rd_begin_ruins(owned_areas)
 	else
 		planet_ruin_area_instancing_begin(surface_level.z_value)
+#ifdef RUSTDREAM_BENCH
+	if(rd_bench_force_refuse_ruin)
+		rd_bench_force_refuse_ruin = FALSE
+		if(load && rd_ruin_budget == load)
+			rd_end_ruins()
+		else if(!load)
+			planet_ruin_area_instancing_end(surface_level.z_value)
+		return FALSE
+#endif
 	var/success = TRUE
 	if(rd_build?.info?["ruins"])
 		success = rd_build.stamp_ruins(src)
