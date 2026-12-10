@@ -1706,6 +1706,8 @@ SUBSYSTEM_DEF(overmap)
 /datum/controller/subsystem/overmap/proc/claim_free_stack(depth = PLANET_STACK_DEPTH, tenant_class = MAP_TENANT_CLASS_PLANET_STACK, atom/new_owner, create_zone = TRUE, zone_name = "Planet Stack")
 	if(depth < 2)
 		return claim_free_slot(tenant_class, new_owner, create_zone, zone_name)
+	if(tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && !can_lease_large_planet(depth))
+		return null
 	var/list/found = find_free_stack(depth, tenant_class)
 	var/datum/map_zone/mapzone = length(found) ? found[1] : null
 	if(isnull(mapzone))
@@ -1742,7 +1744,7 @@ SUBSYSTEM_DEF(overmap)
  * this path sleeps.
  */
 /datum/controller/subsystem/overmap/proc/claim_free_slot(tenant_class, atom/new_owner, create_zone = TRUE, zone_name = "Dynamic Overmap Encounter")
-	if(tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && large_planet_leases() >= PLANET_LARGE_LEASE_LIMIT)
+	if(tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && !can_lease_large_planet(1))
 		return null
 	var/list/found = find_free_slot(tenant_class)
 	var/datum/map_zone/mapzone = length(found) ? found[1] : null
