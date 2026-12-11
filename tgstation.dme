@@ -8128,6 +8128,7 @@
 #include "voidcrew\modules\unit_tests\rustdream_planet_export.dm"
 #include "voidcrew\modules\unit_tests\rustdream_planet_fallback.dm"
 #include "voidcrew\modules\unit_tests\rustdream_planet_invariants.dm"
+#include "voidcrew\modules\unit_tests\rustdream_planet_light_cold_warm.dm"
 #include "voidcrew\modules\unit_tests\rustdream_planet_table.dm"
 #include "voidcrew\modules\unit_tests\rustdream_route_log.dm"
 #include "voidcrew\modules\unit_tests\rustdream_see_through.dm"
