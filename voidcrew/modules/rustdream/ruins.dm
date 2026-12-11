@@ -294,6 +294,7 @@
 #endif
 	if(!rd_ruin_budget)
 		return
+	rd_ruin_budget.rd_ho_abort_active_session()
 	rd_ruin_budget.rd_ho_clear_prefetch()
 	rd_ruin_budget.finish_deferred_areasize()
 	rd_ruin_budget.finish_terrain_smoothing()
@@ -487,6 +488,7 @@
 
 /datum/rd_planet_plan/proc/discard_pending_ruins()
 	cancel_ruins = TRUE
+	rd_ho_abort_active_session()
 	rd_ho_clear_prefetch()
 	for(var/datum/rd_ruin_site/placement as anything in pending_ruins)
 		placement.release()
@@ -694,7 +696,7 @@
 		if(!build_owner_valid())
 			return FALSE
 		var/list/views = active_ruin.collect_guard_views()
-		if(late_running && !urgent_ruin && length(GLOB.clients))
+		if(late_running && !urgent_ruin && !rd_ho_in_commit && length(GLOB.clients))
 			var/best_distance = RD_RUIN_GUARD_RADIUS + 1
 			for(var/datum/rd_ruin_site/candidate as anything in pending_ruins)
 				var/distance = candidate.ingress_requested ? 0 : candidate.nearest_guard_view(views)
@@ -706,7 +708,7 @@
 				if(distance < best_distance)
 					best_distance = distance
 					urgent_ruin = candidate
-		if(urgent_ruin && urgent_ruin != active_ruin)
+		if(urgent_ruin && urgent_ruin != active_ruin && !rd_ho_in_commit)
 			var/datum/rd_ruin_site/priority = urgent_ruin
 			var/stamped = stamp_guarded_ruin(priority)
 			urgent_ruin = null

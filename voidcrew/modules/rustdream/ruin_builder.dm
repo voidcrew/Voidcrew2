@@ -491,6 +491,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	rd_ho_prepare_builder(500000)
 	var/list/cap_defaults = rd_ho_capture_defaults()
 	while(TRUE)
+		GLOB.rd_force_ruin_area_instancing = FALSE
 		var/list/work = RD_CALL("rd_ho_pool_next")(250)
 		if(!islist(work))
 			sleep(world.tick_lag)
@@ -640,6 +641,50 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		return FALSE
 	return TRUE
 
+/// Abort any open pre-commit handover sessions tracked by this plan (returning captures to the pool).
+/datum/rd_planet_plan/proc/rd_ho_abort_active_session()
+	if(!length(rd_ho_active_sessions) || !rd_has("handover", 4))
+		rd_ho_active_sessions = null
+		return
+	var/list/handles = rd_ho_active_sessions
+	rd_ho_active_sessions = null
+	for(var/handle in handles)
+		if(isnum(handle) && handle > 0)
+			RD_CALL("rd_ho_session_abort")(handle, TRUE)
+			SSrd_ruin_builder.live_aborts++
+
+/// Register a single handover air-suppression rect on SSair and on this plan (cleaned by Destroy()).
+/datum/rd_planet_plan/proc/rd_ho_register_air_box(list/box)
+	if(!box || !SSair?.initialized)
+		return
+	LAZYINITLIST(SSair.rd_releasing_rects)
+	SSair.rd_releasing_rects += list(box)
+	LAZYINITLIST(air_release_rects)
+	air_release_rects += list(box)
+
+/// Unregister a single handover air-suppression rect from SSair and from this plan.
+/datum/rd_planet_plan/proc/rd_ho_unregister_air_box(list/box)
+	if(!box)
+		return
+	if(SSair?.rd_releasing_rects)
+		var/aidx = SSair.rd_releasing_rects.Find(box)
+		if(aidx)
+			SSair.rd_releasing_rects.Cut(aidx, aidx + 1)
+		UNSETEMPTY(SSair.rd_releasing_rects)
+	if(air_release_rects)
+		var/pidx = air_release_rects.Find(box)
+		if(pidx)
+			air_release_rects.Cut(pidx, pidx + 1)
+		UNSETEMPTY(air_release_rects)
+
+/// Compute this planet's fair handover slice budget (ms) inside the shared RD_PLANET_BUSY_FLOOR_MS floor.
+/datum/rd_planet_plan/proc/rd_ho_step_budget_ms()
+	var/floor_ms = Master.rd_busy_floor_ms()
+	var/peers = length(Master.rd_playing_queue) - ((src in Master.rd_playing_queue) ? 1 : 0) + length(Master.rd_budget_waiters) - ((src in Master.rd_budget_waiters) ? 1 : 0)
+	if(peers > 0)
+		return min(RD_RUIN_BUILDER_STEP_MS, max(2, floor_ms / (peers + 1)))
+	return min(RD_RUIN_BUILDER_STEP_MS, floor_ms)
+
 /// Return any unused prefetched off-thread parse job back to the ruin pool cleanly.
 /datum/rd_planet_plan/proc/rd_ho_clear_prefetch()
 	if(rd_ho_prefetch_job && rd_has("handover", 5))
@@ -649,7 +694,9 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 
 /// Start off-thread JSON parsing for the next pending ruin while the current ruin installs.
 /datum/rd_planet_plan/proc/rd_ho_prefetch_next(obj/structure/overmap/planet/owner)
-	if(rd_ho_prefetch_job || !rd_ruin_builder_enabled() || !rd_has("handover", 5) || !rd_has("job"))
+	if(rd_ho_prefetch_job || cancel_ruins || !build_owner_valid() || !rd_ruin_builder_enabled() || !rd_has("handover", 5) || !rd_has("job"))
+		return
+	if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
 		return
 	if(!islist(pending_ruins) || length(pending_ruins) < 2)
 		return
@@ -669,11 +716,20 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 /datum/map_template/ruin/proc/rd_install_from_builder(turf/corner, obj/structure/overmap/planet/owner, datum/rd_planet_plan/budget)
 	if(!rd_can_use_builder(corner))
 		return null
+	if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
+		return null
 	var/band = rd_ruin_builder_zone_band(owner, corner)
 	var/pkey = rd_ruin_builder_pool_key(src, band)
 	var/area/ground_anchor = budget?.surface || get_area(corner)
 	if(!istype(ground_anchor))
 		return null
+
+	// Pay entry/take work out of the planet's share of the shared busy-tick floor first.
+	if(budget)
+		if(!budget.check_budget(2))
+			return null
+		if(!budget.build_owner_valid() || budget.cancel_ruins)
+			return null
 
 	var/parse_job = null
 	var/use_async_parse = rd_has("handover", 5) && rd_has("job")
@@ -693,7 +749,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			if(isnum(pjob) && pjob > 0)
 				parse_job = pjob
 		if(parse_job)
-			if(budget && Master.rd_service_owner == budget)
+			if(!RD_CALL("rd_job_done")(parse_job) && budget && Master.rd_service_owner == budget)
 				Master.rd_end_service()
 			var/pstat = rd_job_wait(parse_job)
 			if(pstat != RD_JOB_DONE)
@@ -702,10 +758,10 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
 				RD_CALL("rd_ho_pool_return_parsed")(parse_job)
 				return null
-			budget?.rd_ho_prefetch_next(owner)
 
+	var/step_ms = budget ? budget.rd_ho_step_budget_ms() : RD_RUIN_BUILDER_STEP_MS
 	if(budget)
-		if(!budget.check_budget(RD_RUIN_BUILDER_STEP_MS + 2))
+		if(!budget.check_budget(step_ms + 1))
 			if(parse_job)
 				RD_CALL("rd_ho_pool_return_parsed")(parse_job)
 			return null
@@ -713,6 +769,8 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			if(parse_job)
 				RD_CALL("rd_ho_pool_return_parsed")(parse_job)
 			return null
+		if(parse_job)
+			budget.rd_ho_prefetch_next(owner)
 
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_begin("builder_session_begin")
@@ -742,6 +800,8 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		return null
 
 	var/handle = bres["handle"]
+	if(budget)
+		LAZYADD(budget.rd_ho_active_sessions, handle)
 	var/list/noop_offsets = bres["noop_offsets"] || list()
 	var/max_slice_ms = bres["begin_ms"] || 0
 
@@ -751,18 +811,29 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		SSrustdream_bench?.wp244_ruin_step_begin("builder_coa")
 #endif
 		var/list/missing = bres["missing_singletons"]
+		var/coa_pending = TRUE
 		for(var/coa_round in 1 to 2)
 			if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
-				RD_CALL("rd_ho_session_abort")(handle)
+				LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+				RD_CALL("rd_ho_session_abort")(handle, TRUE)
 				SSrd_ruin_builder.live_aborts++
 #ifdef RUSTDREAM_BENCH
 				SSrustdream_bench?.wp244_ruin_step_end("builder_coa")
 #endif
 				return null
 			var/list/newly_created = rd_ho_prepare_singletons(missing)
-			budget?.check_budget()
+			if(budget && (!budget.check_budget() || !budget.build_owner_valid() || budget.cancel_ruins))
+				LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+				RD_CALL("rd_ho_session_abort")(handle, TRUE)
+				SSrd_ruin_builder.live_aborts++
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_ruin_step_end("builder_coa")
+#endif
+				return null
 			var/list/coa_res = RD_CALL("rd_ho_session_coa_done")(handle, newly_created)
 			if(!islist(coa_res) || !coa_res["ok"])
+				if(budget)
+					LAZYREMOVE(budget.rd_ho_active_sessions, handle)
 				SSrd_ruin_builder.live_refusals++
 				if(islist(coa_res))
 					SSrd_ruin_builder.last_refusals = coa_res["refusals"]
@@ -773,11 +844,19 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 				return null
 			max_slice_ms = max(max_slice_ms, coa_res["slice_ms"] || 0)
 			if(!coa_res["needs_dm_singletons"])
+				coa_pending = FALSE
 				break
 			missing = coa_res["missing_singletons"]
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_ruin_step_end("builder_coa")
 #endif
+		if(coa_pending)
+			if(budget)
+				LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+			RD_CALL("rd_ho_session_abort")(handle, FALSE)
+			SSrd_ruin_builder.live_refusals++
+			log_mapping("SSrd_ruin_builder: post-COA still pending singletons for [suffix], aborting cleanly")
+			return null
 
 	// 2. Bounded detached allocation & field population (ZERO live map mutations).
 #ifdef RUSTDREAM_BENCH
@@ -785,26 +864,38 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 #endif
 	while(TRUE)
 		if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
-			RD_CALL("rd_ho_session_abort")(handle)
+			LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+			RD_CALL("rd_ho_session_abort")(handle, TRUE)
 			SSrd_ruin_builder.live_aborts++
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_ruin_step_end("builder_detached_steps")
 #endif
 			return null
+		step_ms = budget ? budget.rd_ho_step_budget_ms() : RD_RUIN_BUILDER_STEP_MS
 		if(budget)
-			budget.check_budget(RD_RUIN_BUILDER_STEP_MS + 2)
+			if(!budget.check_budget(step_ms + 1))
+				LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+				RD_CALL("rd_ho_session_abort")(handle, TRUE)
+				SSrd_ruin_builder.live_aborts++
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_ruin_step_end("builder_detached_steps")
+#endif
+				return null
 		else
 			CHECK_TICK
 		if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
-			RD_CALL("rd_ho_session_abort")(handle)
+			LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+			RD_CALL("rd_ho_session_abort")(handle, TRUE)
 			SSrd_ruin_builder.live_aborts++
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_ruin_step_end("builder_detached_steps")
 #endif
 			return null
-		var/list/sres = RD_CALL("rd_ho_session_step")(handle, RD_RUIN_BUILDER_STEP_MS)
+		var/list/sres = RD_CALL("rd_ho_session_step")(handle, step_ms)
 		if(!islist(sres) || !sres["ok"])
-			RD_CALL("rd_ho_session_abort")(handle)
+			if(budget)
+				LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+			RD_CALL("rd_ho_session_abort")(handle, FALSE)
 			SSrd_ruin_builder.live_aborts++
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_ruin_step_end("builder_detached_steps")
@@ -816,6 +907,16 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_end("builder_detached_steps")
 #endif
+
+	// Wait for any foreground planet work while still 100% detached so we never hold
+	// SSair.rd_releasing_rects or half-replaced turfs across a foreground build/unload.
+	if(budget && budget.late_running && !budget.urgent_ruin)
+		while(Master.rd_has_foreground_planet_work(budget))
+			if(!budget.check_budget(step_ms + 1) || !budget.build_owner_valid() || budget.cancel_ruins)
+				LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+				RD_CALL("rd_ho_session_abort")(handle, TRUE)
+				SSrd_ruin_builder.live_aborts++
+				return null
 
 	// 3. Pre-commit border air detach (chunked with budget yields).
 #ifdef RUSTDREAM_BENCH
@@ -834,9 +935,12 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			noop_set[nt] = TRUE
 	var/list/edge_turfs = list()
 	var/detach_stride = 0
+	var/aborted_detach = FALSE
 	for(var/turf/border_turf as anything in border_turfs)
 		if(!(++detach_stride & 31))
-			budget?.check_budget()
+			if(budget && (!budget.check_budget() || !budget.build_owner_valid() || budget.cancel_ruins))
+				aborted_detach = TRUE
+				break
 		var/is_edge = (border_turf.x <= minx || border_turf.x >= maxx || border_turf.y <= miny || border_turf.y >= maxy || noop_set[border_turf])
 		if(!is_edge && length(noop_set))
 			for(var/turf/adj as anything in RANGE_TURFS(1, border_turf))
@@ -855,44 +959,69 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	SSrustdream_bench?.wp244_ruin_step_end("builder_border_detach")
 #endif
 
-	if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
+	if(aborted_detach || (budget && (!budget.build_owner_valid() || budget.cancel_ruins)))
 		for(var/turf/border_turf as anything in edge_turfs)
 			border_turf.air_update_turf(TRUE, TRUE)
-		RD_CALL("rd_ho_session_abort")(handle)
+		if(budget)
+			LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+		RD_CALL("rd_ho_session_abort")(handle, TRUE)
 		SSrd_ruin_builder.live_aborts++
 		return null
 
 	// 4. Suppress SSair over the ruin + border while scrubbing old live turfs and sliced-committing,
 	// so SSair cannot re-attach a scrubbed open tile into an excited_group before it becomes a closed turf.
+	// Guard with rd_ho_in_commit so urgent_ruin cannot preempt mid-commit and teardown waits for commit end.
 	var/list/air_box = null
 	if(SSair?.initialized)
 		air_box = list(corner.z, max(1, minx - 1), max(1, miny - 1), min(world.maxx, maxx + 1), min(world.maxy, maxy + 1))
-		LAZYINITLIST(SSair.rd_releasing_rects)
-		SSair.rd_releasing_rects += list(air_box)
+		if(budget)
+			budget.rd_ho_register_air_box(air_box)
+		else
+			LAZYINITLIST(SSair.rd_releasing_rects)
+			SSair.rd_releasing_rects += list(air_box)
+
+	if(budget)
+		budget.rd_ho_in_commit = TRUE
 
 	var/native_light = !!SSlighting.rd_native
 	var/renderer_owned = native_light && !!SSlighting.rd_renderer_owned
 	var/scrub_stride = 0
+	var/aborted_scrub = FALSE
 	for(var/turf/old_tile as anything in block(corner, locate(maxx, maxy, corner.z)))
 		if(!(++scrub_stride & 15))
-			budget?.check_budget(RD_RUIN_BUILDER_STEP_MS)
+			step_ms = budget ? budget.rd_ho_step_budget_ms() : RD_RUIN_BUILDER_STEP_MS
+			if(budget && (!budget.check_budget(step_ms) || !budget.build_owner_valid() || budget.cancel_ruins))
+				aborted_scrub = TRUE
+				break
 		if(!noop_set[old_tile])
 			rd_ho_scrub_replaced_turf(old_tile, native_light, renderer_owned)
-	if(budget)
-		budget.check_budget(RD_RUIN_BUILDER_STEP_MS + 2)
-	else
-		CHECK_TICK
-	if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
-		if(air_box && SSair?.rd_releasing_rects)
+	step_ms = budget ? budget.rd_ho_step_budget_ms() : RD_RUIN_BUILDER_STEP_MS
+	if(!aborted_scrub)
+		if(budget)
+			if(!budget.check_budget(step_ms + 1) || !budget.build_owner_valid() || budget.cancel_ruins)
+				aborted_scrub = TRUE
+		else
+			CHECK_TICK
+	if(aborted_scrub)
+		if(budget)
+			budget.rd_ho_in_commit = FALSE
+			budget.rd_ho_unregister_air_box(air_box)
+			LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+		else if(air_box && SSair?.rd_releasing_rects)
 			var/aidx = SSair.rd_releasing_rects.Find(air_box)
 			if(aidx)
 				SSair.rd_releasing_rects.Cut(aidx, aidx + 1)
 			UNSETEMPTY(SSair.rd_releasing_rects)
 		for(var/turf/border_turf as anything in edge_turfs)
 			border_turf.air_update_turf(TRUE, TRUE)
-		RD_CALL("rd_ho_session_abort")(handle)
+		RD_CALL("rd_ho_session_abort")(handle, TRUE)
 		SSrd_ruin_builder.live_aborts++
 		return null
+
+	// Point of no return: commit mutates live turfs; remove from pre-commit abort list so Destroy/cancel
+	// lets this loop drain cleanly while rd_cleanup_failed_build waits on rd_ho_in_commit.
+	if(budget)
+		LAZYREMOVE(budget.rd_ho_active_sessions, handle)
 
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_begin("builder_commit")
@@ -900,11 +1029,15 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	var/list/cres = null
 	if(rd_has("handover", 5))
 		while(TRUE)
+			step_ms = budget ? budget.rd_ho_step_budget_ms() : RD_RUIN_BUILDER_STEP_MS
 			if(budget && !budget.cancel_ruins && budget.build_owner_valid())
-				budget.check_budget(RD_RUIN_BUILDER_STEP_MS + 2)
-			else if(!budget)
-				CHECK_TICK
-			var/list/cstep = RD_CALL("rd_ho_session_commit_step")(handle, RD_RUIN_BUILDER_STEP_MS)
+				budget.check_budget(step_ms + 1)
+			else
+				// Even if cancelled mid-commit, yield between commit slices so teardown never spikes a tick.
+				if(budget && Master.rd_service_owner == budget)
+					Master.rd_end_service()
+				sleep(world.tick_lag)
+			var/list/cstep = RD_CALL("rd_ho_session_commit_step")(handle, step_ms)
 			if(!islist(cstep) || !cstep["ok"])
 				cres = null
 				break
@@ -917,7 +1050,10 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_end("builder_commit")
 #endif
-	if(air_box && SSair?.rd_releasing_rects)
+	if(budget)
+		budget.rd_ho_unregister_air_box(air_box)
+		budget.rd_ho_in_commit = FALSE
+	else if(air_box && SSair?.rd_releasing_rects)
 		var/aidx = SSair.rd_releasing_rects.Find(air_box)
 		if(aidx)
 			SSair.rd_releasing_rects.Cut(aidx, aidx + 1)
@@ -925,6 +1061,10 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	if(!islist(cres) || !cres["ok"])
 		for(var/turf/border_turf as anything in edge_turfs)
 			border_turf.air_update_turf(TRUE, TRUE)
+		return null
+
+	// If cancelled while finishing the commit, skip heavy post-commit joins and let teardown reclaim the level.
+	if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
 		return null
 
 	max_slice_ms = max(max_slice_ms, cres["max_slice_ms"] || 0)
