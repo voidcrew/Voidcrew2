@@ -6,6 +6,7 @@
 /// Scope the constructor's image-only shortcut to the traced substrate. A second,
 /// ordinary Initialize supplies the real appearance for independent comparison.
 GLOBAL_VAR(rd_baked_appearance_target)
+GLOBAL_VAR_INIT(rd_probing_class, FALSE)
 
 /// Encode only for the evidence file. The live interface keeps the original DM values.
 /proc/rd_probe_value(value)
@@ -109,7 +110,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	var/list/plane_samples
 	var/completed = 0
 
-/datum/rd_probe_evidence/proc/record(atom/subject, atom/atom_type, list/report, list/domain, cold)
+/datum/rd_probe_evidence/proc/record(atom/subject, atom/atom_type, list/report, list/domain, cold, datum/rd_certified_class/claim)
 	var/list/own = report?["self"]
 	var/list/external = report?["other"]
 	if(!islist(own) || !islist(external))
@@ -155,6 +156,12 @@ GLOBAL_VAR(rd_baked_appearance_target)
 				if(value != row[field])
 					reasons |= "interned baseturf stack differs across samples"
 				continue
+		if(field == "overlays" && islist(value) && length(value) == 1 && claim?.static_overlay)
+			var/list/overlay_items = value
+			if(overlay_items[1] != claim.static_overlay.appearance)
+				reasons |= "probe self.overlays differs from declared static_overlay"
+			row[field] = overlay_items.Copy()
+			continue
 		if(!isnull(value) && !isnum(value) && !istext(value) && !ispath(value) && !isfile(value))
 			reasons |= "per-instance self.[field] ([rd_probe_value(value)])"
 		if(field == "icon_state" && length(domain))
@@ -303,6 +310,9 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	if(ismovable(created) && !QDELETED(created))
 		qdel(created, force = TRUE)
 
+/proc/rd_probe_warm_station_level(z_level)
+	return is_station_level(z_level)
+
 /proc/rd_probe_class_at(atom/atom_type, samples, area_type, mapload, datum/rd_certified_class/claim, turf/probe_corner)
 	var/datum/rd_probe_evidence/evidence = new
 	var/list/domain = list()
@@ -339,7 +349,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 			evidence.reasons += "source: movable Initialize writes a shared emissive blocker appearance"
 	if(ispath(atom_type, /obj/machinery))
 		evidence.reasons += "source: machine setup depends on subsystem registration and machine parts"
-	if(ispath(atom_type, /turf/open/misc/grass) && initial(atom_type.smoothing_flags))
+	if(ispath(atom_type, /turf/open/misc/grass) && initial(atom_type.smoothing_flags) && !claim?.smoothed_appearance(atom_type))
 		evidence.reasons += "source: creates a translated matrix and copies it into this turf's transform"
 	if(initial(atom_type.light_range) && initial(atom_type.light_power))
 		evidence.reasons += "source: Initialize can construct a per-instance light"
@@ -373,10 +383,17 @@ GLOBAL_VAR(rd_baked_appearance_target)
 			gas ||= initial(open_path.initial_gas_mix)
 			rd_image_shared_air(gas)
 			rd_prepare_image_atmosphere(gas)
+	if(is_turf && can_prepare)
+		// Installations require the same interned signatures and baseturf stacks.
+		// Populate the tables outside the write barrier, without granting an exception for global writes.
+		if(initial(atom_type.smoothing_groups) || initial(atom_type.canSmoothWith))
+			rd_image_smoothing_groups(atom_type, list())
+		var/turf/turf_type = atom_type
+		var/previous_baseturfs = corner.baseturfs
+		corner.assemble_baseturfs(initial(turf_type.baseturfs))
+		corner.baseturfs = previous_baseturfs
 	if(is_turf && claim?.smoothed_appearance(atom_type))
 		evidence.appearance_samples = list()
-		// Installations require the same interned signatures. Populate the tables
-		// outside the write barrier, without granting an exception for global writes.
 		rd_image_smoothing_groups(atom_type, list())
 		var/turf/turf_type = atom_type
 		var/previous_baseturfs = corner.baseturfs
@@ -385,6 +402,8 @@ GLOBAL_VAR(rd_baked_appearance_target)
 	for(var/turf/tile as anything in pad_turfs)
 		prior_areas[tile] = tile.loc
 		tile.change_area(tile.loc, scratch)
+	var/previous_probing = GLOB.rd_probing_class
+	GLOB.rd_probing_class = TRUE
 	for(var/i in 1 to samples)
 		// Cycle over the nine interior cells. Keep a one-tile neighbour ring.
 		var/turf/tile = locate(corner.x + 1 + (i - 1) % 3, corner.y + 1 + FLOOR((i - 1) / 3, 1) % 3, corner.z)
@@ -402,6 +421,11 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		var/list/previous_late
 		if(mapload)
 			previous_late = rd_probe_start_mapload("rd_probe_class")
+		if(is_turf)
+			// Warm is_station_level()'s scratch global and z-level cache outside
+			// the write barrier so turfs checking is_station_level(z) (such as
+			// /turf/open/misc/grass) do not trip a spurious station_level_z_scratch diff.
+			rd_probe_warm_station_level(tile.z)
 		var/turf/previous_target = GLOB.rd_baked_appearance_target
 		if(evidence.appearance_samples)
 			GLOB.rd_baked_appearance_target = tile
@@ -430,7 +454,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 			rd_probe_finish_mapload("rd_probe_class", previous_late)
 		if(GLOB.total_runtimes != errors_before)
 			evidence.reasons |= "runtime during traced creation"
-		evidence.record(subject, atom_type, report, domain, cold)
+		evidence.record(subject, atom_type, report, domain, cold, claim)
 		if(ismovable(subject) && !QDELETED(subject))
 			qdel(subject, force = TRUE)
 		rd_probe_clean(tile)
@@ -438,6 +462,7 @@ GLOBAL_VAR(rd_baked_appearance_target)
 		rd_probe_time(atom_type, tile, mapload, evidence)
 		rd_probe_clean(tile)
 		CHECK_TICK
+	GLOB.rd_probing_class = previous_probing
 	for(var/turf/tile as anything in pad_turfs)
 		rd_probe_clean(tile)
 		tile.change_area(tile.loc, prior_areas[tile])

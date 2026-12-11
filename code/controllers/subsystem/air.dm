@@ -381,8 +381,17 @@ SUBSYSTEM_DEF(air)
 		currentrun.len--
 		if(!M)
 			atmos_machinery -= M
-		if(!QDELETED(M) && !M.rd_template_atmos_pending && !(length(rd_releasing_rects) && rd_in_releasing_rect(M)) && M.process_atmos() == PROCESS_KILL) // VOIDCREW EDIT: a yielded ruin has not connected its pipes yet or is unloading.
+		// VOIDCREW EDIT START - a yielded ruin has not connected its pipes yet or is unloading. Components (gas leakers) process here too and hold no template reservation.
+		var/rd_skip = FALSE
+		if(!QDELETED(M))
+			if(ismachinery(M))
+				rd_skip = M.rd_template_atmos_pending || (length(rd_releasing_rects) && rd_in_releasing_rect(M))
+			else if(length(rd_releasing_rects) && istype(M, /datum/component))
+				var/datum/component/rd_part = M
+				rd_skip = isatom(rd_part.parent) && rd_in_releasing_rect(rd_part.parent)
+		if(!QDELETED(M) && !rd_skip && M.process_atmos() == PROCESS_KILL)
 			stop_processing_machine(M)
+		// VOIDCREW EDIT END
 		if(MC_TICK_CHECK)
 			return
 
@@ -844,11 +853,12 @@ GLOBAL_LIST_EMPTY(colored_images)
 	var/obj/machinery/atmospherics/AM
 	for(var/A in 1 to atmos_machines.len)
 		AM = atmos_machines[A]
-		if(QDELETED(AM)) // VOIDCREW EDIT: a sliced pipe can remove another stacked pipe.
+		if(QDELETED(AM) || (rd_budget && !(AM.flags_1 & INITIALIZED_1))) // VOIDCREW EDIT: a sliced pipe can remove another stacked pipe, and a cancelled ruin leaves pipes uninitialized.
 			continue
 		AM.atmos_init()
 		if(rd_budget) // VOIDCREW EDIT: live ruin eager phase.
-			rd_budget.check_budget()
+			if(!rd_budget.check_budget())
+				return
 		else
 			CHECK_TICK
 
@@ -857,14 +867,17 @@ GLOBAL_LIST_EMPTY(colored_images)
 		// VOIDCREW EDIT: a template's atmos machine can delete itself during atmos_init()
 		// (stacked pipes on one turf, which every voidcrew hull has some of). Minting a
 		// pipeline for it leaks one per template load, and this soak loads constantly.
-		if(QDELETED(AM))
+		if(QDELETED(AM) || (rd_budget && !(AM.flags_1 & INITIALIZED_1)))
 			// VOIDCREW EDIT: Keep atmos rebuild cleanup safe across repeated site loads (voidcrew/edits/controllers/subsystem/air.dm).
 			continue
 		var/list/targets = AM.get_rebuild_targets()
 		for(var/datum/pipeline/build_off as anything in targets)
 			build_off.build_pipeline_blocking(AM, rd_budget)
+			if(rd_budget && !rd_budget.build_owner_valid()) // VOIDCREW EDIT: abort on planet teardown.
+				return
 		if(rd_budget) // VOIDCREW EDIT: live ruin eager phase.
-			rd_budget.check_budget()
+			if(!rd_budget.check_budget())
+				return
 		else
 			CHECK_TICK
 

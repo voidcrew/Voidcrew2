@@ -7,6 +7,15 @@
 		var/list/job = json_decode(file2text(path))
 		if(islist(job) && job["mode"] == "connected_round" && !isnull(job["native_lighting"]))
 			CONFIG_SET(number/rustdream_native_lighting, !!job["native_lighting"])
+		if(islist(job) && job["mode"] == "target_goal")
+			CONFIG_SET(string/tts_http_url, "")
+			CONFIG_SET(number/rustdream_native_lighting, !isnull(job["native_lighting"]) ? !!job["native_lighting"] : 1)
+			CONFIG_SET(flag/enable_stacked_planets, TRUE)
+			CONFIG_SET(flag/rustdream_checked_unload, TRUE)
+			CONFIG_SET(flag/rustdream_recipe_planets, !isnull(job["rustdream_recipe_planets"]) ? !!job["rustdream_recipe_planets"] : TRUE)
+			CONFIG_SET(flag/rustdream_classic_recipes, !isnull(job["rustdream_classic_recipes"]) ? !!job["rustdream_classic_recipes"] : TRUE)
+			if(job["rustdream_big_planet"])
+				CONFIG_SET(string/rustdream_big_planet, job["rustdream_big_planet"])
 		if(islist(job) && (job["mode"] in list("wide_idle", "wide_planet")))
 			CONFIG_SET(string/rustdream_big_planet, job["rustdream_big_planet"] || "")
 			CONFIG_SET(number/rustdream_native_lighting, !!job["native_lighting"])
@@ -145,6 +154,8 @@
 					throw EXCEPTION("Adding late contacts allocated terrain before the survey")
 			var/course_setting = CONFIG_GET(string/rustdream_big_planet)
 			report["course_setting"] = course_setting
+			if(rd_ruin_builder_enabled() && !wp264_cold_builder)
+				report["builder_warm_info"] = wp264_wait_builder_warm(list(replacetext(course_setting, "_pair", "")), ZONE_GREEN)
 			wide_course(report, course_setting)
 	catch(var/exception/error)
 		report["error"] = "[error] ([error.file]:[error.line])"
@@ -153,6 +164,9 @@
 		GLOB.rustdream_bench_counting = FALSE
 		measuring_active = FALSE
 	report["scenario_runtimes"] = GLOB.total_runtimes - start_runtimes
+	report["ruin_builder"] = !!rd_ruin_builder_enabled()
+	if(rd_ruin_builder_enabled() && rd_has("handover", 4))
+		report["builder_stats"] = RD_CALL("rd_ho_pool_stats")()
 	report["passed"] = !report["error"] && (mode == "wide_idle" || report["completed"])
 	wide_save(report, "finished")
 	rustg_file_write("done", "[out_dir]/done.txt")

@@ -214,22 +214,24 @@
 		"links" = stack_placed_links,
 	)
 
-/// Claim a distinct tick for each depth. The final live check and the one-shot install
-/// must fit together, since a new arrival can invalidate admission across any sleep.
-/datum/rd_planet_plan/proc/claim_stack_commit_tick(reserve_ms)
+/// Claim a distinct tick for one-shot commits, or wait only for overlapping bands
+/// when concurrent non-overlapping band commits are enabled. Waiting on a lock or
+/// band never enters the playing budget queue so active builders keep their share.
+/datum/rd_planet_plan/proc/claim_stack_commit_tick(reserve_ms, datum/map_footprint/layer = null, banded = FALSE)
+	var/concurrent = banded && layer && rd_has("level_commit_concurrent")
 	while(build_owner_valid())
-		if(Master.rd_stack_commit_tick == world.time || Master.rd_band_handle)
-			if(use_playing_budget())
-				if(Master.rd_service_owner == src)
-					Master.rd_end_service()
-				sleep(world.tick_lag)
-			else
-				yield_budget(reserve_ms, next_tick = TRUE)
+		var/blocked = concurrent ? Master.rd_band_blocked(layer.z_value, layer.low_x, layer.low_y, layer.high_x, layer.high_y) : (Master.rd_stack_commit_tick == world.time || Master.rd_band_handle)
+		if(blocked)
+			if(Master.rd_service_owner == src)
+				Master.rd_end_service()
+			sleep(world.tick_lag)
 			continue
 		if(!check_budget(reserve_ms))
 			return FALSE
-		if(Master.rd_stack_commit_tick != world.time && !Master.rd_band_handle)
-			Master.rd_stack_commit_tick = world.time
+		blocked = concurrent ? Master.rd_band_blocked(layer.z_value, layer.low_x, layer.low_y, layer.high_x, layer.high_y) : (Master.rd_stack_commit_tick == world.time || Master.rd_band_handle)
+		if(!blocked)
+			if(!concurrent)
+				Master.rd_stack_commit_tick = world.time
 			return TRUE
 	return FALSE
 
@@ -259,7 +261,7 @@
 	var/list/parked = list()
 	var/turf/holding = rd_pick_nonphysical_holding_turf(site.z_value, site.low_x, site.low_y, site.high_x, site.high_y, site.get_stack_z_values())
 	uninstalled_stack_layers = layers.Copy()
-	GLOB.rd_initializing_planets += src
+	GLOB.rd_initializing_planets |= src
 	var/installed = install_stack_depths(layers, areas_by_depth, receipts, parked, holding)
 	rd_restore_nonphysical_occupants(parked, holding)
 	if(!installed)
@@ -318,10 +320,11 @@
 		if(!prepare_dense_substrate(layer))
 			site.rd_failed_at = refused_at
 			return decline_build("Occupied stack substrate on z[layer.z_value]")
+		var/can_band = layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer])
 		var/reserve_ms = layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS
-		if((recipe_headroom || use_playing_budget()) && layer.is_whole_level() && can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer]))
+		if((recipe_headroom || use_playing_budget()) && can_band)
 			reserve_ms = 2
-		if(!claim_stack_commit_tick(reserve_ms))
+		if(!claim_stack_commit_tick(reserve_ms, layer, can_band))
 			return FALSE
 		if(!can_replace_stack_layer(layer))
 			site.rd_failed_at = refused_at
@@ -343,7 +346,8 @@
 		receipts += list(receipt)
 		if(!receipt["preserved_partial"])
 			uninstalled_stack_layers -= layer
-		Master.rd_stack_commit_tick = world.time
+		if(!can_band || !rd_has("level_commit_concurrent"))
+			Master.rd_stack_commit_tick = world.time
 		committed_areas = receipts[1]["area_tiles"]
 		// Enable the wash before publishing membership so it stays on the area.
 		check_budget()
@@ -462,7 +466,13 @@
 			return FALSE
 		remaining -= length(rows)
 		for(var/list/row as anything in rows)
-			check_budget()
+			if(!check_budget() || !build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+				if(SSrustdream_bench?.wp244_active)
+					SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+				SSrustdream_bench?.wp244_phase_end("stack_links")
+#endif
+				return FALSE
 			if(row[3] >= 1 && row[3] < stack_levels)
 				place_stack_link(row[1], row[2], row[3], row[4])
 #ifdef RUSTDREAM_BENCH

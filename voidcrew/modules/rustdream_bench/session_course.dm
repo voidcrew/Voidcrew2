@@ -118,8 +118,9 @@
 		if(session_error)
 			throw EXCEPTION(session_error)
 		var/elapsed = rustg_time_milliseconds("load_window")
-		if(session_busy && elapsed - session_busy_since > 60000)
-			throw EXCEPTION("Session step [session_busy] did not answer within 60 s")
+		var/step_limit = (session_busy == "wp264_setup") ? 300000 : 60000
+		if(session_busy && elapsed - session_busy_since > step_limit)
+			throw EXCEPTION("Session step [session_busy] did not answer within [step_limit / 1000] s")
 		if(elapsed > limit_ms)
 			throw EXCEPTION("The session script did not reach its end within [load_seconds] s (last step [length(session_steps) ? session_steps[length(session_steps)]["step"] : "none"])")
 	connected_active = FALSE
@@ -139,9 +140,12 @@
 /client/verb/rd_session_step(step as text)
 	set name = "rdsession"
 	set hidden = TRUE
-	if(!rd_load_slot || !SSrustdream_bench?.session_course)
+	if(!rd_load_slot)
 		return
-	SSrustdream_bench.session_step(src, step)
+	if(SSrustdream_bench?.session_course)
+		SSrustdream_bench.session_step(src, step)
+	else if(SSrustdream_bench?.mode == "target_goal" && SSrustdream_bench.tg_real_client && rd_load_slot == SSrustdream_bench.load_players + 1)
+		SSrustdream_bench.tg_real_step(src, step)
 
 /datum/controller/subsystem/rustdream_bench/proc/session_step(client/player, step)
 	set waitfor = FALSE
@@ -279,6 +283,8 @@
 		return TRUE
 	if(!istype(body) || !player.rd_load_seated)
 		return "the player has no body yet"
+	if(findtext(step, "wp264_") == 1)
+		return wp264_session_do(player, step)
 	switch(step)
 		if("spot")
 			var/turf/spot = session_walk_spot()

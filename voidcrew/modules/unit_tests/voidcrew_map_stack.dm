@@ -39,7 +39,17 @@
 	zone.release_slot(packed)
 
 /datum/unit_test/voidcrew_large_planet_claim/Run()
+	var/original_z_ceiling = CONFIG_GET(number/max_z_levels)
+	var/original_pop_start = CONFIG_GET(number/max_z_levels_pop_scale_start)
+	var/original_lease_cap = CONFIG_GET(number/max_large_planet_leases)
+	var/original_mem_mib = CONFIG_GET(number/max_large_planet_memory_mib)
+	CONFIG_SET(number/max_z_levels_pop_scale_start, 0)
+	if(original_z_ceiling > 0 && original_z_ceiling < world.maxz + 9)
+		CONFIG_SET(number/max_z_levels, world.maxz + 9)
+
 	var/previously_held = SSovermap.large_planet_leases()
+	// Default capacity allows at least three concurrent 3-level large planets.
+	TEST_ASSERT(SSovermap.large_planet_lease_limit(3) >= previously_held + 3, "Default capacity limit must allow at least three stacked large planets")
 	var/datum/map_zone/zone = allocate(/datum/map_zone)
 	var/datum/map_footprint/large = zone.claim_slot("large_planet")
 	TEST_ASSERT_NOTNULL(large, "Large planet could not claim an empty zone")
@@ -48,7 +58,25 @@
 	var/datum/map_zone/other_zone = allocate(/datum/map_zone)
 	var/datum/map_footprint/second = other_zone.claim_slot("large_planet")
 	TEST_ASSERT_NOTNULL(second, "Another wide site could not use a separate zone")
-	TEST_ASSERT_NULL(SSovermap.claim_free_slot("large_planet", null), "A third wide lease bypassed the admission limit")
+
+	var/datum/map_footprint/third = SSovermap.claim_free_slot("large_planet", null)
+	TEST_ASSERT_NOTNULL(third, "A third wide lease was refused despite default capacity headroom")
+	if(third)
+		var/datum/map_zone/third_zone = third.zone
+		TEST_ASSERT(third_zone.release_slot(third), "Clearing the third wide lease failed")
+		qdel(third_zone)
+
+	// Explicit lease config cap refuses a third concurrent wide lease.
+	CONFIG_SET(number/max_large_planet_leases, previously_held + 2)
+	TEST_ASSERT_NULL(SSovermap.claim_free_slot("large_planet", null), "A third wide lease bypassed max_large_planet_leases")
+	CONFIG_SET(number/max_large_planet_leases, 0)
+
+	// Memory budget refuses another wide lease when exhausted.
+	var/per_level_mib = max(1, CONFIG_GET(number/large_planet_level_mib))
+	CONFIG_SET(number/max_large_planet_memory_mib, SSovermap.large_planet_leased_levels() * per_level_mib)
+	TEST_ASSERT_NULL(SSovermap.claim_free_slot("large_planet", null), "A wide lease bypassed max_large_planet_memory_mib")
+	CONFIG_SET(number/max_large_planet_memory_mib, original_mem_mib)
+
 	TEST_ASSERT_NULL(zone.claim_slot("planet"), "An ordinary planet shared the large planet's lease")
 	large.rd_cleanup_pending = TRUE
 	TEST_ASSERT_EQUAL(SSovermap.large_planet_leases(), previously_held + 2, "An uncertified plane disappeared from admission")
@@ -60,6 +88,11 @@
 	TEST_ASSERT_NOTNULL(ordinary, "A released large level could not be reused by a packed planet")
 	TEST_ASSERT_EQUAL(zone.slot_capacity, 4, "Recycled zone lost its four original slots")
 	zone.release_slot(ordinary)
+
+	CONFIG_SET(number/max_z_levels, original_z_ceiling)
+	CONFIG_SET(number/max_z_levels_pop_scale_start, original_pop_start)
+	CONFIG_SET(number/max_large_planet_leases, original_lease_cap)
+	CONFIG_SET(number/max_large_planet_memory_mib, original_mem_mib)
 
 /datum/unit_test/voidcrew_map_stack_slots
 

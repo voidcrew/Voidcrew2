@@ -252,9 +252,15 @@ GLOBAL_LIST_INIT(fish_compatible_fluid_types, list(
 	slapperoni(user, iteration++)
 
 /obj/item/fish/add_item_context(atom/source, list/context, obj/item/held_item, mob/user)
-	if(HAS_TRAIT(source, TRAIT_CATCH_AND_RELEASE))
+	// VOIDCREW EDIT START: recognize lazy-init planet water turfs as catch-and-release spots.
+	var/is_release_loc = HAS_TRAIT(source, TRAIT_CATCH_AND_RELEASE)
+	if(!is_release_loc && istype(source, /turf/open/water))
+		var/turf/open/water/water_turf = source
+		is_release_loc = water_turf.lazy_water_init
+	if(is_release_loc)
 		context[SCREENTIP_CONTEXT_RMB] = "Release"
 		return CONTEXTUAL_SCREENTIP_SET
+	// VOIDCREW EDIT END
 	return NONE
 
 /obj/item/fish/add_context(atom/source, list/context, obj/item/held_item, mob/user)
@@ -288,8 +294,14 @@ GLOBAL_LIST_INIT(fish_compatible_fluid_types, list(
 	return ITEM_INTERACT_SUCCESS
 
 /obj/item/fish/interact_with_atom_secondary(atom/interacting_with, mob/living/user, list/modifiers)
-	if(!HAS_TRAIT(interacting_with, TRAIT_CATCH_AND_RELEASE))
+	// VOIDCREW EDIT START: recognize lazy-init planet water turfs as catch-and-release spots.
+	var/is_release_loc = HAS_TRAIT(interacting_with, TRAIT_CATCH_AND_RELEASE)
+	if(!is_release_loc && istype(interacting_with, /turf/open/water))
+		var/turf/open/water/water_turf = interacting_with
+		is_release_loc = water_turf.lazy_water_init
+	if(!is_release_loc)
 		return NONE
+	// VOIDCREW EDIT END
 	if(HAS_TRAIT(src, TRAIT_NODROP))
 		balloon_alert(user, "it's stuck to your hand!")
 		return ITEM_INTERACT_BLOCKING
@@ -308,7 +320,14 @@ GLOBAL_LIST_INIT(fish_compatible_fluid_types, list(
 
 /obj/item/fish/proc/released(atom/location, mob/living/user)
 	playsound(location, 'sound/effects/splash.ogg', 50)
-	SEND_SIGNAL(location, COMSIG_FISH_RELEASED_INTO, src, user)
+	// VOIDCREW EDIT START: lazy-init planet water turfs handle fish release without an eager signal.
+	if(!location._listen_lookup?[COMSIG_FISH_RELEASED_INTO] && isturf(location))
+		var/turf/target_turf = location
+		if(target_turf.fish_source)
+			target_turf.on_fish_release_into(target_turf, src, user)
+	else
+		SEND_SIGNAL(location, COMSIG_FISH_RELEASED_INTO, src, user)
+	// VOIDCREW EDIT END
 	qdel(src)
 
 ///Main proc that makes the fish edible.

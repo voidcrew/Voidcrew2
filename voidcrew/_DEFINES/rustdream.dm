@@ -20,8 +20,18 @@
 #define RD_PLANET_RELEASE_SHARE 12
 /// Combined build/unload service reserved inside the master controller's allowance, in milliseconds.
 #define RD_PLANET_GUARANTEE_MS 10
+/// Shared busy-tick game-thread floor across all active builds and unloads, in milliseconds.
+/// Keeps 510x510x3 builds moving under 60-player load without stacking floors or blowing ticks.
+#define RD_PLANET_BUSY_FLOOR_MS 12
 /// After this many ticks waiting, give the continuation first claim on a fresh tick.
 #define RD_PLANET_SKIP_LIMIT 2
+/// The master controller is still to run in this tick, or is part-way through its queue, so planet work
+/// must let it go first. False once a continuation has yielded to every task due this tick and the
+/// controller has still not started: it is sleeping through the tick and nothing done now can delay it.
+#define RD_BEFORE_MASTER (RUNNING_BEFORE_MASTER && (Master.rd_master_absent_tick != world.time || Master.rd_pass_tick == world.time))
+/// The controller ran this tick and left work queued, so it has no time to spare. A queue left behind by a
+/// controller that is sleeping through this tick claims nothing from it.
+#define RD_QUEUE_BACKLOG (Master.queue_head && Master.last_run == world.time)
 /// Soft ceiling for spending spare time, as a percentage of the whole tick including other work.
 #define RD_PLANET_TICK_CEILING 75
 /// Leave room below a 100 ms tick for an indivisible step and the remaining server work.
@@ -36,3 +46,22 @@
 #define RD_PLANET_FULL_INSTALL_RESERVE_MS 68
 /// A synchronous ruin mob constructor has taken 70 ms. Start it before 25 ms of tick use.
 #define RD_PLANET_MOB_RESERVE_MS 50
+
+// Native liquids (system "liquids", version 1). See planets/liquids-api.md.
+#define RD_LIQUID_BAND_DRY 0
+#define RD_LIQUID_BAND_PUDDLE 1
+#define RD_LIQUID_BAND_WADING 2
+#define RD_LIQUID_BAND_DEEP 3
+#define RD_LIQUID_BAND_FULL 4
+
+#define RD_LIQUID_TILE_NONE 0
+#define RD_LIQUID_TILE_SOLID (1<<0)
+#define RD_LIQUID_TILE_OPEN_BELOW (1<<1)
+#define RD_LIQUID_TILE_SEA (1<<2)
+#define RD_LIQUID_TILE_NO_OVERLAY (1<<3)
+
+#define RD_LIQUID_BLOCK_CARDINALS (NORTH|SOUTH|EAST|WEST)
+#define RD_LIQUID_BLOCK_ALL (NORTH|SOUTH|EAST|WEST|UP|DOWN)
+
+#define RD_LIQUID_EVENT_BAND 1
+#define RD_LIQUID_EVENT_MIX 2

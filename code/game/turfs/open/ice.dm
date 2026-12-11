@@ -16,6 +16,10 @@
 	heavyfootstep = FOOTSTEP_GENERIC_HEAVY
 	rust_resistance = RUST_RESISTANCE_ORGANIC
 	var/can_make_hole = TRUE
+	/// VOIDCREW EDIT: Defer eager slippery components and screentips on planet ice turfs until interaction.
+	var/lazy_ice_init = FALSE
+	/// VOIDCREW EDIT: Tracks whether permanent permafrost slipperiness has been attached to this ice turf.
+	var/ice_slippery_ready = FALSE
 	var/static/list/tool_screentips = list(
 		TOOL_SHOVEL = list(
 			SCREENTIP_CONTEXT_LMB = "Dig fishing hole",
@@ -27,9 +31,48 @@
 
 /turf/open/misc/ice/Initialize(mapload)
 	. = ..()
-	MakeSlippery(TURF_WET_PERMAFROST, INFINITY, 0, INFINITY, TRUE, FALSE)
-	if(can_make_hole)
+	// VOIDCREW EDIT START: defer slippery components and screentips on planet ice turfs until interaction.
+	if(!lazy_ice_init)
+		ice_slippery_ready = TRUE
+		MakeSlippery(TURF_WET_PERMAFROST, INFINITY, 0, INFINITY, TRUE, FALSE)
+		if(can_make_hole)
+			AddElement(/datum/element/contextual_screentip_tools, tool_screentips)
+	// VOIDCREW EDIT END
+
+// VOIDCREW EDIT START: lazy-init hooks for planet ice turfs.
+/turf/open/misc/ice/proc/ensure_ice_slippery()
+	if(ice_slippery_ready)
+		return
+	ice_slippery_ready = TRUE
+	if(lazy_ice_init)
+		MakeSlippery(TURF_WET_PERMAFROST, INFINITY, 0, INFINITY, TRUE, FALSE)
+
+/turf/open/misc/ice/Entered(atom/movable/arrived, atom/old_loc, list/atom/old_locs)
+	if(lazy_ice_init && !ice_slippery_ready && isliving(arrived))
+		ensure_ice_slippery()
+	return ..()
+
+/turf/open/misc/ice/on_mouse_enter(client/client)
+	if(lazy_ice_init && can_make_hole && !(flags_1 & HAS_CONTEXTUAL_SCREENTIPS_1))
 		AddElement(/datum/element/contextual_screentip_tools, tool_screentips)
+	return ..()
+
+/turf/open/misc/ice/MakeSlippery(wet_setting = TURF_WET_WATER, min_wet_time = 0, wet_time_to_add = 0, max_wet_time = MAXIMUM_WET_TIME, permanent = FALSE, should_display_overlay = TRUE)
+	if(lazy_ice_init && !ice_slippery_ready)
+		ensure_ice_slippery()
+	return ..()
+
+/turf/open/misc/ice/MakeDry(wet_setting = TURF_WET_WATER, immediate = FALSE, amount = INFINITY)
+	if(lazy_ice_init && !ice_slippery_ready)
+		ensure_ice_slippery()
+	return ..()
+
+/turf/open/misc/ice/ClearWet()
+	if(lazy_ice_init && !ice_slippery_ready)
+		ice_slippery_ready = TRUE
+		return
+	return ..()
+// VOIDCREW EDIT END
 
 /turf/open/misc/ice/break_tile()
 	return
@@ -68,7 +111,8 @@
 	ADD_TRAIT(src, TRAIT_CATCH_AND_RELEASE, INNATE_TRAIT)
 	add_overlay(mutable_appearance('icons/turf/overlays.dmi', "ice_hole"))
 	can_make_hole = FALSE
-	RemoveElement(/datum/element/contextual_screentip_tools, tool_screentips)
+	if(!lazy_ice_init || (flags_1 & HAS_CONTEXTUAL_SCREENTIPS_1)) // VOIDCREW EDIT: lazy-init planet ice may not have attached screentips yet.
+		RemoveElement(/datum/element/contextual_screentip_tools, tool_screentips)
 	flags_1 &= ~HAS_CONTEXTUAL_SCREENTIPS_1
 
 /turf/open/misc/ice/smooth

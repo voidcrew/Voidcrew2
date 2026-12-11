@@ -113,7 +113,7 @@
 	)
 
 /datum/biome/icey
-	open_turf_types = list(/turf/open/misc/asteroid/snow/breathable = 5, /turf/open/misc/ice = 1)
+	open_turf_types = list(/turf/open/misc/asteroid/snow/breathable = 5, /turf/open/misc/ice/planet = 1)
 	mob_spawn_chance = 2
 	// Frozen lakes are demon territory; things get worse the further out on the ice you go.
 	mob_spawn_list = list(
@@ -137,7 +137,7 @@
 	)
 
 /datum/biome/icey/lake
-	open_turf_types = list(/turf/open/misc/ice = 1)
+	open_turf_types = list(/turf/open/misc/ice/planet = 1)
 
 // /datum/biome/plasma
 // 	open_turf_types = list(/turf/open/lava/plasma/ice_moon = 5, /turf/open/misc/dirt/jungle/dark = 1)
@@ -184,7 +184,7 @@
 	open_turf_types = list(/turf/open/misc/dirt/snow = 1)
 
 /datum/biome/cave/snow/ice
-	open_turf_types = list(/turf/open/misc/asteroid/snow/breathable = 20, /turf/open/misc/ice = 3)
+	open_turf_types = list(/turf/open/misc/asteroid/snow/breathable = 20, /turf/open/misc/ice/planet = 3)
 
 /datum/biome/cave/volcanic
 	open_turf_types = list(/turf/open/misc/asteroid/basalt = 1)

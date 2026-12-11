@@ -86,7 +86,8 @@ GLOBAL_LIST_INIT(turfs_openspace, typecacheof(list(
 
 #define isasteroidturf(A) (istype(A, /turf/open/misc/asteroid))
 
-#define istransparentturf(A) (HAS_TRAIT(A, TURF_Z_TRANSPARENT_TRAIT))
+// VOIDCREW EDIT: include engine-owned see-through turfs that skip the per-tile transparency element.
+#define istransparentturf(A) (HAS_TRAIT(A, TURF_Z_TRANSPARENT_TRAIT) || (isturf(A) && (A):rd_see_through))
 
 #define iscliffturf(A) (istype(A, /turf/open/cliff))
 

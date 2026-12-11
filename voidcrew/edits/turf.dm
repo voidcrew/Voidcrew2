@@ -1,5 +1,7 @@
 /turf
 	var/datum/biome/generating_biome
+	/// Engine-managed multi-level see-through turf (replaces per-tile turf_z_transparency).
+	var/rd_see_through = FALSE
 
 /**
  * Frees every lighting datum this turf still owns or still pins, on a teardown that is

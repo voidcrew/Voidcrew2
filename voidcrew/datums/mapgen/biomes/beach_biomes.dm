@@ -84,7 +84,7 @@
 	flora_spawn_chance = 0.6
 
 /datum/biome/ocean
-	open_turf_types = list(/turf/open/water/beach = 1)
+	open_turf_types = list(/turf/open/water/beach/planet = 1)
 	// Fish are caught with a rod (tg fishing is live on these turfs), not spawned as mobs.
 	mob_spawn_list = list(
 		/mob/living/basic/carp/beach = 1,
@@ -105,7 +105,7 @@
 	feature_spawn_list = list(/obj/vehicle/ridden/lavaboat/dragon = 1)
 
 /datum/biome/ocean/deep
-	open_turf_types = list(/turf/open/water/beach/deep = 1)
+	open_turf_types = list(/turf/open/water/beach/deep/planet = 1)
 	mob_spawn_chance = 0.6
 	mob_spawn_list = list(
 		/mob/living/basic/carp/beach = 6,
@@ -137,7 +137,7 @@
 	)
 
 /datum/biome/cave/beach/cove
-	open_turf_types = list(/turf/open/misc/asteroid/sand/beach/dense = 1, /turf/open/floor/wood/yew = 3)
+	open_turf_types = list(/turf/open/misc/asteroid/sand/beach/dense = 1, /turf/open/floor/wood/yew/planet = 3)
 	flora_spawn_list = list(/obj/structure/flora/tree/dead_pine = 1, /obj/structure/flora/rock/beach = 1)
 	flora_spawn_chance = 5
 	feature_spawn_list = list(
@@ -153,7 +153,7 @@
 	feature_spawn_chance = 30
 
 /datum/biome/cave/beach/magical
-	open_turf_types = list(/turf/open/misc/grass = 1)
+	open_turf_types = list(/turf/open/misc/grass/planet = 1)
 	flora_spawn_chance = 20
 	flora_spawn_list = list(
 		/obj/structure/flora/ausbushes/grassybush = 1,

@@ -7,16 +7,63 @@
  * other benchmark modes (all hooks gated on SSrustdream_bench?.wp244_active).
  */
 
+/// Bench-only stacked 510x510x3 classic recipe beach for cold-vs-warm measurement.
+/datum/planet_ruins/beach/rd_wp267_beach_510
+	budget_multiplier = 5
+	mineral_budget = 100
+
+/datum/planet/beach/rd_wp267_beach_510
+	whole_level = TRUE
+	planet_size = PLANET_LARGE_SIZE
+	planet_levels = PLANET_STACK_DEPTH
+	ruin_settings = /datum/planet_ruins/beach/rd_wp267_beach_510
+
+/datum/planet/beach/rd_wp267_beach_510/rd_level_specs()
+	return list(
+		list(
+			"cave_only" = FALSE,
+			"links_down" = 8,
+			"link_spacing" = 48,
+			"link_type" = /obj/structure/stairs/stone,
+		),
+		list(
+			"cave_only" = TRUE,
+			"links_down" = 6,
+			"link_spacing" = 48,
+			"link_type" = /obj/structure/stairs/stone,
+		),
+		list(
+			"cave_only" = TRUE,
+		),
+	)
+
+/datum/overmap/planet/beach/rd_wp267_beach_510
+	name = "Large Classic Beach"
+	spawn_rate = -1
+	planet_template = /datum/planet/beach/rd_wp267_beach_510
+
+/obj/structure/overmap/planet/beach/rd_wp267_beach_510
+	planet = /datum/overmap/planet/beach/rd_wp267_beach_510
+
 /datum/controller/master/OnConfigLoad()
 	var/job_path = "data/rustdream_bench_job.json"
 	if(fexists(job_path))
 		var/list/job = json_decode(file2text(job_path))
-		if(islist(job) && (job["mode"] in list("wp244_breakdown", "wp244_probe")))
-			CONFIG_SET(number/rustdream_native_lighting, 1)
-			CONFIG_SET(flag/rustdream_checked_unload, TRUE)
-			CONFIG_SET(flag/rustdream_recipe_planets, TRUE)
-			CONFIG_SET(flag/enable_stacked_planets, TRUE)
-			CONFIG_SET(string/tts_http_url, "")
+		if(islist(job))
+			if(!isnull(job["rustdream_ruin_builder"]))
+				CONFIG_SET(flag/rustdream_ruin_builder, !!job["rustdream_ruin_builder"])
+				if(job["rustdream_ruin_builder"])
+					CONFIG_SET(number/rustdream_native_lighting, 1)
+			if(!isnull(job["rustdream_classic_recipes"]))
+				CONFIG_SET(flag/rustdream_classic_recipes, !!job["rustdream_classic_recipes"])
+			if(job["rustdream_big_planet"])
+				CONFIG_SET(string/rustdream_big_planet, "[job["rustdream_big_planet"]]")
+			if(job["mode"] in list("wp244_breakdown", "wp244_probe", "wp255_verify", "wp264_planet_parity", "wp264_three_planets"))
+				CONFIG_SET(number/rustdream_native_lighting, 1)
+				CONFIG_SET(flag/rustdream_checked_unload, TRUE)
+				CONFIG_SET(flag/rustdream_recipe_planets, TRUE)
+				CONFIG_SET(flag/enable_stacked_planets, TRUE)
+				CONFIG_SET(string/tts_http_url, "")
 	return ..()
 
 /datum/controller/subsystem/rustdream_bench
@@ -30,6 +77,8 @@
 	var/wp244_world_profile = FALSE
 	/// Run the post-build world-tie census on rep 1 of each planet (outside timed window).
 	var/wp244_do_census = FALSE
+	/// Reuse the rep-1 seed for warmup so cold and warm builds share one seed.
+	var/wp244_same_seed = FALSE
 	/// Class probe specs for mode == "wp244_probe".
 	var/list/wp244_probe_classes
 
@@ -60,6 +109,10 @@
 	/// Teardown counters.
 	var/wp244_td_movables = 0
 	var/wp244_td_retired = 0
+	var/wp255_bulk_deleted = 0
+	var/wp255_bulk_skipped = 0
+	var/wp255_checked_unload_ran = FALSE
+	var/wp255_bounded_cleanup = FALSE
 	/// Current round-profile sample index (matches NDJSON "workload" rows).
 	var/wp244_prof_index = 0
 	/// Index of all round-profile windows emitted in this boot.
@@ -387,6 +440,8 @@
 	result["mobs"] = mobs
 	result["objs"] = objs
 	result["genturf_remaining"] = genturf_remaining
+	if(rd_has("level_vertical"))
+		result["vertical_stats"] = RD_CALL("rd_vertical_stats")(fp.z_value, fp.low_x, fp.low_y, fp.get_width(), fp.get_height())
 	return result
 
 /// Audit all layers of a planet footprint (single-level or stacked).
@@ -808,7 +863,7 @@
 	lists_counts["GLOB.areas_by_type"] = area_in_areas_by_type
 	lists_counts["SSmapping.areas_in_z"] = area_in_areas_in_z
 
-	return list(
+	var/list/result = list(
 		"planet_type" = "[target.type]",
 		"levels" = length(layers),
 		"dims" = list(root.get_width(), root.get_height(), length(layers)),
@@ -893,6 +948,18 @@
 		"movable_types" = movable_types,
 		"global_and_subsystem_lists" = lists_counts,
 	)
+	// Release census list references synchronously so teardown does not see
+	// stale refcounts from the benchmark census itself under the tick collector.
+	in_planet.Cut()
+	areas.Cut()
+	turfs.Cut()
+	top_movables.Cut()
+	nested_movables.Cut()
+	all_movables.Cut()
+	components.Cut()
+	ai_ctrls.Cut()
+	dm_holders.Cut()
+	return result
 
 /datum/controller/subsystem/rustdream_bench/proc/wp244_count_in(list/haystack, list/membership)
 	if(!length(haystack))
@@ -950,6 +1017,13 @@
 	var/pre_runtimes = GLOB.total_runtimes
 	var/list/gc_before_build = wp244_gc_snapshot()
 	var/list/light_before_build = wp244_lighting_snapshot()
+	var/builder_hits_0 = SSrd_ruin_builder?.live_hits || 0
+	var/builder_misses_0 = SSrd_ruin_builder?.live_misses || 0
+	var/builder_refusals_0 = SSrd_ruin_builder?.live_refusals || 0
+	var/builder_aborts_0 = SSrd_ruin_builder?.live_aborts || 0
+	var/list/builder_pool_before = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null
+	if(SSrd_ruin_builder)
+		SSrd_ruin_builder.live_max_slice_ms = 0
 
 	var/detail_tag = is_warmup ? "warmup_[planet_key]_[rep]" : "[planet_key]_[rep]"
 	mycelial_phases = list()
@@ -1018,6 +1092,17 @@
 	var/list/light_after_build = wp244_lighting_snapshot()
 	var/list/build_gc_delta = wp244_gc_delta(gc_before_build, gc_after_build)
 	var/list/build_light_delta = wp244_lighting_delta(light_before_build, light_after_build)
+	var/list/builder_pool_after = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null
+	var/list/build_builder_summary = list(
+		"enabled" = !!rd_ruin_builder_enabled(),
+		"hits" = (SSrd_ruin_builder?.live_hits || 0) - builder_hits_0,
+		"misses" = (SSrd_ruin_builder?.live_misses || 0) - builder_misses_0,
+		"refusals" = (SSrd_ruin_builder?.live_refusals || 0) - builder_refusals_0,
+		"aborts" = (SSrd_ruin_builder?.live_aborts || 0) - builder_aborts_0,
+		"max_slice_ms" = round(SSrd_ruin_builder?.live_max_slice_ms || 0, 0.01),
+		"pool_before" = builder_pool_before,
+		"pool_after" = builder_pool_after,
+	)
 
 	var/post_maxz = world.maxz
 	var/build_runtimes = GLOB.total_runtimes - pre_runtimes
@@ -1053,10 +1138,12 @@
 	// Audit footprint (outside timed window)
 	var/list/audit_layers = wp244_audit_all_layers(target.footprint)
 
-	// World-tie census (outside timed window, once per planet type on rep 1)
-	if(wp244_do_census && !is_warmup && rep == 1)
+	// World-tie census (outside timed window; emit per-tag when enabled plus legacy filename on rep 1)
+	if(wp244_do_census)
 		var/list/census = wp244_census_planet(target)
-		rustg_file_write(json_encode(census), "[out_dir]/census_[planet_key].json")
+		rustg_file_write(json_encode(census), "[out_dir]/census_[detail_tag].json")
+		if(!is_warmup && rep == 1)
+			rustg_file_write(json_encode(census), "[out_dir]/census_[planet_key].json")
 
 	// Teardown measurement
 	var/pre_td_runtimes = GLOB.total_runtimes
@@ -1206,6 +1293,7 @@
 		"build_phases" = build_phases,
 		"build_mycelial_phases" = build_mycelial_phases,
 		"build_light_delta" = build_light_delta,
+		"build_builder_summary" = build_builder_summary,
 		"build_gc_summary" = list(
 			"delta_totaldels" = build_gc_delta["delta_totaldels"],
 			"delta_totalgcs" = build_gc_delta["delta_totalgcs"],
@@ -1270,6 +1358,10 @@
 	sleep(5 SECONDS)
 	var/settled_sec = wait_for_post_init_quiet(25)
 	log_world("wp244: post-init quiet reached after [settled_sec + 5]s")
+	var/list/builder_warm_info = null
+	if(rd_ruin_builder_enabled() && !wp264_cold_builder)
+		builder_warm_info = wp264_wait_builder_warm(planets, zone_band)
+		log_world("wp244: builder warm done: [json_encode(builder_warm_info)]")
 
 	rd_log_route_table()
 	var/list/cert_table = wp244_collect_certification_table()
@@ -1302,13 +1394,19 @@
 		var/w_idx = 0
 		for(var/planet_key in planets)
 			w_idx++
-			wp244_run_one(planet_key, 0, is_warmup = TRUE, seed = base_seed + w_idx * 10)
+			var/w_seed = wp244_same_seed ? (base_seed + w_idx * 100 + 1) : (base_seed + w_idx * 10)
+			wp244_run_one(planet_key, 0, is_warmup = TRUE, seed = w_seed)
 
-	// Measured builds: 3 seeds per planet
+	// Measured builds: wait for pool refill between reps when warm-pool builder is enabled (outside timed window).
+	var/list/builder_refill_info = list()
 	var/p_idx = 0
 	for(var/planet_key in planets)
 		p_idx++
 		for(var/rep in 1 to reps)
+			if(rd_ruin_builder_enabled() && !wp264_cold_builder)
+				var/list/rf = wp264_wait_builder_warm(list(planet_key), zone_band)
+				builder_refill_info += list(list("planet" = planet_key, "rep" = rep, "info" = rf))
+				log_world("wp244: builder refill before [planet_key] rep=[rep]: [json_encode(rf)]")
 			var/seed = base_seed + p_idx * 100 + rep
 			wp244_run_one(planet_key, rep, is_warmup = FALSE, seed = seed)
 
@@ -1325,6 +1423,11 @@
 		"recipe_planets" = !!CONFIG_GET(flag/rustdream_recipe_planets),
 		"classic_recipes" = !!CONFIG_GET(flag/rustdream_classic_recipes),
 		"native_ruins" = !!CONFIG_GET(flag/rustdream_native_ruins),
+		"ruin_builder" = !!rd_ruin_builder_enabled(),
+		"builder_warm_info" = builder_warm_info,
+		"builder_refill_info" = builder_refill_info,
+		"builder_stats_end" = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null,
+		"builder_live_totals" = SSrd_ruin_builder ? list("hits" = SSrd_ruin_builder.live_hits, "misses" = SSrd_ruin_builder.live_misses, "refusals" = SSrd_ruin_builder.live_refusals, "aborts" = SSrd_ruin_builder.live_aborts, "total_install_ms" = round(SSrd_ruin_builder.live_total_install_ms, 0.01), "last_refusals" = SSrd_ruin_builder.last_refusals) : null,
 		"world_fps" = world.fps,
 		"world_tick_lag" = world.tick_lag,
 		"log_directory" = GLOB.log_directory,

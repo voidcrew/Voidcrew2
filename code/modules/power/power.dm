@@ -397,7 +397,8 @@
 	cables[C] = TRUE //associated list for performance reasons
 
 	while(index <= length(cables))
-		rd_budget?.check_budget()
+		if(rd_budget && !rd_budget.check_budget())
+			return
 		working_cable = cables[index]
 		index++
 		if(QDELETED(working_cable))
@@ -410,7 +411,8 @@
 				cables[cable_entry] = TRUE
 
 	for(var/obj/structure/cable/cable_entry in cables)
-		rd_budget?.check_budget()
+		if(rd_budget && !rd_budget.check_budget())
+			return
 		if(QDELETED(PN))
 			return
 		if(QDELETED(cable_entry))
@@ -420,7 +422,8 @@
 
 	//now that the powernet is set, connect found machines to it
 	for(var/obj/machinery/power/PM in found_machines)
-		rd_budget?.check_budget()
+		if(rd_budget && !rd_budget.check_budget())
+			return
 		if(QDELETED(PM))
 			continue
 		if(!PM.connect_to_network()) //couldn't find a node on its turf...

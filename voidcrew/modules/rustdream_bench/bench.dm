@@ -108,16 +108,20 @@ SUBSYSTEM_DEF(rustdream_bench)
 	/// Cached map of planet key -> overmap contact typepath
 	var/static/list/planet_key_to_type = list(
 		"lava" = /obj/structure/overmap/planet/lava,
+		"lava_big" = /obj/structure/overmap/planet/lava/big,
 		"ice" = /obj/structure/overmap/planet/ice,
 		"ice_deep" = /obj/structure/overmap/planet/ice/deep,
 		"ice_deep_full" = /obj/structure/overmap/planet/ice/deep/full,
 		"mycelial" = /obj/structure/overmap/planet/mycelial_abyss,
 		"beach" = /obj/structure/overmap/planet/beach,
+		"beach_classic_510" = /obj/structure/overmap/planet/beach/rd_wp267_beach_510,
 		"jungle" = /obj/structure/overmap/planet/jungle,
 		"wasteland" = /obj/structure/overmap/planet/wasteland,
 	)
 
 /datum/controller/subsystem/rustdream_bench/Initialize()
+	if(rd_ho_builder_fast_boot())
+		return SS_INIT_NO_NEED
 	// Prevent headless world suspension, toast popups, and premature roundend/reboot.
 	Master.sleep_offline_after_initializations = FALSE
 	CONFIG_SET(flag/toast_notification_on_init, FALSE)
@@ -126,11 +130,11 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 	load_job_config()
 
-	if(mode in list("connected_round", "viewport_tour", "planet_abandon"))
+	if(mode in list("connected_round", "viewport_tour", "planet_abandon", "target_goal", "failure_reclaim"))
 		// These isolated loopback worlds admit regular guest players without local admin powers.
 		CONFIG_SET(flag/guest_ban, FALSE)
 		CONFIG_SET(flag/enable_localhost_rank, FALSE)
-	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "live_round", "busy_round", "connected_round", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe")))
+	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "failure_reclaim", "live_round", "busy_round", "connected_round", "target_goal", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe", "wp255_verify", "ruin_unload_smooth")) || findtext(mode, "wp245_") == 1 || findtext(mode, "wp256_") == 1 || findtext(mode, "wp264_") == 1)
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -167,7 +171,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(!isnull(cfg["load_planet"]))
 		load_planet = cfg["load_planet"]
 	if(!isnull(cfg["load_players"]))
-		load_players = clamp(round(text2num("[cfg["load_players"]]")), 0, 80)
+		load_players = clamp(round(text2num("[cfg["load_players"]]")), 0, 200)
 	if(!isnull(cfg["load_seconds"]))
 		load_seconds = clamp(text2num("[cfg["load_seconds"]]"), 1, 21600)
 	if(!isnull(cfg["load_join_timeout"]))
@@ -178,8 +182,13 @@ SUBSYSTEM_DEF(rustdream_bench)
 		landing_stay = clamp(text2num("[cfg["landing_stay"]]"), 1, 120) SECONDS
 	session_course = !!cfg["session_course"] && cfg["mode"] == "connected_round"
 	overlay_levels = !!cfg["overlay_levels"] && cfg["mode"] == "connected_round"
+	failure_reclaim_proof = !!cfg["failure_reclaim"] && cfg["mode"] == "connected_round"
 	if(!isnull(cfg["overlay_levels_moves"]))
 		overlay_levels_moves = clamp(round(text2num("[cfg["overlay_levels_moves"]]")), 1, 100)
+	if(!isnull(cfg["liquids_scenario"]) && cfg["mode"] == "connected_round")
+		liquids_scenario = "[cfg["liquids_scenario"]]"
+	if(!isnull(cfg["liquids_enabled"]))
+		liquids_enabled = !!cfg["liquids_enabled"]
 	if(!isnull(cfg["session_planet"]))
 		session_planet = "[cfg["session_planet"]]"
 	if(islist(cfg["session_residents"]) && length(cfg["session_residents"]))
@@ -235,16 +244,28 @@ SUBSYSTEM_DEF(rustdream_bench)
 		client_wait_sec = text2num("[cfg["client_wait_sec"]]")
 	if(!isnull(cfg["rustdream_classic_recipes"]))
 		CONFIG_SET(flag/rustdream_classic_recipes, !!cfg["rustdream_classic_recipes"])
+	if(!isnull(cfg["rustdream_ruin_builder"]))
+		CONFIG_SET(flag/rustdream_ruin_builder, !!cfg["rustdream_ruin_builder"])
+	if(!isnull(cfg["wp264_cold_builder"]))
+		wp264_cold_builder = !!cfg["wp264_cold_builder"]
+	if(!isnull(cfg["wp264_warm_wait_sec"]))
+		wp264_warm_wait_sec = text2num("[cfg["wp264_warm_wait_sec"]]")
+	if(!isnull(cfg["wp264_warm_min_entries"]))
+		wp264_warm_min_entries = text2num("[cfg["wp264_warm_min_entries"]]")
 	if(!isnull(cfg["dump_verify_images"]))
 		dump_verify_images = !!cfg["dump_verify_images"]
 	if(!isnull(cfg["dump_unload"]))
 		dump_unload = !!cfg["dump_unload"]
+	if(!isnull(cfg["dump_tile_parity"]))
+		dump_tile_parity = !!cfg["dump_tile_parity"]
 	wp244_detail_timers = !!cfg["wp244_detail_timers"]
 	wp244_round_profile = !!cfg["wp244_round_profile"]
 	wp244_world_profile = !!cfg["wp244_world_profile"]
 	wp244_do_census = !!cfg["wp244_do_census"]
+	wp244_same_seed = !!cfg["same_seed"]
 	if(islist(cfg["wp244_probe_classes"]))
 		wp244_probe_classes = cfg["wp244_probe_classes"]
+	target_goal_load_config(cfg)
 
 /// Waits for a real client and puts it in the round as an observer over a ship or
 /// outpost floor, so the measured build runs with map updates going to a player.
@@ -360,6 +381,11 @@ SUBSYSTEM_DEF(rustdream_bench)
 		return
 	var/wall_ms = rustg_time_milliseconds("bench_tick_wall")
 	rustg_time_reset("bench_tick_wall")
+	if(liquids_tick_sampling)
+		liquids_on_tick(wall_ms)
+	if(tg_active)
+		target_goal_tick(wall_ms)
+		return
 	if(connected_active)
 		load_tick_wall += wall_ms
 		if(response_ticks && response_phase != "done")
@@ -475,6 +501,9 @@ SUBSYSTEM_DEF(rustdream_bench)
 
 /datum/controller/subsystem/rustdream_bench/proc/on_worldgen_begin(datum/worldgen_probe/probe)
 	if(response_phase && probe?.event_type == "stage")
+		response_stage = probe.label
+	if(tg_active && probe?.event_type == "stage")
+		tg_stage = probe.label
 		response_stage = probe.label
 	if(preview_contact && probe?.event_type == "stage" && preview_contact.footprint)
 		if(probe.label == "ruins")
@@ -993,6 +1022,30 @@ SUBSYSTEM_DEF(rustdream_bench)
 	UNTIL(Master.init_stage_completed >= INITSTAGE_MAX && SSticker.current_state >= GAME_STATE_PREGAME)
 	SSticker.delay_end = TRUE
 	SSticker.roundend_check_paused = TRUE
+	if(mode == "wp245_ties")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp245_ties()
+		return
+	if(mode == "wp245_spike")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp245_spike()
+		return
+	if(mode == "wp256_catalog")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp256_catalog()
+		return
+	if(mode == "wp256_soak")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp256_soak()
+		return
+	if(mode == "wp264_planet_parity")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp264_planet_parity()
+		return
+	if(mode == "wp264_three_planets")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp264_three_planets()
+		return
 	if(mode == "wp244_breakdown")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		wp244_run_breakdown()
@@ -1000,6 +1053,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 	if(mode == "wp244_probe")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		wp244_run_probe()
+		return
+	if(mode == "wp255_verify")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		wp255_run_verify()
 		return
 	if(mode == "planet_abandon")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
@@ -1042,10 +1099,20 @@ SUBSYSTEM_DEF(rustdream_bench)
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_live_landings()
 		return
+	if(mode == "target_goal")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_target_goal()
+		return
 	if(mode == "busy_round" || mode == "connected_round")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		if(liquids_scenario)
+			run_liquids_bench()
+			return
 		if(overlay_levels)
 			run_wp248_overlay_levels()
+			return
+		if(failure_reclaim_proof)
+			run_failure_reclaim_proof()
 			return
 		run_busy_round()
 		return
@@ -1073,8 +1140,20 @@ SUBSYSTEM_DEF(rustdream_bench)
 		sleep(5 SECONDS)
 		run_concurrent_landings()
 		return
+	if(mode == "failure_reclaim")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_failure_reclaim_proof()
+		return
+	if(mode == "ruin_unload_smooth")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_ruin_unload_smooth()
+		return
 	if(mode != "throttled")
 		SSticker.timeLeft = -1
+
+	if(mode == "ruin_parse_parity")
+		run_ruin_parse_parity_proof()
+		return
 
 	if(mode == "classic_parity")
 		run_classic_parity()
@@ -1347,6 +1426,16 @@ SUBSYSTEM_DEF(rustdream_bench)
 		shared_begin_release(shared_resident)
 		shared_resident.unload_level()
 		shared_end_release(shared_resident)
+	var/list/lifecycle_probe = list()
+	rd_release_lifecycle_probe(lifecycle_probe)
+	summary["lifecycle_probe"] = lifecycle_probe
+	if(!lifecycle_probe["ok"])
+		shared_errors += "rd_release_lifecycle_probe failed"
+	var/list/rim_probe = list()
+	rd_release_rim_adjacency_probe(rim_probe)
+	summary["rim_adjacency_probe"] = rim_probe
+	if(!rim_probe["ok"])
+		shared_errors += "rd_release_rim_adjacency_probe failed"
 	summary["final_runtimes"] = GLOB.total_runtimes
 	summary["passed"] = !length(shared_errors)
 	rustg_file_write(json_encode(summary), "[out_dir]/summary.json")

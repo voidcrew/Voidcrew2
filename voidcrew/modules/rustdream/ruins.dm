@@ -27,6 +27,16 @@
 		definition = new(file(mappath), rd_parse_budget = budget)
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_ruin_step_end("parse_dmm")
+		if(SSrustdream_bench?.rd_record_ruin_parses)
+			SSrustdream_bench.rd_ruin_parse_log += list(list(
+				"planet" = budget?.owner_planet ? REF(budget.owner_planet) : null,
+				"mappath" = mappath,
+				"key_len" = definition.key_len,
+				"models" = length(definition.grid_models),
+				"grid_sets" = length(definition.gridSets),
+				"def_hash" = SSrustdream_bench.proof_hash_parsed_map(definition),
+				"errors" = definition.check_for_errors(),
+			))
 #endif
 	if(keep_cached_map)
 		cached_map = definition
@@ -148,6 +158,7 @@
 /datum/rd_template_load
 	var/list/late = list()
 	var/list/created
+	var/list/queued_deletions
 	var/datum/rd_planet_plan/budget
 	var/list/bounds
 	var/list/corpses
@@ -155,6 +166,15 @@
 
 /datum/rd_template_load/New(list/collect)
 	created = collect
+
+/// An atom that never ran Initialize still holds smoothing_groups and canSmoothWith as text.
+/// SMOOTH_AGAINST indexes a neighbour's groups as a list, so reading that text is a "bad index".
+#define RD_LEAVE_SMOOTHING(thing) \
+	if(!(thing.flags_1 & INITIALIZED_1) && (thing.smoothing_flags || thing.smoothing_groups || thing.canSmoothWith)) { \
+		thing.smoothing_flags = NONE; \
+		thing.smoothing_groups = null; \
+		thing.canSmoothWith = null; \
+	}
 
 /datum/rd_planet_plan/proc/hold_stamp_smoothing(datum/rd_template_load/load, turf/corner, width, height)
 	if(isnull(ruin_smoothing))
@@ -166,7 +186,7 @@
 	if(isnull(ruin_smoothing))
 		return
 	ruin_smoothing -= load
-	if(!build_owner_valid())
+	if(!build_owner_valid() || cancel_ruins)
 		drop_stamp_smoothers(load)
 		return
 	if(SSicon_smooth.deferred_by_source[load])
@@ -175,6 +195,9 @@
 /// A cancelled stamp stops initializing part way (CreateAtoms returns when its yield is refused),
 /// so some of its atoms keep their unparsed smoothing groups. Nothing may smooth against them:
 /// forget every queued smoother on the stamp or beside it instead of releasing it.
+/// Those atoms outlive this call: the teardown deletes the stamp one atom at a time over many
+/// ticks, and each deleted structure queues its neighbours again. So the atoms that never
+/// initialized also leave smoothing for good, as readers and as neighbours.
 /datum/rd_planet_plan/proc/drop_stamp_smoothers(datum/rd_template_load/load)
 	for(var/atom/held as anything in SSicon_smooth.deferred_by_source[load])
 		held.smoothing_flags &= ~SMOOTH_QUEUED
@@ -187,9 +210,13 @@
 	for(var/turf/tile as anything in block(low, high))
 		if(tile.smoothing_flags & SMOOTH_QUEUED)
 			SSicon_smooth.remove_from_queues(tile)
+		RD_LEAVE_SMOOTHING(tile)
 		for(var/atom/movable/thing as anything in tile)
 			if(thing.smoothing_flags & SMOOTH_QUEUED)
 				SSicon_smooth.remove_from_queues(thing)
+			RD_LEAVE_SMOOTHING(thing)
+
+#undef RD_LEAVE_SMOOTHING
 
 /datum/rd_template_load/proc/begin_deferred(datum/rd_planet_plan/plan, list/template_bounds)
 	budget = plan
@@ -218,6 +245,10 @@
 			return load
 
 /datum/map_template/proc/rd_initialize_bounds_atoms(list/atoms, list/bounds, datum/rd_planet_plan/budget, datum/rd_template_load/receipt)
+#ifdef RUSTDREAM_BENCH
+	if(SSrustdream_bench?.rd_record_ruin_parses && budget?.site && length(bounds))
+		SSrustdream_bench.proof_record_ruin_stamp(budget.site, bounds)
+#endif
 	if(!receipt && budget)
 		receipt = new(returns_created_atoms ? created_atoms : null)
 	if(!budget)
@@ -227,10 +258,12 @@
 	SSatoms.InitializeAtoms(atoms, rd_budget = budget, rd_receipt = receipt)
 	var/list/markers = receipt.corpses
 	receipt.corpses = null
-	budget.create_template_corpses(markers)
 	var/list/requests = receipt.appearances
 	receipt.appearances = null
-	budget.finish_template_appearances(requests)
+	if(budget.build_owner_valid())
+		budget.create_template_corpses(markers)
+	if(budget.build_owner_valid())
+		budget.finish_template_appearances(requests)
 	receipt.end_deferred()
 
 /// Only a footprint currently stamping ruins lends its budget to template work.
@@ -275,6 +308,9 @@
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_ruins_end(src)
 #endif
+	if(!rd_ruin_budget)
+		return
+	rd_ruin_budget.rd_ho_clear_prefetch()
 	rd_ruin_budget.finish_deferred_areasize()
 	rd_ruin_budget.finish_terrain_smoothing()
 	if(rd_ruin_budget != rd_build)
@@ -431,6 +467,8 @@
 	/// One-based worker index. The native stamp API uses this even after a reorder.
 	var/worker_index
 	var/berth_distance
+	/// TRUE when this placement was installed from the background ruin builder pool.
+	var/built_by_builder = FALSE
 
 /datum/rd_ruin_site/New(datum/map_template/ruin/template, turf/placement, list/worker_row, index)
 	ruin = template
@@ -465,6 +503,7 @@
 
 /datum/rd_planet_plan/proc/discard_pending_ruins()
 	cancel_ruins = TRUE
+	rd_ho_clear_prefetch()
 	for(var/datum/rd_ruin_site/placement as anything in pending_ruins)
 		placement.release()
 	pending_ruins = null
@@ -487,8 +526,15 @@
 	var/defer = isnull(owner.rd_defer_ruins) ? (site.is_whole_level() || site.is_exclusive_planet()) : owner.rd_defer_ruins
 	if(defer && !isnull(ruin_turfs))
 		pending_ruins = list()
+	var/list/cached_rows = planned_ruin_rows
+	planned_ruin_rows = null
 	while(consumed < count)
-		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - consumed, 8))
+		var/list/rows
+		if(islist(cached_rows))
+			var/batch_end = min(consumed + 8, length(cached_rows))
+			rows = cached_rows.Copy(consumed + 1, batch_end + 1)
+		else
+			rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - consumed, 8))
 		if(!length(rows) || length(rows) > count - consumed)
 			log_mapping("Invalid worker ruin count after [consumed]/[count] on [owner].")
 			return FALSE
@@ -541,10 +587,29 @@
 			SSrustdream_bench.wp244_ruin_end()
 #endif
 		return FALSE
-	if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
-		bounds = ruin.rd_load_planned(job, placement.worker_index, locate(site.low_x, site.low_y, site.z_value), placement.row)
-	else
-		bounds = ruin.load(corner)
+	var/used_builder = FALSE
+	if(rd_ruin_builder_enabled() && ruin.rd_can_use_builder(corner))
+		bounds = ruin.rd_install_from_builder(corner, owner, src)
+		if(bounds)
+			used_builder = TRUE
+			placement.built_by_builder = TRUE
+			if(isnull(pending_ruins))
+				LAZYINITLIST(builder_ruin_turfs)
+				var/turf/b_bl = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
+				var/turf/b_tr = locate(bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ])
+				for(var/turf/bt as anything in block(b_bl, b_tr))
+					builder_ruin_turfs[bt] = TRUE
+	if(!used_builder)
+		if(!build_owner_valid() || cancel_ruins)
+#ifdef RUSTDREAM_BENCH
+			if(wp244_own_ruin)
+				SSrustdream_bench.wp244_ruin_end()
+#endif
+			return FALSE
+		if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
+			bounds = ruin.rd_load_planned(job, placement.worker_index, locate(site.low_x, site.low_y, site.z_value), placement.row)
+		else
+			bounds = ruin.load(corner)
 
 	if(!bounds || !build_owner_valid() || site.owner != owner)
 #ifdef RUSTDREAM_BENCH
@@ -607,7 +672,10 @@
 	if(SSrustdream_bench?.wp244_active)
 		SSrustdream_bench.wp244_init_tag = "ruin_gen"
 #endif
-	owner.generate_ruin_terrain(site.level)
+	if(placement.built_by_builder)
+		owner.fill_orphaned_genturf(ruin_turfs)
+	else
+		owner.generate_ruin_terrain(site.level)
 #ifdef RUSTDREAM_BENCH
 	if(SSrustdream_bench?.wp244_active)
 		SSrustdream_bench.wp244_init_tag = wp244_prev_tag
@@ -760,7 +828,8 @@
 	// Mirror map_template/load's air detachment before any live turf replacement.
 	var/list/to_rebuild = SSair.adjacent_rebuild
 	for(var/turf/border as anything in CORNER_BLOCK_OFFSET(corner, width + 2, height + 2, -1, -1))
-		budget?.check_budget()
+		if(budget && !budget.check_budget())
+			return null
 		SSair.remove_from_active(border)
 		to_rebuild -= border
 		for(var/turf/neighbor as anything in border.atmos_adjacent_turfs)
@@ -782,7 +851,9 @@
 		budget?.release_stamp_smoothing(receipt)
 		CRASH("Invalid spawn result for [mappath]")
 	for(var/turf/tile as anything in block(corner, locate(bounds[MAP_MAXX], bounds[MAP_MAXY], corner.z)))
-		budget?.check_budget()
+		if(budget && !budget.check_budget())
+			budget.release_stamp_smoothing(receipt)
+			return null
 		tile.AfterChange(CHANGETURF_IGNORE_AIR)
 	require_area_resort()
 	if(!isnull(budget?.ruin_turfs))
@@ -817,8 +888,8 @@
 	var/list/pending = list()
 	var/scanned = 0
 	for(var/turf/tile as anything in turfs)
-		if(!(scanned++ % 16))
-			check_budget()
+		if(!(scanned++ % 16) && !check_budget())
+			return null
 		areas |= tile.loc
 		if(!(tile.flags_1 & INITIALIZED_1))
 			pending += tile
@@ -826,8 +897,8 @@
 	if(!islist(fixtures))
 		return null
 	for(var/atom/movable/member in fixtures)
-		if(!(scanned++ % 16))
-			check_budget()
+		if(!(scanned++ % 16) && !check_budget())
+			return null
 		if(QDELETED(member) || istype(member, /obj/docking_port/mobile))
 			continue
 		if(!(member.flags_1 & INITIALIZED_1))

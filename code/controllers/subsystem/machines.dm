@@ -177,9 +177,10 @@ SUBSYSTEM_DEF(machines)
 /datum/controller/subsystem/machines/proc/setup_template_powernets(list/cables, datum/rd_planet_plan/rd_budget) // VOIDCREW EDIT: budget planet ruin powernets.
 	var/obj/structure/cable/PC
 	for(var/A in 1 to cables.len)
-		rd_budget?.check_budget() // VOIDCREW EDIT: budget planet ruin powernets.
+		if(rd_budget && !rd_budget.check_budget()) // VOIDCREW EDIT: budget planet ruin powernets and abort on teardown.
+			return
 		PC = cables[A]
-		if(!QDELETED(PC) && !PC.powernet)
+		if(!QDELETED(PC) && (!rd_budget || (PC.flags_1 & INITIALIZED_1)) && !PC.powernet)
 			var/datum/powernet/NewPN = new()
 			NewPN.add_cable(PC)
 			propagate_network(PC, PC.powernet, rd_budget = rd_budget) // VOIDCREW EDIT: a single network can span a whole ruin.

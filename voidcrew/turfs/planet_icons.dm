@@ -140,22 +140,32 @@
 /turf/open/water
 	planet_icon_initializer = /turf/open/water
 	planet_icon_source = 'code/game/turfs/open/water.dm'
-	planet_icon_digest = "159ca34cd37a37a81f9ebc130faa2fb5"
+	planet_icon_digest = "a259ef3b4067e4bc73a8c7c3435b4598"
 
 /turf/open/water/beach
 	planet_icon_initializer = /turf/open/water/beach
 	planet_icon_source = 'code/game/turfs/open/water.dm'
-	planet_icon_digest = "5135531724579c66c7f26af612c25011"
+	planet_icon_digest = "ea16a0b381f737ea8430560f5309685b"
 
 /turf/open/misc/grass
 	planet_icon_initializer = /turf/open/misc/grass
 	planet_icon_source = 'code/game/turfs/open/grass.dm'
 	planet_icon_digest = "d024ab696d3fb972ae2e1c01e0d255d9"
 
+/turf/open/misc/grass/planet
+	planet_icon_initializer = /turf/open/misc/grass/planet
+	planet_icon_source = 'voidcrew/turfs/open/floor/plating/misc_plating.dm'
+	planet_icon_digest = "57939856dd87f4ad6184532f4c02486a"
+
+/turf/open/misc/grass/jungle
+	planet_icon_initializer = /turf/open/misc/grass/jungle
+	planet_icon_source = 'voidcrew/turfs/open/floor/plating/misc_plating.dm'
+	planet_icon_digest = "7dfd13d9077de5e8e24c570779e35589"
+
 /turf/open/misc/ice
 	planet_icon_initializer = /turf/open/misc/ice
 	planet_icon_source = 'code/game/turfs/open/ice.dm'
-	planet_icon_digest = "f36f2ce0e56c0270c69b3b5c08c607dc"
+	planet_icon_digest = "c6f8c90bb4f4856d597941f1b6440fbe"
 
 /turf/open/misc/dirt/jungle/wasteland
 	planet_icon_initializer = /turf/open/misc/dirt/jungle/wasteland
