@@ -102,6 +102,7 @@
 		"fall_gorge" = 'voidcrew/icons/beach_planet/fall_gorge.dmi',
 		"hexground" = 'voidcrew/icons/beach_planet/hexground.dmi',
 		"lightshaft" = 'voidcrew/icons/beach_planet/lightshaft.dmi',
+		"rims" = 'voidcrew/icons/beach_planet/rims.dmi',
 		"rockground" = 'voidcrew/icons/beach_planet/rockground.dmi',
 		"rocks" = 'voidcrew/icons/beach_planet/rocks.dmi',
 		"sea" = 'voidcrew/icons/beach_planet/sea.dmi',
@@ -114,6 +115,7 @@
 		"travertine" = 'voidcrew/icons/beach_planet/travertine.dmi',
 		"trees" = 'voidcrew/icons/beach_planet/trees.dmi',
 		"twin" = 'voidcrew/icons/beach_planet/twin.dmi',
+		"walls" = 'voidcrew/icons/beach_planet/walls.dmi',
 		"waves" = 'voidcrew/icons/beach_planet/waves.dmi',
 	)
 	return icons[name]
