@@ -173,16 +173,18 @@
 	if(!iscarbon(organ_owner))
 		stack_trace("Organ removal should not be happening on non carbon mobs: [organ_owner]")
 
-	for(var/trait in organ_traits)
-		REMOVE_TRAIT(organ_owner, trait, REF(src))
+	var/fast_organ_qdel = QDELETED(src) && QDELETED(organ_owner) && rd_feature_enabled("fast_human_destroy") // VOIDCREW EDIT: skip post-harvest state on a deleting organ/owner.
+	if(!fast_organ_qdel)
+		for(var/trait in organ_traits)
+			REMOVE_TRAIT(organ_owner, trait, REF(src))
 
 	for(var/datum/action/action as anything in actions)
 		action.Remove(organ_owner)
 
-	for(var/datum/status_effect/effect as anything in organ_effects)
-		organ_owner.remove_status_effect(effect, type)
+	if(!fast_organ_qdel)
+		for(var/datum/status_effect/effect as anything in organ_effects)
+			organ_owner.remove_status_effect(effect, type)
 
-	var/fast_organ_qdel = QDELETED(src) && QDELETED(organ_owner) && rd_feature_enabled("fast_human_destroy") // VOIDCREW EDIT: skip post-harvest state on a deleting organ/owner.
 	SEND_SIGNAL(src, COMSIG_ORGAN_REMOVED, organ_owner)
 	SEND_SIGNAL(organ_owner, COMSIG_CARBON_LOSE_ORGAN, src, special)
 	if(!fast_organ_qdel)

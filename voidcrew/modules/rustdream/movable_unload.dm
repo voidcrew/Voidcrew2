@@ -51,6 +51,9 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		/datum/element/openspace_item_click_handler = TRUE,
 		/datum/element/update_icon_blocker = TRUE,
 		/datum/element/update_icon_updates_onmob = TRUE,
+		/datum/element/slapcrafting = TRUE,
+		/datum/element/can_barricade = TRUE,
+		/datum/element/climbable = TRUE,
 	)
 	var/has_self_listen = FALSE
 	for(var/sig in lookup)

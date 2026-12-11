@@ -155,6 +155,16 @@
 ///Only override this if you know what you're doing. You do not know what you're doing
 ///This is a threat
 /datum/proc/_clear_signal_refs()
+	if(!_listen_lookup && !_signal_procs)
+		return
+	// VOIDCREW EDIT START: clear dying datum's incoming and outgoing signal tables natively when available.
+	var/static/has_native_clear
+	if(isnull(has_native_clear) && global.config?.loaded)
+		has_native_clear = rd_feature_enabled("fast_teardown_qdel") && rd_has("signal_clear")
+	if(has_native_clear)
+		RD_CALL("rd_clear_signal_refs")(src)
+		return
+	// VOIDCREW EDIT END
 	var/list/lookup = _listen_lookup
 	if(lookup)
 		for(var/sig in lookup)
@@ -166,37 +176,6 @@
 				var/datum/component/comp = comps
 				comp.UnregisterSignal(src, sig)
 		_listen_lookup = lookup = null
-
-	// VOIDCREW EDIT START: clear dying datum's outgoing signals directly without per-target UnregisterSignal churn.
-	if(rd_feature_enabled("fast_teardown_qdel") && length(_signal_procs))
-		var/list/sp = _signal_procs
-		_signal_procs = null
-		for(var/datum/target as anything in sp)
-			if(!target)
-				continue
-			var/list/target_lookup = target._listen_lookup
-			if(!target_lookup)
-				continue
-			for(var/sig in sp[target])
-				var/entry = target_lookup[sig]
-				if(entry == src)
-					target_lookup -= sig
-					if(!length(target_lookup))
-						target._listen_lookup = null
-						break
-				else if(islist(entry))
-					var/list/listeners = entry
-					listeners -= src
-					var/remaining = length(listeners)
-					if(remaining == 1)
-						target_lookup[sig] = listeners[1]
-					else if(!remaining)
-						target_lookup -= sig
-						if(!length(target_lookup))
-							target._listen_lookup = null
-							break
-		return
-	// VOIDCREW EDIT END
 
 	for(var/target in _signal_procs)
 		UnregisterSignal(target, _signal_procs[target])

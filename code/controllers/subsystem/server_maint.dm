@@ -66,8 +66,10 @@ SUBSYSTEM_DEF(server_maint)
 	var/afk_period
 	if(kick_inactive)
 		afk_period = CONFIG_GET(number/afk_period)
-	for(var/I in currentrun)
-		var/client/C = I
+	// VOIDCREW EDIT START: pop processed clients from currentrun so pausing on MC_TICK_CHECK cannot loop forever.
+	while(currentrun.len)
+		var/client/C = currentrun[currentrun.len]
+		currentrun.len--
 		//handle kicking inactive players
 		if(round_started && kick_inactive && !C.holder && C.is_afk(afk_period))
 			var/cmob = C.mob
@@ -82,6 +84,7 @@ SUBSYSTEM_DEF(server_maint)
 
 		if (MC_TICK_CHECK) //one day, when ss13 has 1000 people per server, you guys are gonna be glad I added this tick check
 			return
+	// VOIDCREW EDIT END
 
 /datum/controller/subsystem/server_maint/Shutdown()
 	if (fexists("tmp/"))

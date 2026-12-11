@@ -26,6 +26,10 @@
 	ADD_TRAIT(target, TRAIT_CLIMBABLE, ELEMENT_TRAIT(type))
 
 /datum/element/climbable/Detach(datum/target)
+	// VOIDCREW EDIT START: a dying target clears all incoming signals in _clear_signal_refs().
+	if(QDELETED(target) && rd_feature_enabled("fast_teardown_qdel"))
+		return ..()
+	// VOIDCREW EDIT END
 	UnregisterSignal(target, list(COMSIG_ATOM_ATTACK_HAND, COMSIG_ATOM_EXAMINE, COMSIG_MOUSEDROPPED_ONTO, COMSIG_ATOM_BUMPED))
 	REMOVE_TRAIT(target, TRAIT_CLIMBABLE, ELEMENT_TRAIT(type))
 	return ..()
