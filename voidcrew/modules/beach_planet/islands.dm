@@ -1,0 +1,245 @@
+// Beach planets are worked out by a library of our own, on a thread of its own, so the game never waits on it.
+// What comes back is the turfs, looks and things for each row of each level. Building them is done here.
+
+#define ISLANDS_LIBRARY "planetgen64"
+/// The one size of planet the library makes.
+#define ISLANDS_SIZE 123
+
+/// One planet from the library.
+/datum/island_plan
+	var/id
+	/// Turf types, by the numbers the rows use for them.
+	var/list/legend
+	/// Looks, by the numbers the rows use for them: sheet, state, pixel x, pixel y, layer, colour, alpha.
+	var/list/looks
+	/// By look: whether the turf it's on keeps it, or the ground redraws it.
+	var/list/lasting
+
+/datum/island_plan/Destroy()
+	if(id)
+		call_ext(ISLANDS_LIBRARY, "planet_drop")(id)
+	return ..()
+
+/// Works out the planet with this number. Sleeps until it's done. FALSE if there's no library, or it failed.
+/datum/island_plan/proc/draw_up(seed)
+	if(!fexists("[ISLANDS_LIBRARY].dll"))
+		return FALSE
+	id = call_ext(ISLANDS_LIBRARY, "planet_start")(num2text(seed, 12))
+	var/state = "working"
+	while(state == "working")
+		sleep(world.tick_lag)
+		state = call_ext(ISLANDS_LIBRARY, "planet_state")(id)
+	if(state != "done")
+		log_mapping("Beach planet [seed]: [state]")
+		return FALSE
+	var/list/head = part("head")
+	legend = list()
+	for(var/path in head["legend"])
+		var/turf_path = text2path(path)
+		if(!ispath(turf_path, /turf))
+			log_mapping("Beach planet [seed]: unknown turf [path]")
+			turf_path = /turf/open/misc/asteroid/sand/beach
+		legend += turf_path
+	looks = list()
+	for(var/n in 1 to head["looks"])
+		looks += part("looks [n]")
+		stoplag()
+	lasting = list()
+	for(var/list/look as anything in looks)
+		lasting += !(look[1] in list("base", "ground", "fresh"))
+	return TRUE
+
+/datum/island_plan/proc/part(name)
+	return json_decode(call_ext(ISLANDS_LIBRARY, "planet_part")(id, name))
+
+/datum/worldgen_v2/tidal
+	/// The planet the library made, if there is one.
+	var/datum/island_plan/islands
+
+/datum/worldgen_v2/tidal/Destroy()
+	QDEL_NULL(islands)
+	return ..()
+
+/datum/worldgen_v2/tidal/proc/plan_islands(seed, size)
+	if(size != ISLANDS_SIZE)
+		return FALSE
+#if defined(PLANET_TEST) || defined(RUSTDREAM_BENCH)
+	seed = planet_test_seed() || seed
+#endif
+	plan_seed = seed
+	plan_size = size
+	islands = new
+	if(islands.draw_up(seed))
+		return TRUE
+	QDEL_NULL(islands)
+	return FALSE
+
+/datum/worldgen_v2/tidal/proc/realize_islands(datum/map_footprint/primary_fp, list/datum/space_level/levels, zone_band, throttled)
+	log_mapping("Beach planet [plan_seed]")
+	var/size = plan_size
+	var/ox = primary_fp.low_x - 1
+	var/oy = primary_fp.low_y - 1
+	var/cave_z = levels[2].z_value
+	var/area/overmap_encounter/planetoid/tidal_sea/sea_area = new(null, GET_Z_PLANE_OFFSET(cave_z))
+	sea_area.zone_band = zone_band
+	var/list/datum/ground_painting/paintings = list()
+	for(var/depth in 1 to 2)
+		var/datum/ground_painting/painting = new(primary_fp, levels[depth].z_value, ox, oy, size)
+		var/list/banks = islands.part("banks [depth]")
+		for(var/i in 1 to size * size)
+			painting.wet[i] = text2num(copytext(banks["water"], i, i + 1))
+			painting.fresh[i] = text2num(copytext(banks["own"], i, i + 1))
+			if(throttled && !(i % 64))
+				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+		paintings += painting
+
+	// Every turf first, from the bottom up, so things dropped through a hole have something to land on.
+	var/list/rows = new(PLANET_STACK_DEPTH)
+	for(var/depth in PLANET_STACK_DEPTH to 1 step -1)
+		var/z = levels[depth].z_value
+		rows[depth] = list()
+		for(var/ly in 1 to size)
+			var/list/row = islands.part("row [depth] [ly]")
+			rows[depth] += list(row)
+			var/list/cells = row["t"]
+			for(var/lx in 1 to size)
+				if(throttled && !(lx % 16))
+					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+				var/turf/placed = place(locate(ox + lx, oy + ly, z), islands.legend[cells[lx]])
+				if(depth <= 2)
+					paintings[depth].native[(ly - 1) * size + lx] = placed.type
+				if(istype(placed, /turf/open/openspace/tidal_water))
+					placed.change_area(get_area(placed), sea_area)
+		if(depth == 2)
+			seal_caves(primary_fp, size, cave_z, throttled)
+	sea_area.reg_in_areas_in_z()
+
+	for(var/depth in 1 to PLANET_STACK_DEPTH)
+		var/list/made = new(length(islands.looks)) // this level's looks
+		for(var/ly in 1 to size)
+			var/list/row = rows[depth][ly]
+			for(var/list/entry as anything in row["o"])
+				var/turf/spot = locate(ox + entry[1], oy + ly, levels[depth].z_value)
+				var/obj/built = build_entry(entry, spot, zone_band)
+				if(depth <= 2)
+					note_entry(entry, spot, built, depth, paintings[depth])
+				if(throttled)
+					SSovermap.worldgen_yield(TRUE, min_iterations = 16)
+			for(var/list/tile as anything in row["l"])
+				draw_tile(locate(ox + tile[1], oy + ly, levels[depth].z_value), tile[2], made, paintings[min(depth, 2)], depth <= 2)
+				if(throttled)
+					SSovermap.worldgen_yield(TRUE, min_iterations = 8)
+		rows[depth] = null
+	for(var/datum/ground_painting/painting as anything in paintings)
+		painting.watch()
+	return TRUE
+
+/// What redrawing the ground needs to know about a thing that was just put down.
+/datum/worldgen_v2/tidal/proc/note_entry(list/entry, turf/spot, obj/built, depth, datum/ground_painting/painting)
+	if(entry[2] == "s")
+		painting.sea_state[painting.place_of(spot)] = entry[4]
+	else if(depth == 1 && findtext(entry[3], "fall_") == 1)
+		var/list/across = get_icon_dimensions(built.icon)
+		painting.add_scenery(built, spot, round(across["width"] / ICON_SIZE_X), round(across["height"] / ICON_SIZE_Y))
+	else if(depth == 1 && entry[2] == "o" && isopenspaceturf(spot))
+		painting.add_scenery(built, spot)
+
+/// Draws the ground on one turf. numbers: which looks. made: this level's looks so far, by number. known: whether the painting covers this level.
+/datum/worldgen_v2/tidal/proc/draw_tile(turf/spot, list/numbers, list/made, datum/ground_painting/painting, known)
+	var/list/drawn = list()
+	var/place = known && painting.place_of(spot)
+	for(var/n in numbers)
+		var/list/look = islands.looks[n]
+		var/appearance = made[n]
+		if(!appearance)
+			appearance = made[n] = painting.look(look[1], look[2], look[3], look[4], look[5], spot, look[6], look[7])
+		drawn += appearance
+		if(!known || !islands.lasting[n])
+			continue
+		LAZYADD(painting.fixed[place], appearance)
+		// The open sea is see-through, so its own sprite would show under the coast's.
+		if(look[1] == "coast" && istype(spot, /turf/open/water/beach/deep/tidal_open_sea))
+			spot.icon = ground_sheet("sea")
+			spot.icon_state = "none"
+			spot.alpha = 255
+			painting.sea_state[place] = "none"
+	spot.add_overlay(drawn)
+	if(known)
+		painting.worn[place] = drawn
+
+/// Keeps the sea out where a cave opens onto it.
+/datum/worldgen_v2/tidal/proc/seal_caves(datum/map_footprint/primary_fp, size, z, throttled)
+	for(var/turf/open/openspace/tidal_water/water in block(primary_fp.low_x, primary_fp.low_y, z, primary_fp.low_x + size - 1, primary_fp.low_y + size - 1, z))
+		if(throttled)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+		for(var/dir in GLOB.cardinals)
+			var/turf/beside = get_step(water, dir)
+			if(isopenturf(beside) && !istype(beside, /turf/open/openspace/tidal_water))
+				new /obj/effect/abstract/tidal_seal(water)
+				break
+
+/// Puts one thing on a turf. entry: where along the row, what kind of thing, then its look.
+/datum/worldgen_v2/tidal/proc/build_entry(list/entry, turf/spot, zone_band)
+	var/obj/built
+	switch(entry[2])
+		if("t")
+			var/path = text2path(entry[3])
+			if(path)
+				new path(spot)
+			return
+		if("in")
+			new /obj/structure/tidal_cave_mouth(spot)
+			return
+		if("out")
+			new /obj/effect/tidal_cave_exit(spot)
+			return
+		if("d")
+			var/path = text2path(entry[3])
+			new path(spot)
+			return
+		if("s")
+			spot.icon = ground_sheet("sea")
+			spot.icon_state = entry[4]
+			spot.color = null
+			spot.alpha = 255
+			return
+		if("c")
+			built = new /obj/structure/tidal_cliff(spot)
+		if("r")
+			var/obj/structure/flora/rock/tidal_boulder/boulder = new(spot)
+			boulder.ore_zone = zone_band
+			built = boulder
+		if("f")
+			built = entry[3] == "palms" ? new /obj/structure/flora/tree/palm/tidal(spot) : new /obj/structure/flora/tree/jungle/small/tidal(spot)
+		if("p")
+			built = new /obj/structure/flora/rock/pile/tidal_rubble(spot)
+		else
+			built = new /obj/effect/overlay/tidal_scenery(spot)
+	built.icon = ground_sheet(entry[3])
+	built.icon_state = entry[4]
+	built.pixel_x = entry[5]
+	built.pixel_y = entry[6]
+	built.layer = entry[7]
+	if(entry[8])
+		SET_PLANE_EXPLICIT(built, FLOOR_PLANE, spot)
+	built.color = entry[9]
+	built.alpha = entry[10]
+	if(entry[2] == "r")
+		var/static/list/tall = icon_states_fast('voidcrew/icons/beach_planet/rocktops.dmi')
+		if(built.icon_state in tall) // people walk in front of its foot and behind its top
+			built.add_overlay(mutable_appearance('voidcrew/icons/beach_planet/rocktops.dmi', built.icon_state, ABOVE_MOB_LAYER))
+			built.AddComponent(/datum/component/seethrough, SEE_THROUGH_MAP_THREE_X_TWO)
+	return built
+
+#if defined(PLANET_TEST) || defined(RUSTDREAM_BENCH)
+/// Test builds can ask for one planet in particular: the number on disk, else the one there was when this was compiled.
+/proc/planet_test_seed()
+	if(fexists("data/planet_test/seed.txt"))
+		return text2num(file2text("data/planet_test/seed.txt"))
+#if fexists("../../../data/planet_test/seed.txt") // from this file, where the line below is from the project
+	return text2num(file2text('data/planet_test/seed.txt'))
+#endif
+#endif
+
+#undef ISLANDS_LIBRARY
+#undef ISLANDS_SIZE

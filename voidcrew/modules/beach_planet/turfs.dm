@@ -226,12 +226,15 @@
 
 // --- Caves ---
 
+#define ALL_ROCK_ABOVE (NORTH_JUNCTION|EAST_JUNCTION|WEST_JUNCTION|NORTHEAST_JUNCTION|NORTHWEST_JUNCTION)
+
 /// Cave rock, with faces that match the cliffs outside.
 /turf/closed/mineral/random/beach/tidal
 	icon = 'voidcrew/icons/beach_planet/caverock0.dmi'
 	icon_state = "caverock-255"
 	base_icon_state = "caverock"
 	baseturfs = /turf/open/misc/asteroid/sand/beach
+	canSmoothWith = SMOOTH_GROUP_WALLS + SMOOTH_GROUP_CLOSED_TURFS
 	// It leans out further than most rock, and mustn't cover anyone standing beside it.
 	layer = LOW_OBJ_LAYER
 	transform = MAP_SWITCH(TRANSLATE_MATRIX(-8, -8), matrix())
@@ -250,3 +253,35 @@
 	base_icon_state = "caverock"
 	layer = LOW_OBJ_LAYER
 	transform = TRANSLATE_MATRIX(-8, -8)
+	// Walls are as tall as the rock, so it stops flush against them.
+	if(!istype(src, /turf/closed/mineral/random/beach/tidal))
+		set_can_smooth_with(SMOOTH_GROUP_WALLS + SMOOTH_GROUP_CLOSED_TURFS)
+	draw_rock_lip()
+
+/// The part of cave rock that leans over the turfs round it, in front of whatever is on them.
+/turf/closed/mineral/var/rock_lip
+
+/turf/closed/mineral/set_smoothed_icon_state(new_junction)
+	. = ..()
+	if(base_icon_state == "caverock")
+		draw_rock_lip()
+
+/turf/closed/mineral/proc/draw_rock_lip()
+	var/static/list/lips = list()
+	var/lip
+	// Rock on every side but the south has nothing to lean over.
+	if((smoothing_junction & ALL_ROCK_ABOVE) != ALL_ROCK_ABOVE)
+		var/key = "[icon] [smoothing_junction]"
+		lip = lips[key]
+		if(!lip)
+			var/mutable_appearance/made = mutable_appearance(icon, "lip-[smoothing_junction]", HIGH_OBJ_LAYER + 0.05)
+			lip = lips[key] = made.appearance
+	if(lip == rock_lip)
+		return
+	if(rock_lip)
+		cut_overlay(rock_lip)
+	if(lip)
+		add_overlay(lip)
+	rock_lip = lip
+
+#undef ALL_ROCK_ABOVE

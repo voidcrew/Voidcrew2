@@ -16,9 +16,16 @@
 	var/h = length(words) > 4 ? text2num(words[5]) : 4
 	ADD_TRAIT(mob, TRAIT_GODMODE, "rdbreak")
 	ADD_TRAIT(mob, TRAIT_BOMBIMMUNE, "rdbreak")
-	planet_break(words[1], locate(x, y, here.z), w, h)
+	planet_break(words[1], locate(x, y, here.z), w, h, length(words) > 5 ? splittext(words[6], "|") : null)
 
-/proc/planet_break(what, turf/corner, w, h)
+/// Whether there's a wall of rock or otherwise beside this turf, and which way.
+/proc/planet_break_wall(turf/spot)
+	for(var/dir in GLOB.cardinals)
+		if(isclosedturf(get_step(spot, dir)))
+			return dir
+
+/// things: type paths, dealt out in turn. "-" leaves a gap.
+/proc/planet_break(what, turf/corner, w, h, list/things)
 	if(!corner)
 		return
 	var/list/patch = block(corner, locate(min(world.maxx, corner.x + w - 1), min(world.maxy, corner.y + h - 1), corner.z))
@@ -52,6 +59,44 @@
 			for(var/list/level as anything in GLOB.ground_paintings)
 				for(var/datum/ground_painting/painting as anything in level)
 					painting.check_all()
+		if("put", "edge", "build", "buildedge") // things, or turfs on top of what's there. Edge: only beside walls
+			var/list/spots = list()
+			for(var/turf/open/ground in patch)
+				if((what == "put" || what == "build") || planet_break_wall(ground))
+					spots += ground
+			var/n = 0
+			for(var/turf/ground as anything in spots)
+				var/name = things[n++ % length(things) + 1]
+				var/path = text2path(name)
+				if(!path)
+					if(name != "-")
+						log_world("GROUND no such thing as [name]")
+					continue
+				if(ispath(path, /turf))
+					ground.place_on_top(path)
+				else
+					new path(ground)
+		if("mount") // hung on whatever wall is there
+			var/n = 0
+			for(var/turf/open/ground in patch)
+				var/dir = planet_break_wall(ground)
+				if(!dir)
+					continue
+				var/name = "[things[n++ % length(things) + 1]]/directional/[dir2text(dir)]"
+				var/path = text2path(name)
+				if(path)
+					new path(ground)
+				else
+					log_world("GROUND no such thing as [name]")
+		if("lie")
+			for(var/turf/ground as anything in patch)
+				for(var/mob/living/body in ground)
+					if(!body.client)
+						body.set_resting(TRUE, silent = TRUE, instant = TRUE)
+		if("try") // the way a player would
+			INVOKE_ASYNC(GLOBAL_PROC, GLOBAL_PROC_REF(planet_break_try), usr, things)
+		if("scan")
+			mineral_scan_pulse(get_turf(usr), 9)
 		if("lamp")
 			usr.put_in_hands(new /obj/item/flashlight/lantern/on(corner))
 		if("dig")
@@ -146,9 +191,34 @@
 				new /obj/effect/hotspot(ground)
 		if("clear")
 			for(var/turf/ground as anything in patch)
+				for(var/mob/living/body in ground)
+					if(!body.client)
+						qdel(body)
 				for(var/obj/thing in ground)
 					if(!istype(thing, /obj/effect/overlay/tidal_scenery) && !istype(thing, /obj/structure/flora))
 						qdel(thing)
+
+/proc/planet_break_try(mob/living/user, list/things)
+	var/turf/here = get_turf(user)
+	var/turf/rock
+	for(var/dir in GLOB.cardinals)
+		if(ismineralturf(get_step(here, dir)))
+			rock = get_step(here, dir)
+	for(var/name in things)
+		var/path = text2path(name)
+		if(!path || !rock)
+			log_world("GROUND try [name]: [rock ? "no such thing" : "no rock here"]")
+			continue
+		user.drop_all_held_items()
+		var/obj/item/held = new path(here)
+		user.put_in_active_hand(held)
+		held.melee_attack_chain(user, rock)
+		sleep(6 SECONDS)
+		var/list/hung = list()
+		for(var/obj/thing in here.contents + rock.contents)
+			if(thing != held)
+				hung += "[thing.type]"
+		log_world("GROUND try [name]: still in hand [user.is_holding(held) ? "yes" : "no"], now here: [hung.Join(" ") || "nothing"]")
 
 /// Whether drawing the whole planet again would leave it as it was made.
 /datum/ground_painting/proc/check_all()

@@ -23,41 +23,62 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 #define GROUND_MARGIN 8
 
 /// Which kind of ground a turf counts as.
-/proc/ground_kind(turf/spot)
+/proc/ground_kind(path)
 	var/static/list/kinds = list()
-	var/kind = kinds[spot.type]
+	var/kind = kinds[path]
 	if(isnull(kind))
 		kind = GROUND_NONE
-		if(istype(spot, /turf/open/misc/grass/jungle))
+		if(ispath(path, /turf/open/misc/grass/jungle))
 			kind = GROUND_JUNGLE
-		else if(istype(spot, /turf/open/misc/grass))
+		else if(ispath(path, /turf/open/misc/grass))
 			kind = GROUND_GRASS
-		else if(istype(spot, /turf/open/misc/dirt))
+		else if(ispath(path, /turf/open/misc/dirt))
 			kind = GROUND_MUD
-		else if(istype(spot, /turf/open/misc/asteroid/sand/beach/dense))
+		else if(ispath(path, /turf/open/misc/asteroid/sand/beach/dense))
 			kind = GROUND_PALE
-		else if(istype(spot, /turf/open/misc/asteroid/sand) || istype(spot, /turf/open/misc/beach))
+		else if(ispath(path, /turf/open/misc/asteroid/sand) || ispath(path, /turf/open/misc/beach))
 			kind = GROUND_SAND
-		kinds[spot.type] = kind
+		kinds[path] = kind
 	return kind
 
 /// Sprite sheets, by the names the generator uses for them.
 /proc/ground_sheet(name)
 	var/static/list/sheets = list(
+		"arch2" = 'voidcrew/icons/beach_planet/arch2.dmi',
 		"base" = 'voidcrew/icons/beach_planet/base.dmi',
+		"cavemouth" = 'voidcrew/icons/beach_planet/cavemouth.dmi',
+		"cliffs" = 'voidcrew/icons/beach_planet/cliffs.dmi',
+		"cluster" = 'voidcrew/icons/beach_planet/cluster.dmi',
 		"coast" = 'voidcrew/icons/beach_planet/coast.dmi',
+		"columns" = 'voidcrew/icons/beach_planet/columns.dmi',
+		"columns_low" = 'voidcrew/icons/beach_planet/columns_low.dmi',
 		"depth" = 'voidcrew/icons/beach_planet/depth.dmi',
 		"dunes" = 'voidcrew/icons/beach_planet/dunes.dmi',
+		"edges" = 'voidcrew/icons/beach_planet/edges.dmi',
+		"fall_cliff2" = 'voidcrew/icons/beach_planet/fall_cliff2.dmi',
+		"fall_cliff3" = 'voidcrew/icons/beach_planet/fall_cliff3.dmi',
+		"fall_gorge" = 'voidcrew/icons/beach_planet/fall_gorge.dmi',
 		"fresh" = 'voidcrew/icons/beach_planet/fresh.dmi',
 		"ground" = 'voidcrew/icons/beach_planet/ground.dmi',
-		"marks" = 'voidcrew/icons/beach_planet/marks.dmi',
+		"hexground" = 'voidcrew/icons/beach_planet/hexground.dmi',
 		"lightshaft" = 'voidcrew/icons/beach_planet/lightshaft.dmi',
+		"marks" = 'voidcrew/icons/beach_planet/marks.dmi',
+		"palms" = 'voidcrew/icons/beach_planet/palms.dmi',
 		"pools" = 'voidcrew/icons/beach_planet/pools.dmi',
 		"rims" = 'voidcrew/icons/beach_planet/rims.dmi',
 		"rockground" = 'voidcrew/icons/beach_planet/rockground.dmi',
+		"rocks" = 'voidcrew/icons/beach_planet/rocks.dmi',
 		"sea" = 'voidcrew/icons/beach_planet/sea.dmi',
+		"seastack" = 'voidcrew/icons/beach_planet/seastack.dmi',
+		"seastack_small" = 'voidcrew/icons/beach_planet/seastack_small.dmi',
+		"slab" = 'voidcrew/icons/beach_planet/slab.dmi',
 		"slabs" = 'voidcrew/icons/beach_planet/slabs.dmi',
+		"spire" = 'voidcrew/icons/beach_planet/spire.dmi',
 		"splash" = 'voidcrew/icons/beach_planet/splash.dmi',
+		"stack" = 'voidcrew/icons/beach_planet/stack.dmi',
+		"travertine" = 'voidcrew/icons/beach_planet/travertine.dmi',
+		"trees" = 'voidcrew/icons/beach_planet/trees.dmi',
+		"twin" = 'voidcrew/icons/beach_planet/twin.dmi',
 		"walls" = 'voidcrew/icons/beach_planet/walls.dmi',
 		"waves" = 'voidcrew/icons/beach_planet/waves.dmi',
 	)
@@ -84,6 +105,8 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	/// By place: whether banks treat it as water, and whether it is fresh water.
 	var/list/wet
 	var/list/fresh
+	/// By square: what kind of ground each place in and round it was made as.
+	var/list/made_kinds = list()
 	/// Turfs changed since the last redraw.
 	var/list/dirty = list()
 	var/redraw_timer
@@ -219,8 +242,16 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 		spot.alpha = 255
 		if(sea_state[place] != "none")
 			spot.color = null
+	if(!same && (isclosedturf(spot) || isfloorturf(spot)))
+		clear_growth(spot)
 	for(var/obj/rock as anything in scenery[place])
 		rock.invisibility = untouched(scenery_places[rock]) ? INVISIBILITY_NONE : INVISIBILITY_ABSTRACT
+
+/// Plants and loose stones don't come up through a floor, and nothing does through a wall.
+/datum/ground_painting/proc/clear_growth(turf/spot)
+	for(var/obj/structure/flora/growth in spot)
+		if(!growth.density || isclosedturf(spot))
+			qdel(growth)
 
 /// Whether these places are all as the planet was made.
 /datum/ground_painting/proc/untouched(list/places)
@@ -268,7 +299,7 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	if(!istype(spot.loc, /area/overmap_encounter/planetoid))
 		return
 	var/same = spot.type == native[place]
-	var/kind = ground_kind(spot)
+	var/kind = ground_kind(spot.type)
 	if(kind != GROUND_NONE || window.is_shore(spot))
 		window.ground_looks(spot, ., kind == GROUND_NONE)
 	bank_looks(spot, place, .)
@@ -314,7 +345,7 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	var/x = spot.x - off_x - 1
 	var/y = spot.y - off_y - 1
 	if(!is_wet(x, y, TRUE))
-		if(spot.type != native[place] && ground_kind(spot) == GROUND_NONE)
+		if(spot.type != native[place] && ground_kind(spot.type) == GROUND_NONE)
 			return
 		if(is_wet(x, y))
 			return
@@ -345,7 +376,7 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	var/low_y
 	var/w
 	var/h
-	/// Kinds of ground. Anything else has the kind of whatever is beside it.
+	/// Kinds of ground. Anything else has the kind of whatever was beside it when the planet was made.
 	var/list/kinds
 	/// The same, with anything else left out.
 	var/list/ground
@@ -358,12 +389,29 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	low_y = max(0, y - GROUND_MARGIN)
 	w = min(painting.size, x + GROUND_CHUNK + GROUND_MARGIN) - low_x
 	h = min(painting.size, y + GROUND_CHUNK + GROUND_MARGIN) - low_y
-	kinds = list()
+	ground = list()
 	var/corner_x = painting.off_x + low_x + 1
 	var/corner_y = painting.off_y + low_y + 1
 	for(var/turf/spot as anything in block(corner_x, corner_y, painting.z, corner_x + w - 1, corner_y + h - 1, painting.z))
-		kinds += ground_kind(spot)
-	ground = kinds.Copy()
+		ground += ground_kind(spot.type)
+	var/list/made = made_kinds(x, y)
+	kinds = ground.Copy()
+	for(var/i in 1 to length(kinds))
+		if(kinds[i] < 0)
+			kinds[i] = made[i]
+	for(var/kind in GROUND_PALE to GROUND_JUNGLE)
+		var/list/blank = new(w * h)
+		depths += list(blank)
+
+/// What each place counted as when the planet was made.
+/datum/ground_window/proc/made_kinds(x, y)
+	. = painting.made_kinds["[x] [y]"]
+	if(.)
+		return
+	kinds = list()
+	for(var/near_y in low_y to low_y + h - 1)
+		for(var/near_x in low_x to low_x + w - 1)
+			kinds += ground_kind(painting.native[near_y * painting.size + near_x + 1])
 	for(var/pass in 1 to 4)
 		spread(0, -1)
 		spread(0, 1)
@@ -372,9 +420,7 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	for(var/i in 1 to length(kinds))
 		if(kinds[i] < 0)
 			kinds[i] = GROUND_SAND
-	for(var/kind in GROUND_PALE to GROUND_JUNGLE)
-		var/list/blank = new(w * h)
-		depths += list(blank)
+	return painting.made_kinds["[x] [y]"] = kinds
 
 /// Fills places that aren't ground from the place (dx, dy) away.
 /datum/ground_window/proc/spread(dx, dy)

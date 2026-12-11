@@ -51,6 +51,8 @@
 
 /datum/worldgen_v2/tidal/plan(seed, size = 123, throttled = FALSE)
 	..()
+	if(plan_islands(seed, size)) // islands.dm
+		return TRUE
 	var/count = size * size
 	var/scale = size / 123
 	berth_top = RESERVE_DOCK_DEFAULT_PADDING + RESERVE_DOCK_MAX_SIZE_SHORT + 1
@@ -816,6 +818,8 @@
 /datum/worldgen_v2/tidal/realize_stack(datum/map_footprint/primary_fp, list/datum/space_level/levels, list/area/layer_areas, zone_band = ZONE_GREEN, throttled = TRUE)
 	if(!primary_fp || length(levels) < PLANET_STACK_DEPTH)
 		return FALSE
+	if(islands)
+		return realize_islands(primary_fp, levels, zone_band, throttled)
 	var/size = plan_size
 	var/ox = primary_fp.low_x
 	var/oy = primary_fp.low_y
