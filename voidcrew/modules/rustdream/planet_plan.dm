@@ -166,6 +166,10 @@
 	var/list/rd_ho_active_sessions
 	/// TRUE while scrubbing + committing a builder handover ruin (blocks urgent preemption and teardown race).
 	var/rd_ho_in_commit = FALSE
+	/// TRUE once this plan has pushed per-owner demand into the background ruin pool.
+	var/rd_ho_demand_pushed = FALSE
+	/// Lowest priority level already submitted for this plan's near ruins (smaller = higher priority).
+	var/rd_ho_demand_priority = 99
 	/// Active initialization receipts, in entry order for nested loads on this footprint.
 	var/list/template_loads
 	/// Null during terrain initialization. During worker ruins each active stamp owns its halo.

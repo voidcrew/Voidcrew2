@@ -688,7 +688,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		return list("ok" = FALSE, "refused" = TRUE, "stage" = "prepare", "prepare" = prep)
 
 	var/list/created_elements = list()
-	for(var/coa_round in 1 to 2)
+	for(var/coa_round in 1 to 3)
 		if(!prep["needs_dm_singletons"])
 			break
 		var/list/newly_created = rd_ho_prepare_singletons(prep["missing_singletons"])

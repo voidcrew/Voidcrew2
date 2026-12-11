@@ -296,6 +296,7 @@
 		return
 	rd_ruin_budget.rd_ho_abort_active_session()
 	rd_ruin_budget.rd_ho_clear_prefetch()
+	rd_ruin_budget.rd_ho_cancel_demand()
 	rd_ruin_budget.finish_deferred_areasize()
 	rd_ruin_budget.finish_terrain_smoothing()
 	if(rd_ruin_budget != rd_build)
@@ -490,6 +491,7 @@
 	cancel_ruins = TRUE
 	rd_ho_abort_active_session()
 	rd_ho_clear_prefetch()
+	rd_ho_cancel_demand()
 	for(var/datum/rd_ruin_site/placement as anything in pending_ruins)
 		placement.release()
 	pending_ruins = null
@@ -574,7 +576,8 @@
 #endif
 		return FALSE
 	var/used_builder = FALSE
-	if(rd_ruin_builder_enabled() && ruin.rd_can_use_builder(corner))
+	var/builder_eligible_here = rd_ruin_builder_enabled() && ruin.rd_can_use_builder(corner)
+	if(builder_eligible_here)
 		bounds = ruin.rd_install_from_builder(corner, owner, src)
 		if(bounds)
 			used_builder = TRUE
@@ -586,6 +589,9 @@
 				for(var/turf/bt as anything in block(b_bl, b_tr))
 					builder_ruin_turfs[bt] = TRUE
 	if(!used_builder)
+		if(builder_eligible_here)
+			var/fb_band = rd_ruin_builder_zone_band(owner, corner)
+			rd_ho_consume_demand(rd_ruin_builder_pool_key(ruin, fb_band))
 		if(!build_owner_valid() || cancel_ruins)
 #ifdef RUSTDREAM_BENCH
 			if(wp244_own_ruin)
