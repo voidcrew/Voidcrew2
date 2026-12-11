@@ -7877,6 +7877,7 @@
 #include "voidcrew\modules\rustdream_bench\planet_preview.dm"
 #include "voidcrew\modules\rustdream_bench\planet_proofs.dm"
 #include "voidcrew\modules\rustdream_bench\responsiveness.dm"
+#include "voidcrew\modules\rustdream_bench\ruin_unload_smooth.dm"
 #include "voidcrew\modules\rustdream_bench\ruins.dm"
 #include "voidcrew\modules\rustdream_bench\session_course.dm"
 #include "voidcrew\modules\rustdream_bench\stack_retry.dm"
