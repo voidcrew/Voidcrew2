@@ -68,6 +68,10 @@ SUBSYSTEM_DEF(npc_ships)
 	var/initialized_pirates = FALSE
 
 /datum/controller/subsystem/npc_ships/Initialize()
+	if(rd_ho_builder_fast_boot())
+		flags |= SS_NO_FIRE
+		can_fire = FALSE
+		return SS_INIT_NO_NEED
 	log_world("SSnpc_ships: Initializing with [length(all_factions)] factions, target [pirate_count_target] pirates")
 	// SSshuttle is listed as a dependency, so it's guaranteed to be ready
 	initialize_pirates()

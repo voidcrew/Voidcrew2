@@ -12,6 +12,10 @@ SUBSYSTEM_DEF(greyscale_previews)
 	)
 
 /datum/controller/subsystem/greyscale_previews/Initialize()
+	// VOIDCREW EDIT ADDITION START - background ruin builder does not serve map previews.
+	if(rd_ho_is_builder())
+		return SS_INIT_NO_NEED
+	// VOIDCREW EDIT ADDITION END
 #ifndef UNIT_TESTS // We want this to run during unit tests regardless of the config
 	if(!CONFIG_GET(flag/generate_assets_in_init))
 		return SS_INIT_SUCCESS

@@ -1335,9 +1335,12 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	var/list/ruin_area_turfs = list()
 	/// areas already ruled out, so the type tests run once per area rather than per turf
 	var/list/rejected_areas = list()
+	var/list/skip_builder = rd_build?.builder_ruin_turfs
 	for(var/turf/tile as anything in block_turfs)
 		if(rd_build)
 			rd_build.check_budget()
+		if(skip_builder && skip_builder[tile])
+			continue
 		var/area/tile_area = tile.loc
 		if(isnull(tile_area) || rejected_areas[tile_area])
 			continue

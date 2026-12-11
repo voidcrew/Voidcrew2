@@ -154,6 +154,8 @@
 					throw EXCEPTION("Adding late contacts allocated terrain before the survey")
 			var/course_setting = CONFIG_GET(string/rustdream_big_planet)
 			report["course_setting"] = course_setting
+			if(rd_ruin_builder_enabled() && !wp264_cold_builder)
+				report["builder_warm_info"] = wp264_wait_builder_warm(list(replacetext(course_setting, "_pair", "")), ZONE_GREEN)
 			wide_course(report, course_setting)
 	catch(var/exception/error)
 		report["error"] = "[error] ([error.file]:[error.line])"
@@ -162,6 +164,9 @@
 		GLOB.rustdream_bench_counting = FALSE
 		measuring_active = FALSE
 	report["scenario_runtimes"] = GLOB.total_runtimes - start_runtimes
+	report["ruin_builder"] = !!rd_ruin_builder_enabled()
+	if(rd_ruin_builder_enabled() && rd_has("handover", 4))
+		report["builder_stats"] = RD_CALL("rd_ho_pool_stats")()
 	report["passed"] = !report["error"] && (mode == "wide_idle" || report["completed"])
 	wide_save(report, "finished")
 	rustg_file_write("done", "[out_dir]/done.txt")

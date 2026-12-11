@@ -108,6 +108,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 	/// Cached map of planet key -> overmap contact typepath
 	var/static/list/planet_key_to_type = list(
 		"lava" = /obj/structure/overmap/planet/lava,
+		"lava_big" = /obj/structure/overmap/planet/lava/big,
 		"ice" = /obj/structure/overmap/planet/ice,
 		"ice_deep" = /obj/structure/overmap/planet/ice/deep,
 		"ice_deep_full" = /obj/structure/overmap/planet/ice/deep/full,
@@ -118,6 +119,8 @@ SUBSYSTEM_DEF(rustdream_bench)
 	)
 
 /datum/controller/subsystem/rustdream_bench/Initialize()
+	if(rd_ho_builder_fast_boot())
+		return SS_INIT_NO_NEED
 	// Prevent headless world suspension, toast popups, and premature roundend/reboot.
 	Master.sleep_offline_after_initializations = FALSE
 	CONFIG_SET(flag/toast_notification_on_init, FALSE)
@@ -130,7 +133,7 @@ SUBSYSTEM_DEF(rustdream_bench)
 		// These isolated loopback worlds admit regular guest players without local admin powers.
 		CONFIG_SET(flag/guest_ban, FALSE)
 		CONFIG_SET(flag/enable_localhost_rank, FALSE)
-	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "failure_reclaim", "live_round", "busy_round", "connected_round", "target_goal", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe", "wp255_verify")))
+	if(mycelial_benchmark_mode() || (mode in list("throttled", "concurrent_landings", "failure_reclaim", "live_round", "busy_round", "connected_round", "target_goal", "viewport_tour", "planet_abandon", "loaded_round", "lighting", "lighting_levels", "shared_unload", "stack_retry", "ice_reuse", "wide_idle", "wide_planet", "mycelial_dm", "mycelial_recipe", "mycelial_vertical", "wp244_breakdown", "wp244_probe", "wp255_verify")) || findtext(mode, "wp245_") == 1 || findtext(mode, "wp256_") == 1 || findtext(mode, "wp264_") == 1)
 		SSticker.start_immediately = TRUE
 	else
 		// Hold the lobby indefinitely so SSticker.HasRoundStarted() stays FALSE
@@ -240,6 +243,14 @@ SUBSYSTEM_DEF(rustdream_bench)
 		client_wait_sec = text2num("[cfg["client_wait_sec"]]")
 	if(!isnull(cfg["rustdream_classic_recipes"]))
 		CONFIG_SET(flag/rustdream_classic_recipes, !!cfg["rustdream_classic_recipes"])
+	if(!isnull(cfg["rustdream_ruin_builder"]))
+		CONFIG_SET(flag/rustdream_ruin_builder, !!cfg["rustdream_ruin_builder"])
+	if(!isnull(cfg["wp264_cold_builder"]))
+		wp264_cold_builder = !!cfg["wp264_cold_builder"]
+	if(!isnull(cfg["wp264_warm_wait_sec"]))
+		wp264_warm_wait_sec = text2num("[cfg["wp264_warm_wait_sec"]]")
+	if(!isnull(cfg["wp264_warm_min_entries"]))
+		wp264_warm_min_entries = text2num("[cfg["wp264_warm_min_entries"]]")
 	if(!isnull(cfg["dump_verify_images"]))
 		dump_verify_images = !!cfg["dump_verify_images"]
 	if(!isnull(cfg["dump_unload"]))
@@ -1009,6 +1020,30 @@ SUBSYSTEM_DEF(rustdream_bench)
 	UNTIL(Master.init_stage_completed >= INITSTAGE_MAX && SSticker.current_state >= GAME_STATE_PREGAME)
 	SSticker.delay_end = TRUE
 	SSticker.roundend_check_paused = TRUE
+	if(mode == "wp245_ties")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp245_ties()
+		return
+	if(mode == "wp245_spike")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp245_spike()
+		return
+	if(mode == "wp256_catalog")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp256_catalog()
+		return
+	if(mode == "wp256_soak")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp256_soak()
+		return
+	if(mode == "wp264_planet_parity")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp264_planet_parity()
+		return
+	if(mode == "wp264_three_planets")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp264_three_planets()
+		return
 	if(mode == "wp244_breakdown")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		wp244_run_breakdown()

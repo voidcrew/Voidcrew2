@@ -155,6 +155,13 @@
 	var/list/uninstalled_stack_layers
 	var/list/ruin_turfs
 	var/list/ruin_minerals
+	/// Pre-drained worker ruin rows when the background ruin builder is enabled.
+	var/list/planned_ruin_rows
+	/// Turfs already built by the background ruin builder (skip duplicate generate_ruin_terrain).
+	var/list/builder_ruin_turfs
+	/// Prefetched async off-thread JSON parse job for the next pending ruin.
+	var/rd_ho_prefetch_key
+	var/rd_ho_prefetch_job
 	/// Active initialization receipts, in entry order for nested loads on this footprint.
 	var/list/template_loads
 	/// Null during terrain initialization. During worker ruins each active stamp owns its halo.
@@ -245,6 +252,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	substrate_corners = null
 	substrate_watches = null
 	ruin_turfs = null
+	planned_ruin_rows = null
+	builder_ruin_turfs = null
 	repeated_ruin_maps = null
 	ruin_minerals = null
 	site = null
@@ -483,6 +492,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		log_mapping("Worker returned inconsistent planet dimensions for [name].")
 		qdel(plan)
 		return
+	if(rd_ruin_builder_enabled())
+		plan.rd_request_builder_ruins(src)
 	return plan
 
 /obj/structure/overmap/ship/proc/rd_plot_course(obj/structure/overmap/planet/destination)

@@ -11,12 +11,21 @@
 	var/job_path = "data/rustdream_bench_job.json"
 	if(fexists(job_path))
 		var/list/job = json_decode(file2text(job_path))
-		if(islist(job) && (job["mode"] in list("wp244_breakdown", "wp244_probe", "wp255_verify")))
-			CONFIG_SET(number/rustdream_native_lighting, 1)
-			CONFIG_SET(flag/rustdream_checked_unload, TRUE)
-			CONFIG_SET(flag/rustdream_recipe_planets, TRUE)
-			CONFIG_SET(flag/enable_stacked_planets, TRUE)
-			CONFIG_SET(string/tts_http_url, "")
+		if(islist(job))
+			if(!isnull(job["rustdream_ruin_builder"]))
+				CONFIG_SET(flag/rustdream_ruin_builder, !!job["rustdream_ruin_builder"])
+				if(job["rustdream_ruin_builder"])
+					CONFIG_SET(number/rustdream_native_lighting, 1)
+			if(!isnull(job["rustdream_classic_recipes"]))
+				CONFIG_SET(flag/rustdream_classic_recipes, !!job["rustdream_classic_recipes"])
+			if(job["rustdream_big_planet"])
+				CONFIG_SET(string/rustdream_big_planet, "[job["rustdream_big_planet"]]")
+			if(job["mode"] in list("wp244_breakdown", "wp244_probe", "wp255_verify", "wp264_planet_parity", "wp264_three_planets"))
+				CONFIG_SET(number/rustdream_native_lighting, 1)
+				CONFIG_SET(flag/rustdream_checked_unload, TRUE)
+				CONFIG_SET(flag/rustdream_recipe_planets, TRUE)
+				CONFIG_SET(flag/enable_stacked_planets, TRUE)
+				CONFIG_SET(string/tts_http_url, "")
 	return ..()
 
 /datum/controller/subsystem/rustdream_bench
@@ -966,6 +975,13 @@
 	var/pre_runtimes = GLOB.total_runtimes
 	var/list/gc_before_build = wp244_gc_snapshot()
 	var/list/light_before_build = wp244_lighting_snapshot()
+	var/builder_hits_0 = SSrd_ruin_builder?.live_hits || 0
+	var/builder_misses_0 = SSrd_ruin_builder?.live_misses || 0
+	var/builder_refusals_0 = SSrd_ruin_builder?.live_refusals || 0
+	var/builder_aborts_0 = SSrd_ruin_builder?.live_aborts || 0
+	var/list/builder_pool_before = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null
+	if(SSrd_ruin_builder)
+		SSrd_ruin_builder.live_max_slice_ms = 0
 
 	var/detail_tag = is_warmup ? "warmup_[planet_key]_[rep]" : "[planet_key]_[rep]"
 	mycelial_phases = list()
@@ -1034,6 +1050,17 @@
 	var/list/light_after_build = wp244_lighting_snapshot()
 	var/list/build_gc_delta = wp244_gc_delta(gc_before_build, gc_after_build)
 	var/list/build_light_delta = wp244_lighting_delta(light_before_build, light_after_build)
+	var/list/builder_pool_after = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null
+	var/list/build_builder_summary = list(
+		"enabled" = !!rd_ruin_builder_enabled(),
+		"hits" = (SSrd_ruin_builder?.live_hits || 0) - builder_hits_0,
+		"misses" = (SSrd_ruin_builder?.live_misses || 0) - builder_misses_0,
+		"refusals" = (SSrd_ruin_builder?.live_refusals || 0) - builder_refusals_0,
+		"aborts" = (SSrd_ruin_builder?.live_aborts || 0) - builder_aborts_0,
+		"max_slice_ms" = round(SSrd_ruin_builder?.live_max_slice_ms || 0, 0.01),
+		"pool_before" = builder_pool_before,
+		"pool_after" = builder_pool_after,
+	)
 
 	var/post_maxz = world.maxz
 	var/build_runtimes = GLOB.total_runtimes - pre_runtimes
@@ -1222,6 +1249,7 @@
 		"build_phases" = build_phases,
 		"build_mycelial_phases" = build_mycelial_phases,
 		"build_light_delta" = build_light_delta,
+		"build_builder_summary" = build_builder_summary,
 		"build_gc_summary" = list(
 			"delta_totaldels" = build_gc_delta["delta_totaldels"],
 			"delta_totalgcs" = build_gc_delta["delta_totalgcs"],
@@ -1286,6 +1314,10 @@
 	sleep(5 SECONDS)
 	var/settled_sec = wait_for_post_init_quiet(25)
 	log_world("wp244: post-init quiet reached after [settled_sec + 5]s")
+	var/list/builder_warm_info = null
+	if(rd_ruin_builder_enabled() && !wp264_cold_builder)
+		builder_warm_info = wp264_wait_builder_warm(planets, zone_band)
+		log_world("wp244: builder warm done: [json_encode(builder_warm_info)]")
 
 	rd_log_route_table()
 	var/list/cert_table = wp244_collect_certification_table()
@@ -1320,11 +1352,16 @@
 			w_idx++
 			wp244_run_one(planet_key, 0, is_warmup = TRUE, seed = base_seed + w_idx * 10)
 
-	// Measured builds: 3 seeds per planet
+	// Measured builds: wait for pool refill between reps when warm-pool builder is enabled (outside timed window).
+	var/list/builder_refill_info = list()
 	var/p_idx = 0
 	for(var/planet_key in planets)
 		p_idx++
 		for(var/rep in 1 to reps)
+			if(rd_ruin_builder_enabled() && !wp264_cold_builder)
+				var/list/rf = wp264_wait_builder_warm(list(planet_key), zone_band)
+				builder_refill_info += list(list("planet" = planet_key, "rep" = rep, "info" = rf))
+				log_world("wp244: builder refill before [planet_key] rep=[rep]: [json_encode(rf)]")
 			var/seed = base_seed + p_idx * 100 + rep
 			wp244_run_one(planet_key, rep, is_warmup = FALSE, seed = seed)
 
@@ -1341,6 +1378,11 @@
 		"recipe_planets" = !!CONFIG_GET(flag/rustdream_recipe_planets),
 		"classic_recipes" = !!CONFIG_GET(flag/rustdream_classic_recipes),
 		"native_ruins" = !!CONFIG_GET(flag/rustdream_native_ruins),
+		"ruin_builder" = !!rd_ruin_builder_enabled(),
+		"builder_warm_info" = builder_warm_info,
+		"builder_refill_info" = builder_refill_info,
+		"builder_stats_end" = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null,
+		"builder_live_totals" = SSrd_ruin_builder ? list("hits" = SSrd_ruin_builder.live_hits, "misses" = SSrd_ruin_builder.live_misses, "refusals" = SSrd_ruin_builder.live_refusals, "aborts" = SSrd_ruin_builder.live_aborts, "total_install_ms" = round(SSrd_ruin_builder.live_total_install_ms, 0.01), "last_refusals" = SSrd_ruin_builder.last_refusals) : null,
 		"world_fps" = world.fps,
 		"world_tick_lag" = world.tick_lag,
 		"log_directory" = GLOB.log_directory,

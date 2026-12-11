@@ -37,6 +37,11 @@ SUBSYSTEM_DEF(overmap_zones)
 
 	// Wait for SSovermap to set up the map
 	if(!SSovermap.overmap_centre)
+		if(rd_ho_builder_fast_boot())
+			zones_active = TRUE
+			flags |= SS_NO_FIRE
+			can_fire = FALSE
+			return SS_INIT_SUCCESS
 		log_world("SSovermap_zones: ERROR - SSovermap.overmap_centre is null!")
 		return SS_INIT_FAILURE
 
@@ -149,6 +154,8 @@ SUBSYSTEM_DEF(overmap_zones)
 /datum/controller/subsystem/overmap_zones/proc/get_zone_type_anywhere(turf/T)
 	if(!T)
 		return null
+	if(GLOB.rd_builder_pad_zone["[T.z]"])
+		return GLOB.rd_builder_pad_zone["[T.z]"]
 	if(istype(T, /turf/open/overmap))
 		return resolve_zone_for_overmap_turf(T)
 	var/obj/structure/overmap/holder = get_overmap_object_for_turf(T)
@@ -188,6 +195,8 @@ SUBSYSTEM_DEF(overmap_zones)
 /datum/controller/subsystem/overmap_zones/proc/planet_zone_type_for_turf(turf/checked_turf)
 	if(!checked_turf)
 		return null
+	if(GLOB.rd_builder_pad_zone["[checked_turf.z]"])
+		return GLOB.rd_builder_pad_zone["[checked_turf.z]"]
 	var/obj/structure/overmap/holder = get_overmap_object_for_turf(checked_turf)
 	if(istype(holder, /obj/structure/overmap/planet))
 		var/turf/overmap_turf = get_turf(holder)

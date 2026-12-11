@@ -520,6 +520,18 @@ SUBSYSTEM_DEF(rd_cleanup)
 #endif
 	if(!rd_clear_checked_contents(rect, budget, holding, observers))
 		return FALSE
+	// Stop any retiring turf (e.g. lava) still queued in SSobj before checked band reset,
+	// so SSobj cannot fire PROCESS_KILL on the released space coordinate afterwards.
+	if(SSobj)
+		var/list/stop_tiles = null
+		for(var/turf/proc_tile in SSobj.processing)
+			if(proc_tile.z == z_value && ISINRANGE(proc_tile.x, rect[1], rect[3]) && ISINRANGE(proc_tile.y, rect[2], rect[4]))
+				LAZYADD(stop_tiles, proc_tile)
+		for(var/turf/proc_tile in SSobj.currentrun)
+			if(proc_tile.z == z_value && ISINRANGE(proc_tile.x, rect[1], rect[3]) && ISINRANGE(proc_tile.y, rect[2], rect[4]))
+				LAZYADD(stop_tiles, proc_tile)
+		for(var/turf/proc_tile as anything in stop_tiles)
+			STOP_PROCESSING(SSobj, proc_tile)
 	var/width = rect[3] - rect[1] + 1
 	var/strip_height = max(1, round(4096 / width))
 	var/list/by_flags = list()
@@ -814,6 +826,8 @@ SUBSYSTEM_DEF(rd_cleanup)
 		return TRUE
 	if(tile.lighting_corner_NE || tile.lighting_corner_NW || tile.lighting_corner_SE || tile.lighting_corner_SW)
 		return TRUE
+	if((tile.datum_flags & DF_ISPROCESSING) && SSobj)
+		STOP_PROCESSING(SSobj, tile)
 	tile.changing_turf = TRUE
 	qdel(tile)
 	if(tile.rd_retiring_birth != row[3])
@@ -1014,6 +1028,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 			var/datum/owner = registration[2]
 			fields |= "[owner?.type].[registration[3]] qdeling=[owner ? !!QDELING(owner) : "n/a"]"
 		WRITE_LOG(GLOB.worldgen_log, "RD_CERTIFICATE_EXCEPTION at=[tile.x],[tile.y],[tile.z] type=[tile.type] flags=[example[2]] generation=[example[3]] registrations=[json_encode(fields)]")
+		log_mapping("RD_CERTIFICATE_EXCEPTION at=[tile.x],[tile.y],[tile.z] type=[tile.type] flags=[example[2]] generation=[example[3]] registrations=[json_encode(fields)]")
 #endif
 	return cert
 

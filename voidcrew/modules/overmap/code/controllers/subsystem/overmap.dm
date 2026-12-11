@@ -110,6 +110,10 @@ SUBSYSTEM_DEF(overmap)
 	)
 
 /datum/controller/subsystem/overmap/Initialize(start_timeofday)
+	if(rd_ho_builder_fast_boot())
+		flags |= SS_NO_FIRE
+		can_fire = FALSE
+		return SS_INIT_NO_NEED
 	RegisterSignal(SSticker, COMSIG_TICKER_ROUND_STARTING, PROC_REF(arm_round_end))
 	create_map()
 	setup_sun()
