@@ -686,6 +686,12 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				floor_end_ms = now_ms + min(4, floor_rem_ms)
 		else if(now_ms < floor_cap_ms)
 			floor_end_ms = min(floor_cap_ms, now_ms + floor_rem_ms)
+	if(istype(src, /datum/rd_planet_plan/release_budget) && rd_feature_enabled("fast_teardown_qdel"))
+		var/release_floor_ms = min(20, tick_ms * 0.40)
+		var/release_rem_ms = max(0, release_floor_ms - spent_ms)
+		var/release_cap_ms = max(12, tick_ms - max(6, output_ms) - 4)
+		if(release_rem_ms > 0 && now_ms < release_cap_ms)
+			floor_end_ms = max(floor_end_ms, min(release_cap_ms, now_ms + release_rem_ms))
 	var/end_ms = max(spare_end_ms, floor_end_ms)
 	recipe_tick = world.time
 	recipe_output_ms = output_ms
@@ -727,7 +733,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 #endif
 	if(reserve_ms > floor_ms)
 		Master.rd_indivisible_tick = world.time
-	if(fast_budget && !reserve_ms && !active_ruin && !playing_share && !GLOB.rd_planet_pacing && !legacy_ruin_budget && !RD_BEFORE_MASTER)
+	if(fast_budget && !reserve_ms && (!active_ruin || draining_cancelled_init) && !playing_share && !GLOB.rd_planet_pacing && !legacy_ruin_budget && !RD_BEFORE_MASTER)
 		var/slice_end_ms = peer_count > 0 ? min(end_ms, Master.rd_service_start_ms + quantum_ms) : end_ms
 		fast_end_pct = slice_end_ms / world.tick_lag
 		fast_tick = world.time
@@ -966,7 +972,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 /datum/rd_planet_plan/proc/budget_due(reserve_ms = 0)
 	if(!reserve_ms && fast_tick == world.time && fast_epoch == Master.rd_budget_epoch && TICK_USAGE_REAL < fast_end_pct)
 		return FALSE
-	if(active_ruin && (cancel_ruins || ruin_guard_tick != world.time))
+	if(active_ruin && !draining_cancelled_init && (cancel_ruins || ruin_guard_tick != world.time))
 		return TRUE
 	if(use_playing_budget())
 		return playing_budget_due(reserve_ms)
@@ -1011,7 +1017,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		if(now_ms + reserve_ms >= reserve_end_ms)
 			return TRUE
 	var/due = peer_count > 0 && now_ms >= turn_end_ms
-	if(!due && !reserve_ms && fast_budget && !active_ruin && !playing_share && !GLOB.rd_planet_pacing && !legacy_ruin_budget)
+	if(!due && !reserve_ms && fast_budget && (!active_ruin || draining_cancelled_init) && !playing_share && !GLOB.rd_planet_pacing && !legacy_ruin_budget)
 		var/fast_end_ms = peer_count > 0 ? min(end_ms, turn_end_ms) : end_ms
 		fast_end_pct = fast_end_ms / world.tick_lag
 		fast_tick = world.time

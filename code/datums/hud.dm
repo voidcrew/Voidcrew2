@@ -345,34 +345,38 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 	var/is_user = hud_users_all_z_levels[moved_atom]
 	var/is_atom = hud_atoms_all_z_levels[moved_atom]
 	var/mob/moved_mob = ismob(moved_atom) ? moved_atom : null
+	var/list/mz = fast ? SSmapping.multiz_levels : null
+	var/mz_len = length(mz)
 	if(old_turf)
+		var/old_z = old_turf.z
 		if(is_user)
-			hud_users[old_turf.z] -= moved_atom
+			hud_users[old_z] -= moved_atom
 			if(!fast || (moved_mob?.client && length(hud_atoms_all_z_levels)))
-				var/list/old_atoms = get_hud_atoms_for_z_level(old_turf.z)
+				var/list/old_atoms = (fast && (old_z > mz_len || !mz[old_z]?[Z_LEVEL_DOWN])) ? hud_atoms[old_z] : get_hud_atoms_for_z_level(old_z)
 				if(!fast || length(old_atoms))
 					remove_all_atoms_from_single_hud(moved_atom, old_atoms)
 
 		if(is_atom)
-			hud_atoms[old_turf.z] -= moved_atom
+			hud_atoms[old_z] -= moved_atom
 			//this wont include moved_atom since its removed
 			if(!fast || (moved_atom.active_hud_list && length(hud_users_all_z_levels)))
-				var/list/old_users = get_hud_users_for_z_level(old_turf.z)
+				var/list/old_users = (fast && (old_z > mz_len || !mz[old_z]?[Z_LEVEL_UP])) ? hud_users[old_z] : get_hud_users_for_z_level(old_z)
 				if(!fast || length(old_users))
 					remove_atom_from_all_huds(old_users, moved_atom)
 
 	if(new_turf)
+		var/new_z = new_turf.z
 		if(is_user)
-			hud_users[new_turf.z][moved_atom] = TRUE //hud users is associative, hud atoms isn't
+			hud_users[new_z][moved_atom] = TRUE //hud users is associative, hud atoms isn't
 			if(!fast || (moved_mob?.client && length(hud_atoms_all_z_levels)))
-				var/list/new_atoms = get_hud_atoms_for_z_level(new_turf.z)
+				var/list/new_atoms = (fast && (new_z > mz_len || !mz[new_z]?[Z_LEVEL_DOWN])) ? hud_atoms[new_z] : get_hud_atoms_for_z_level(new_z)
 				if(!fast || length(new_atoms))
 					add_all_atoms_to_single_mob_hud(moved_atom, new_atoms)
 
 		if(is_atom)
-			hud_atoms[new_turf.z] |= moved_atom
+			hud_atoms[new_z] |= moved_atom
 			if(!fast || (moved_atom.active_hud_list && length(hud_users_all_z_levels)))
-				var/list/new_users = get_hud_users_for_z_level(new_turf.z)
+				var/list/new_users = (fast && (new_z > mz_len || !mz[new_z]?[Z_LEVEL_UP])) ? hud_users[new_z] : get_hud_users_for_z_level(new_z)
 				if(!fast || length(new_users))
 					add_atom_to_all_mob_huds(new_users, moved_atom)
 	// VOIDCREW EDIT END
