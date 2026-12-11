@@ -1046,6 +1046,10 @@ SUBSYSTEM_DEF(rustdream_bench)
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		run_wp264_three_planets()
 		return
+	if(mode == "wp264_beach_wave_stress")
+		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
+		run_wp264_beach_wave_stress()
+		return
 	if(mode == "wp244_breakdown")
 		UNTIL(SSticker.current_state == GAME_STATE_PLAYING)
 		wp244_run_breakdown()
