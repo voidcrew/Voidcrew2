@@ -1158,6 +1158,48 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			SSrustdream_bench.wp244_init_tag = "populate_[kind]"
 #endif
 		var/remaining = info[kind]
+		var/use_native_objects = kind == "objects" && remaining > 0 && rd_has("planet_populate_native") && rd_has("probe")
+#ifdef RUSTDREAM_BENCH
+		if(use_native_objects && !isnull(SSrustdream_bench?.distribution_sites))
+			use_native_objects = FALSE
+#endif
+		if(use_native_objects)
+			rd_certify_populate_objects(RD_CALL("rd_planet_object_types")(job), src)
+			while(remaining > 0)
+				if(!RD_CHECK_BUDGET(src) || !build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+					if(SSrustdream_bench?.wp244_active)
+						SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+					SSrustdream_bench?.wp244_phase_end("populate_[kind]")
+#endif
+					return FALSE
+				var/list/step = RD_CALL("rd_planet_populate_objects")(job, site.z_value, site.low_x, site.low_y, strip_top, areas, 2000)
+				if(!islist(step))
+					break
+#ifdef RUSTDREAM_BENCH
+				if(GLOB.rustdream_bench_counting)
+					GLOB.rustdream_bench_atoms_created += step["spawned"]
+#endif
+				remaining -= step["processed"]
+				var/list/fallback = step["fallback"]
+				if(length(fallback))
+					for(var/list/row as anything in fallback)
+						if(!RD_CHECK_BUDGET(src) || !build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+							if(SSrustdream_bench?.wp244_active)
+								SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+							SSrustdream_bench?.wp244_phase_end("populate_[kind]")
+#endif
+							return FALSE
+						var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value - row[3] + 1)
+						if(!tile || tile.density || (tile.turf_flags & TURF_BLOCKS_POPULATE_TERRAIN_FLORAFEATURES))
+							continue
+						var/spawn_type = row[4]
+						new spawn_type(tile)
+				if(step["done"] || !step["processed"])
+					if(step["done"])
+						remaining = 0
+					break
 		while(remaining > 0)
 			var/list/rows = RD_CALL("rd_planet_take")(job, kind, min(remaining, 32))
 			if(!length(rows))

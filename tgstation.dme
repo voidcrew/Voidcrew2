@@ -7838,6 +7838,7 @@
 #include "voidcrew\modules\rustdream\install_hints.dm"
 #include "voidcrew\modules\rustdream\lighting.dm"
 #include "voidcrew\modules\rustdream\liquids.dm"
+#include "voidcrew\modules\rustdream\movable_populate.dm"
 #include "voidcrew\modules\rustdream\movable_unload.dm"
 #include "voidcrew\modules\rustdream\planet_build.dm"
 #include "voidcrew\modules\rustdream\planet_classic_recipe.dm"
