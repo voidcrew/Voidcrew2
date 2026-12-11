@@ -7868,6 +7868,7 @@
 #include "voidcrew\modules\rustdream\ruin_builder.dm"
 #include "voidcrew\modules\rustdream\ruins.dm"
 #include "voidcrew\modules\rustdream\template_dump.dm"
+#include "voidcrew\modules\rustdream\tidal_table_route.dm"
 #include "voidcrew\modules\rustdream\vertical.dm"
 #include "voidcrew\modules\rustdream_bench\air.dm"
 #include "voidcrew\modules\rustdream_bench\background_load.dm"
