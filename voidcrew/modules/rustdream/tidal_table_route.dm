@@ -1303,7 +1303,9 @@ GLOBAL_VAR_INIT(rd_tidal_skip_sea_area_count, 0)
 			if(throttled && !(ly % 16))
 				SSovermap.worldgen_yield(yield_budget, min_iterations = 1)
 
-	// Caves (depth 2): read actual turf.type for random mineral walls (e.g. gibtonite ore rolls).
+	// Caves (depth 2): read actual turf.type for random mineral walls (e.g. gibtonite ore rolls),
+	// match place()'s assemble_baseturfs on rolled ores, and smooth queued cave rock before
+	// draw_tile() appends slab overlays so rock-lip overlay order matches the DM path.
 	var/list/pred_caves = rd_tidal_predicted[2]
 	var/list/cave_native = pred_caves.Copy()
 	paintings[2].native = cave_native
@@ -1316,13 +1318,17 @@ GLOBAL_VAR_INIT(rd_tidal_skip_sea_area_count, 0)
 			if(path == /turf/closed/mineral/random/beach/tidal || ispath(path, /turf/closed/mineral/random))
 				var/turf/tile = locate(ox + lx, oy + ly, cave_z)
 				cave_native[idx] = tile.type
+				if(tile.type != path)
+					tile.assemble_baseturfs(initial(tile.baseturfs) || tile.type)
+				if(tile.smoothing_flags & SMOOTH_QUEUED)
+					tile.smooth_icon()
 			else if(has_custom_bt)
 				var/learned = custom_baseturf_classes[path]
 				if(learned)
 					var/turf/tile = locate(ox + lx, oy + ly, cave_z)
 					if(tile.type == path && tile.baseturfs != learned)
 						tile.baseturfs = learned
-		if(throttled && !(ly % 16))
+		if(throttled && !(ly % 4))
 			SSovermap.worldgen_yield(yield_budget, min_iterations = 1)
 
 	rd_tidal_hits = count * PLANET_STACK_DEPTH
@@ -1525,8 +1531,12 @@ GLOBAL_VAR_INIT(rd_tidal_skip_sea_area_count, 0)
 				var/learned = GLOB.rd_tidal_place_baseturfs[turf_path]
 				if(!isnull(learned))
 					rd_tidal_hits++
-					if(learned != RD_TIDAL_BASETURF_DEFAULT && target.type == turf_path && target.baseturfs != learned)
+					if(target.type != turf_path && ispath(turf_path, /turf/closed/mineral/random))
+						target.assemble_baseturfs(initial(target.baseturfs) || target.type)
+					else if(learned != RD_TIDAL_BASETURF_DEFAULT && target.type == turf_path && target.baseturfs != learned)
 						target.baseturfs = learned
+					if(depth == 2 && (target.smoothing_flags & SMOOTH_QUEUED))
+						target.smooth_icon()
 					return target
 	rd_tidal_misses++
 	return ..(target, turf_path)
