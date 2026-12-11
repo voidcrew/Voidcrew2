@@ -1239,7 +1239,10 @@
 		SET_PLANE(src, PLANE_TO_TRUE(src.plane), new_turf)
 		// a TON of overlays use planes, and thus require offsets
 		// so we do this. sucks to suck
-		update_appearance()
+		// VOIDCREW EDIT START: skip redundant update_appearance() on carried items with no overlays.
+		if(!rd_feature_enabled("fast_z_layer_move") || isturf(loc) || ismob(src) || length(overlays) || length(managed_overlays))
+			update_appearance()
+		// VOIDCREW EDIT END
 
 		if(update_on_z)
 			// I so much wish this could be somewhere else. alas, no.
