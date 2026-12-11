@@ -865,7 +865,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			if(isnum(pjob) && pjob > 0)
 				parse_job = pjob
 		if(parse_job)
-			if(!RD_CALL("rd_job_done")(parse_job) && budget && Master.rd_service_owner == budget)
+			if(!rd_job_done(parse_job) && budget && Master.rd_service_owner == budget)
 				Master.rd_end_service()
 			var/pstat = rd_job_wait(parse_job)
 			if(pstat != RD_JOB_DONE)
