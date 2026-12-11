@@ -84,12 +84,14 @@
 /datum/worldgen_v2/tidal/proc/layout_icon(name)
 	var/static/list/icons = list(
 		"arch2" = 'voidcrew/icons/beach_planet/arch2.dmi',
+		"base" = 'voidcrew/icons/beach_planet/base.dmi',
 		"cavemouth" = 'voidcrew/icons/beach_planet/cavemouth.dmi',
 		"cliffs" = 'voidcrew/icons/beach_planet/cliffs.dmi',
 		"cluster" = 'voidcrew/icons/beach_planet/cluster.dmi',
 		"coast" = 'voidcrew/icons/beach_planet/coast.dmi',
 		"columns" = 'voidcrew/icons/beach_planet/columns.dmi',
 		"columns_low" = 'voidcrew/icons/beach_planet/columns_low.dmi',
+		"depth" = 'voidcrew/icons/beach_planet/depth.dmi',
 		"dunes" = 'voidcrew/icons/beach_planet/dunes.dmi',
 		"edges" = 'voidcrew/icons/beach_planet/edges.dmi',
 		"fall_cliff2" = 'voidcrew/icons/beach_planet/fall_cliff2.dmi',
