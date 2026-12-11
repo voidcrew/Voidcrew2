@@ -597,6 +597,12 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 
 	for(var/list/io as anything in missing["immerse_overlays"])
 		var/datum/element/immerse/elem = io["element"]
+		if(!istype(elem) && io["element_key"])
+			var/ekey = io["element_key"]
+			if(islist(ekey) && ekey["type"])
+				ekey = text2path(ekey["type"])
+			if(ekey)
+				elem = SSdcs.elements_by_type[ekey]
 		var/okey = io["overlay_key"]
 		if(istype(elem) && istext(okey))
 			elem.rd_ho_ensure_vis_overlay(okey)
@@ -604,9 +610,12 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 	return created_elements
 
 /// Re-join installed /datum/timedevent timers through SStimer's real bucketJoin() API.
-/proc/rd_ho_join_timers(list/timers)
+/proc/rd_ho_join_timers(list/timers, datum/rd_planet_plan/budget)
 	var/joined = 0
+	var/stride = 0
 	for(var/datum/timedevent/timer as anything in timers)
+		if(!(++stride & 31))
+			budget?.check_budget()
 		if(QDELETED(timer) || timer.spent || !timer.callBack)
 			continue
 		var/datum/controller/subsystem/timer/ss = timer.timer_subsystem || SStimer
@@ -628,9 +637,12 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 	return joined
 
 /// Re-join installed /datum/move_loop loops through their movement subsystem's queue_loop() API.
-/proc/rd_ho_join_move_loops(list/loops)
+/proc/rd_ho_join_move_loops(list/loops, datum/rd_planet_plan/budget)
 	var/joined = 0
+	var/stride = 0
 	for(var/datum/move_loop/loop as anything in loops)
+		if(!(++stride & 31))
+			budget?.check_budget()
 		if(QDELETED(loop))
 			continue
 		if(!(loop.status & MOVELOOP_STATUS_QUEUED))
@@ -646,9 +658,12 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 	return joined
 
 /// Re-join installed movables into SSspatial_grid and rebuild AI controller spatial cell trackers.
-/proc/rd_ho_join_spatial(list/movables, list/ai_controllers)
+/proc/rd_ho_join_spatial(list/movables, list/ai_controllers, datum/rd_planet_plan/budget)
 	var/entered = 0
+	var/stride = 0
 	for(var/atom/movable/thing as anything in movables)
+		if(!(++stride & 31))
+			budget?.check_budget()
 		if(QDELETED(thing) || !thing.spatial_grid_key)
 			continue
 		if(!SSspatial_grid.spatial_grid_categories[thing.spatial_grid_key])
@@ -658,7 +673,10 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 			SSspatial_grid.enter_cell(thing, where)
 			entered++
 	var/ai_bound = 0
+	stride = 0
 	for(var/datum/ai_controller/ai as anything in ai_controllers)
+		if(!(++stride & 15))
+			budget?.check_budget()
 		if(QDELETED(ai))
 			continue
 		if(ai.our_cells)
@@ -699,7 +717,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		prep = istext(prep_txt) ? json_decode(prep_txt) : null
 		if(!islist(prep) || prep["refused"])
 			return list("ok" = FALSE, "refused" = TRUE, "stage" = "prepare_post_coa", "prepare" = prep)
-		if(!length(newly_created) && !length(prep["missing_singletons"]?["areas"]) && !length(prep["missing_singletons"]?["materials"]) && !length(prep["missing_singletons"]?["material_combos"]) && !prep["missing_singletons"]?["fantasy_affixes"] && !length(prep["missing_singletons"]?["human_npc_singletons"]) && !length(prep["missing_singletons"]?["shared_particles"]))
+		if(!length(newly_created) && !length(prep["missing_singletons"]?["areas"]) && !length(prep["missing_singletons"]?["materials"]) && !length(prep["missing_singletons"]?["material_combos"]) && !prep["missing_singletons"]?["fantasy_affixes"] && !prep["missing_singletons"]?["orion_events"] && !prep["missing_singletons"]?["chameleon_outfits"] && !length(prep["missing_singletons"]?["radio_frequencies"]) && !length(prep["missing_singletons"]?["immerse_overlays"]) && !length(prep["missing_singletons"]?["human_npc_singletons"]) && !length(prep["missing_singletons"]?["shared_particles"]))
 			break
 
 	// Pre-install border air detach on perimeter + noop turfs (leaving already-exact interior turfs intact).

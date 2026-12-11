@@ -1235,7 +1235,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	var/list/reused_lights = list()
 	stride = 0
 	for(var/turf/rt as anything in cres["replaced_turfs"])
-		if(!(++stride & 63))
+		if(!(++stride & 15))
 			budget?.check_budget()
 		var/area/ta = rt.loc
 		var/datum/lighting_object/light = renderer_owned ? RD_CALL("rd_light_dm_holder")(rt) : rt.lighting_object
@@ -1254,11 +1254,11 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			if(!native_light && !light.needs_update)
 				light.update()
 
-	rd_ho_join_timers(cres["timers"])
+	rd_ho_join_timers(cres["timers"], budget)
 	budget?.check_budget()
-	rd_ho_join_move_loops(cres["move_loops"])
+	rd_ho_join_move_loops(cres["move_loops"], budget)
 	budget?.check_budget()
-	rd_ho_join_spatial(cres["spatial_movables"], cres["ai_controllers"])
+	rd_ho_join_spatial(cres["spatial_movables"], cres["ai_controllers"], budget)
 	budget?.check_budget()
 
 	for(var/datum/alarm_listener/al as anything in cres["alarm_listeners"])
@@ -1331,8 +1331,9 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 #endif
 	stride = 0
 	for(var/turf/affected_turf as anything in edge_turfs)
-		if(!(++stride & 15))
-			budget?.check_budget(RD_RUIN_BUILDER_STEP_MS)
+		if(!(++stride & 7))
+			step_ms = budget ? budget.rd_ho_step_budget_ms() : RD_RUIN_BUILDER_STEP_MS
+			budget?.check_budget(step_ms)
 		if(SSair.initialized && SSair.adjacent_rebuild[affected_turf] == NORMAL_TURF)
 			SSair.adjacent_rebuild -= affected_turf
 		if(length(reused_lights))
