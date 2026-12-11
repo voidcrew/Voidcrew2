@@ -51,6 +51,13 @@
 		"no_rock_mask" = no_rock_mask, "smoothing_groups" = initial(path.smoothing_groups),
 		"canSmoothWith" = initial(path.canSmoothWith))
 
+/// Optional module hook allowing planet modules to register certified turf classes
+/// without editing certified_classes.dm.
+/datum/rd_certified_class_provider
+
+/datum/rd_certified_class_provider/proc/declarations()
+	return list()
+
 /proc/rd_numbered_icon_states(prefix, first, last, include_base = FALSE)
 	var/list/states = list()
 	if(include_base)
@@ -112,6 +119,12 @@
 				/turf/open/floor/wood/yew/planet,
 				/turf/open/misc/ice/planet,
 				/turf/open/water/jungle/planet), null, null, "probe", 0)
+		for(var/provider_type in subtypesof(/datum/rd_certified_class_provider))
+			var/datum/rd_certified_class_provider/provider = new provider_type
+			var/list/extra = provider.declarations()
+			if(islist(extra))
+				groups += extra
+			qdel(provider)
 		by_path = list()
 		for(var/datum/rd_certified_class/group as anything in groups)
 			for(var/path in group.paths)
