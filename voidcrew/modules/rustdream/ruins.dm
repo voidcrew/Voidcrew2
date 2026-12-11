@@ -770,8 +770,13 @@
 			var/stamped = stamp_guarded_ruin(priority)
 			urgent_ruin = null
 			if(!stamped)
-				cancel_ruins = TRUE
-				return FALSE
+				if(!build_owner_valid())
+					return FALSE
+				// Only the urgent ruin failed while the planet is staying loaded:
+				// retire that single yard and let the interrupted stamp and remaining ruins finish.
+				priority.release()
+				pending_ruins -= priority
+				log_mapping("Planet [owner_planet] skipped failed urgent ruin [priority.ruin?.name] and resumed remaining stamps.")
 			continue
 		var/blocked = !active_ruin.nearest_guard_view(views) || active_ruin.display_blocked()
 #ifdef RUSTDREAM_RUIN_SHADOW
@@ -817,9 +822,12 @@
 		var/stamped = plan.stamp_guarded_ruin(placement)
 		plan.urgent_ruin = null
 		if(!stamped)
-			if(!plan.cancel_ruins)
-				log_mapping("Planet [name] retained [length(plan.pending_ruins)] closed ruin yards after [placement.ruin.name] failed.")
-			break
+			if(!plan.build_owner_valid())
+				break
+			placement.release()
+			plan.pending_ruins -= placement
+			log_mapping("Planet [name] skipped failed ruin [placement.ruin?.name] and continued with [length(plan.pending_ruins)] remaining yards.")
+			continue
 	if(!length(plan.pending_ruins) && plan.build_owner_valid())
 		footprint.add_planetary_faction_to_existing_mobs()
 	if(rd_ruin_budget == plan)

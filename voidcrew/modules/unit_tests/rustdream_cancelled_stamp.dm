@@ -143,3 +143,54 @@
 	qdel(critter)
 	qdel(second_vent)
 	qdel(second_critter)
+
+/// Helper site whose yard records whether release() ran.
+/datum/rd_ruin_site/test_urgent_failure
+	var/released = FALSE
+
+/datum/rd_ruin_site/test_urgent_failure/release()
+	released = TRUE
+
+/datum/rd_ruin_site/test_urgent_failure/collect_guard_views()
+	return list()
+
+/datum/rd_ruin_site/test_urgent_failure/nearest_guard_view(list/views)
+	return 100
+
+/datum/rd_ruin_site/test_urgent_failure/display_blocked()
+	return FALSE
+
+/// Helper plan whose urgent stamp fails once while the outer planet remains loaded.
+/datum/rd_planet_plan/test_urgent_failure
+	var/datum/rd_ruin_site/failing_site
+	var/list/stamped_sites = list()
+
+/datum/rd_planet_plan/test_urgent_failure/stamp_guarded_ruin(datum/rd_ruin_site/placement)
+	if(placement == failing_site)
+		return FALSE
+	stamped_sites += placement
+	placement.release()
+	pending_ruins -= placement
+	return TRUE
+
+/// A failed urgent ruin on a planet that is staying loaded must NOT trip cancel_ruins:
+/// it must release only the failed yard and let the interrupted outer stamp continue.
+/datum/unit_test/rd_failed_urgent_ruin_keeps_planet_healthy
+
+/datum/unit_test/rd_failed_urgent_ruin_keeps_planet_healthy/Run()
+	var/turf/origin = run_loc_floor_bottom_left
+	var/datum/map_template/ruin/dummy = allocate(/datum/map_template/ruin)
+	dummy.name = "test ruin"
+	var/datum/rd_ruin_site/test_urgent_failure/outer_site = allocate(/datum/rd_ruin_site/test_urgent_failure, dummy, origin, null, 1)
+	var/datum/rd_ruin_site/test_urgent_failure/urgent_site = allocate(/datum/rd_ruin_site/test_urgent_failure, dummy, origin, null, 2)
+	var/datum/rd_planet_plan/test_urgent_failure/plan = allocate(/datum/rd_planet_plan/test_urgent_failure)
+	plan.failing_site = urgent_site
+	plan.pending_ruins = list(outer_site, urgent_site)
+	plan.active_ruin = outer_site
+	plan.urgent_ruin = urgent_site
+
+	TEST_ASSERT(plan.check_ruin_turn(), "Failed urgent ruin aborted the interrupted outer stamp on a staying-loaded planet")
+	TEST_ASSERT(!plan.cancel_ruins, "Failed urgent ruin permanently set cancel_ruins on a staying-loaded planet")
+	TEST_ASSERT(urgent_site.released, "Failed urgent ruin kept its yard closed")
+	TEST_ASSERT(!(urgent_site in plan.pending_ruins), "Failed urgent ruin remained in pending_ruins")
+	TEST_ASSERT(outer_site in plan.pending_ruins, "Outer pending ruin was dropped when only the urgent ruin failed")

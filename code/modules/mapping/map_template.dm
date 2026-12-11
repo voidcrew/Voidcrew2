@@ -323,7 +323,7 @@
 	))
 		// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).
 		worldgen_end(probe, "parse-failed")
-		if(rd_budget && (!rd_budget.build_owner_valid() || rd_budget.cancel_ruins))
+		if(rd_budget)
 			rd_finish_cancelled_stamp_init(rd_stamp_bounds, rd_budget, receipt)
 		rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
 		rd_budget?.end_stamp() // VOIDCREW EDIT
@@ -333,7 +333,7 @@
 	if(!bounds)
 		// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).
 		worldgen_end(probe, "no-bounds")
-		if(rd_budget && (!rd_budget.build_owner_valid() || rd_budget.cancel_ruins))
+		if(rd_budget)
 			rd_finish_cancelled_stamp_init(rd_stamp_bounds, rd_budget, receipt)
 		rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
 		rd_budget?.end_stamp() // VOIDCREW EDIT
