@@ -27,12 +27,32 @@
 	if(x1 <= x2 && y1 <= y2)
 		ruin_turfs |= block(x1, y1, site.z_value, x2, y2, site.z_value)
 
-/// The engine has one live band cursor per world; one-shot calls on other
-/// footprints do not use it. Never suspend a DM listener across a budget yield.
+/// Active band cursors by stringified handle -> list(z, x1, y1, x2, y2).
+/// `rd_band_handle` remains nonzero whenever any band is open (used by world growth).
 /datum/controller/master/var/rd_band_handle = 0
+/datum/controller/master/var/list/rd_band_handles = list()
 /// A broken engine cursor can refuse both closure paths. Other footprints can
 /// still use the synchronous API, which does not acquire the shared cursor.
 /datum/controller/master/var/rd_unclosed_band = 0
+
+/datum/controller/master/proc/rd_register_band(handle, z, x1, y1, x2, y2)
+	rd_band_handles["[handle]"] = list(z, x1, y1, x2, y2)
+	rd_band_handle = handle
+
+/datum/controller/master/proc/rd_unregister_band(handle)
+	rd_band_handles -= "[handle]"
+	rd_band_handle = length(rd_band_handles) ? text2num(rd_band_handles[1]) : 0
+
+/datum/controller/master/proc/rd_band_blocked(z, x1, y1, x2, y2)
+	if(!length(rd_band_handles))
+		return FALSE
+	if(!rd_has("level_commit_concurrent"))
+		return TRUE
+	for(var/key as anything in rd_band_handles)
+		var/list/box = rd_band_handles[key]
+		if(box[1] == z && box[2] <= x2 && x1 <= box[4] && box[3] <= y2 && y1 <= box[5])
+			return TRUE
+	return FALSE
 
 #ifdef RUSTDREAM_BENCH
 /// Keep the second full lifecycle on the synchronous APIs for the local comparison.
@@ -72,7 +92,7 @@
 		if(own_parked)
 			rd_restore_nonphysical_occupants(parked, holding)
 		return FALSE
-	Master.rd_band_handle = handle
+	Master.rd_register_band(handle, layer.z_value, layer.low_x, layer.low_y, layer.high_x, layer.high_y)
 	var/turf/conflict
 	var/draining = FALSE
 	var/list/receipt
@@ -109,7 +129,7 @@
 				// Neither cancel nor finish was possible. Protect the affected lease
 				// and its live areas. An engine-level failure must not block peer builds.
 				Master.rd_unclosed_band = handle
-				Master.rd_band_handle = 0
+				Master.rd_unregister_band(handle)
 				site.rd_failed_at = conflict
 				site.rd_unclosed_band_z = layer.z_value
 				log_mapping("Unclosed terrain band [handle] on z[layer.z_value]: [error.desc]")
@@ -128,7 +148,7 @@
 					conflict = locate(layer.low_x, layer.low_y, layer.z_value)
 				log_mapping("Partial stack on z[layer.z_value] could not reset: [cancel_error.desc]")
 				continue
-			Master.rd_band_handle = 0
+			Master.rd_unregister_band(handle)
 			if(conflict)
 				if(own_parked)
 					rd_restore_nonphysical_occupants(parked, holding)
@@ -137,7 +157,7 @@
 				rd_restore_nonphysical_occupants(parked, holding)
 			log_mapping("Terrain band on z[layer.z_value] declined: [error]")
 			return FALSE
-	Master.rd_band_handle = 0
+	Master.rd_unregister_band(handle)
 	if(islist(receipt["area_lists"]))
 		publish_banded_areas(receipt, layer.z_value)
 #ifdef RUSTDREAM_BENCH
@@ -212,7 +232,7 @@
 			if(!prepare_dense_substrate(layer))
 				site.rd_failed_at = refused_at
 				return null
-			if(!claim_stack_commit_tick(layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS))
+			if(!claim_stack_commit_tick(layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS, layer, FALSE))
 				return null
 			if(!can_replace_stack_layer(layer))
 				site.rd_failed_at = refused_at

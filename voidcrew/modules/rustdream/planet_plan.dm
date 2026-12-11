@@ -679,6 +679,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	fast_tick = -1
 	var/headroom_waits = 0
 	var/start_tick = world.time
+	var/last_wait_tick = start_tick
 	var/peer_hops = 0
 	waiting_since = start_tick
 	waiting_reserve_ms = reserve_ms
@@ -758,8 +759,9 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			peer_hops++
 			sleep(0)
 			continue
-		if(at_head)
+		if(at_head && world.time != last_wait_tick)
 			headroom_waits++
+			last_wait_tick = world.time
 		peer_hops = 0
 		sleep(world.tick_lag)
 #ifdef RUSTDREAM_BENCH
@@ -1085,7 +1087,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			cave = new cave_type(null, GET_Z_PLANE_OFFSET(site.z_value), FALSE, definition)
 			cave.map_generator = generator
 		if(use_playing_budget() && can_use_level_bands(site))
-			if(!claim_stack_commit_tick(RD_PLANET_NATIVE_RESERVE_MS))
+			var/can_band = !length(substrate_watches?[site]) && !length(substrate_corners?[site])
+			if(!claim_stack_commit_tick(can_band ? 2 : RD_PLANET_NATIVE_RESERVE_MS, site, can_band))
 				QDEL_NULL(cave)
 				return FALSE
 		else

@@ -311,7 +311,8 @@
 		if(!prepare_dense_substrate(layer))
 			site.rd_failed_at = refused_at
 			return decline_build("Occupied substrate at recipe depth [depth]")
-		if(!claim_stack_commit_tick(RD_PLANET_NATIVE_RESERVE_MS))
+		var/can_band = can_use_level_bands(layer) && !length(substrate_watches?[layer]) && !length(substrate_corners?[layer])
+		if(!claim_stack_commit_tick(can_band ? 2 : RD_PLANET_NATIVE_RESERVE_MS, layer, can_band))
 			return FALSE
 		if(!can_replace_stack_layer(layer) || length(substrate_watches?[layer]) || length(substrate_corners?[layer]) || !can_use_level_bands(layer))
 			site.rd_failed_at = refused_at || locate(layer.low_x, layer.low_y, layer.z_value)

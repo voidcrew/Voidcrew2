@@ -88,13 +88,25 @@ SUBSYSTEM_DEF(rd_cleanup)
 /datum/rd_planet_plan/proc/bounded_cleanup()
 	return recipe_headroom || use_playing_budget() || istype(src, /datum/rd_planet_plan/release_budget)
 
-/datum/rd_planet_plan/proc/wait_cleanup_index(index_advanced = FALSE)
+/proc/rd_regions_band_blocked(list/regions)
+	if(!length(Master.rd_band_handles))
+		return FALSE
+	if(!rd_has("level_commit_concurrent"))
+		return TRUE
+	for(var/list/region as anything in regions)
+		var/datum/space_level/level = region[1]
+		var/list/rect = region[2]
+		if(Master.rd_band_blocked(level.z_value, rect[1], rect[2], rect[3], rect[4]))
+			return TRUE
+	return FALSE
+
+/datum/rd_planet_plan/proc/wait_cleanup_index(index_advanced = FALSE, band_blocked = FALSE)
 	if(world.time >= cleanup_deadline)
 		return decline_release("Cleanup index or band did not become ready before the lease deadline")
 	if(!build_owner_valid())
 		return decline_release("Lost release claim")
-	if(!index_advanced && Master.rd_band_handle && use_playing_budget())
-		// Another planet owns the engine's single band cursor; wait without claiming a playing turn.
+	if(!index_advanced && band_blocked)
+		// Another planet owns a conflicting band cursor; wait without claiming a budget queue slot.
 		if(Master.rd_service_owner == src)
 			Master.rd_end_service()
 		sleep(world.tick_lag)
@@ -260,17 +272,19 @@ SUBSYSTEM_DEF(rd_cleanup)
 		while(TRUE)
 			// Drain the cleanup journal under normal 2 ms slices before reserving a
 			// large seal turn so each 2 ms sync call is not gated on seal_reserve.
-			while(Master.rd_band_handle || !RD_CALL("rd_cleanup_sync")())
-				if(!wait_cleanup_index(index_advanced = !Master.rd_band_handle))
+			while(rd_regions_band_blocked(regions) || !RD_CALL("rd_cleanup_sync")())
+				var/blocked = rd_regions_band_blocked(regions)
+				if(!wait_cleanup_index(index_advanced = !blocked, band_blocked = blocked))
 					return FALSE
 			if(read_only_seal)
 				// The complete three-depth seal can take 17 ms (255) or ~28 ms (510) in one turn.
 				var/seal_reserve = single_wide_release ? 4 : (root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET ? min(30, 60 * world.tick_lag) : min(18, 50 * world.tick_lag))
 				if(!check_budget(seal_reserve))
 					return decline_release("Lost release claim")
-			if(!Master.rd_band_handle && RD_CALL("rd_cleanup_sync")())
+			if(!rd_regions_band_blocked(regions) && RD_CALL("rd_cleanup_sync")())
 				break
-			if(!wait_cleanup_index(index_advanced = !Master.rd_band_handle))
+			var/blocked = rd_regions_band_blocked(regions)
+			if(!wait_cleanup_index(index_advanced = !blocked, band_blocked = blocked))
 				return FALSE
 		var/complete = TRUE
 		for(var/list/region as anything in regions)
@@ -954,14 +968,15 @@ SUBSYSTEM_DEF(rd_cleanup)
 	while(!handle)
 		if(Master.rd_unclosed_band)
 			throw EXCEPTION("Native cursor [Master.rd_unclosed_band] still open")
-		if(!Master.rd_band_handle)
+		if(!Master.rd_band_blocked(z_value, rect[1], rect[2], rect[3], rect[4]))
 			handle = RD_CALL("rd_level_release_checked_begin")(z_value, rect[1], rect[2], width, height, /turf/open/space/basic, reset)
 		if(!handle)
 			if(!can_yield)
 				return null
-			if(!budget.wait_cleanup_index(index_advanced = !Master.rd_band_handle))
+			var/blocked = Master.rd_band_blocked(z_value, rect[1], rect[2], rect[3], rect[4])
+			if(!budget.wait_cleanup_index(index_advanced = !blocked, band_blocked = blocked))
 				throw EXCEPTION(budget.release_fallback_reason)
-	Master.rd_band_handle = handle
+	Master.rd_register_band(handle, z_value, rect[1], rect[2], rect[3], rect[4])
 	var/list/receipt
 	try
 		var/done = FALSE
@@ -978,7 +993,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 					continue
 				if(!can_yield)
 					RD_CALL("rd_level_cancel")(handle)
-					Master.rd_band_handle = 0
+					Master.rd_unregister_band(handle)
 					vacated |= SSmapping.areas_in_z["[z_value]"] || list()
 					vacated |= reset
 					return null
@@ -994,11 +1009,11 @@ SUBSYSTEM_DEF(rd_cleanup)
 		catch(var/exception/cancel_error)
 			Master.rd_unclosed_band = handle
 			log_mapping("Could not cancel release cursor [handle]: [cancel_error.desc]")
-		Master.rd_band_handle = 0
+		Master.rd_unregister_band(handle)
 		vacated |= SSmapping.areas_in_z["[z_value]"] || list()
 		vacated |= reset
 		throw error
-	Master.rd_band_handle = 0
+	Master.rd_unregister_band(handle)
 	vacated |= receipt["previous_areas"]
 	vacated |= reset
 	var/list/cert = receipt["certificate"]
