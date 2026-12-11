@@ -172,11 +172,16 @@
 	for(var/turf/open/openspace/tidal_water/water in block(primary_fp.low_x, primary_fp.low_y, z, primary_fp.low_x + size - 1, primary_fp.low_y + size - 1, z))
 		if(throttled)
 			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
-		for(var/dir in GLOB.cardinals)
-			var/turf/beside = get_step(water, dir)
-			if(isopenturf(beside) && !istype(beside, /turf/open/openspace/tidal_water))
-				new /obj/effect/abstract/tidal_seal(water)
-				break
+		tidal_seal(water)
+
+/proc/tidal_seal(turf/water)
+	if(locate(/obj/effect/abstract/tidal_seal) in water)
+		return
+	for(var/dir in GLOB.cardinals)
+		var/turf/beside = get_step(water, dir)
+		if(isopenturf(beside) && !istype(beside, /turf/open/openspace/tidal_water))
+			new /obj/effect/abstract/tidal_seal(water)
+			return
 
 /// Puts one thing on a turf. entry: where along the row, what kind of thing, then its look.
 /datum/worldgen_v2/tidal/proc/build_entry(list/entry, turf/spot, zone_band)

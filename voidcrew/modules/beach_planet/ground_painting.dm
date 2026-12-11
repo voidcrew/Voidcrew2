@@ -242,6 +242,8 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 		spot.alpha = 255
 		if(sea_state[place] != "none")
 			spot.color = null
+	if(istype(spot, /turf/open/openspace/tidal_water))
+		tidal_seal(spot)
 	if(!same && (isclosedturf(spot) || isfloorturf(spot)))
 		clear_growth(spot)
 	for(var/obj/rock as anything in scenery[place])
@@ -347,7 +349,7 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	if(!is_wet(x, y, TRUE))
 		if(spot.type != native[place] && ground_kind(spot.type) == GROUND_NONE)
 			return
-		if(is_wet(x, y))
+		if(is_wet(x, y) && !istype(spot, /turf/open/openspace/tidal_water))
 			return
 	var/shore = FALSE
 	for(var/near_y in y - 1 to y + 1)
@@ -361,12 +363,23 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 		var/dy = (q < 2) ? 1 : 0
 		var/cx = x - dx
 		var/cy = y - dy
-		if(!is_wet(cx, cy, TRUE) && !is_wet(cx + 1, cy, TRUE) && !is_wet(cx, cy + 1, TRUE) && !is_wet(cx + 1, cy + 1, TRUE))
+		if(!is_wet(cx, cy, TRUE) && !is_wet(cx + 1, cy, TRUE) && !is_wet(cx, cy + 1, TRUE) && !is_wet(cx + 1, cy + 1, TRUE) && !is_new_shore(cx, cy))
 			continue
 		var/corners = "[is_wet(cx, cy) ? 1 : 0][is_wet(cx + 1, cy) ? 1 : 0][is_wet(cx, cy + 1) ? 1 : 0][is_wet(cx + 1, cy + 1) ? 1 : 0]"
 		if(corners == "0000")
 			continue
 		looks += look("fresh", "[corners]-[(cx + 2) % 2][(cy + 2) % 2][3 - q]", (q % 2) * 16, (q < 2) ? 0 : 16, 10007.3, spot)
+
+/// Whether somebody has dug through to the sea at this corner.
+/datum/ground_painting/proc/is_new_shore(x, y)
+	var/sea = FALSE
+	var/dug = FALSE
+	for(var/turf/spot as anything in block(off_x + max(x, 0) + 1, off_y + max(y, 0) + 1, z, off_x + min(x + 1, size - 1) + 1, off_y + min(y + 1, size - 1) + 1, z))
+		if(istype(spot, /turf/open/openspace/tidal_water))
+			sea = TRUE
+		else if(isopenturf(spot) && spot.type != native[place_of(spot)])
+			dug = TRUE
+	return sea && dug
 
 /// The kinds of ground in one square of a planet and some way round it.
 /datum/ground_window
@@ -447,24 +460,24 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 
 /// 0 clear of a kind of ground, 1 just outside, 2 just inside, 3 well inside.
 /datum/ground_window/proc/depth(kind, x, y)
-	x = clamp(x, 0, painting.size - 1) - low_x
-	y = clamp(y, 0, painting.size - 1) - low_y
+	x -= low_x
+	y -= low_y
 	var/list/known = depths[kind]
-	var/i = y * w + x + 1
-	. = known[i]
-	if(!isnull(.))
-		return
+	var/i = (x >= 0 && y >= 0 && x < w && y < h) ? y * w + x + 1 : 0 // past the planet's edge is like the edge
+	if(i && !isnull(known[i]))
+		return known[i]
 	var/count = 0
 	for(var/dy in -1 to 1)
 		var/row = clamp(y + dy, 0, h - 1) * w + 1
 		for(var/dx in -1 to 1)
 			if(kinds[row + clamp(x + dx, 0, w - 1)] >= kind)
 				count++
-	if(kinds[i] >= kind)
+	if(kinds[clamp(y, 0, h - 1) * w + clamp(x, 0, w - 1) + 1] >= kind)
 		. = count == 9 ? 3 : 2
 	else
 		. = count ? 1 : 0
-	known[i] = .
+	if(i)
+		known[i] = .
 
 /// One kind of ground fading into the next.
 /datum/ground_window/proc/ground_looks(turf/spot, list/looks, shore)
