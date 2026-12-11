@@ -459,7 +459,15 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	var/area_type = theme_info["area"]
 	var/turf_type = theme_info["turf"]
 	var/area/ground_area = new_planet_ruin_area(area_type)
+	// Belt-and-suspenders: ensure zero stale movables survive on a reused scratch pad slot
+	// before ground preparation and `rd_ho_mark`.
 	for(var/turf/tile as anything in block(bl, tr))
+		if(length(tile.contents))
+			for(var/atom/movable/stray as anything in tile.contents.Copy())
+				if(!QDELETED(stray))
+					qdel(stray, force = TRUE)
+				if(!QDELETED(stray) && stray.loc == tile)
+					stray.moveToNullspace()
 		tile.change_area(tile.loc, ground_area)
 		tile.ChangeTurf(turf_type, turf_type, flags = CHANGETURF_IGNORE_AIR)
 	rd_builder_settle()
@@ -479,24 +487,42 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	var/turf/tr = locate(fr[1] + fr[4] - 1, fr[2] + fr[5] - 1, fr[3])
 	var/area/space_area = GLOB.areas_by_type[/area/space]
 	var/area/ground_area = pad_info["ground_area"]
-	var/list/to_del = list()
 	var/list/extra_areas = list()
 	for(var/turf/tile as anything in block(bl, tr))
 		var/area/ta = tile.loc
 		if(istype(ta) && ta != space_area && ta != ground_area && !(ta.area_flags & UNIQUE_AREA))
 			extra_areas[ta] = TRUE
-		for(var/atom/movable/thing as anything in tile.contents)
-			if(!QDELETED(thing))
-				to_del += thing
-	for(var/atom/movable/thing as anything in to_del)
-		if(!QDELETED(thing))
+	// Multi-pass pad cleanup: handles items dropped during Destroy() and force-deletes
+	// `/obj/docking_port` (whose Destroy(force = FALSE) returns QDEL_HINT_LETMELIVE) plus
+	// any survivor from pass 2 onwards so a scratch slot never leaks into subsequent ruins.
+	for(var/pass in 1 to 4)
+		var/list/to_del = list()
+		for(var/turf/tile as anything in block(bl, tr))
+			for(var/atom/movable/thing as anything in tile.contents)
+				if(!QDELETED(thing))
+					to_del += thing
+		if(!length(to_del))
+			break
+		for(var/atom/movable/thing as anything in to_del)
+			if(QDELETED(thing))
+				continue
 			if(istype(thing, /obj/structure/transit_tube/station))
 				var/obj/structure/transit_tube/station/st = thing
 				st.open_status = -1
 			else if(istype(thing, /obj/structure/transit_tube_pod))
 				var/obj/structure/transit_tube_pod/pod = thing
 				pod.moving = TRUE
-			qdel(thing)
+			else if(istype(thing, /obj/machinery/duct))
+				var/obj/machinery/duct/duct = thing
+				duct.drop_on_wrench = null
+			else if(istype(thing, /obj/structure/ash_walker_eggshell))
+				var/obj/structure/ash_walker_eggshell/shell = thing
+				if(shell.egg && shell.egg.loc == shell)
+					QDEL_NULL(shell.egg)
+			var/force_del = (pass >= 2) || istype(thing, /obj/docking_port)
+			qdel(thing, force = force_del)
+			if(pass == 4 && !QDELETED(thing) && isturf(thing.loc))
+				thing.moveToNullspace()
 	var/native_light = !!SSlighting.rd_native
 	var/renderer_owned = native_light && !!SSlighting.rd_renderer_owned
 	for(var/turf/tile as anything in block(bl, tr))

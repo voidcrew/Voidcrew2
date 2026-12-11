@@ -418,7 +418,12 @@ SUBSYSTEM_DEF(rd_cleanup)
 		if(!length(members))
 			return TRUE
 		if(pass == 5)
-			return budget.decline_release("Live occupants remain after four cleanup passes on z[z_value]")
+			var/list/samples = list()
+			for(var/atom/movable/survivor in members)
+				if(length(samples) >= 3)
+					break
+				samples += "[survivor.type]"
+			return budget.decline_release("Live occupants remain after four cleanup passes on z[z_value] (n=[length(members)] types=[samples.Join(",")])")
 #ifdef RUSTDREAM_BENCH
 		var/start = rustg_time_milliseconds("bench_build")
 		var/wait_start = budget.release_wait_ms
