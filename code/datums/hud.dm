@@ -98,6 +98,28 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 		stack_trace("get_hud_atoms_for_z_level() was given a z level index out of bounds of hud_atoms!")
 		return FALSE
 
+	// VOIDCREW EDIT START: avoid list allocations when empty or only one connected z-level has atoms.
+	if(rd_feature_enabled("fast_z_layer_move"))
+		if(!length(hud_atoms_all_z_levels))
+			return null
+		var/list/first = hud_atoms[z_level]
+		var/list/merged
+		var/max_links = 10
+		while(max_links && SSmapping.level_trait(z_level, ZTRAIT_DOWN))
+			z_level--
+			max_links--
+			var/list/lower = hud_atoms[z_level]
+			if(!length(lower))
+				continue
+			if(!length(first))
+				first = lower
+			else if(!merged)
+				merged = first + lower
+			else
+				merged += lower
+		return merged || (length(first) ? first : null)
+	// VOIDCREW EDIT END
+
 	. = list()
 	. += hud_atoms[z_level]
 
@@ -120,6 +142,28 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 	if(z_level > length(hud_users) || z_level <= 0)
 		stack_trace("get_hud_atoms_for_z_level() was given a z level index [z_level] out of bounds 1->[length(hud_users)] of hud_atoms!")
 		return FALSE
+
+	// VOIDCREW EDIT START: avoid list allocations when empty or only one connected z-level has users.
+	if(rd_feature_enabled("fast_z_layer_move"))
+		if(!length(hud_users_all_z_levels))
+			return null
+		var/list/first = hud_users[z_level]
+		var/list/merged
+		var/max_links = 10
+		while(max_links && SSmapping.level_trait(z_level, ZTRAIT_UP))
+			z_level++
+			max_links--
+			var/list/upper = hud_users[z_level]
+			if(!length(upper))
+				continue
+			if(!length(first))
+				first = upper
+			else if(!merged)
+				merged = first + upper
+			else
+				merged += upper
+		return merged || (length(first) ? first : null)
+	// VOIDCREW EDIT END
 
 	. = list()
 	. += hud_users[z_level]
@@ -292,28 +336,42 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 ///because of how signals work we need the same proc to handle both use cases because being a hud atom and being a hud user aren't mutually exclusive
 /datum/atom_hud/proc/on_atom_or_user_z_level_changed(atom/movable/moved_atom, turf/old_turf, turf/new_turf)
 	SIGNAL_HANDLER
+	// VOIDCREW EDIT START: avoid redundant lookups and empty-list calls on z transitions.
+	var/fast = rd_feature_enabled("fast_z_layer_move")
+	var/is_user = hud_users_all_z_levels[moved_atom]
+	var/is_atom = hud_atoms_all_z_levels[moved_atom]
+	var/mob/moved_mob = ismob(moved_atom) ? moved_atom : null
 	if(old_turf)
-		if(hud_users_all_z_levels[moved_atom])
+		if(is_user)
 			hud_users[old_turf.z] -= moved_atom
+			if(!fast || (moved_mob?.client && length(hud_atoms_all_z_levels)))
+				var/list/old_atoms = get_hud_atoms_for_z_level(old_turf.z)
+				if(!fast || length(old_atoms))
+					remove_all_atoms_from_single_hud(moved_atom, old_atoms)
 
-			remove_all_atoms_from_single_hud(moved_atom, get_hud_atoms_for_z_level(old_turf.z))
-
-		if(hud_atoms_all_z_levels[moved_atom])
+		if(is_atom)
 			hud_atoms[old_turf.z] -= moved_atom
-
 			//this wont include moved_atom since its removed
-			remove_atom_from_all_huds(get_hud_users_for_z_level(old_turf.z), moved_atom)
+			if(!fast || (moved_atom.active_hud_list && length(hud_users_all_z_levels)))
+				var/list/old_users = get_hud_users_for_z_level(old_turf.z)
+				if(!fast || length(old_users))
+					remove_atom_from_all_huds(old_users, moved_atom)
 
 	if(new_turf)
-		if(hud_users_all_z_levels[moved_atom])
+		if(is_user)
 			hud_users[new_turf.z][moved_atom] = TRUE //hud users is associative, hud atoms isn't
+			if(!fast || (moved_mob?.client && length(hud_atoms_all_z_levels)))
+				var/list/new_atoms = get_hud_atoms_for_z_level(new_turf.z)
+				if(!fast || length(new_atoms))
+					add_all_atoms_to_single_mob_hud(moved_atom, new_atoms)
 
-			add_all_atoms_to_single_mob_hud(moved_atom, get_hud_atoms_for_z_level(new_turf.z))
-
-		if(hud_atoms_all_z_levels[moved_atom])
+		if(is_atom)
 			hud_atoms[new_turf.z] |= moved_atom
-
-			add_atom_to_all_mob_huds(get_hud_users_for_z_level(new_turf.z), moved_atom)
+			if(!fast || (moved_atom.active_hud_list && length(hud_users_all_z_levels)))
+				var/list/new_users = get_hud_users_for_z_level(new_turf.z)
+				if(!fast || length(new_users))
+					add_atom_to_all_mob_huds(new_users, moved_atom)
+	// VOIDCREW EDIT END
 
 /// add just hud_atom's hud images (that are part of this atom_hud) to requesting_mob's client.images list
 /datum/atom_hud/proc/add_atom_to_single_mob_hud(mob/requesting_mob, atom/hud_atom) //unsafe, no sanity apart from client
@@ -335,6 +393,17 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 
 	// VOIDCREW EDIT START: batch client.images additions during z-level transitions.
 	if(rd_feature_enabled("fast_z_layer_move"))
+		var/atom_count = length(hud_atoms)
+		var/icon_count = length(hud_icons)
+		if(!atom_count || !icon_count)
+			return
+		if(atom_count == 1 && icon_count == 1)
+			var/atom/only_atom = hud_atoms[1]
+			if(!mob_exceptions || !(only_atom in mob_exceptions))
+				var/output = only_atom.active_hud_list?[hud_icons[1]]
+				if(output)
+					requesting_mob.client.images |= output
+			return
 		var/list/images_to_add = list()
 		for(var/hud_category in hud_icons)
 			for(var/atom/hud_atom as anything in hud_atoms)
@@ -365,9 +434,28 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 	if(!hud_atom?.active_hud_list)
 		return
 
+	// VOIDCREW EDIT START: skip empty user lists and single-icon list allocations during z transitions.
+	if(rd_feature_enabled("fast_z_layer_move"))
+		if(!length(requesting_mobs) || !length(hud_icons))
+			return
+		if(length(hud_icons) == 1)
+			var/output = hud_atom.active_hud_list[hud_icons[1]]
+			if(!output)
+				return
+			var/list/single_exceptions = hud_exceptions
+			for(var/mob/requesting_mob as anything in requesting_mobs)
+				if(!requesting_mob.client)
+					continue
+				if(!single_exceptions[requesting_mob] || !(hud_atom in single_exceptions[requesting_mob]))
+					requesting_mob.client.images |= output
+			return
+	// VOIDCREW EDIT END
+
 	var/list/images_to_add = list()
 	for(var/hud_category in (hud_icons & hud_atom.active_hud_list))
 		images_to_add |= hud_atom.active_hud_list[hud_category]
+	if(!length(images_to_add) && rd_feature_enabled("fast_z_layer_move")) // VOIDCREW EDIT: skip empty image broadcast.
+		return
 
 	// Cache for sonic speed, lists are structs
 	var/list/exceptions = hud_exceptions
@@ -391,6 +479,16 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 		return
 	// VOIDCREW EDIT START: batch client.images removals during z-level transitions.
 	if(rd_feature_enabled("fast_z_layer_move"))
+		var/atom_count = length(atoms_to_remove)
+		var/icon_count = length(hud_icons)
+		if(!atom_count || !icon_count)
+			return
+		if(atom_count == 1 && icon_count == 1)
+			var/atom/only_atom = atoms_to_remove[1]
+			var/output = only_atom.active_hud_list?[hud_icons[1]]
+			if(output)
+				client_mob.client.images -= output
+			return
 		var/list/images_to_remove = list()
 		for(var/hud_image in hud_icons)
 			for(var/atom/atom_to_remove as anything in atoms_to_remove)
@@ -411,9 +509,26 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 	if(!atom_to_remove?.active_hud_list)
 		return
 
+	// VOIDCREW EDIT START: skip empty user lists and single-icon list allocations during z transitions.
+	if(rd_feature_enabled("fast_z_layer_move"))
+		if(!length(client_mobs) || !length(hud_icons))
+			return
+		if(length(hud_icons) == 1)
+			var/output = atom_to_remove.active_hud_list[hud_icons[1]]
+			if(!output)
+				return
+			for(var/mob/client_mob as anything in client_mobs)
+				if(!client_mob.client)
+					continue
+				client_mob.client.images -= output
+			return
+	// VOIDCREW EDIT END
+
 	var/list/images_to_remove = list()
 	for(var/hud_image in hud_icons)
 		images_to_remove |= atom_to_remove.active_hud_list[hud_image]
+	if(!length(images_to_remove) && rd_feature_enabled("fast_z_layer_move")) // VOIDCREW EDIT: skip empty image broadcast.
+		return
 
 	for(var/mob/client_mob as anything in client_mobs)
 		if(!client_mob.client)

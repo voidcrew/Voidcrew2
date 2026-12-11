@@ -70,18 +70,26 @@
 		plane_master.color = initial(plane_master.color)
 	C.parallax_layers = null
 
+/datum/hud/var/rd_space_planes_hidden = FALSE // VOIDCREW EDIT: skip PLANE_SPACE plane master scan when already visible.
+
 /datum/hud/proc/apply_parallax_pref(mob/viewmob)
 	var/mob/screenmob = viewmob || mymob
 	var/turf/screen_location = get_turf(screenmob)
 
 	if(SSmapping.level_trait(screen_location?.z, ZTRAIT_NOPARALLAX))
+		rd_space_planes_hidden = TRUE // VOIDCREW EDIT
 		for(var/atom/movable/screen/plane_master/white_space as anything in get_true_plane_masters(PLANE_SPACE))
 			white_space.hide_plane(screenmob)
 		return FALSE
 
-	for(var/atom/movable/screen/plane_master/white_space as anything in get_true_plane_masters(PLANE_SPACE))
-		if(white_space.force_hidden || !rd_feature_enabled("fast_z_layer_move")) // VOIDCREW EDIT: skip redundant screen re-adds when already visible.
-			white_space.unhide_plane(screenmob)
+	// VOIDCREW EDIT START: skip PLANE_SPACE plane master list allocation when already visible.
+	if(rd_space_planes_hidden || screenmob != mymob || !rd_feature_enabled("fast_z_layer_move"))
+		for(var/atom/movable/screen/plane_master/white_space as anything in get_true_plane_masters(PLANE_SPACE))
+			if(white_space.force_hidden || !rd_feature_enabled("fast_z_layer_move"))
+				white_space.unhide_plane(screenmob)
+		if(screenmob == mymob)
+			rd_space_planes_hidden = FALSE
+	// VOIDCREW EDIT END
 
 	if (SSlag_switch.measures[DISABLE_PARALLAX] && !HAS_TRAIT(viewmob, TRAIT_BYPASS_MEASURES))
 		return FALSE
