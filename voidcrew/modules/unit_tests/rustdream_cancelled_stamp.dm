@@ -81,3 +81,65 @@
 	SSicon_smooth.remove_from_queues(ready)
 	ready.smooth_icon()
 	TEST_ASSERT(!(ready.smoothing_junction & WEST), "A table joined a neighbour that never initialized.")
+
+/// Cancelling a ruin stamp after atoms have been constructed under INITIALIZATION_INSSATOMS
+/// must still initialize every placed atom before teardown can qdel them (matching stock's
+/// mapload invariant), without running LateInitialize on the cancelled stamp.
+/datum/unit_test/rd_cancelled_stamp_initializes_atoms
+
+/datum/unit_test/rd_cancelled_stamp_initializes_atoms/Run()
+	var/turf/corner = get_step(run_loc_floor_bottom_left, NORTHEAST)
+	var/turf/next_tile = get_step(corner, EAST)
+	TEST_ASSERT(isturf(corner) && isturf(next_tile), "Test area too small for cancelled stamp init test")
+
+	var/loader = REF(src)
+	SSatoms.map_loader_begin(loader)
+	var/obj/machinery/atmospherics/components/unary/vent_pump/vent = new(corner)
+	var/obj/machinery/jukebox/jukebox = new(corner)
+	var/mob/living/basic/mouse/critter = new(next_tile)
+	SSatoms.map_loader_stop(loader)
+	allocated += list(vent, jukebox, critter)
+	TEST_ASSERT(!(vent.flags_1 & INITIALIZED_1), "Fixture vent was initialized prematurely")
+	TEST_ASSERT(!(jukebox.flags_1 & INITIALIZED_1), "Fixture jukebox was initialized prematurely")
+	TEST_ASSERT(!(critter.flags_1 & INITIALIZED_1) && ispath(critter.ai_controller), "Fixture mob did not start with uninitialized ai_controller path")
+
+	var/datum/rd_planet_plan/plan = allocate(/datum/rd_planet_plan)
+	plan.cancel_ruins = TRUE
+	var/datum/map_template/tmpl = allocate(/datum/map_template)
+	var/datum/rd_template_load/receipt = allocate(/datum/rd_template_load, null)
+	var/list/bounds = list(
+		min(corner.x, next_tile.x),
+		min(corner.y, next_tile.y),
+		corner.z,
+		max(corner.x, next_tile.x),
+		max(corner.y, next_tile.y),
+		corner.z,
+	)
+
+	// Path 1: pre-CreateAtoms cancellation drain initializes all placed atoms cleanly.
+	tmpl.rd_finish_cancelled_stamp_init(bounds, plan, receipt)
+	TEST_ASSERT(vent.flags_1 & INITIALIZED_1, "Cancelled stamp left vent uninitialized")
+	TEST_ASSERT(jukebox.flags_1 & INITIALIZED_1, "Cancelled stamp left jukebox uninitialized")
+	TEST_ASSERT((critter.flags_1 & INITIALIZED_1) && istype(critter.ai_controller, /datum/ai_controller), "Cancelled stamp left mob ai_controller uninitialized")
+
+	// Path 2: mid-CreateAtoms cancellation drain finishes remaining atoms in the batch.
+	SSatoms.map_loader_begin(loader)
+	var/obj/machinery/atmospherics/components/unary/vent_pump/second_vent = new(corner)
+	var/mob/living/basic/mouse/second_critter = new(next_tile)
+	SSatoms.map_loader_stop(loader)
+	allocated += list(second_vent, second_critter)
+	// Force a budget yield before the second atom while cancel_ruins is already TRUE.
+	plan.active_ruin = null
+	plan.turn_tick = world.time
+	plan.turn_end_ms = 0
+	var/datum/rd_template_load/second_receipt = allocate(/datum/rd_template_load, null)
+	SSatoms.InitializeAtoms(list(second_vent, second_critter), rd_budget = plan, rd_receipt = second_receipt)
+	TEST_ASSERT(second_vent.flags_1 & INITIALIZED_1, "Cancelled CreateAtoms left vent uninitialized")
+	TEST_ASSERT((second_critter.flags_1 & INITIALIZED_1) && istype(second_critter.ai_controller, /datum/ai_controller), "Cancelled CreateAtoms left mob uninitialized")
+
+	// Teardown deletes every initialized atom cleanly without nullify_node, bad del, or unlisten_all runtimes.
+	qdel(vent)
+	qdel(jukebox)
+	qdel(critter)
+	qdel(second_vent)
+	qdel(second_critter)

@@ -2003,6 +2003,12 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	if(plan)
 		plan.cancel_ruins = TRUE
 		plan.discard_pending_ruins()
+		var/drain_waits = 0
+		while(!QDELETED(src) && !QDELETED(plan) && (plan.late_running || plan.rd_active_stamps > 0) && drain_waits++ < 400)
+			sleep(world.tick_lag)
+		if(QDELETED(src))
+			rd_reclaiming = FALSE
+			return
 		rd_end_ruins()
 		plan.finish_terrain_smoothing()
 		if(Master.rd_service_owner == plan)
@@ -2033,6 +2039,9 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 			return
 		if(!loading && !unloading && !mapzone && !footprint && !rd_build)
 			return
+		sleep(world.tick_lag)
+	var/drain_waits = 0
+	while(!QDELETED(src) && rd_build_generation == expected_gen && rd_build && !QDELETED(rd_build) && (rd_build.late_running || rd_build.rd_active_stamps > 0) && drain_waits++ < 400)
 		sleep(world.tick_lag)
 	if(QDELETED(src) || rd_build_generation != expected_gen || rd_reclaiming)
 		return

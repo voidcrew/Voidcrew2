@@ -94,7 +94,7 @@ SUBSYSTEM_DEF(atoms)
 		for(var/atom/A as anything in current_late_loaders)
 	// VOIDCREW EDIT END
 			//I hate that we need this
-			if(rd_budget && !rd_budget.check_budget()) // VOIDCREW EDIT: release cancelled late callbacks.
+			if(rd_budget && (!rd_budget.build_owner_valid() || !rd_budget.check_budget())) // VOIDCREW EDIT: release cancelled late callbacks.
 				break
 			if(QDELETED(A))
 				continue
@@ -163,6 +163,7 @@ SUBSYSTEM_DEF(atoms)
 		count = atoms.len
 		#endif
 
+		var/rd_draining = rd_budget?.draining_cancelled_init // VOIDCREW EDIT: finish initializing atoms already placed by a cancelled stamp.
 		for(var/I in 1 to atoms.len)
 			var/atom/A = atoms[I]
 			// VOIDCREW EDIT: count already-initialized turfs too. Drop the mapload
@@ -170,7 +171,11 @@ SUBSYSTEM_DEF(atoms)
 			var/reserve_ms = rd_budget && isliving(A) && !(A.flags_1 & INITIALIZED_1) ? rd_budget.mob_reserve_ms : 0 // VOIDCREW EDIT: leave room for cold mob initializers.
 			if(rd_budget && (reserve_ms ? rd_budget.budget_due(reserve_ms) : RD_BUDGET_DUE(rd_budget)))
 				clear_tracked_initalize(mapload_source)
-				if(!rd_budget.yield_budget(reserve_ms)) // VOIDCREW EDIT: the caller releases the receipt on cancellation.
+				var/can_continue = rd_draining ? rd_budget.yield_init_drain(reserve_ms) : rd_budget.yield_budget(reserve_ms)
+				if(!can_continue && !rd_draining && rd_budget.can_drain_init())
+					rd_draining = TRUE
+					can_continue = rd_budget.yield_init_drain(reserve_ms)
+				if(!can_continue) // VOIDCREW EDIT: the caller releases the receipt on cancellation.
 					return
 				set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
 				A = atoms[I]

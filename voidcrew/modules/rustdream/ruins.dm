@@ -244,6 +244,49 @@
 		if(tile.x >= bounds[MAP_MINX] && tile.x <= bounds[MAP_MAXX] && tile.y >= bounds[MAP_MINY] && tile.y <= bounds[MAP_MAXY] && tile.z >= bounds[MAP_MINZ] && tile.z <= bounds[MAP_MAXZ])
 			return load
 
+/datum/map_template/proc/rd_finish_cancelled_stamp_init(list/bounds, datum/rd_planet_plan/budget, datum/rd_template_load/receipt)
+	if(!SSatoms.initialized || !length(bounds) || !budget?.can_drain_init())
+		return
+	var/turf/low = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
+	var/turf/high = locate(bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ])
+	if(!low || !high)
+		return
+	var/prev_drain = budget.draining_cancelled_init
+	var/datum/rd_ruin_site/prev_ruin = budget.active_ruin
+	budget.draining_cancelled_init = TRUE
+	budget.active_ruin = null
+	var/list/areas = list()
+	var/list/pending_turfs = list()
+	var/list/pending_movables = list()
+	var/stride = 0
+	for(var/turf/tile as anything in block(low, high))
+		if(!(++stride & 15) && !budget.check_init_drain())
+			budget.draining_cancelled_init = prev_drain
+			budget.active_ruin = prev_ruin
+			return
+		var/area/tile_area = tile.loc
+		if(tile_area)
+			areas |= tile_area
+		if(!(tile.flags_1 & INITIALIZED_1))
+			pending_turfs += tile
+		for(var/atom/movable/thing as anything in tile)
+			if(istype(thing, /obj/docking_port/mobile))
+				continue
+			if(!(thing.flags_1 & INITIALIZED_1))
+				pending_movables += thing
+	var/list/pending = list()
+	for(var/area/tile_area as anything in areas)
+		if(!(tile_area.flags_1 & INITIALIZED_1))
+			pending += tile_area
+	if(length(areas))
+		SSmapping.reg_in_areas_in_z(areas)
+	pending += pending_turfs
+	pending += pending_movables
+	if(length(pending))
+		rd_initialize_bounds_atoms(pending, bounds, budget, receipt)
+	budget.draining_cancelled_init = prev_drain
+	budget.active_ruin = prev_ruin
+
 /datum/map_template/proc/rd_initialize_bounds_atoms(list/atoms, list/bounds, datum/rd_planet_plan/budget, datum/rd_template_load/receipt)
 #ifdef RUSTDREAM_BENCH
 	if(SSrustdream_bench?.rd_record_ruin_parses && budget?.site && length(bounds))
@@ -784,10 +827,11 @@
 
 /obj/structure/overmap/planet/proc/rd_stop_pending_ruins()
 	var/datum/rd_planet_plan/plan = rd_build
-	if(isnull(plan?.pending_ruins))
+	if(!plan || QDELETED(plan))
 		return
 	plan.cancel_ruins = TRUE
-	while(plan.late_running)
+	var/drain_waits = 0
+	while(!QDELETED(plan) && (plan.late_running || plan.rd_active_stamps > 0) && drain_waits++ < 600)
 		sleep(world.tick_lag)
 
 #undef RD_RUIN_GUARD_RADIUS
@@ -841,18 +885,23 @@
 	reader.rd_receipt = receipt
 	if(!reader.rd_begin_slice())
 		return null
+	budget?.begin_stamp()
 	budget?.hold_stamp_smoothing(receipt, corner, width, height)
 	var/result = rd_spawn_bound_ruin(job, index, origin, corner, budget)
 	reader.rd_end_slice()
 	if(istext(result))
 		budget?.release_stamp_smoothing(receipt)
+		budget?.end_stamp()
 		return load(corner)
 	if(!islist(result))
 		budget?.release_stamp_smoothing(receipt)
+		budget?.end_stamp()
 		CRASH("Invalid spawn result for [mappath]")
 	for(var/turf/tile as anything in block(corner, locate(bounds[MAP_MAXX], bounds[MAP_MAXY], corner.z)))
 		if(budget && !budget.check_budget())
+			rd_finish_cancelled_stamp_init(bounds, budget, receipt)
 			budget.release_stamp_smoothing(receipt)
+			budget.end_stamp()
 			return null
 		tile.AfterChange(CHANGETURF_IGNORE_AIR)
 	require_area_resort()
@@ -861,6 +910,7 @@
 	// Includes pre-existing movables, areas, turfs, late loaders, power, pipes and border air.
 	initTemplateBounds(bounds, budget, receipt)
 	budget?.release_stamp_smoothing(receipt)
+	budget?.end_stamp()
 	if(budget && !budget.build_owner_valid())
 		return null
 	if(has_ceiling)

@@ -89,6 +89,7 @@
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_ruin_step_end("collect_atoms")
 #endif
+			rd_finish_cancelled_stamp_init(bounds, rd_budget, rd_receipt)
 			return
 	// VOIDCREW EDIT ADDITION END
 	var/rd_collect_stride = 0
@@ -97,6 +98,7 @@
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_ruin_step_end("collect_atoms")
 #endif
+			rd_finish_cancelled_stamp_init(bounds, rd_budget, rd_receipt)
 			return
 		var/area/current_turfs_area = current_turf.loc
 		areas |= current_turfs_area
@@ -308,7 +310,9 @@
 
 	UNSETEMPTY(turf_blacklist)
 	parsed.turf_blacklist = turf_blacklist
+	rd_budget?.begin_stamp() // VOIDCREW EDIT: block teardown until any loaded atoms initialize.
 	rd_budget?.hold_stamp_smoothing(receipt, T, width, height) // VOIDCREW EDIT: own the rectangle before replacing turfs.
+	var/list/rd_stamp_bounds = rd_budget ? list(T.x, T.y, T.z, min(world.maxx, T.x + width - 1), min(world.maxy, T.y + height - 1), T.z) : null // VOIDCREW EDIT
 	if(!parsed.load(
 		T.x,
 		T.y,
@@ -319,14 +323,20 @@
 	))
 		// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).
 		worldgen_end(probe, "parse-failed")
+		if(rd_budget && (!rd_budget.build_owner_valid() || rd_budget.cancel_ruins))
+			rd_finish_cancelled_stamp_init(rd_stamp_bounds, rd_budget, receipt)
 		rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
+		rd_budget?.end_stamp() // VOIDCREW EDIT
 		return
 
 	var/list/bounds = parsed.bounds
 	if(!bounds)
 		// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).
 		worldgen_end(probe, "no-bounds")
+		if(rd_budget && (!rd_budget.build_owner_valid() || rd_budget.cancel_ruins))
+			rd_finish_cancelled_stamp_init(rd_stamp_bounds, rd_budget, receipt)
 		rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
+		rd_budget?.end_stamp() // VOIDCREW EDIT
 		return
 
 	// VOIDCREW EDIT START: retain completed model dictionaries for later stamps from the same definition.
@@ -342,6 +352,7 @@
 	// VOIDCREW EDIT ADDITION END
 	initTemplateBounds(bounds, rd_budget, receipt) // VOIDCREW EDIT: one receipt for this invocation.
 	rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
+	rd_budget?.end_stamp() // VOIDCREW EDIT
 	if(rd_budget && !rd_budget.build_owner_valid()) // VOIDCREW EDIT: the owner cancelled while an initializer slept.
 		worldgen_end(probe, "cancelled")
 		return
