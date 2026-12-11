@@ -610,6 +610,10 @@
 		RegisterSignal(site, COMSIG_VOIDCREW_SITE_LOAD_FINISHED, PROC_REF(tg_on_planet_finished))
 
 	var/wave_start_ms = rustg_time_milliseconds("load_window")
+	var/hits0 = SSrd_ruin_builder?.live_hits || 0
+	var/misses0 = SSrd_ruin_builder?.live_misses || 0
+	var/ref0 = SSrd_ruin_builder?.live_refusals || 0
+	var/aborts0 = SSrd_ruin_builder?.live_aborts || 0
 	if(is_solo_wp244 && tg_record_wp244)
 		wp244_reset_window()
 		wp244_active = TRUE
@@ -719,6 +723,12 @@
 		"requested" = count,
 		"ready_count" = length(ready_sites),
 		"all_ready_s" = (length(ready_sites) == count) ? round((wave_done_ms - wave_start_ms) / 1000, 0.01) : null,
+		"builder_delta" = list(
+			"hits" = (SSrd_ruin_builder?.live_hits || 0) - hits0,
+			"misses" = (SSrd_ruin_builder?.live_misses || 0) - misses0,
+			"refusals" = (SSrd_ruin_builder?.live_refusals || 0) - ref0,
+			"aborts" = (SSrd_ruin_builder?.live_aborts || 0) - aborts0,
+		),
 		"planets" = entries,
 	)
 	tg_wave_records += list(wrec)
@@ -802,10 +812,20 @@
 		var/wait_end = rustg_time_milliseconds("load_window") + min(tg_visit_sec, 30) * 1000
 		var/drain_cap = rustg_time_milliseconds("load_window") + 150000
 		while(rustg_time_milliseconds("load_window") < drain_cap)
+			if(!new_site.rd_build && isnull(new_entry["full_ready_s"]))
+				var/fms = rustg_time_milliseconds("load_window") - new_entry["request_ms"]
+				new_entry["full_ready_ms"] = round(fms, 0.1)
+				new_entry["full_ready_s"] = round(fms / 1000, 0.01)
+				new_entry["stamped_at_full"] = new_site.rd_stamped_ruins
 			if(rustg_time_milliseconds("load_window") >= wait_end && !new_site.rd_build)
 				break
 			sleep(world.tick_lag)
 			tg_periodic_census()
+		if(!new_site.rd_build && isnull(new_entry["full_ready_s"]))
+			var/fms = rustg_time_milliseconds("load_window") - new_entry["request_ms"]
+			new_entry["full_ready_ms"] = round(fms, 0.1)
+			new_entry["full_ready_s"] = round(fms / 1000, 0.01)
+			new_entry["stamped_at_full"] = new_site.rd_stamped_ruins
 		tg_recall_players_from(new_site, new_entry)
 		tg_mark_phase("unloading", "unload_overlap_final")
 		tg_unload_planet(new_site, new_entry["id"], "unload_overlap_final", FALSE, TRUE)
@@ -1282,6 +1302,18 @@
 	report["solo_dock_phases"] = tg_solo_dock_phases
 	report["solo_full_phases"] = tg_solo_full_phases
 	report["solo_unload_phases"] = tg_solo_unload_phases
+	report["ruin_builder"] = !!rd_ruin_builder_enabled()
+	if(SSrd_ruin_builder)
+		report["builder_live"] = list(
+			"hits" = SSrd_ruin_builder.live_hits,
+			"misses" = SSrd_ruin_builder.live_misses,
+			"refusals" = SSrd_ruin_builder.live_refusals,
+			"aborts" = SSrd_ruin_builder.live_aborts,
+			"max_slice_ms" = round(SSrd_ruin_builder.live_max_slice_ms, 0.01),
+			"total_install_ms" = round(SSrd_ruin_builder.live_total_install_ms, 0.01),
+			"last_refusals" = SSrd_ruin_builder.last_refusals,
+		)
+	report["builder_pool_end"] = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null
 	tg_finish_report(report)
 
 /datum/controller/subsystem/rustdream_bench/proc/tg_finish_report(list/report)

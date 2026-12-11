@@ -206,6 +206,14 @@
 	/// Prefetched async off-thread JSON parse job for the next pending ruin.
 	var/rd_ho_prefetch_key
 	var/rd_ho_prefetch_job
+	/// Currently open pre-commit handover session handles owned by this plan (aborted on cancel/Destroy).
+	var/list/rd_ho_active_sessions
+	/// TRUE while scrubbing + committing a builder handover ruin (blocks urgent preemption and teardown race).
+	var/rd_ho_in_commit = FALSE
+	/// TRUE once this plan has pushed per-owner demand into the background ruin pool.
+	var/rd_ho_demand_pushed = FALSE
+	/// Lowest priority level already submitted for this plan's near ruins (smaller = higher priority).
+	var/rd_ho_demand_priority = 99
 	/// Active initialization receipts, in entry order for nested loads on this footprint.
 	var/list/template_loads
 	/// Null during terrain initialization. During worker ruins each active stamp owns its halo.
@@ -653,7 +661,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 /datum/rd_planet_plan/proc/recipe_due(reserve_ms, headroom_waits = 0)
 	if(RD_BEFORE_MASTER)
 		return TRUE
-	if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
+	if(late_running && !urgent_ruin && !rd_ho_in_commit && Master.rd_has_foreground_planet_work(src))
 		return TRUE
 	Master.rd_advance_playing_clock()
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
@@ -790,7 +798,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				Master.rd_budget_epoch++
 				waiting_since = world.time
 				headroom_waits = 0
-		if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
+		if(late_running && !urgent_ruin && !rd_ho_in_commit && Master.rd_has_foreground_planet_work(src))
 			if(Master.rd_service_owner == src)
 				Master.rd_end_service()
 			Master.rd_playing_queue -= src
@@ -834,7 +842,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	// Never steal the tick ahead of the Master Controller.
 	if(RD_BEFORE_MASTER)
 		return TRUE
-	if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
+	if(late_running && !urgent_ruin && !rd_ho_in_commit && Master.rd_has_foreground_planet_work(src))
 		return TRUE
 	Master.rd_advance_playing_clock()
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
@@ -932,7 +940,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				return FALSE
 			if(world.time != ruin_tick)
 				Master.rd_playing_queue -= src
-		if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
+		if(late_running && !urgent_ruin && !rd_ho_in_commit && Master.rd_has_foreground_planet_work(src))
 			Master.rd_playing_queue -= src
 			headroom_waits = 0
 			continue
@@ -953,7 +961,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	// unusually short configured tick) which cannot fit a normal recipe slice.
 	if(recipe_headroom && reserve_ms < min(RD_PLANET_FULL_INSTALL_RESERVE_MS, world.tick_lag * 70))
 		return recipe_due(reserve_ms)
-	if(legacy_ruin_budget)
+	if(legacy_ruin_budget && !length(rd_ho_active_sessions) && !rd_ho_in_commit)
 		var/static/legacy_tick = -1
 		if(legacy_tick != world.time)
 			legacy_tick = world.time
@@ -962,18 +970,19 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			SSrustdream_bench?.on_worldgen_slice_start()
 #endif
 		return TICK_CHECK || rustg_time_milliseconds("rd_legacy_ruin_budget") >= 35 * world.tick_lag
-	if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
+	if(late_running && !urgent_ruin && !rd_ho_in_commit && Master.rd_has_foreground_planet_work(src))
 		return TRUE
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 	if(Master.rd_budget_tick != world.time)
 		open_budget_tick(now_ms)
 	var/peer_count = length(Master.rd_budget_waiters) - ((src in Master.rd_budget_waiters) ? 1 : 0) + length(Master.rd_playing_queue)
 	var/quantum_ms = peer_count > 0 ? min(RD_PLANET_QUANTUM_MS, max(2, Master.rd_busy_floor_ms() / (peer_count + 1))) : RD_PLANET_QUANTUM_MS
-	if(turn_tick != world.time)
-		if(now_ms >= 100 * world.tick_lag)
+	if(turn_tick != world.time || Master.rd_service_owner != src)
+		if(turn_tick != world.time && now_ms >= 100 * world.tick_lag)
 			return TRUE
-		turn_tick = world.time
-		turn_end_ms = now_ms + quantum_ms
+		if(turn_tick != world.time)
+			turn_tick = world.time
+			turn_end_ms = now_ms + quantum_ms
 		Master.rd_begin_service(src, now_ms)
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.landing_budget_sample(src, now_ms)
@@ -1016,7 +1025,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	SSrustdream_bench?.on_worldgen_slice_yield()
 	var/wp244_t0 = SSrustdream_bench?.wp244_active ? rustg_time_milliseconds("wp244_clock") : null
 #endif
-	if(legacy_ruin_budget)
+	if(legacy_ruin_budget && !length(rd_ho_active_sessions) && !rd_ho_in_commit)
 		do
 			sleep(world.tick_lag)
 			if(!build_owner_valid())
@@ -1069,7 +1078,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				return FALSE
 			Master.rd_budget_waiters |= src
 			Master.rd_budget_epoch++
-		if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
+		if(late_running && !urgent_ruin && !rd_ho_in_commit && Master.rd_has_foreground_planet_work(src))
 			if(Master.rd_service_owner == src)
 				Master.rd_end_service()
 			Master.rd_budget_waiters -= src

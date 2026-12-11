@@ -57,6 +57,13 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 					var/mkey = "[a][b][c]"
 					if(!GLOB.mod_link_ids[mkey])
 						GLOB.mod_link_ids[mkey] = TRUE
+	// Pre-seed deterministic lazy static singleton tables before rd_ho_mark() so captures
+	// reference them as pre-mark singletons (resolved on demand via COA on a cold live world)
+	// instead of capturing post-mark copies inside in_globals/in_lists.
+	var/obj/machinery/computer/arcade/orion_trail/tmp_orion = new(null)
+	qdel(tmp_orion)
+	var/datum/action/chameleon_outfit/tmp_cham = new()
+	qdel(tmp_cham)
 	return rd_ho_init_builder_counters(base)
 
 /// Extract 0-based list(dx, dy) offsets of every /turf/template_noop tile inside a ruin.
@@ -106,8 +113,9 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 			"/datum/component/overlay_lighting.rd_overlay_reach",
 			"/area.turfs_by_zlevel",
 			"/area.turfs_to_uncontain_by_zlevel",
+			"/turf/open.excited_group",
 		),
-		"strip_out_classes" = list("/datum/spatial_grid_cell", "/datum/turf_reservation"),
+		"strip_out_classes" = list("/datum/spatial_grid_cell", "/datum/turf_reservation", "/datum/excited_group"),
 		"exclude_singletons" = TRUE,
 		"border_radius" = 12,
 	)
@@ -270,8 +278,8 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 
 		// Air, smoothing, lighting, cleanup, garbage, atoms, wardrobe queues (rebuilt by border work).
 		list("name" = "skip_turf_atmos_adj", "kind" = "any", "holder_class" = "/turf", "field" = "atmos_adjacent_turfs", "action" = "skip_semantic"),
-		list("name" = "turf_noop_air", "kind" = "field", "holder_class" = "/turf", "field" = "air", "action" = "overwrite"),
-		list("name" = "turf_excited_group", "kind" = "field", "holder_class" = "/turf", "field" = "excited_group", "action" = "set_if_empty"),
+		list("name" = "turf_noop_air", "kind" = "field", "holder_class" = "/turf", "field" = "air", "action" = "skip_semantic"),
+		list("name" = "turf_excited_group", "kind" = "field", "holder_class" = "/turf", "field" = "excited_group", "action" = "skip_semantic"),
 		list("name" = "turf_opacity_sources_f", "kind" = "field", "holder_class" = "/turf", "field" = "opacity_sources", "action" = "set_or_merge_list"),
 		list("name" = "turf_opacity_sources_l", "kind" = "list", "holder_class" = "/turf", "field" = "opacity_sources", "action" = "append_unique"),
 		list("name" = "ss_air_active", "kind" = "list", "path_prefix" = "g:SSair/f:active_turfs", "action" = "append_unique"),
@@ -280,7 +288,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "skip_air_expand_q", "kind" = "list", "path_prefix" = "g:SSair/f:expansion_queue", "action" = "skip_semantic"),
 		list("name" = "skip_air_hotspots", "kind" = "list", "path_prefix" = "g:SSair/f:hotspots", "action" = "skip_semantic"),
 		list("name" = "skip_air_hpd", "kind" = "list", "path_prefix" = "g:SSair/f:high_pressure_delta", "action" = "skip_semantic"),
-		list("name" = "ss_air_excited", "kind" = "list", "path_prefix" = "g:SSair/f:excited_groups", "action" = "append_unique"),
+		list("name" = "ss_air_excited", "kind" = "list", "path_prefix" = "g:SSair/f:excited_groups", "action" = "skip_semantic"),
 		list("name" = "skip_icon_smooth", "kind" = "any", "path_prefix" = "g:SSicon_smooth", "action" = "skip_semantic"),
 		list("name" = "skip_lighting_ss", "kind" = "any", "path_prefix" = "g:SSlighting", "action" = "skip_semantic"),
 		list("name" = "skip_rd_cleanup", "kind" = "any", "path_prefix" = "g:SSrd_cleanup", "action" = "skip_semantic"),
@@ -318,9 +326,10 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "ss_human_npcs_queue", "kind" = "list", "path_prefix" = "g:SShuman_npcs/f:queue", "action" = "append_unique"),
 		list("name" = "ss_research_techwebs", "kind" = "list", "path_prefix" = "g:SSresearch/f:techwebs", "action" = "append_unique"),
 		list("name" = "ss_mapping_nuke_tiles", "kind" = "list", "path_prefix" = "g:SSmapping/f:nuke_tiles", "action" = "append_unique"),
-		list("name" = "ss_vis_overlay_cache", "kind" = "list", "path_prefix" = "g:SSvis_overlays/f:vis_overlay_cache", "action" = "set_if_empty"),
+		list("name" = "ss_vis_overlay_cache", "kind" = "list", "path_prefix" = "g:SSvis_overlays/f:vis_overlay_cache", "action" = "keep_if_present"),
 		list("name" = "ss_radio_devices_k", "kind" = "list", "path_prefix" = "g:SSradio/f:frequencies/k/f:devices/k", "action" = "append_unique"),
 		list("name" = "ss_radio_devices", "kind" = "list", "holder_class" = "/datum/radio_frequency", "field" = "devices", "action" = "merge_assoc_list"),
+		list("name" = "ss_radio_devices_f", "kind" = "field", "holder_class" = "/datum/radio_frequency", "field" = "devices", "action" = "merge_assoc_list"),
 		list("name" = "ss_radio_frequencies", "kind" = "list", "path_prefix" = "g:SSradio/f:frequencies", "action" = "set_if_empty"),
 		list("name" = "ss_ore_possible_vents", "kind" = "list", "path_prefix" = "g:SSore_generation/f:possible_vents", "action" = "append_unique"),
 		list("name" = "ss_pai_card_list", "kind" = "list", "path_prefix" = "g:SSpai/f:pai_card_list", "action" = "append_unique"),
@@ -354,6 +363,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "elem_movetype_attached", "kind" = "list", "holder_class" = "/datum/element/movetype_handler", "field" = "attached_atoms", "action" = "set_if_empty"),
 		list("name" = "elem_immerse_attached", "kind" = "list", "holder_class" = "/datum/element/immerse", "field" = "attached_turfs_and_movables", "action" = "merge_assoc_list"),
 		list("name" = "elem_immerse_overlays", "kind" = "list", "holder_class" = "/datum/element/immerse", "field" = "generated_visual_overlays", "action" = "keep_if_present"),
+		list("name" = "elem_immerse_overlay_app", "kind" = "field", "holder_class" = "/atom/movable/immerse_overlay", "field" = "overlay_appearance", "action" = "skip_semantic"),
 		list("name" = "elem_immerse_movables", "kind" = "list", "holder_class" = "/datum/element/immerse", "field" = "immersed_movables", "action" = "set_if_empty"),
 		list("name" = "hud_atoms_all_z", "kind" = "list", "holder_class" = "/datum/atom_hud", "field" = "hud_atoms_all_z_levels", "action" = "append_unique"),
 		list("name" = "hud_users_all_z", "kind" = "list", "holder_class" = "/datum/atom_hud", "field" = "hud_users_all_z_levels", "action" = "append_unique"),
@@ -455,6 +465,11 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "glob_config_songs", "kind" = "list", "global" = "config_songs", "action" = "keep_if_present"),
 		list("name" = "glob_standard_outfit_options_g", "kind" = "global", "global" = "standard_outfit_options", "action" = "keep_if_present"),
 		list("name" = "glob_standard_outfit_options_l", "kind" = "list", "global" = "standard_outfit_options", "action" = "keep_if_present"),
+		list("name" = "glob_orion_events_g", "kind" = "global", "global" = "orion_events", "action" = "keep_if_present"),
+		list("name" = "glob_orion_events_l", "kind" = "list", "global" = "orion_events", "action" = "keep_if_present"),
+		list("name" = "glob_rpd_first_atmos", "kind" = "global", "global" = "first_atmos", "action" = "keep_if_present"),
+		list("name" = "glob_rpd_first_disposal", "kind" = "global", "global" = "first_disposal", "action" = "keep_if_present"),
+		list("name" = "glob_rpd_first_transit", "kind" = "global", "global" = "first_transit", "action" = "keep_if_present"),
 
 		// --- 8. Area-owned lists when ruin atoms live inside an existing singleton area ---
 		// Match both `list` (warm area) and `field` (cold area created during build with new lists).
@@ -472,6 +487,35 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "area_cameras_f", "kind" = "field", "holder_class" = "/area", "field" = "cameras", "action" = "set_or_merge_list"),
 		list("name" = "area_apc_field", "kind" = "field", "holder_class" = "/area", "field" = "apc", "action" = "set_if_empty"),
 	)
+
+/// Materialize a cached /atom/movable/immerse_overlay flyweight on an existing /datum/element/immerse
+/// during handover COA (blending the element's static immerse icon first if the live world is cold).
+/datum/element/immerse/proc/rd_ho_ensure_vis_overlay(overlay_key)
+	if(!istext(overlay_key))
+		return null
+	if(generated_visual_overlays[overlay_key])
+		return generated_visual_overlays[overlay_key]
+	if(!icon || !icon_state || !mask_icon)
+		return null
+	var/icon_key = "[icon]-[icon_state]-[mask_icon]"
+	var/icon/immerse_icon = generated_immerse_icons[icon_key]
+	if(!immerse_icon)
+		immerse_icon = icon(icon, icon_state)
+		var/icon/sub_mask = icon('icons/effects/effects.dmi', mask_icon)
+		immerse_icon.Blend(sub_mask, ICON_MULTIPLY)
+		immerse_icon = fcopy_rsc(immerse_icon)
+		generated_immerse_icons[icon_key] = immerse_icon
+	var/is_below_water = ""
+	var/dims_text = overlay_key
+	if(findtext(overlay_key, "underwater-") == 1)
+		is_below_water = "underwater-"
+		dims_text = copytext(overlay_key, length("underwater-") + 1)
+	var/list/parts = splittext(dims_text, "x")
+	if(length(parts) != 2)
+		return null
+	var/width = text2num(parts[1]) || ICON_SIZE_X
+	var/height = text2num(parts[2]) || ICON_SIZE_Y
+	return generate_vis_overlay(width, height, is_below_water)
 
 /// Create any missing DM-constructed world singletons requested by rd_ho_prepare before install.
 /// Returns list of freshly constructed /datum/element instances so install can copy their config fields.
@@ -506,6 +550,23 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		var/obj/item/tmp_item = new()
 		tmp_item.AddComponent(/datum/component/fantasy, 1, list())
 		qdel(tmp_item)
+
+	if(missing["orion_events"])
+		var/obj/machinery/computer/arcade/orion_trail/tmp_orion = new(null)
+		qdel(tmp_orion)
+
+	if(missing["chameleon_outfits"])
+		var/datum/action/chameleon_outfit/tmp_cham = new()
+		qdel(tmp_cham)
+
+	if(missing["rpd_pipe_recipes"])
+		var/obj/item/pipe_dispenser/tmp_rpd = new(null)
+		qdel(tmp_rpd)
+
+	for(var/freq_text in missing["radio_frequencies"])
+		var/freq_num = text2num("[freq_text]")
+		if(isnum(freq_num))
+			SSradio.return_frequency(freq_num)
 
 	for(var/hns_text in missing["human_npc_singletons"])
 		var/hns_type = text2path(hns_text)
@@ -543,12 +604,27 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		SSdcs.elements_by_type[actual_key] = created
 		created_elements += created
 
+	for(var/list/io as anything in missing["immerse_overlays"])
+		var/datum/element/immerse/elem = io["element"]
+		if(!istype(elem) && io["element_key"])
+			var/ekey = io["element_key"]
+			if(islist(ekey) && ekey["type"])
+				ekey = text2path(ekey["type"])
+			if(ekey)
+				elem = SSdcs.elements_by_type[ekey]
+		var/okey = io["overlay_key"]
+		if(istype(elem) && istext(okey))
+			elem.rd_ho_ensure_vis_overlay(okey)
+
 	return created_elements
 
 /// Re-join installed /datum/timedevent timers through SStimer's real bucketJoin() API.
-/proc/rd_ho_join_timers(list/timers)
+/proc/rd_ho_join_timers(list/timers, datum/rd_planet_plan/budget)
 	var/joined = 0
+	var/stride = 0
 	for(var/datum/timedevent/timer as anything in timers)
+		if(!(++stride & 31))
+			budget?.check_budget()
 		if(QDELETED(timer) || timer.spent || !timer.callBack)
 			continue
 		var/datum/controller/subsystem/timer/ss = timer.timer_subsystem || SStimer
@@ -570,9 +646,12 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 	return joined
 
 /// Re-join installed /datum/move_loop loops through their movement subsystem's queue_loop() API.
-/proc/rd_ho_join_move_loops(list/loops)
+/proc/rd_ho_join_move_loops(list/loops, datum/rd_planet_plan/budget)
 	var/joined = 0
+	var/stride = 0
 	for(var/datum/move_loop/loop as anything in loops)
+		if(!(++stride & 31))
+			budget?.check_budget()
 		if(QDELETED(loop))
 			continue
 		if(!(loop.status & MOVELOOP_STATUS_QUEUED))
@@ -588,9 +667,12 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 	return joined
 
 /// Re-join installed movables into SSspatial_grid and rebuild AI controller spatial cell trackers.
-/proc/rd_ho_join_spatial(list/movables, list/ai_controllers)
+/proc/rd_ho_join_spatial(list/movables, list/ai_controllers, datum/rd_planet_plan/budget)
 	var/entered = 0
+	var/stride = 0
 	for(var/atom/movable/thing as anything in movables)
+		if(!(++stride & 31))
+			budget?.check_budget()
 		if(QDELETED(thing) || !thing.spatial_grid_key)
 			continue
 		if(!SSspatial_grid.spatial_grid_categories[thing.spatial_grid_key])
@@ -600,7 +682,10 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 			SSspatial_grid.enter_cell(thing, where)
 			entered++
 	var/ai_bound = 0
+	stride = 0
 	for(var/datum/ai_controller/ai as anything in ai_controllers)
+		if(!(++stride & 15))
+			budget?.check_budget()
 		if(QDELETED(ai))
 			continue
 		if(ai.our_cells)
@@ -630,7 +715,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		return list("ok" = FALSE, "refused" = TRUE, "stage" = "prepare", "prepare" = prep)
 
 	var/list/created_elements = list()
-	for(var/coa_round in 1 to 2)
+	for(var/coa_round in 1 to 3)
 		if(!prep["needs_dm_singletons"])
 			break
 		var/list/newly_created = rd_ho_prepare_singletons(prep["missing_singletons"])
@@ -641,7 +726,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		prep = istext(prep_txt) ? json_decode(prep_txt) : null
 		if(!islist(prep) || prep["refused"])
 			return list("ok" = FALSE, "refused" = TRUE, "stage" = "prepare_post_coa", "prepare" = prep)
-		if(!length(newly_created) && !length(prep["missing_singletons"]?["areas"]) && !length(prep["missing_singletons"]?["materials"]) && !length(prep["missing_singletons"]?["material_combos"]) && !prep["missing_singletons"]?["fantasy_affixes"] && !length(prep["missing_singletons"]?["human_npc_singletons"]) && !length(prep["missing_singletons"]?["shared_particles"]))
+		if(!length(newly_created) && !length(prep["missing_singletons"]?["areas"]) && !length(prep["missing_singletons"]?["materials"]) && !length(prep["missing_singletons"]?["material_combos"]) && !prep["missing_singletons"]?["fantasy_affixes"] && !prep["missing_singletons"]?["orion_events"] && !prep["missing_singletons"]?["chameleon_outfits"] && !prep["missing_singletons"]?["rpd_pipe_recipes"] && !length(prep["missing_singletons"]?["radio_frequencies"]) && !length(prep["missing_singletons"]?["immerse_overlays"]) && !length(prep["missing_singletons"]?["human_npc_singletons"]) && !length(prep["missing_singletons"]?["shared_particles"]))
 			break
 
 	// Pre-install border air detach on perimeter + noop turfs (leaving already-exact interior turfs intact).

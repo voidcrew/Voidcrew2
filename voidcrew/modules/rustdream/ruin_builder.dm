@@ -248,6 +248,10 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	var/builder_slot = 0
 	var/list/templates_by_type
 	var/list/noop_cache
+	/// Most recently demanded theme|band pairs (kept warm at higher per-kind floors).
+	var/list/hot_themes
+	/// When TRUE (explicit bench warmup), refresh_background_targets keeps only those themes.
+	var/hot_themes_exclusive = FALSE
 
 	// Live-side runtime telemetry
 	var/live_hits = 0
@@ -261,6 +265,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 /datum/controller/subsystem/rd_ruin_builder/Initialize()
 	templates_by_type = list()
 	noop_cache = list()
+	hot_themes = list()
 	for(var/rname in SSmapping.ruins_templates)
 		var/datum/map_template/ruin/ruin = SSmapping.ruins_templates[rname]
 		if(istype(ruin))
@@ -333,47 +338,85 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			ss.can_fire = FALSE
 			ss.flags |= SS_NO_FIRE
 
-/// Publish background prewarm targets based on planets actually present on the overmap.
+/// Promote a recently charted planet theme|band to the front of background refill targets
+/// so back-to-back waves of the same biome stay warm instead of diluting into cold themes.
+/datum/controller/subsystem/rd_ruin_builder/proc/mark_theme_hot(ruin_trait, band)
+	if(!rd_ruin_builder_enabled() || !ruin_trait)
+		return
+	var/resolved_band = band || ZONE_YELLOW
+	var/tb_key = "[ruin_trait]|[resolved_band]"
+	if(!islist(hot_themes))
+		hot_themes = list()
+	var/already_front = length(hot_themes) && hot_themes[1] == tb_key
+	hot_themes -= tb_key
+	hot_themes.Insert(1, tb_key)
+	if(length(hot_themes) > 4)
+		hot_themes.Cut(5)
+	if(!already_front && !hot_themes_exclusive)
+		refresh_background_targets()
+
+/// Resolve the ruin trait constant for a planet contact.
+/proc/rd_ruin_trait_for_planet(obj/structure/overmap/planet/P)
+	if(!istype(P) || !P.planet)
+		return null
+	var/theme = initial(P.planet.ruin_type)
+	if(!theme)
+		var/datum/planet/pt = initial(P.planet.planet_template)
+		if(ispath(pt, /datum/planet))
+			var/datum/planet_ruins/rs = initial(pt.ruin_settings)
+			if(ispath(rs, /datum/planet_ruins))
+				theme = initial(rs.theme)
+	return theme
+
+/// Publish background prewarm targets based on hot charted themes first, then overmap planets.
 /datum/controller/subsystem/rd_ruin_builder/proc/refresh_background_targets(list/extra_themes_bands, exclusive = FALSE)
 	if(!rd_ruin_builder_enabled())
 		return 0
-	var/list/theme_bands = list()
-	if(!exclusive && length(GLOB.overmap_planets))
-		for(var/obj/structure/overmap/planet/P as anything in GLOB.overmap_planets)
-			if(!P.is_terrain_planet() || !P.planet)
-				continue
-			var/theme = initial(P.planet.ruin_type)
-			if(!theme)
-				var/datum/planet/pt = initial(P.planet.planet_template)
-				if(ispath(pt, /datum/planet))
-					var/datum/planet_ruins/rs = initial(pt.ruin_settings)
-					if(ispath(rs, /datum/planet_ruins))
-						theme = initial(rs.theme)
-			if(!theme)
-				continue
-			var/band = rd_ruin_builder_zone_band(P)
-			var/tb_key = "[theme]|[band]"
-			theme_bands[tb_key] = list(theme, band)
+	hot_themes_exclusive = !!exclusive
+	var/list/ordered_tb = list()
+	var/list/hot_set = list()
+	if(!exclusive && islist(hot_themes))
+		for(var/tb_key in hot_themes)
+			var/list/parts = splittext(tb_key, "|")
+			if(length(parts) >= 2)
+				ordered_tb[tb_key] = list(parts[1], text2num(parts[2]) || ZONE_YELLOW)
+				hot_set[tb_key] = TRUE
 	if(islist(extra_themes_bands))
 		for(var/list/pair as anything in extra_themes_bands)
 			if(length(pair) >= 2)
 				var/tb_key = "[pair[1]]|[pair[2]]"
-				theme_bands[tb_key] = list(pair[1], pair[2])
+				ordered_tb[tb_key] = list(pair[1], pair[2])
+				if(exclusive)
+					hot_set[tb_key] = TRUE
+	if(!exclusive && length(GLOB.overmap_planets))
+		for(var/obj/structure/overmap/planet/P as anything in GLOB.overmap_planets)
+			if(!P.is_terrain_planet() || !P.planet)
+				continue
+			var/theme = rd_ruin_trait_for_planet(P)
+			if(!theme)
+				continue
+			var/band = rd_ruin_builder_zone_band(P)
+			var/tb_key = "[theme]|[band]"
+			if(!ordered_tb[tb_key])
+				ordered_tb[tb_key] = list(theme, band)
 	// Fallback default warm targets if no planets were on the overmap yet.
-	if(!length(theme_bands))
-		theme_bands["[ZTRAIT_BEACH_RUINS]|[ZONE_YELLOW]"] = list(ZTRAIT_BEACH_RUINS, ZONE_YELLOW)
-		theme_bands["[ZTRAIT_ICE_RUINS]|[ZONE_YELLOW]"] = list(ZTRAIT_ICE_RUINS, ZONE_YELLOW)
+	if(!length(ordered_tb))
+		ordered_tb["[ZTRAIT_BEACH_RUINS]|[ZONE_YELLOW]"] = list(ZTRAIT_BEACH_RUINS, ZONE_YELLOW)
+		ordered_tb["[ZTRAIT_ICE_RUINS]|[ZONE_YELLOW]"] = list(ZTRAIT_ICE_RUINS, ZONE_YELLOW)
 
 	var/list/rows = list()
 	var/list/seen_keys = list()
-	for(var/tb_key in theme_bands)
-		var/list/pair = theme_bands[tb_key]
+	var/list/cold_buckets = list()
+	for(var/tb_key in ordered_tb)
+		var/list/pair = ordered_tb[tb_key]
 		var/ruin_trait = pair[1]
 		var/band = pair[2]
+		var/is_hot = !!hot_set[tb_key]
 		var/list/tbl = SSmapping.themed_ruins?[ruin_trait]
 		if(!islist(tbl))
 			continue
 		var/small_theme = (length(tbl) <= 10)
+		var/list/bucket = list()
 		for(var/rname in tbl)
 			var/datum/map_template/ruin/ruin = tbl[rname]
 			if(!rd_ruin_builder_eligible(ruin))
@@ -384,13 +427,30 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			seen_keys[pkey] = TRUE
 			var/target = 1
 			if(small_theme)
-				target = exclusive ? 12 : 6
+				target = (exclusive || is_hot) ? 16 : 2
 			else if(ruin.allow_duplicates)
 				if(ruin.width * ruin.height <= 100)
-					target = exclusive ? 20 : 6
+					target = exclusive ? 20 : (is_hot ? 6 : 2)
 				else
-					target = exclusive ? 3 : 2
-			rows += list(list(pkey, "[ruin.type]", rd_ruin_theme_for_template(ruin), band, target))
+					target = exclusive ? 3 : (is_hot ? 3 : 1)
+			else if(is_hot)
+				target = 2
+			var/list/row = list(pkey, "[ruin.type]", rd_ruin_theme_for_template(ruin), band, target)
+			if(is_hot)
+				rows += list(row)
+			else
+				bucket += list(row)
+		if(length(bucket))
+			cold_buckets += list(bucket)
+	// Interleave cold overmap themes round-robin so roundstart idle prewarm covers every
+	// theme (beach, ice, lava, jungle, wasteland) instead of filling one theme first.
+	var/max_bucket_len = 0
+	for(var/list/b as anything in cold_buckets)
+		max_bucket_len = max(max_bucket_len, length(b))
+	for(var/bi in 1 to max_bucket_len)
+		for(var/list/b as anything in cold_buckets)
+			if(bi <= length(b))
+				rows += list(b[bi])
 	return RD_CALL("rd_ho_pool_set_targets")(rows)
 
 /// Builder-side 2-slot reusable scratch pad on a single dedicated z-level (zero z-level growth).
@@ -416,7 +476,15 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	var/area_type = theme_info["area"]
 	var/turf_type = theme_info["turf"]
 	var/area/ground_area = new_planet_ruin_area(area_type)
+	// Belt-and-suspenders: ensure zero stale movables survive on a reused scratch pad slot
+	// before ground preparation and `rd_ho_mark`.
 	for(var/turf/tile as anything in block(bl, tr))
+		if(length(tile.contents))
+			for(var/atom/movable/stray as anything in tile.contents.Copy())
+				if(!QDELETED(stray))
+					qdel(stray, force = TRUE)
+				if(!QDELETED(stray) && stray.loc == tile)
+					stray.moveToNullspace()
 		tile.change_area(tile.loc, ground_area)
 		tile.ChangeTurf(turf_type, turf_type, flags = CHANGETURF_IGNORE_AIR)
 	rd_builder_settle()
@@ -436,24 +504,42 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	var/turf/tr = locate(fr[1] + fr[4] - 1, fr[2] + fr[5] - 1, fr[3])
 	var/area/space_area = GLOB.areas_by_type[/area/space]
 	var/area/ground_area = pad_info["ground_area"]
-	var/list/to_del = list()
 	var/list/extra_areas = list()
 	for(var/turf/tile as anything in block(bl, tr))
 		var/area/ta = tile.loc
 		if(istype(ta) && ta != space_area && ta != ground_area && !(ta.area_flags & UNIQUE_AREA))
 			extra_areas[ta] = TRUE
-		for(var/atom/movable/thing as anything in tile.contents)
-			if(!QDELETED(thing))
-				to_del += thing
-	for(var/atom/movable/thing as anything in to_del)
-		if(!QDELETED(thing))
+	// Multi-pass pad cleanup: handles items dropped during Destroy() and force-deletes
+	// `/obj/docking_port` (whose Destroy(force = FALSE) returns QDEL_HINT_LETMELIVE) plus
+	// any survivor from pass 2 onwards so a scratch slot never leaks into subsequent ruins.
+	for(var/pass in 1 to 4)
+		var/list/to_del = list()
+		for(var/turf/tile as anything in block(bl, tr))
+			for(var/atom/movable/thing as anything in tile.contents)
+				if(!QDELETED(thing))
+					to_del += thing
+		if(!length(to_del))
+			break
+		for(var/atom/movable/thing as anything in to_del)
+			if(QDELETED(thing))
+				continue
 			if(istype(thing, /obj/structure/transit_tube/station))
 				var/obj/structure/transit_tube/station/st = thing
 				st.open_status = -1
 			else if(istype(thing, /obj/structure/transit_tube_pod))
 				var/obj/structure/transit_tube_pod/pod = thing
 				pod.moving = TRUE
-			qdel(thing)
+			else if(istype(thing, /obj/machinery/duct))
+				var/obj/machinery/duct/duct = thing
+				duct.drop_on_wrench = null
+			else if(istype(thing, /obj/structure/ash_walker_eggshell))
+				var/obj/structure/ash_walker_eggshell/shell = thing
+				if(shell.egg && shell.egg.loc == shell)
+					QDEL_NULL(shell.egg)
+			var/force_del = (pass >= 2) || istype(thing, /obj/docking_port)
+			qdel(thing, force = force_del)
+			if(pass == 4 && !QDELETED(thing) && isturf(thing.loc))
+				thing.moveToNullspace()
 	var/native_light = !!SSlighting.rd_native
 	var/renderer_owned = native_light && !!SSlighting.rd_renderer_owned
 	for(var/turf/tile as anything in block(bl, tr))
@@ -491,6 +577,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	rd_ho_prepare_builder(500000)
 	var/list/cap_defaults = rd_ho_capture_defaults()
 	while(TRUE)
+		GLOB.rd_force_ruin_area_instancing = FALSE
 		var/list/work = RD_CALL("rd_ho_pool_next")(250)
 		if(!islist(work))
 			sleep(world.tick_lag)
@@ -579,9 +666,42 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 // Live-planet demand push and tick-respecting sliced installation
 // ============================================================================
 
+/// Compute Chebyshev distance from either landing berth directly from a worker row offset
+/// (low_x and low_y cancel out, so this matches rd_ruin_site/distance_from_berths before minting).
+/proc/rd_ruin_row_berth_distance(list/row, datum/map_template/ruin/ruin)
+	var/first_x = RESERVE_DOCK_DEFAULT_PADDING + 1
+	var/first_y = RESERVE_DOCK_DEFAULT_PADDING + 1
+	var/second_x = first_x + RESERVE_DOCK_MAX_SIZE_LONG + RESERVE_DOCK_DEFAULT_PADDING
+	var/cx = row[1]
+	var/cy = row[2]
+	var/right = cx + ruin.width - 1
+	var/top = cy + ruin.height - 1
+	var/dy = max(0, first_y - top, cy - (first_y + RESERVE_DOCK_MAX_SIZE_SHORT - 1))
+	var/first_dx = max(0, first_x - right, cx - (first_x + RESERVE_DOCK_MAX_SIZE_LONG - 1))
+	var/second_dx = max(0, second_x - right, cx - (second_x + RESERVE_DOCK_MAX_SIZE_LONG - 1))
+	return max(dy, min(first_dx, second_dx))
+
+/// Decrement one planned ruin from this plan's active pool demand (on pool take or DM fallback).
+/datum/rd_planet_plan/proc/rd_ho_consume_demand(pkey)
+	if(!rd_ho_demand_pushed || !pkey || !rd_has("handover", 6))
+		return
+	if(!RD_CALL("rd_ho_pool_consume")("[REF(src)]|near", pkey))
+		RD_CALL("rd_ho_pool_consume")("[REF(src)]|def", pkey)
+
+/// Cancel all remaining unbuilt demand & eviction pins owned by this planet plan.
+/datum/rd_planet_plan/proc/rd_ho_cancel_demand()
+	if(!rd_ho_demand_pushed)
+		return
+	rd_ho_demand_pushed = FALSE
+	rd_ho_demand_priority = 99
+	if(rd_has("handover", 6))
+		RD_CALL("rd_ho_pool_cancel_owner")("[REF(src)]|near")
+		RD_CALL("rd_ho_pool_cancel_owner")("[REF(src)]|def")
+
 /// Push this planet's exact worker-planned ruins to the background builder as soon as the
 /// terrain worker finishes, giving the builder a full terrain-commit head start.
-/datum/rd_planet_plan/proc/rd_request_builder_ruins(obj/structure/overmap/planet/owner)
+/// Near ruins (within berth ready radius) are prioritized ahead of deferred ruins.
+/datum/rd_planet_plan/proc/rd_request_builder_ruins(obj/structure/overmap/planet/owner, priority_near = 0, priority_deferred = 1)
 	if(!rd_ruin_builder_enabled() || !job || !islist(info))
 		return 0
 	var/count = info["ruins"]
@@ -589,44 +709,84 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		return 0
 	if(!SSrd_ruin_builder?.ensure_live_started())
 		return 0
+	if(rd_ho_demand_pushed && priority_near >= rd_ho_demand_priority)
+		return 0
 
 	var/list/templates = list()
 	for(var/rname in SSmapping.ruins_templates)
 		var/datum/map_template/ruin/ruin = SSmapping.ruins_templates[rname]
 		templates[ruin.type] = ruin
 
-	planned_ruin_rows = list()
-	var/list/needed_by_type = list()
-	var/list/template_for_type = list()
-	var/consumed = 0
-	while(consumed < count)
-		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - consumed, 32))
-		if(!length(rows) || length(rows) > count - consumed)
-			planned_ruin_rows = null
-			return 0
-		for(var/list/row as anything in rows)
-			consumed++
-			planned_ruin_rows += list(row)
-			var/datum/map_template/ruin/ruin = length(row) == 4 ? templates[row[4]] : null
-			if(ruin && rd_ruin_builder_eligible(ruin))
-				var/tkey = "[ruin.type]"
-				needed_by_type[tkey] = (needed_by_type[tkey] || 0) + 1
-				template_for_type[tkey] = ruin
+	if(!islist(planned_ruin_rows))
+		planned_ruin_rows = list()
+		var/consumed = 0
+		while(consumed < count)
+			var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - consumed, 32))
+			if(!length(rows) || length(rows) > count - consumed)
+				planned_ruin_rows = null
+				return 0
+			for(var/list/row as anything in rows)
+				consumed++
+				planned_ruin_rows += list(row)
 
-	if(!length(needed_by_type))
+	var/list/near_by_type = list()
+	var/list/def_by_type = list()
+	var/list/template_for_type = list()
+	var/first_trait = null
+	for(var/list/row as anything in planned_ruin_rows)
+		var/datum/map_template/ruin/ruin = length(row) == 4 ? templates[row[4]] : null
+		if(!ruin || !rd_ruin_builder_eligible(ruin))
+			continue
+		var/tkey = "[ruin.type]"
+		template_for_type[tkey] = ruin
+		if(!first_trait)
+			first_trait = ruin.ruin_type
+		var/dist = rd_ruin_row_berth_distance(row, ruin)
+		if(dist <= 32)
+			near_by_type[tkey] = (near_by_type[tkey] || 0) + 1
+		else
+			def_by_type[tkey] = (def_by_type[tkey] || 0) + 1
+
+	if(!length(near_by_type) && !length(def_by_type))
 		return 0
 	var/band = rd_ruin_builder_zone_band(owner)
-	var/list/reqs = list()
-	for(var/tkey in needed_by_type)
+	var/planet_trait = rd_ruin_trait_for_planet(owner) || first_trait
+	if(planet_trait)
+		SSrd_ruin_builder.mark_theme_hot(planet_trait, band)
+
+	var/list/near_reqs = list()
+	for(var/tkey in near_by_type)
 		var/datum/map_template/ruin/ruin = template_for_type[tkey]
-		reqs += list(list(
+		near_reqs += list(list(
 			rd_ruin_builder_pool_key(ruin, band),
 			tkey,
 			rd_ruin_theme_for_template(ruin),
 			band,
-			needed_by_type[tkey],
+			near_by_type[tkey],
 		))
-	return RD_CALL("rd_ho_pool_request")(reqs)
+	var/list/def_reqs = list()
+	for(var/tkey in def_by_type)
+		var/datum/map_template/ruin/ruin = template_for_type[tkey]
+		def_reqs += list(list(
+			rd_ruin_builder_pool_key(ruin, band),
+			tkey,
+			rd_ruin_theme_for_template(ruin),
+			band,
+			def_by_type[tkey],
+		))
+
+	rd_ho_demand_pushed = TRUE
+	rd_ho_demand_priority = priority_near
+	var/pushed = 0
+	if(rd_has("handover", 6))
+		if(length(near_reqs))
+			pushed += RD_CALL("rd_ho_pool_request")(near_reqs, "[REF(src)]|near", priority_near)
+		if(length(def_reqs))
+			pushed += RD_CALL("rd_ho_pool_request")(def_reqs, "[REF(src)]|def", priority_deferred)
+	else
+		var/list/all_reqs = near_reqs + def_reqs
+		pushed = RD_CALL("rd_ho_pool_request")(all_reqs)
+	return pushed
 
 /// Check whether this ruin template can attempt builder hand-over at `corner`.
 /datum/map_template/ruin/proc/rd_can_use_builder(turf/corner)
@@ -640,6 +800,50 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		return FALSE
 	return TRUE
 
+/// Abort any open pre-commit handover sessions tracked by this plan (returning captures to the pool).
+/datum/rd_planet_plan/proc/rd_ho_abort_active_session()
+	if(!length(rd_ho_active_sessions) || !rd_has("handover", 4))
+		rd_ho_active_sessions = null
+		return
+	var/list/handles = rd_ho_active_sessions
+	rd_ho_active_sessions = null
+	for(var/handle in handles)
+		if(isnum(handle) && handle > 0)
+			RD_CALL("rd_ho_session_abort")(handle, TRUE)
+			SSrd_ruin_builder.live_aborts++
+
+/// Register a single handover air-suppression rect on SSair and on this plan (cleaned by Destroy()).
+/datum/rd_planet_plan/proc/rd_ho_register_air_box(list/box)
+	if(!box || !SSair?.initialized)
+		return
+	LAZYINITLIST(SSair.rd_releasing_rects)
+	SSair.rd_releasing_rects += list(box)
+	LAZYINITLIST(air_release_rects)
+	air_release_rects += list(box)
+
+/// Unregister a single handover air-suppression rect from SSair and from this plan.
+/datum/rd_planet_plan/proc/rd_ho_unregister_air_box(list/box)
+	if(!box)
+		return
+	if(SSair?.rd_releasing_rects)
+		var/aidx = SSair.rd_releasing_rects.Find(box)
+		if(aidx)
+			SSair.rd_releasing_rects.Cut(aidx, aidx + 1)
+		UNSETEMPTY(SSair.rd_releasing_rects)
+	if(air_release_rects)
+		var/pidx = air_release_rects.Find(box)
+		if(pidx)
+			air_release_rects.Cut(pidx, pidx + 1)
+		UNSETEMPTY(air_release_rects)
+
+/// Compute this planet's fair handover slice budget (ms) inside the shared RD_PLANET_BUSY_FLOOR_MS floor.
+/datum/rd_planet_plan/proc/rd_ho_step_budget_ms()
+	var/floor_ms = Master.rd_busy_floor_ms()
+	var/peers = length(Master.rd_playing_queue) - ((src in Master.rd_playing_queue) ? 1 : 0) + length(Master.rd_budget_waiters) - ((src in Master.rd_budget_waiters) ? 1 : 0)
+	if(peers > 0)
+		return min(RD_RUIN_BUILDER_STEP_MS, max(2, floor_ms / (peers + 1)))
+	return min(RD_RUIN_BUILDER_STEP_MS, floor_ms)
+
 /// Return any unused prefetched off-thread parse job back to the ruin pool cleanly.
 /datum/rd_planet_plan/proc/rd_ho_clear_prefetch()
 	if(rd_ho_prefetch_job && rd_has("handover", 5))
@@ -649,7 +853,9 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 
 /// Start off-thread JSON parsing for the next pending ruin while the current ruin installs.
 /datum/rd_planet_plan/proc/rd_ho_prefetch_next(obj/structure/overmap/planet/owner)
-	if(rd_ho_prefetch_job || !rd_ruin_builder_enabled() || !rd_has("handover", 5) || !rd_has("job"))
+	if(rd_ho_prefetch_job || cancel_ruins || !build_owner_valid() || !rd_ruin_builder_enabled() || !rd_has("handover", 5) || !rd_has("job"))
+		return
+	if(late_running && !urgent_ruin && Master.rd_has_foreground_planet_work(src))
 		return
 	if(!islist(pending_ruins) || length(pending_ruins) < 2)
 		return
@@ -669,11 +875,20 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 /datum/map_template/ruin/proc/rd_install_from_builder(turf/corner, obj/structure/overmap/planet/owner, datum/rd_planet_plan/budget)
 	if(!rd_can_use_builder(corner))
 		return null
+	if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
+		return null
 	var/band = rd_ruin_builder_zone_band(owner, corner)
 	var/pkey = rd_ruin_builder_pool_key(src, band)
 	var/area/ground_anchor = budget?.surface || get_area(corner)
 	if(!istype(ground_anchor))
 		return null
+
+	// Pay entry/take work out of the planet's share of the shared busy-tick floor first.
+	if(budget)
+		if(!budget.check_budget(2))
+			return null
+		if(!budget.build_owner_valid() || budget.cancel_ruins)
+			return null
 
 	var/parse_job = null
 	var/use_async_parse = rd_has("handover", 5) && rd_has("job")
@@ -693,7 +908,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			if(isnum(pjob) && pjob > 0)
 				parse_job = pjob
 		if(parse_job)
-			if(budget && Master.rd_service_owner == budget)
+			if(!rd_job_done(parse_job) && budget && Master.rd_service_owner == budget)
 				Master.rd_end_service()
 			var/pstat = rd_job_wait(parse_job)
 			if(pstat != RD_JOB_DONE)
@@ -702,10 +917,10 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
 				RD_CALL("rd_ho_pool_return_parsed")(parse_job)
 				return null
-			budget?.rd_ho_prefetch_next(owner)
 
+	var/step_ms = budget ? budget.rd_ho_step_budget_ms() : RD_RUIN_BUILDER_STEP_MS
 	if(budget)
-		if(!budget.check_budget(RD_RUIN_BUILDER_STEP_MS + 2))
+		if(!budget.check_budget(step_ms + 1))
 			if(parse_job)
 				RD_CALL("rd_ho_pool_return_parsed")(parse_job)
 			return null
@@ -713,6 +928,8 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			if(parse_job)
 				RD_CALL("rd_ho_pool_return_parsed")(parse_job)
 			return null
+		if(parse_job)
+			budget.rd_ho_prefetch_next(owner)
 
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_begin("builder_session_begin")
@@ -742,27 +959,41 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		return null
 
 	var/handle = bres["handle"]
+	if(budget)
+		LAZYADD(budget.rd_ho_active_sessions, handle)
 	var/list/noop_offsets = bres["noop_offsets"] || list()
 	var/max_slice_ms = bres["begin_ms"] || 0
+	var/max_slice_phase = "begin"
 
-	// 1. Create any missing DM singletons (cold world COA, up to 2 rounds).
+	// 1. Create any missing DM singletons (cold world COA, up to 3 rounds).
 	if(bres["needs_dm_singletons"])
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_ruin_step_begin("builder_coa")
 #endif
 		var/list/missing = bres["missing_singletons"]
-		for(var/coa_round in 1 to 2)
+		var/coa_pending = TRUE
+		for(var/coa_round in 1 to 3)
 			if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
-				RD_CALL("rd_ho_session_abort")(handle)
+				LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+				RD_CALL("rd_ho_session_abort")(handle, TRUE)
 				SSrd_ruin_builder.live_aborts++
 #ifdef RUSTDREAM_BENCH
 				SSrustdream_bench?.wp244_ruin_step_end("builder_coa")
 #endif
 				return null
 			var/list/newly_created = rd_ho_prepare_singletons(missing)
-			budget?.check_budget()
+			if(budget && (!budget.check_budget() || !budget.build_owner_valid() || budget.cancel_ruins))
+				LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+				RD_CALL("rd_ho_session_abort")(handle, TRUE)
+				SSrd_ruin_builder.live_aborts++
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_ruin_step_end("builder_coa")
+#endif
+				return null
 			var/list/coa_res = RD_CALL("rd_ho_session_coa_done")(handle, newly_created)
 			if(!islist(coa_res) || !coa_res["ok"])
+				if(budget)
+					LAZYREMOVE(budget.rd_ho_active_sessions, handle)
 				SSrd_ruin_builder.live_refusals++
 				if(islist(coa_res))
 					SSrd_ruin_builder.last_refusals = coa_res["refusals"]
@@ -771,13 +1002,24 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 				SSrustdream_bench?.wp244_ruin_step_end("builder_coa")
 #endif
 				return null
-			max_slice_ms = max(max_slice_ms, coa_res["slice_ms"] || 0)
+			var/coa_ms = coa_res["slice_ms"] || 0
+			if(coa_ms > max_slice_ms)
+				max_slice_ms = coa_ms
+				max_slice_phase = "coa"
 			if(!coa_res["needs_dm_singletons"])
+				coa_pending = FALSE
 				break
 			missing = coa_res["missing_singletons"]
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_ruin_step_end("builder_coa")
 #endif
+		if(coa_pending)
+			if(budget)
+				LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+			RD_CALL("rd_ho_session_abort")(handle, FALSE)
+			SSrd_ruin_builder.live_refusals++
+			log_mapping("SSrd_ruin_builder: post-COA still pending singletons for [suffix], aborting cleanly")
+			return null
 
 	// 2. Bounded detached allocation & field population (ZERO live map mutations).
 #ifdef RUSTDREAM_BENCH
@@ -785,37 +1027,62 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 #endif
 	while(TRUE)
 		if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
-			RD_CALL("rd_ho_session_abort")(handle)
+			LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+			RD_CALL("rd_ho_session_abort")(handle, TRUE)
 			SSrd_ruin_builder.live_aborts++
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_ruin_step_end("builder_detached_steps")
 #endif
 			return null
+		step_ms = budget ? budget.rd_ho_step_budget_ms() : RD_RUIN_BUILDER_STEP_MS
 		if(budget)
-			budget.check_budget(RD_RUIN_BUILDER_STEP_MS + 2)
+			if(!budget.check_budget(step_ms + 1))
+				LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+				RD_CALL("rd_ho_session_abort")(handle, TRUE)
+				SSrd_ruin_builder.live_aborts++
+#ifdef RUSTDREAM_BENCH
+				SSrustdream_bench?.wp244_ruin_step_end("builder_detached_steps")
+#endif
+				return null
 		else
 			CHECK_TICK
 		if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
-			RD_CALL("rd_ho_session_abort")(handle)
+			LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+			RD_CALL("rd_ho_session_abort")(handle, TRUE)
 			SSrd_ruin_builder.live_aborts++
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_ruin_step_end("builder_detached_steps")
 #endif
 			return null
-		var/list/sres = RD_CALL("rd_ho_session_step")(handle, RD_RUIN_BUILDER_STEP_MS)
+		var/list/sres = RD_CALL("rd_ho_session_step")(handle, step_ms)
 		if(!islist(sres) || !sres["ok"])
-			RD_CALL("rd_ho_session_abort")(handle)
+			if(budget)
+				LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+			RD_CALL("rd_ho_session_abort")(handle, FALSE)
 			SSrd_ruin_builder.live_aborts++
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_ruin_step_end("builder_detached_steps")
 #endif
 			return null
-		max_slice_ms = max(max_slice_ms, sres["slice_ms"] || 0)
+		var/step_slice_ms = sres["slice_ms"] || 0
+		if(step_slice_ms > max_slice_ms)
+			max_slice_ms = step_slice_ms
+			max_slice_phase = "step:[sres["phase"]]"
 		if(sres["done"])
 			break
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_end("builder_detached_steps")
 #endif
+
+	// Wait for any foreground planet work while still 100% detached so we never hold
+	// SSair.rd_releasing_rects or half-replaced turfs across a foreground build/unload.
+	if(budget && budget.late_running && !budget.urgent_ruin)
+		while(Master.rd_has_foreground_planet_work(budget))
+			if(!budget.check_budget(step_ms + 1) || !budget.build_owner_valid() || budget.cancel_ruins)
+				LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+				RD_CALL("rd_ho_session_abort")(handle, TRUE)
+				SSrd_ruin_builder.live_aborts++
+				return null
 
 	// 3. Pre-commit border air detach (chunked with budget yields).
 #ifdef RUSTDREAM_BENCH
@@ -834,9 +1101,12 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			noop_set[nt] = TRUE
 	var/list/edge_turfs = list()
 	var/detach_stride = 0
+	var/aborted_detach = FALSE
 	for(var/turf/border_turf as anything in border_turfs)
 		if(!(++detach_stride & 31))
-			budget?.check_budget()
+			if(budget && (!budget.check_budget() || !budget.build_owner_valid() || budget.cancel_ruins))
+				aborted_detach = TRUE
+				break
 		var/is_edge = (border_turf.x <= minx || border_turf.x >= maxx || border_turf.y <= miny || border_turf.y >= maxy || noop_set[border_turf])
 		if(!is_edge && length(noop_set))
 			for(var/turf/adj as anything in RANGE_TURFS(1, border_turf))
@@ -855,44 +1125,70 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	SSrustdream_bench?.wp244_ruin_step_end("builder_border_detach")
 #endif
 
-	if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
+	if(aborted_detach || (budget && (!budget.build_owner_valid() || budget.cancel_ruins)))
 		for(var/turf/border_turf as anything in edge_turfs)
 			border_turf.air_update_turf(TRUE, TRUE)
-		RD_CALL("rd_ho_session_abort")(handle)
+		if(budget)
+			LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+		RD_CALL("rd_ho_session_abort")(handle, TRUE)
 		SSrd_ruin_builder.live_aborts++
 		return null
 
 	// 4. Suppress SSair over the ruin + border while scrubbing old live turfs and sliced-committing,
 	// so SSair cannot re-attach a scrubbed open tile into an excited_group before it becomes a closed turf.
+	// Guard with rd_ho_in_commit so urgent_ruin cannot preempt mid-commit and teardown waits for commit end.
 	var/list/air_box = null
 	if(SSair?.initialized)
 		air_box = list(corner.z, max(1, minx - 1), max(1, miny - 1), min(world.maxx, maxx + 1), min(world.maxy, maxy + 1))
-		LAZYINITLIST(SSair.rd_releasing_rects)
-		SSair.rd_releasing_rects += list(air_box)
+		if(budget)
+			budget.rd_ho_register_air_box(air_box)
+		else
+			LAZYINITLIST(SSair.rd_releasing_rects)
+			SSair.rd_releasing_rects += list(air_box)
+
+	if(budget)
+		budget.rd_ho_in_commit = TRUE
 
 	var/native_light = !!SSlighting.rd_native
 	var/renderer_owned = native_light && !!SSlighting.rd_renderer_owned
 	var/scrub_stride = 0
+	var/aborted_scrub = FALSE
 	for(var/turf/old_tile as anything in block(corner, locate(maxx, maxy, corner.z)))
 		if(!(++scrub_stride & 15))
-			budget?.check_budget(RD_RUIN_BUILDER_STEP_MS)
+			step_ms = budget ? budget.rd_ho_step_budget_ms() : RD_RUIN_BUILDER_STEP_MS
+			if(budget && (!budget.check_budget(step_ms) || !budget.build_owner_valid() || budget.cancel_ruins))
+				aborted_scrub = TRUE
+				break
 		if(!noop_set[old_tile])
 			rd_ho_scrub_replaced_turf(old_tile, native_light, renderer_owned)
-	if(budget)
-		budget.check_budget(RD_RUIN_BUILDER_STEP_MS + 2)
-	else
-		CHECK_TICK
-	if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
-		if(air_box && SSair?.rd_releasing_rects)
+	step_ms = budget ? budget.rd_ho_step_budget_ms() : RD_RUIN_BUILDER_STEP_MS
+	if(!aborted_scrub)
+		if(budget)
+			if(!budget.check_budget(step_ms + 1) || !budget.build_owner_valid() || budget.cancel_ruins)
+				aborted_scrub = TRUE
+		else
+			CHECK_TICK
+	if(aborted_scrub)
+		if(budget)
+			budget.rd_ho_in_commit = FALSE
+			budget.rd_ho_unregister_air_box(air_box)
+			LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+		else if(air_box && SSair?.rd_releasing_rects)
 			var/aidx = SSair.rd_releasing_rects.Find(air_box)
 			if(aidx)
 				SSair.rd_releasing_rects.Cut(aidx, aidx + 1)
 			UNSETEMPTY(SSair.rd_releasing_rects)
 		for(var/turf/border_turf as anything in edge_turfs)
 			border_turf.air_update_turf(TRUE, TRUE)
-		RD_CALL("rd_ho_session_abort")(handle)
+		RD_CALL("rd_ho_session_abort")(handle, TRUE)
 		SSrd_ruin_builder.live_aborts++
 		return null
+
+	// Point of no return: commit mutates live turfs; remove from pre-commit abort list so Destroy/cancel
+	// lets this loop drain cleanly while rd_cleanup_failed_build waits on rd_ho_in_commit.
+	if(budget)
+		LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+		budget.rd_ho_consume_demand(pkey)
 
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_begin("builder_commit")
@@ -900,15 +1196,22 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	var/list/cres = null
 	if(rd_has("handover", 5))
 		while(TRUE)
+			step_ms = budget ? budget.rd_ho_step_budget_ms() : RD_RUIN_BUILDER_STEP_MS
 			if(budget && !budget.cancel_ruins && budget.build_owner_valid())
-				budget.check_budget(RD_RUIN_BUILDER_STEP_MS + 2)
-			else if(!budget)
-				CHECK_TICK
-			var/list/cstep = RD_CALL("rd_ho_session_commit_step")(handle, RD_RUIN_BUILDER_STEP_MS)
+				budget.check_budget(step_ms + 1)
+			else
+				// Even if cancelled mid-commit, yield between commit slices so teardown never spikes a tick.
+				if(budget && Master.rd_service_owner == budget)
+					Master.rd_end_service()
+				sleep(world.tick_lag)
+			var/list/cstep = RD_CALL("rd_ho_session_commit_step")(handle, step_ms)
 			if(!islist(cstep) || !cstep["ok"])
 				cres = null
 				break
-			max_slice_ms = max(max_slice_ms, cstep["slice_ms"] || 0)
+			var/cslice_ms = cstep["slice_ms"] || 0
+			if(cslice_ms > max_slice_ms)
+				max_slice_ms = cslice_ms
+				max_slice_phase = "commit:[cstep["phase"]]"
 			if(cstep["done"])
 				cres = cstep
 				break
@@ -917,7 +1220,10 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_end("builder_commit")
 #endif
-	if(air_box && SSair?.rd_releasing_rects)
+	if(budget)
+		budget.rd_ho_unregister_air_box(air_box)
+		budget.rd_ho_in_commit = FALSE
+	else if(air_box && SSair?.rd_releasing_rects)
 		var/aidx = SSair.rd_releasing_rects.Find(air_box)
 		if(aidx)
 			SSair.rd_releasing_rects.Cut(aidx, aidx + 1)
@@ -927,7 +1233,13 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			border_turf.air_update_turf(TRUE, TRUE)
 		return null
 
+	// If cancelled while finishing the commit, skip heavy post-commit joins and let teardown reclaim the level.
+	if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
+		return null
+
 	max_slice_ms = max(max_slice_ms, cres["max_slice_ms"] || 0)
+	if(max_slice_ms >= 15)
+		log_mapping("SSrd_ruin_builder: slow slice [round(max_slice_ms, 0.01)]ms phase=[max_slice_phase] ruin=[suffix] at ([corner.x],[corner.y],[corner.z])")
 	SSrd_ruin_builder.live_hits++
 	SSrd_ruin_builder.live_max_slice_ms = max(SSrd_ruin_builder.live_max_slice_ms, max_slice_ms)
 	SSrd_ruin_builder.live_total_install_ms += (cres["total_step_ms"] || 0)
@@ -978,7 +1290,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	var/list/reused_lights = list()
 	stride = 0
 	for(var/turf/rt as anything in cres["replaced_turfs"])
-		if(!(++stride & 63))
+		if(!(++stride & 15))
 			budget?.check_budget()
 		var/area/ta = rt.loc
 		var/datum/lighting_object/light = renderer_owned ? RD_CALL("rd_light_dm_holder")(rt) : rt.lighting_object
@@ -997,11 +1309,11 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			if(!native_light && !light.needs_update)
 				light.update()
 
-	rd_ho_join_timers(cres["timers"])
+	rd_ho_join_timers(cres["timers"], budget)
 	budget?.check_budget()
-	rd_ho_join_move_loops(cres["move_loops"])
+	rd_ho_join_move_loops(cres["move_loops"], budget)
 	budget?.check_budget()
-	rd_ho_join_spatial(cres["spatial_movables"], cres["ai_controllers"])
+	rd_ho_join_spatial(cres["spatial_movables"], cres["ai_controllers"], budget)
 	budget?.check_budget()
 
 	for(var/datum/alarm_listener/al as anything in cres["alarm_listeners"])
@@ -1074,8 +1386,9 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 #endif
 	stride = 0
 	for(var/turf/affected_turf as anything in edge_turfs)
-		if(!(++stride & 15))
-			budget?.check_budget(RD_RUIN_BUILDER_STEP_MS)
+		if(!(++stride & 7))
+			step_ms = budget ? budget.rd_ho_step_budget_ms() : RD_RUIN_BUILDER_STEP_MS
+			budget?.check_budget(step_ms)
 		if(SSair.initialized && SSair.adjacent_rebuild[affected_turf] == NORMAL_TURF)
 			SSair.adjacent_rebuild -= affected_turf
 		if(length(reused_lights))
