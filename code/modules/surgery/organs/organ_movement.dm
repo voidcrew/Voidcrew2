@@ -186,8 +186,9 @@
 	SEND_SIGNAL(organ_owner, COMSIG_CARBON_LOSE_ORGAN, src, special)
 	ADD_TRAIT(src, TRAIT_USED_ORGAN, ORGAN_TRAIT)
 
-	organ_owner.synchronize_bodytypes()
-	organ_owner.synchronize_bodyshapes()
+	if(!QDELETED(organ_owner) || !rd_feature_enabled("fast_human_destroy")) // VOIDCREW EDIT: skip bodytype/shape sync while owner is deleting.
+		organ_owner.synchronize_bodytypes()
+		organ_owner.synchronize_bodyshapes()
 	if(!special)
 		organ_owner.hud_used?.update_locked_slots()
 
@@ -196,7 +197,8 @@
 			organ_owner.investigate_log("has been killed by losing a vital organ ([src]).", INVESTIGATE_DEATHS)
 		organ_owner.death()
 
-	START_PROCESSING(SSobj, src)
+	if(!QDELETED(src) || !rd_feature_enabled("fast_human_destroy")) // VOIDCREW EDIT: do not register a deleting organ in SSobj.processing.
+		START_PROCESSING(SSobj, src)
 
 	var/list/diseases = organ_owner.get_static_viruses()
 	if(!LAZYLEN(diseases))
@@ -251,7 +253,11 @@
 	if(!bodypart_overlay)
 		return
 
-	limb.remove_bodypart_overlay(bodypart_overlay)
+	if(!QDELETED(limb) || !rd_feature_enabled("fast_human_destroy")) // VOIDCREW EDIT: skip overlay removal on a deleting limb/organ.
+		limb.remove_bodypart_overlay(bodypart_overlay)
+
+	if(QDELETED(src) && rd_feature_enabled("fast_human_destroy"))
+		return
 
 	if(use_mob_sprite_as_obj_sprite)
 		update_appearance(UPDATE_OVERLAYS)

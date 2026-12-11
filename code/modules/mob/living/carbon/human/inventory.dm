@@ -216,22 +216,25 @@
 	if(!. || !item_dropping)
 		return
 	var/not_handled = FALSE //if we actually unequipped an item, this is because we dont want to run this proc twice, once for carbons and once for humans
+	var/skip_qdel_updates = QDELETED(src) && rd_feature_enabled("fast_human_destroy") // VOIDCREW EDIT: skip floor drops and redundant icon/HUD rebuilds while deleting.
 	if(item_dropping == wear_suit)
-		if(s_store && invdrop)
+		if(s_store && invdrop && !skip_qdel_updates)
 			dropItemToGround(s_store, TRUE) //It makes no sense for your suit storage to stay on you if you drop your suit.
 		if(wear_suit.breakouttime) //when unequipping a straightjacket
 			REMOVE_TRAIT(src, TRAIT_RESTRAINED, SUIT_TRAIT)
-			drop_all_held_items() //suit is restraining
-			update_mob_action_buttons() //certain action buttons may be usable again.
+			if(!skip_qdel_updates)
+				drop_all_held_items() //suit is restraining
+				update_mob_action_buttons() //certain action buttons may be usable again.
 		wear_suit = null
 		if(!QDELETED(src)) //no need to update we're getting deleted anyway
 			update_worn_oversuit()
 	else if(item_dropping == w_uniform)
 		w_uniform = null
-		update_suit_sensors()
+		if(!skip_qdel_updates)
+			update_suit_sensors()
 		if(!QDELETED(src))
 			update_worn_undersuit()
-		if(invdrop)
+		if(invdrop && !skip_qdel_updates)
 			if(r_store && !can_equip(r_store, ITEM_SLOT_RPOCKET, TRUE, ignore_equipped = TRUE))
 				dropItemToGround(r_store, TRUE) //Again, makes sense for pockets to drop.
 			if(l_store && !can_equip(l_store, ITEM_SLOT_LPOCKET, TRUE, ignore_equipped = TRUE))
@@ -247,7 +250,7 @@
 	else if(item_dropping == glasses)
 		glasses = null
 		var/obj/item/clothing/glasses/old_glasses = item_dropping
-		if(old_glasses.vision_flags || old_glasses.invis_override || old_glasses.invis_view || !isnull(old_glasses.lighting_cutoff))
+		if(!skip_qdel_updates && (old_glasses.vision_flags || old_glasses.invis_override || old_glasses.invis_view || !isnull(old_glasses.lighting_cutoff)))
 			update_sight()
 		if(!QDELETED(src))
 			update_worn_glasses()
@@ -265,7 +268,8 @@
 			update_worn_belt()
 	else if(item_dropping == wear_id)
 		wear_id = null
-		update_ID_card()
+		if(!skip_qdel_updates)
+			update_ID_card()
 		if(!QDELETED(src))
 			update_worn_id()
 	else if(item_dropping == r_store)
@@ -286,9 +290,10 @@
 	if(not_handled)
 		return
 
-	update_equipment_speed_mods()
-	update_obscured_slots(item_dropping.flags_inv)
-	hud_used?.update_locked_slots()
+	if(!skip_qdel_updates)
+		update_equipment_speed_mods()
+		update_obscured_slots(item_dropping.flags_inv)
+		hud_used?.update_locked_slots()
 
 /mob/living/carbon/human/toggle_internals(obj/item/tank, is_external = FALSE)
 	// Just close the tank if it's the one the mob already has open.

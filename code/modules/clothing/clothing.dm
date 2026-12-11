@@ -240,7 +240,7 @@
 	UnregisterSignal(user, COMSIG_MOVABLE_MOVED)
 	for(var/trait in clothing_traits)
 		REMOVE_CLOTHING_TRAIT(user, trait)
-	if(iscarbon(user) && tint)
+	if(iscarbon(user) && tint && (!QDELETED(user) || !rd_feature_enabled("fast_human_destroy"))) // VOIDCREW EDIT: skip tint update while wearer is deleting.
 		var/mob/living/carbon/carbon_user = user
 		carbon_user.update_tint()
 	if(LAZYLEN(user_vars_remembered))
