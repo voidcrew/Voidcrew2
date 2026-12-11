@@ -133,8 +133,21 @@
 		log_config("RustDream handshake failed: [error]")
 	return confirmed_level
 
+/// True unless `name` (or "all") is listed in RUSTDREAM_DISABLE or config rustdream_disable.
+/// Works for game-side switches that are not engine capabilities.
+/proc/rd_feature_enabled(name)
+	var/key = lowertext(name)
+	var/list/env_off = rd_env_disabled()
+	if(("all" in env_off) || (key in env_off))
+		return FALSE
+	if(global.config?.loaded)
+		var/list/cfg_off = CONFIG_GET(str_list/rustdream_disable)
+		if(("all" in cfg_off) || (key in cfg_off))
+			return FALSE
+	return TRUE
+
 /proc/rd_has(system, version = 1)
-	if(!rd_api() || (lowertext(system) in rd_env_disabled()) || (global.config?.loaded && (system in CONFIG_GET(str_list/rustdream_disable))))
+	if(!rd_api() || !rd_feature_enabled(system))
 		return FALSE
 	var/static/list/caps
 	if(isnull(caps))
