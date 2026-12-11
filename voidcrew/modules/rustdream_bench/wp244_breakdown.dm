@@ -127,6 +127,22 @@
 	rec["sleep_ms"] += d_sleep
 
 /datum/controller/subsystem/rustdream_bench/proc/wp244_ruin_begin(datum/map_template/ruin/ruin, turf/corner, is_deferred)
+	if(wp269_watch_arm && !wp269_watch_target && corner && rd_ruin_builder_eligible(ruin) && ruin.width * ruin.height >= wp269_watch_min_tiles)
+		wp269_watch_arm = FALSE
+		wp269_watch_target = list(
+			"ruin" = ruin,
+			"corner" = corner,
+			"x" = corner.x,
+			"y" = corner.y,
+			"z" = corner.z,
+			"width" = ruin.width,
+			"height" = ruin.height,
+			"name" = ruin.name,
+			"type" = "[ruin.type]",
+			"mappath" = ruin.mappath,
+		)
+		while(wp269_watch_hold)
+			sleep(world.tick_lag)
 	if(!wp244_active)
 		return
 	var/t0 = rustg_time_milliseconds("wp244_clock")

@@ -14,6 +14,12 @@
 	var/list/wp264_walk_r3
 	var/list/wp264_walk_report
 	var/obj/item/wp264_walk_weapon
+	var/wp269_watch_arm = FALSE
+	var/wp269_watch_hold = FALSE
+	var/wp269_watch_min_tiles = 80
+	var/list/wp269_watch_target
+	var/obj/structure/overmap/planet/wp269_live_planet
+	var/wp269_live_load_done = FALSE
 
 /datum/controller/subsystem/rustdream_bench/proc/wp264_planet_ruin_trait(planet_key)
 	switch(planet_key)
@@ -466,6 +472,138 @@
 	)
 	done_flags[idx] = TRUE
 
+/// Back-to-back pool demand stress test: 3 planets (default: classic_beach_510) started in
+/// the exact same tick, unloaded cleanly, then 3 more started in the exact same tick straight after.
+/datum/controller/subsystem/rustdream_bench/proc/run_wp264_beach_wave_stress()
+	var/list/ss_init_ms = collect_subsystem_init_times()
+	var/ss_init_total = subsystem_init_total_ms(ss_init_ms)
+	var/rt_boot = GLOB.total_runtimes
+	sleep(3 SECONDS)
+	var/quiet_sec = wait_for_post_init_quiet(25)
+
+	var/target_key = length(planets) ? planets[1] : "classic_beach_510"
+	var/wanted_type = tg_resolve_planet_type(target_key)
+	if(!wanted_type)
+		tg_register_extra_planets()
+		wanted_type = tg_resolve_planet_type(target_key)
+	if(!wanted_type)
+		CRASH("wp264_beach_wave_stress: unknown target planet [target_key]")
+
+	// Let natural overmap roundstart builder boot finish (no exclusive warmup cheating).
+	if(rd_ruin_builder_enabled() && !wp264_cold_builder)
+		SSrd_ruin_builder?.ensure_live_started()
+		var/w_deadline = world.time + (wp264_warm_wait_sec SECONDS)
+		while(world.time < w_deadline)
+			var/list/st = RD_CALL("rd_ho_pool_stats")()
+			if(islist(st) && st["builder_ready"])
+				break
+			sleep(0.5 SECONDS)
+		// Brief natural idle settle so initial overmap prewarm mirrors real lobby/quiet time.
+		sleep(15 SECONDS)
+
+	var/list/waves_out = list()
+	var/total_rt0 = GLOB.total_runtimes
+	for(var/wave_i in 1 to 2)
+		var/list/contacts = list()
+		for(var/i in 1 to 3)
+			var/turf/om = SSovermap.get_unused_overmap_square()
+			var/obj/structure/overmap/planet/P = new wanted_type(om)
+			P.zone_band = zone_band
+			P.preserve_level = FALSE
+			P.cancel_despawn_timer()
+			P.worldgen_seed = base_seed + wave_i * 1000 + i * 37
+			LAZYSET(busy_seeds, P, P.worldgen_seed)
+			contacts += P
+
+		var/list/pool_before = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null
+		var/hits0 = SSrd_ruin_builder?.live_hits || 0
+		var/misses0 = SSrd_ruin_builder?.live_misses || 0
+		var/ref0 = SSrd_ruin_builder?.live_refusals || 0
+		var/aborts0 = SSrd_ruin_builder?.live_aborts || 0
+		if(SSrd_ruin_builder)
+			SSrd_ruin_builder.live_max_slice_ms = 0
+
+		meter_all_plans = TRUE
+		mc_windows = list()
+		var/rt0 = GLOB.total_runtimes
+		begin_measurement("beach_wave_[wave_i]")
+		rustg_time_reset("wp264_3p")
+
+		var/list/done_flags = list(FALSE, FALSE, FALSE)
+		var/list/per_planet = list(null, null, null)
+		// Start all 3 in the exact same tick (no sleep in loop).
+		for(var/i in 1 to length(contacts))
+			INVOKE_ASYNC(src, PROC_REF(wp264_three_worker), i, contacts[i], target_key, done_flags, per_planet)
+
+		var/deadline = world.time + 10 MINUTES
+		while(world.time < deadline)
+			var/all_done = TRUE
+			for(var/i in 1 to length(contacts))
+				if(!done_flags[i])
+					all_done = FALSE
+					break
+			if(all_done)
+				break
+			sleep(world.tick_lag)
+
+		var/list/settle_info = wp244_wait_full_settle(120 SECONDS)
+		var/wave_wall_ms = rustg_time_milliseconds("wp264_3p")
+		end_measurement()
+		var/list/ticks = tick_samples.Copy()
+		var/list/pool_after = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null
+
+		var/list/unload_ok_list = list()
+		for(var/obj/structure/overmap/planet/P as anything in contacts)
+			P.cancel_despawn_timer()
+			var/ok = P.unload_level()
+			LAZYREMOVE(busy_seeds, P)
+			unload_ok_list += !!ok
+			qdel(P)
+			sleep(2 * world.tick_lag)
+
+		var/whits = (SSrd_ruin_builder?.live_hits || 0) - hits0
+		var/wmisses = (SSrd_ruin_builder?.live_misses || 0) - misses0
+		var/wref = (SSrd_ruin_builder?.live_refusals || 0) - ref0
+		var/wtotal = whits + wmisses + wref
+		waves_out += list(list(
+			"wave" = wave_i,
+			"planets" = per_planet,
+			"wave_wall_ms" = round(wave_wall_ms, 0.01),
+			"settle_info" = settle_info,
+			"tick_summary" = summarize_ticks(ticks),
+			"builder_delta" = list(
+				"hits" = whits,
+				"misses" = wmisses,
+				"refusals" = wref,
+				"aborts" = (SSrd_ruin_builder?.live_aborts || 0) - aborts0,
+				"hit_rate_pct" = wtotal > 0 ? round((whits * 100) / wtotal, 0.1) : 0,
+				"max_slice_ms" = round(SSrd_ruin_builder?.live_max_slice_ms || 0, 0.01),
+			),
+			"pool_before" = pool_before,
+			"pool_after" = pool_after,
+			"unloads_ok" = unload_ok_list,
+			"runtimes" = GLOB.total_runtimes - rt0,
+		))
+
+	var/list/summary = list(
+		"mode" = mode,
+		"run_id" = run_id,
+		"target_planet" = target_key,
+		"ruin_builder" = !!rd_ruin_builder_enabled(),
+		"subsystem_init_total_ms" = ss_init_total,
+		"boot_runtimes" = rt_boot,
+		"quiet_sec" = quiet_sec,
+		"waves" = waves_out,
+		"stress_runtimes" = GLOB.total_runtimes - total_rt0,
+		"total_runtimes_end" = GLOB.total_runtimes,
+		"log_directory" = GLOB.log_directory,
+	)
+	rustg_file_write(json_encode(summary), "[out_dir]/summary.json")
+	rustg_file_write("done", "[out_dir]/done.txt")
+	log_world("wp264_beach_wave_stress: COMPLETE waves=2 rt=[GLOB.total_runtimes]")
+	sleep(2)
+	shutdown()
+
 // ============================================================================
 // Real DreamSeeker client walkthrough (3 builder-installed ruins on real planet)
 // ============================================================================
@@ -572,9 +710,237 @@
 		"mob_stand" = mob_stand,
 	)
 
+/datum/controller/subsystem/rustdream_bench/proc/wp269_live_build_worker(obj/structure/overmap/planet/P)
+	wp269_live_load_done = FALSE
+	P.load_level()
+	var/deadline = world.time + 3 MINUTES
+	while(P.rd_build && world.time < deadline)
+		sleep(world.tick_lag)
+	wp269_live_load_done = TRUE
+
+/datum/controller/subsystem/rustdream_bench/proc/wp269_find_perimeter_stand(rx, ry, rz, rw, rh)
+	var/cx = rx + round(rw / 2)
+	var/cy = ry + round(rh / 2)
+	// Prefer south, west, north, east edges at 2 tiles outside the ruin rect so the ruin sits
+	// prominently in the 15x15 viewport without overlapping the explorer's tile.
+	var/list/candidates = list(
+		list(cx, ry - 2),
+		list(rx - 2, cy),
+		list(cx, ry + rh + 1),
+		list(rx + rw + 1, cy),
+	)
+	for(var/dist in 2 to 4)
+		for(var/ox in -3 to 3)
+			candidates += list(list(cx + ox, ry - dist))
+			candidates += list(list(rx - dist, cy + ox))
+			candidates += list(list(cx + ox, ry + rh - 1 + dist))
+			candidates += list(list(rx + rw - 1 + dist, cy + ox))
+	for(var/list/pt as anything in candidates)
+		var/tx = pt[1]
+		var/ty = pt[2]
+		if(tx < 2 || ty < 2 || tx >= world.maxx || ty >= world.maxy)
+			continue
+		var/turf/T = locate(tx, ty, rz)
+		if(!T || !isopenturf(T) || islava(T) || ischasm(T) || isopenspaceturf(T) || T.density)
+			continue
+		var/blocked = FALSE
+		for(var/atom/movable/M as anything in T.contents)
+			if(M.density)
+				blocked = TRUE
+				break
+		if(!blocked)
+			return T
+	return null
+
 /datum/controller/subsystem/rustdream_bench/proc/wp264_session_do(client/player, step)
 	var/mob/living/carbon/human/body = player.mob
 	switch(step)
+		if("wp264_live_setup")
+			// Identical real-client route for BOTH switch OFF and switch ON:
+			// Stand 2 tiles beside a ruin site while the planet is building, watch the ruin
+			// arrive live, then walk into two more ruins afterwards (door, light switch, mob).
+			ADD_TRAIT(body, TRAIT_NOBREATH, "wp264_walk")
+			ADD_TRAIT(body, TRAIT_RESISTCOLD, "wp264_walk")
+			ADD_TRAIT(body, TRAIT_RESISTHEAT, "wp264_walk")
+			ADD_TRAIT(body, TRAIT_NOFIRE, "wp264_walk")
+			body.equip_to_slot_or_del(new /obj/item/clothing/under/color/blue(body), ITEM_SLOT_ICLOTHING)
+			body.equip_to_slot_or_del(new /obj/item/clothing/shoes/combat(body), ITEM_SLOT_FEET)
+			body.equip_to_slot_or_del(new /obj/item/clothing/suit/armor/vest(body), ITEM_SLOT_OCLOTHING)
+			var/obj/item/melee/energy/sword/saber/blue/sword = new(body)
+			body.put_in_active_hand(sword)
+			sword.attack_self(body)
+			wp264_walk_weapon = sword
+
+			wp264_walk_planets = list()
+			wp264_walk_r1 = null
+			wp264_walk_r2 = null
+			wp264_walk_r3 = null
+			wp264_walk_report = list("ruin_builder" = !!rd_ruin_builder_enabled(), "steps" = list(), "planets" = list())
+
+			if(rd_ruin_builder_enabled())
+				var/list/warm_pairs = list()
+				for(var/pk in list("ice", "beach", "lava"))
+					var/obj/structure/overmap/planet/WP = find_or_spawn_planet(pk)
+					if(WP)
+						warm_pairs += list(list(wp264_planet_ruin_trait(pk), rd_ruin_builder_zone_band(WP)))
+				wp264_wait_builder_warm(list("ice", "beach", "lava"), ZONE_YELLOW, warm_pairs)
+
+			var/obj/structure/overmap/planet/P1 = find_or_spawn_planet("ice")
+			if(!P1)
+				return "missing ice planet contact"
+			P1.zone_band = ZONE_YELLOW
+			P1.preserve_level = TRUE
+			P1.rd_defer_ruins = FALSE
+			P1.cancel_despawn_timer()
+			P1.worldgen_seed = base_seed + 100
+			LAZYSET(busy_seeds, P1, P1.worldgen_seed)
+			rand_seed(P1.worldgen_seed)
+			wp269_live_planet = P1
+
+			wp244_reset_window()
+			wp244_active = TRUE
+			wp269_watch_target = null
+			wp269_watch_min_tiles = 80
+			wp269_watch_arm = TRUE
+			wp269_watch_hold = TRUE
+			INVOKE_ASYNC(src, PROC_REF(wp269_live_build_worker), P1)
+
+			var/w_deadline = world.time + 2 MINUTES
+			while(!wp269_watch_target && !wp269_live_load_done && world.time < w_deadline)
+				sleep(world.tick_lag)
+			if(!wp269_watch_target)
+				wp269_watch_hold = FALSE
+				return "no watched ruin paused on ice planet"
+
+			var/rx = wp269_watch_target["x"]
+			var/ry = wp269_watch_target["y"]
+			var/rz = wp269_watch_target["z"]
+			var/rw = wp269_watch_target["width"]
+			var/rh = wp269_watch_target["height"]
+			var/turf/stand = wp269_find_perimeter_stand(rx, ry, rz, rw, rh)
+			if(!stand)
+				wp269_watch_hold = FALSE
+				return "no clear stand turf beside watched ruin"
+
+			var/turf/rcenter = locate(rx + round(rw / 2), ry + round(rh / 2), rz)
+			body.forceMove(stand)
+			body.setDir(get_dir(stand, rcenter))
+			sleep(1.5 SECONDS)
+			var/objs_before = 0
+			for(var/turf/T as anything in block(locate(rx, ry, rz), locate(rx + rw - 1, ry + rh - 1, rz)))
+				for(var/atom/movable/M as anything in T.contents)
+					if(!istype(M, /obj/effect/abstract) && !isobserver(M))
+						objs_before++
+			wp264_walk_report["watched_ruin"] = list(
+				"name" = wp269_watch_target["name"],
+				"type" = wp269_watch_target["type"],
+				"rect" = list(rx, ry, rz, rw, rh),
+				"stand" = list(stand.x, stand.y, stand.z),
+				"objs_before" = objs_before,
+			)
+			return TRUE
+
+		if("wp264_live_arrive")
+			if(!wp269_watch_target || !wp269_live_planet)
+				return "watched ruin not armed"
+			wp269_watch_hold = FALSE
+			var/deadline = world.time + 3 MINUTES
+			while(!wp269_live_load_done && world.time < deadline)
+				sleep(world.tick_lag)
+			wp244_wait_full_settle(90 SECONDS)
+			wp244_active = FALSE
+			wp269_live_planet.cancel_despawn_timer()
+			wp264_walk_planets += wp269_live_planet
+
+			var/rx = wp269_watch_target["x"]
+			var/ry = wp269_watch_target["y"]
+			var/rz = wp269_watch_target["z"]
+			var/rw = wp269_watch_target["width"]
+			var/rh = wp269_watch_target["height"]
+			var/objs_after = 0
+			for(var/turf/T as anything in block(locate(rx, ry, rz), locate(rx + rw - 1, ry + rh - 1, rz)))
+				for(var/atom/movable/M as anything in T.contents)
+					if(!istype(M, /obj/effect/abstract) && !isobserver(M))
+						objs_after++
+			var/watch_src = "dm"
+			for(var/list/r as anything in wp244_ruins)
+				if(r["x"] == rx && r["y"] == ry && r["z"] == rz)
+					watch_src = r["source"] || "dm"
+					break
+			wp264_walk_report["watched_ruin"]["objs_after"] = objs_after
+			wp264_walk_report["watched_ruin"]["source"] = watch_src
+			wp264_walk_report["planets"] += list(list("planet" = "ice", "seed" = wp269_live_planet.worldgen_seed, "ruins" = length(wp244_ruins)))
+			sleep(1.5 SECONDS)
+
+			// Pick distinct post-arrival ruins (excluding the watched ruin) for door, light switch, and mob.
+			// Filter to builder-eligible templates in BOTH arms so OFF and ON visit the exact same ruins.
+			var/list/used_ruin_keys = list()
+			used_ruin_keys["[rx],[ry],[rz]"] = TRUE
+			var/list/all_ruin_batches = list(wp244_ruins.Copy())
+			var/want_builder = rd_ruin_builder_enabled()
+			var/list/extra_planets = list("beach", "lava")
+
+			for(var/pass in 1 to 3)
+				if(pass > 1 && wp264_walk_r1 && wp264_walk_r2 && wp264_walk_r3)
+					break
+				if(pass > 1)
+					var/epk = extra_planets[pass - 1]
+					var/obj/structure/overmap/planet/P2 = find_or_spawn_planet(epk)
+					if(P2)
+						P2.zone_band = ZONE_YELLOW
+						P2.preserve_level = TRUE
+						P2.rd_defer_ruins = FALSE
+						P2.cancel_despawn_timer()
+						P2.worldgen_seed = base_seed + pass * 100
+						LAZYSET(busy_seeds, P2, P2.worldgen_seed)
+						rand_seed(P2.worldgen_seed)
+						wp244_reset_window()
+						wp244_active = TRUE
+						P2.load_level()
+						var/d2 = world.time + 3 MINUTES
+						while(P2.rd_build && world.time < d2)
+							sleep(world.tick_lag)
+						wp244_wait_full_settle(90 SECONDS)
+						wp244_active = FALSE
+						P2.cancel_despawn_timer()
+						wp264_walk_planets += P2
+						wp264_walk_report["planets"] += list(list("planet" = epk, "seed" = P2.worldgen_seed, "ruins" = length(wp244_ruins)))
+						all_ruin_batches += list(wp244_ruins.Copy())
+
+				var/list/batch = all_ruin_batches[length(all_ruin_batches)]
+				for(var/list/r as anything in batch)
+					var/datum/map_template/ruin/rtmpl = SSrd_ruin_builder?.templates_by_type?[r["type"]]
+					if(!rd_ruin_builder_eligible(rtmpl))
+						continue
+					var/src_tag = r["source"] || "dm"
+					if(want_builder && src_tag != "builder")
+						continue
+					var/rkey = "[r["x"]],[r["y"]],[r["z"]]"
+					if(used_ruin_keys[rkey])
+						continue
+					var/list/scan = wp264_scan_ruin_targets(r)
+					if(!scan)
+						continue
+					if(!wp264_walk_r2 && scan["switch"])
+						wp264_walk_r2 = scan
+						used_ruin_keys[rkey] = TRUE
+						continue
+					if(!wp264_walk_r1 && scan["door"])
+						wp264_walk_r1 = scan
+						used_ruin_keys[rkey] = TRUE
+						continue
+					if(!wp264_walk_r3 && scan["mob"])
+						wp264_walk_r3 = scan
+						used_ruin_keys[rkey] = TRUE
+						continue
+
+			if(!wp264_walk_r1 || !wp264_walk_r2 || !wp264_walk_r3)
+				return "missing post-arrival ruin targets: door=[!!wp264_walk_r1] switch=[!!wp264_walk_r2] mob=[!!wp264_walk_r3]"
+			wp264_walk_report["ruin_1_door"] = list("name" = wp264_walk_r1["ruin"]["name"], "type" = wp264_walk_r1["ruin"]["type"], "door" = "[wp264_walk_r1["door"].type]", "source" = wp264_walk_r1["ruin"]["source"] || "dm")
+			wp264_walk_report["ruin_2_light"] = list("name" = wp264_walk_r2["ruin"]["name"], "type" = wp264_walk_r2["ruin"]["type"], "switch" = "[wp264_walk_r2["switch"].type]", "source" = wp264_walk_r2["ruin"]["source"] || "dm")
+			wp264_walk_report["ruin_3_mob"] = list("name" = wp264_walk_r3["ruin"]["name"], "type" = wp264_walk_r3["ruin"]["type"], "mob" = "[wp264_walk_r3["mob"].type]", "source" = wp264_walk_r3["ruin"]["source"] || "dm")
+			return TRUE
+
 		if("wp264_setup")
 			if(!rd_ruin_builder_enabled())
 				return "rustdream_ruin_builder is not enabled"
