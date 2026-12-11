@@ -26,6 +26,13 @@ GLOBAL_DATUM(rd_mc_trace, /datum/rd_mc_trace)
 	var/service_ms = 0
 	var/service_slices = 0
 	var/service_who = ""
+	/// Planet service already spent this tick when the controller first woke in it. Above zero means planet
+	/// work ran ahead of the controller.
+	var/service_before_wake = 0
+	/// Planet service ran in this tick after a continuation found the controller sleeping through it.
+	var/absent_service = 0
+	/// Times the controller woke in a tick a continuation had already called controller-free. Should stay 0.
+	var/absent_wrong = 0
 	/// Subsystem fire bookkeeping.
 	var/list/fired_count = list()
 	var/list/fired_tick = list()
@@ -71,7 +78,7 @@ GLOBAL_DATUM(rd_mc_trace, /datum/rd_mc_trace)
 #ifdef UNIT_TESTS
 		test = GLOB.current_test ? " ut=[GLOB.current_test.type]" : ""
 #endif
-		WRITE_LOG(GLOB.worldgen_log, "MCT t=[cur_tick] len_ms=[now_ms - cur_ms] first=[first_hook]@[round(first_usage, 0.1)] samp=[round(sampler_usage, 0.1)] it=[Master.iteration] sd=[round(Master.sleep_delta, 0.01)] lr=[isnull(Master.last_run) ? "-" : (cur_tick - Master.last_run) / world.tick_lag] wk=[mc_wakes]@[round(mc_wake_usage, 0.1)] ck=[mc_checks] rq=[rq_calls] ri=[round(rq_in, 0.1)] ro=[round(rq_out, 0.1)] rv=[round(rq_reserve, 0.1)] qb=[rq_before] qa=[rq_after] ql=[queue_length()] cl=[round(Master.current_ticklimit, 0.1)] df=[Failsafe ? Failsafe.defcon : "-"] svc=[round(service_ms, 0.1)]x[service_slices][service_who ? " who=[service_who]" : ""][rq_skip ? " skip=[rq_skip]" : ""][waiters ? " w=[waiters]" : ""][test]")
+		WRITE_LOG(GLOB.worldgen_log, "MCT t=[cur_tick] len_ms=[now_ms - cur_ms] first=[first_hook]@[round(first_usage, 0.1)] samp=[round(sampler_usage, 0.1)] it=[Master.iteration] sd=[round(Master.sleep_delta, 0.01)] lr=[isnull(Master.last_run) ? "-" : (cur_tick - Master.last_run) / world.tick_lag] wk=[mc_wakes]@[round(mc_wake_usage, 0.1)] ck=[mc_checks] rq=[rq_calls] ri=[round(rq_in, 0.1)] ro=[round(rq_out, 0.1)] rv=[round(rq_reserve, 0.1)] qb=[rq_before] qa=[rq_after] ql=[queue_length()] cl=[round(Master.current_ticklimit, 0.1)] df=[Failsafe ? Failsafe.defcon : "-"] svc=[round(service_ms, 0.1)]x[service_slices] sb=[round(service_before_wake, 0.1)] ab=[absent_service] aw=[absent_wrong][service_who ? " who=[service_who]" : ""][rq_skip ? " skip=[rq_skip]" : ""][waiters ? " w=[waiters]" : ""][test]")
 	cur_tick = world.time
 	cur_ms = now_ms
 	first_usage = TICK_USAGE_REAL
@@ -90,6 +97,8 @@ GLOBAL_DATUM(rd_mc_trace, /datum/rd_mc_trace)
 	service_ms = 0
 	service_slices = 0
 	service_who = ""
+	service_before_wake = 0
+	absent_service = 0
 
 /datum/rd_mc_trace/proc/sample()
 	open_tick("S")
@@ -150,6 +159,9 @@ GLOBAL_DATUM(rd_mc_trace, /datum/rd_mc_trace)
 			trace.open_tick("M")
 			if(!trace.mc_wakes)
 				trace.mc_wake_usage = TICK_USAGE_REAL
+				trace.service_before_wake = Master.rd_active_service_ms()
+			if(Master.rd_master_absent_tick == world.time)
+				trace.absent_wrong++
 			trace.mc_wakes++
 	return ..()
 
@@ -195,6 +207,8 @@ GLOBAL_DATUM(rd_mc_trace, /datum/rd_mc_trace)
 		trace.open_tick("E")
 		trace.service_ms += max(0, TICK_USAGE_REAL * world.tick_lag - rd_service_start_ms)
 		trace.service_slices++
+		if(rd_master_absent_tick == world.time)
+			trace.absent_service = 1
 		if(length(trace.service_who) < 80)
 			trace.service_who += "[replacetext("[rd_service_owner.type]", "/datum/rd_planet_plan", "plan")];"
 	return ..()
