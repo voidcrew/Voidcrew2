@@ -157,10 +157,15 @@
 	planet_icon_source = 'voidcrew/turfs/open/floor/plating/misc_plating.dm'
 	planet_icon_digest = "57939856dd87f4ad6184532f4c02486a"
 
+/turf/open/misc/grass/jungle
+	planet_icon_initializer = /turf/open/misc/grass/jungle
+	planet_icon_source = 'voidcrew/turfs/open/floor/plating/misc_plating.dm'
+	planet_icon_digest = "7dfd13d9077de5e8e24c570779e35589"
+
 /turf/open/misc/ice
 	planet_icon_initializer = /turf/open/misc/ice
 	planet_icon_source = 'code/game/turfs/open/ice.dm'
-	planet_icon_digest = "f36f2ce0e56c0270c69b3b5c08c607dc"
+	planet_icon_digest = "c6f8c90bb4f4856d597941f1b6440fbe"
 
 /turf/open/misc/dirt/jungle/wasteland
 	planet_icon_initializer = /turf/open/misc/dirt/jungle/wasteland

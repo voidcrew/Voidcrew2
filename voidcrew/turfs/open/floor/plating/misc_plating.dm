@@ -34,6 +34,23 @@
 	if(smoothing_flags)
 		QUEUE_SMOOTH(src)
 
+/turf/open/misc/grass/jungle/Initialize(mapload)
+	if(GLOB.rd_baked_appearance_target != src)
+		return ..()
+	var/saved_flags = smoothing_flags
+	smoothing_flags = NONE
+	. = ..()
+	smoothing_flags = saved_flags
+	if(smoothing_flags)
+		QUEUE_SMOOTH(src)
+
+/// Planet ice sheet: defers slippery components and tool screentips until a living mob steps
+/// onto the turf or a player hovers/wets/dries it, avoiding thousands of eager components on
+/// snow planets.
+/turf/open/misc/ice/planet
+	baseturfs = /turf/open/misc/ice/planet
+	lazy_ice_init = TRUE
+
 /turf/open/misc/ice/lit
 	light_range = 2
 	light_power = 1

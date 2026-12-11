@@ -383,10 +383,17 @@ GLOBAL_VAR_INIT(rd_probing_class, FALSE)
 			gas ||= initial(open_path.initial_gas_mix)
 			rd_image_shared_air(gas)
 			rd_prepare_image_atmosphere(gas)
+	if(is_turf && can_prepare)
+		// Installations require the same interned signatures and baseturf stacks.
+		// Populate the tables outside the write barrier, without granting an exception for global writes.
+		if(initial(atom_type.smoothing_groups) || initial(atom_type.canSmoothWith))
+			rd_image_smoothing_groups(atom_type, list())
+		var/turf/turf_type = atom_type
+		var/previous_baseturfs = corner.baseturfs
+		corner.assemble_baseturfs(initial(turf_type.baseturfs))
+		corner.baseturfs = previous_baseturfs
 	if(is_turf && claim?.smoothed_appearance(atom_type))
 		evidence.appearance_samples = list()
-		// Installations require the same interned signatures. Populate the tables
-		// outside the write barrier, without granting an exception for global writes.
 		rd_image_smoothing_groups(atom_type, list())
 		var/turf/turf_type = atom_type
 		var/previous_baseturfs = corner.baseturfs

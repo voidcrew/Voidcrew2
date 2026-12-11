@@ -137,6 +137,10 @@
 	AddElement(/datum/element/weather_listener, /datum/weather/snow_storm, ZTRAIT_SNOWSTORM, GLOB.snowstorm_sounds)
 
 	SEND_GLOBAL_SIGNAL(COMSIG_GLOB_MOB_LOGGED_IN, src)
+	// VOIDCREW EDIT ADDITION START: wake lazy tree seethrough if logging into a mob already behind a planet tree.
+	if(isturf(loc))
+		rd_wake_lazy_tree_seethrough(src)
+	// VOIDCREW EDIT ADDITION END
 
 	return TRUE
 

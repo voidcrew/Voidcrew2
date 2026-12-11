@@ -277,19 +277,16 @@
 	if(banded)
 		// A peer may be finishing its install. Wait before the final live snapshot.
 		while(TRUE)
-			if(Master.rd_band_handle)
-				if(budget.use_playing_budget())
-					if(Master.rd_service_owner == budget)
-						Master.rd_end_service()
-					sleep(world.tick_lag)
-					if(!budget.build_owner_valid())
-						return budget.decline_release("Lost release claim")
-				else if(!budget.yield_budget(2, next_tick = TRUE))
+			if(Master.rd_band_blocked(z_value, x1, y1, rect[3], rect[4]))
+				if(Master.rd_service_owner == budget)
+					Master.rd_end_service()
+				sleep(world.tick_lag)
+				if(!budget.build_owner_valid())
 					return budget.decline_release("Lost release claim")
 				continue
 			if(!budget.check_budget(2))
 				return budget.decline_release("Lost release claim")
-			if(!Master.rd_band_handle)
+			if(!Master.rd_band_blocked(z_value, x1, y1, rect[3], rect[4]))
 				break
 		if(Master.rd_unclosed_band)
 			return budget.decline_release("unclosed native band [Master.rd_unclosed_band]")
@@ -366,7 +363,7 @@
 	if(!handle)
 		budget.decline_release("native release cursor was refused")
 		return null
-	Master.rd_band_handle = handle
+	Master.rd_register_band(handle, z_value, rect[1], rect[2], rect[1] + world.maxx - 1, rect[4])
 	var/list/conflicts = list()
 	var/list/receipt
 #ifdef RUSTDREAM_BENCH
@@ -401,14 +398,14 @@
 				root.rd_failed_at = origin
 				root.rd_unclosed_band_z = z_value
 			log_mapping("Unclosed release band [handle] on z[z_value]: [cancel_error.desc]")
-		Master.rd_band_handle = 0
+		Master.rd_unregister_band(handle)
 		// A cancelled release keeps its completed rows. Repair their old area indices
 		// before the caller hands the remaining coordinates to the legacy sweep.
 		vacated |= SSmapping.areas_in_z["[z_value]"] || list()
 		vacated |= reset_area
 		budget.decline_release(error.desc)
 		return null
-	Master.rd_band_handle = 0
+	Master.rd_unregister_band(handle)
 	vacated |= receipt["previous_areas"]
 	vacated |= reset_area
 	if(receipt["tiles"] + length(conflicts) != world.maxx * height)

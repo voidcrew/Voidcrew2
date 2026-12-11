@@ -23,6 +23,11 @@
 /turf/open/floor/wood/yew
 	color = WOOD_COLOR_YELLOW
 
+/// Planetary yew wood floor for beach cave coves: shares the planetary atmosphere so cove
+/// floors do not allocate a private gas mixture per tile.
+/turf/open/floor/wood/yew/planet
+	planetary_atmos = TRUE
+
 #undef WOOD_COLOR_RICH
 #undef WOOD_COLOR_PALE
 #undef WOOD_COLOR_PALE2

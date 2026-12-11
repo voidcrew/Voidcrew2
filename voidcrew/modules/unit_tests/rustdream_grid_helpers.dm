@@ -15,6 +15,18 @@
 			return "[label]: diff at [i]: dm='[isnull(va) ? "null" : va]' engine='[isnull(vb) ? "null" : vb]'"
 	return null
 
+/// The DM reference builders and the list comparisons here run for several ticks' worth of time in one
+/// go. A sleeper that resumes ahead of the master controller every tick makes it wake late, and it doubles
+/// its sleep each time: nothing fired for ten seconds and more, one check short of the failsafe restarting it.
+/datum/unit_test/rustdream_grid_helpers/proc/controller_first()
+	if(RUNNING_BEFORE_MASTER)
+		sleep(0)
+
+/// CHECK_TICK, then resume behind the controller.
+/datum/unit_test/rustdream_grid_helpers/proc/yield_tick()
+	CHECK_TICK
+	controller_first()
+
 /datum/unit_test/rustdream_grid_helpers/Run()
 	var/datum/worldgen_v2/gen = allocate(/datum/worldgen_v2)
 
@@ -37,29 +49,31 @@
 		for(var/seed in seeds)
 			// 1. smooth_noise (sync + worker)
 			var/list/dm_noise = gen.dm_build_smooth_noise(size, period, seed, FALSE)
-			CHECK_TICK
+			yield_tick()
 			var/list/sync_noise = rd_grid_smooth_noise(size, period, seed, FALSE, FALSE)
 			var/list/work_noise = rd_grid_smooth_noise(size, period, seed, TRUE, TRUE)
+			controller_first()
 			var/err = assert_exact_list(dm_noise, sync_noise, "smooth_noise sync sz=[size] seed=[seed]")
 			if(err)
 				return TEST_FAIL(err)
 			err = assert_exact_list(dm_noise, work_noise, "smooth_noise worker sz=[size] seed=[seed]")
 			if(err)
 				return TEST_FAIL(err)
-			CHECK_TICK
+			yield_tick()
 
 			// 2. warped_fbm with fractional warp_amp and non-integer octave2 period (sync + worker)
 			var/list/dm_fbm = gen.dm_build_warped_fbm(size, seed, scale, 7.5, FALSE)
-			CHECK_TICK
+			yield_tick()
 			var/list/sync_fbm = rd_grid_warped_fbm(size, seed, scale, 7.5, FALSE, FALSE)
 			var/list/work_fbm = rd_grid_warped_fbm(size, seed, scale, 7.5, TRUE, TRUE)
+			controller_first()
 			err = assert_exact_list(dm_fbm, sync_fbm, "warped_fbm sync sz=[size] seed=[seed]")
 			if(err)
 				return TEST_FAIL(err)
 			err = assert_exact_list(dm_fbm, work_fbm, "warped_fbm worker sz=[size] seed=[seed]")
 			if(err)
 				return TEST_FAIL(err)
-			CHECK_TICK
+			yield_tick()
 
 			// Build realistic masks from the fBm output (including null entries to check null vs 0 preservation).
 			var/list/land_mask = new /list(count)
@@ -73,40 +87,43 @@
 				// v <= 0.25 stays null to verify null preservation on borders and nb==2 cells.
 				if(v > 0.58 && dm_noise[i] > 0.45)
 					cave_mask[i] = TRUE
-			CHECK_TICK
+			yield_tick()
 
 			// 3. smooth_bool_mask (sync + worker)
 			var/list/dm_sm = gen.dm_smooth_bool_mask(land_mask, size, 2, FALSE)
-			CHECK_TICK
+			yield_tick()
 			var/list/sync_sm = rd_grid_smooth_mask(land_mask, size, 2, FALSE, FALSE)
 			var/list/work_sm = rd_grid_smooth_mask(land_mask, size, 2, TRUE, TRUE)
+			controller_first()
 			err = assert_exact_list(dm_sm, sync_sm, "smooth_mask sync sz=[size] seed=[seed]")
 			if(err)
 				return TEST_FAIL(err)
 			err = assert_exact_list(dm_sm, work_sm, "smooth_mask worker sz=[size] seed=[seed]")
 			if(err)
 				return TEST_FAIL(err)
-			CHECK_TICK
+			yield_tick()
 
 			// 4. distance_field (both directions, sync + worker)
 			var/list/dm_ld = gen.dm_build_distance_field(dm_sm, size, TRUE, FALSE)
 			var/list/dm_sd = gen.dm_build_distance_field(dm_sm, size, FALSE, FALSE)
-			CHECK_TICK
+			yield_tick()
 			var/list/sync_ld = rd_grid_distance_field(dm_sm, size, TRUE, FALSE, FALSE)
 			var/list/work_sd = rd_grid_distance_field(dm_sm, size, FALSE, TRUE, TRUE)
+			controller_first()
 			err = assert_exact_list(dm_ld, sync_ld, "distance_field(TRUE) sync sz=[size] seed=[seed]")
 			if(err)
 				return TEST_FAIL(err)
 			err = assert_exact_list(dm_sd, work_sd, "distance_field(FALSE) worker sz=[size] seed=[seed]")
 			if(err)
 				return TEST_FAIL(err)
-			CHECK_TICK
+			yield_tick()
 
 			// 5. flood_reach (mask seed_truthy=FALSE + explicit 1-based index seeds)
 			var/list/dm_reach = gen.dm_build_flood_reach(cave_mask, dm_sm, size, FALSE, FALSE)
-			CHECK_TICK
+			yield_tick()
 			var/list/sync_reach = rd_grid_flood_reach(cave_mask, dm_sm, size, FALSE, FALSE, FALSE)
 			var/list/work_reach = rd_grid_flood_reach(cave_mask, dm_sm, size, FALSE, TRUE, TRUE)
+			controller_first()
 			err = assert_exact_list(dm_reach, sync_reach, "flood_reach mask sync sz=[size] seed=[seed]")
 			if(err)
 				return TEST_FAIL(err)
@@ -117,10 +134,11 @@
 			var/list/idx_seeds = list(1, round(count / 2), count)
 			var/list/dm_ireach = gen.dm_build_flood_reach(cave_mask, idx_seeds, size, null, FALSE)
 			var/list/work_ireach = rd_grid_flood_reach(cave_mask, idx_seeds, size, null, TRUE, TRUE)
+			controller_first()
 			err = assert_exact_list(dm_ireach, work_ireach, "flood_reach indices worker sz=[size] seed=[seed]")
 			if(err)
 				return TEST_FAIL(err)
-			CHECK_TICK
+			yield_tick()
 
 			// 6. weighted_path (exact 1-based binary heap Dijkstra, sync + worker)
 			var/list/cost_grid = new /list(count)
@@ -137,13 +155,14 @@
 			var/list/dm_wpath = gen.dm_build_weighted_path(cost_grid, size, w_src, w_dst, w_lo, w_hi, w_lo, w_hi, FALSE)
 			var/list/sync_wpath = rd_grid_weighted_path(cost_grid, size, w_src, w_dst, w_lo, w_hi, w_lo, w_hi, FALSE, FALSE)
 			var/list/work_wpath = rd_grid_weighted_path(cost_grid, size, w_src, w_dst, w_lo, w_hi, w_lo, w_hi, TRUE, TRUE)
+			controller_first()
 			err = assert_exact_list(dm_wpath, sync_wpath, "weighted_path sync sz=[size] seed=[seed]")
 			if(err)
 				return TEST_FAIL(err)
 			err = assert_exact_list(dm_wpath, work_wpath, "weighted_path worker sz=[size] seed=[seed]")
 			if(err)
 				return TEST_FAIL(err)
-			CHECK_TICK
+			yield_tick()
 
 			// 7. Multi-step worker pipeline on seed 42010 at every size (chains smooth_mask -> distance_field + flood_reach)
 			if(seed == 42010)
@@ -175,7 +194,7 @@
 				err = assert_exact_list(dm_reach, pipe["reach"], "pipeline flood_reach sz=[size]")
 				if(err)
 					return TEST_FAIL(err)
-				CHECK_TICK
+				yield_tick()
 
 	// Edge cases: negative/zero/fractional seeds, non-integer period, all-true/all-false distance fields,
 	// arbitrary numeric values preserved in smooth_bool_mask.
