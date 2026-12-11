@@ -536,7 +536,7 @@
 			worldgen_end(build_probe, "large-planet-unavailable")
 			return FALSE
 		if(stacked)
-			footprint = SSovermap.large_planet_leases() < PLANET_LARGE_LEASE_LIMIT ? SSovermap.claim_free_stack(stack_levels, MAP_TENANT_CLASS_LARGE_PLANET, src, zone_name = "Greater Planet") : null
+			footprint = SSovermap.can_lease_large_planet(stack_levels) ? SSovermap.claim_free_stack(stack_levels, MAP_TENANT_CLASS_LARGE_PLANET, src, zone_name = "Greater Planet") : null
 		else
 			footprint = SSovermap.claim_free_slot(MAP_TENANT_CLASS_LARGE_PLANET, src, zone_name = "Greater Planet")
 	else if(stacked)
