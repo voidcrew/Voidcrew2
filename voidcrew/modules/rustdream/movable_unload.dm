@@ -27,6 +27,36 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 			return TRUE
 	return FALSE
 
+/proc/rd_movable_only_safe_signals(datum/inst)
+	if(!rd_feature_enabled("movable_bulk_expand"))
+		return FALSE
+	if(length(inst._signal_procs))
+		return FALSE
+	var/list/lookup = inst._listen_lookup
+	if(!length(lookup))
+		return FALSE
+	var/static/list/safe_types = list(
+		/datum/element/floor_placeable = TRUE,
+		/datum/element/contextual_screentip_tools = TRUE,
+		/datum/element/decal = TRUE,
+		/datum/element/rust = TRUE,
+	)
+	for(var/sig in lookup)
+		if(sig == COMSIG_ELEMENT_DETACH || sig == COMSIG_TURF_DECAL_DETACHED)
+			return FALSE
+		var/entry = lookup[sig]
+		if(isdatum(entry))
+			var/datum/listener = entry
+			if(!safe_types[listener.type])
+				return FALSE
+		else if(islist(entry))
+			for(var/datum/listener as anything in entry)
+				if(!isdatum(listener) || !safe_types[listener.type])
+					return FALSE
+		else
+			return FALSE
+	return TRUE
+
 /proc/rd_certify_region_movables(z_value, list/rect, datum/rd_planet_plan/budget)
 	if(!rd_has("level_cleanup_movables") || !rd_has("probe"))
 		return 0
@@ -69,6 +99,7 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		var/list/ctor_report = RD_CALL("rd_probe_end")(token)
 		var/result
 		if(inst && !QDELETED(inst) && inst.type == path && (inst.flags_1 & INITIALIZED_1) && inst.loc == scratch && !length(inst.contents) && !length(inst.light_sources))
+			var/allow_safe_signals = rd_movable_only_safe_signals(inst)
 			// Match qdel()'s pre-Destroy state so on_changed_z_level sees QDELETED(src).
 			inst.gc_destroyed = world.time
 			var/dtoken = RD_CALL("rd_probe_begin")(inst)
@@ -78,6 +109,7 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 				"evidence" = "probe",
 				"ctor_probe" = ctor_report,
 				"dtor_probe" = dtor_report,
+				"allow_safe_signals" = allow_safe_signals,
 			))
 		else
 			result = "constructor did not leave a clean initialized instance on scratch turf"
