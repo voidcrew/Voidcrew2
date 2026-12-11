@@ -406,6 +406,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 
 	var/list/rows = list()
 	var/list/seen_keys = list()
+	var/list/cold_buckets = list()
 	for(var/tb_key in ordered_tb)
 		var/list/pair = ordered_tb[tb_key]
 		var/ruin_trait = pair[1]
@@ -415,6 +416,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		if(!islist(tbl))
 			continue
 		var/small_theme = (length(tbl) <= 10)
+		var/list/bucket = list()
 		for(var/rname in tbl)
 			var/datum/map_template/ruin/ruin = tbl[rname]
 			if(!rd_ruin_builder_eligible(ruin))
@@ -433,7 +435,22 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 					target = exclusive ? 3 : (is_hot ? 3 : 1)
 			else if(is_hot)
 				target = 2
-			rows += list(list(pkey, "[ruin.type]", rd_ruin_theme_for_template(ruin), band, target))
+			var/list/row = list(pkey, "[ruin.type]", rd_ruin_theme_for_template(ruin), band, target)
+			if(is_hot)
+				rows += list(row)
+			else
+				bucket += list(row)
+		if(length(bucket))
+			cold_buckets += list(bucket)
+	// Interleave cold overmap themes round-robin so roundstart idle prewarm covers every
+	// theme (beach, ice, lava, jungle, wasteland) instead of filling one theme first.
+	var/max_bucket_len = 0
+	for(var/list/b as anything in cold_buckets)
+		max_bucket_len = max(max_bucket_len, length(b))
+	for(var/bi in 1 to max_bucket_len)
+		for(var/list/b as anything in cold_buckets)
+			if(bi <= length(b))
+				rows += list(b[bi])
 	return RD_CALL("rd_ho_pool_set_targets")(rows)
 
 /// Builder-side 2-slot reusable scratch pad on a single dedicated z-level (zero z-level growth).
@@ -946,6 +963,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		LAZYADD(budget.rd_ho_active_sessions, handle)
 	var/list/noop_offsets = bres["noop_offsets"] || list()
 	var/max_slice_ms = bres["begin_ms"] || 0
+	var/max_slice_phase = "begin"
 
 	// 1. Create any missing DM singletons (cold world COA, up to 3 rounds).
 	if(bres["needs_dm_singletons"])
@@ -984,7 +1002,10 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 				SSrustdream_bench?.wp244_ruin_step_end("builder_coa")
 #endif
 				return null
-			max_slice_ms = max(max_slice_ms, coa_res["slice_ms"] || 0)
+			var/coa_ms = coa_res["slice_ms"] || 0
+			if(coa_ms > max_slice_ms)
+				max_slice_ms = coa_ms
+				max_slice_phase = "coa"
 			if(!coa_res["needs_dm_singletons"])
 				coa_pending = FALSE
 				break
@@ -1043,7 +1064,10 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			SSrustdream_bench?.wp244_ruin_step_end("builder_detached_steps")
 #endif
 			return null
-		max_slice_ms = max(max_slice_ms, sres["slice_ms"] || 0)
+		var/step_slice_ms = sres["slice_ms"] || 0
+		if(step_slice_ms > max_slice_ms)
+			max_slice_ms = step_slice_ms
+			max_slice_phase = "step:[sres["phase"]]"
 		if(sres["done"])
 			break
 #ifdef RUSTDREAM_BENCH
@@ -1184,7 +1208,10 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			if(!islist(cstep) || !cstep["ok"])
 				cres = null
 				break
-			max_slice_ms = max(max_slice_ms, cstep["slice_ms"] || 0)
+			var/cslice_ms = cstep["slice_ms"] || 0
+			if(cslice_ms > max_slice_ms)
+				max_slice_ms = cslice_ms
+				max_slice_phase = "commit:[cstep["phase"]]"
 			if(cstep["done"])
 				cres = cstep
 				break
@@ -1211,6 +1238,8 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		return null
 
 	max_slice_ms = max(max_slice_ms, cres["max_slice_ms"] || 0)
+	if(max_slice_ms >= 15)
+		log_mapping("SSrd_ruin_builder: slow slice [round(max_slice_ms, 0.01)]ms phase=[max_slice_phase] ruin=[suffix] at ([corner.x],[corner.y],[corner.z])")
 	SSrd_ruin_builder.live_hits++
 	SSrd_ruin_builder.live_max_slice_ms = max(SSrd_ruin_builder.live_max_slice_ms, max_slice_ms)
 	SSrd_ruin_builder.live_total_install_ms += (cres["total_step_ms"] || 0)
