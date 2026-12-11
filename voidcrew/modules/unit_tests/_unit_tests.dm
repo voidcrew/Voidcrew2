@@ -27,6 +27,7 @@
 #include "prisoner_photos.dm"
 #include "reagent_holder_teardown.dm"
 #include "rustdream_cancelled_stamp.dm"
+#include "rustdream_controller_share.dm"
 #include "rustdream_install_hints.dm"
 #include "rustdream_map_warning.dm"
 #include "shuttle_cling_lifecycle.dm"
