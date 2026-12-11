@@ -113,6 +113,69 @@
 					disabled[name] = TRUE
 	return disabled
 
+/// Whether a named optimization switch is enabled (not listed in RUSTDREAM_DISABLE or config).
+/proc/rd_feature_enabled(feature)
+	var/key = lowertext(feature)
+	var/list/env_disabled = rd_env_disabled()
+	if(("all" in env_disabled) || (key in env_disabled))
+		return FALSE
+	if(global.config?.loaded)
+		var/list/cfg = CONFIG_GET(str_list/rustdream_disable)
+		if(("all" in cfg) || (key in cfg) || (feature in cfg))
+			return FALSE
+	return TRUE
+
+GLOBAL_LIST_EMPTY(rd_ai_z_transition_gen)
+GLOBAL_LIST_EMPTY(rd_ai_z_transition_running)
+
+/// Slice z-level AI status wake/sleep transitions across ticks so large planets
+/// (thousands of AI controllers) never stall the game thread on client arrival or departure.
+/proc/rd_schedule_ai_z_transition(z_level)
+	if(!z_level || z_level < 1 || z_level > length(GLOB.ai_controllers_by_zlevel))
+		return
+	var/key = "[z_level]"
+	GLOB.rd_ai_z_transition_gen[key] = (GLOB.rd_ai_z_transition_gen[key] || 0) + 1
+	if(GLOB.rd_ai_z_transition_running[key])
+		return
+	GLOB.rd_ai_z_transition_running[key] = TRUE
+	INVOKE_ASYNC(GLOBAL_PROC, GLOBAL_PROC_REF(rd_drain_ai_z_transition), z_level)
+
+/proc/rd_drain_ai_z_transition(z_level)
+	var/key = "[z_level]"
+	while(TRUE)
+		var/gen = GLOB.rd_ai_z_transition_gen[key]
+		if(z_level < 1 || z_level > length(GLOB.ai_controllers_by_zlevel) || z_level > length(SSmobs.clients_by_zlevel))
+			break
+		var/has_clients = length(SSmobs.clients_by_zlevel[z_level]) > 0
+		var/list/controllers = GLOB.ai_controllers_by_zlevel[z_level].Copy()
+		var/slice_start = TICK_USAGE_REAL
+		var/step = 0
+		var/restarted = FALSE
+		for(var/datum/ai_controller/controller as anything in controllers)
+			if(QDELETED(controller))
+				continue
+			var/turf/pawn_turf = get_turf(controller.pawn)
+			if(pawn_turf && pawn_turf.z != z_level)
+				continue
+			if(has_clients)
+				var/expected = controller.get_expected_ai_status()
+				if(controller.ai_status != expected)
+					controller.set_ai_status(expected)
+			else if(controller.ai_status != AI_STATUS_OFF)
+				controller.set_ai_status(AI_STATUS_OFF)
+			if(!(++step & 7) && ((TICK_USAGE_REAL - slice_start) * world.tick_lag >= 4 || TICK_USAGE_REAL >= 65))
+				sleep(world.tick_lag)
+				if(GLOB.rd_ai_z_transition_gen[key] != gen)
+					restarted = TRUE
+					break
+				if(z_level > length(SSmobs.clients_by_zlevel))
+					break
+				has_clients = length(SSmobs.clients_by_zlevel[z_level]) > 0
+				slice_start = TICK_USAGE_REAL
+		if(!restarted && GLOB.rd_ai_z_transition_gen[key] == gen)
+			break
+	GLOB.rd_ai_z_transition_running -= key
+
 /// Cache the handshake for the world. Configuration can be loaded or reloaded after an early caller.
 /proc/rd_api()
 	if(("all" in rd_env_disabled()) || (global.config?.loaded && ("all" in CONFIG_GET(str_list/rustdream_disable))))
