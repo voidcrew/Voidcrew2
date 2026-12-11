@@ -2,8 +2,6 @@
 // What comes back is the turfs, looks and things for each row of each level. Building them is done here.
 
 #define ISLANDS_LIBRARY "planetgen64"
-/// The one size of planet the library makes.
-#define ISLANDS_SIZE 123
 
 /// One planet from the library.
 /datum/island_plan
@@ -21,10 +19,10 @@
 	return ..()
 
 /// Works out the planet with this number. Sleeps until it's done. FALSE if there's no library, or it failed.
-/datum/island_plan/proc/draw_up(seed)
+/datum/island_plan/proc/draw_up(seed, size)
 	if(!fexists("[ISLANDS_LIBRARY].dll"))
 		return FALSE
-	id = call_ext(ISLANDS_LIBRARY, "planet_start")(num2text(seed, 12))
+	id = size ? call_ext(ISLANDS_LIBRARY, "planet_start")(num2text(seed, 12), num2text(size)) : call_ext(ISLANDS_LIBRARY, "planet_start")(num2text(seed, 12))
 	var/state = "working"
 	while(state == "working")
 		sleep(world.tick_lag)
@@ -33,6 +31,9 @@
 		log_mapping("Beach planet [seed]: [state]")
 		return FALSE
 	var/list/head = part("head")
+	if(!islist(head) || (size && head["size"] != size))
+		log_mapping("Beach planet [seed]: library returned size [head?["size"]], expected [size]")
+		return FALSE
 	legend = list()
 	for(var/path in head["legend"])
 		var/turf_path = text2path(path)
@@ -61,15 +62,13 @@
 	return ..()
 
 /datum/worldgen_v2/tidal/proc/plan_islands(seed, size)
-	if(size != ISLANDS_SIZE)
-		return FALSE
 #if defined(PLANET_TEST) || defined(RUSTDREAM_BENCH)
 	seed = planet_test_seed() || seed
 #endif
 	plan_seed = seed
 	plan_size = size
 	islands = new
-	if(islands.draw_up(seed))
+	if(islands.draw_up(seed, size))
 		return TRUE
 	QDEL_NULL(islands)
 	return FALSE
@@ -247,4 +246,3 @@
 #endif
 
 #undef ISLANDS_LIBRARY
-#undef ISLANDS_SIZE
