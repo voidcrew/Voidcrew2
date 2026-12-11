@@ -77,6 +77,19 @@
 	TEST_ASSERT_NULL(SSovermap.claim_free_slot("large_planet", null), "A wide lease bypassed max_large_planet_memory_mib")
 	CONFIG_SET(number/max_large_planet_memory_mib, original_mem_mib)
 
+	// When rustdream_ruin_builder is on (under native lighting + handover v4), its memory reserve
+	// reduces the derived large-planet lease limit while still fitting 3 stacked large planets at default 6144 MiB.
+	if(rd_has("handover", 4) && (!SSlighting?.rd_configured || SSlighting.rd_native))
+		var/original_builder = CONFIG_GET(flag/rustdream_ruin_builder)
+		CONFIG_SET(flag/rustdream_ruin_builder, FALSE)
+		var/limit_off = SSovermap.large_planet_lease_limit(3)
+		CONFIG_SET(flag/rustdream_ruin_builder, TRUE)
+		var/limit_on = SSovermap.large_planet_lease_limit(3)
+		CONFIG_SET(flag/rustdream_ruin_builder, original_builder)
+		if(!SSrd_ruin_builder?.builder_started && CONFIG_GET(number/ruin_builder_memory_mib) >= per_level_mib * 3)
+			TEST_ASSERT(limit_on < limit_off, "Enabling rustdream_ruin_builder did not subtract builder memory from large_planet_lease_limit(3) ([limit_on] vs [limit_off])")
+		TEST_ASSERT(limit_on >= previously_held + 3, "Builder-adjusted limit must still allow three stacked large planets at default memory budget (got [limit_on])")
+
 	TEST_ASSERT_NULL(zone.claim_slot("planet"), "An ordinary planet shared the large planet's lease")
 	large.rd_cleanup_pending = TRUE
 	TEST_ASSERT_EQUAL(SSovermap.large_planet_leases(), previously_held + 2, "An uncertified plane disappeared from admission")
