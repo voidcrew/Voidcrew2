@@ -137,6 +137,8 @@
 /datum/worldgen_v2/tidal/proc/note_entry(list/entry, turf/spot, obj/built, depth, datum/ground_painting/painting)
 	if(entry[2] == "s")
 		painting.sea_state[painting.place_of(spot)] = entry[4]
+	else if(!built)
+		return
 	else if(depth == 1 && findtext(entry[3], "fall_") == 1)
 		var/list/across = get_icon_dimensions(built.icon)
 		painting.add_scenery(built, spot, round(across["width"] / ICON_SIZE_X), round(across["height"] / ICON_SIZE_Y))
