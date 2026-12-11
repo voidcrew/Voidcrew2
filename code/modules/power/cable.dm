@@ -126,7 +126,7 @@ GLOBAL_LIST_INIT(wire_node_generating_types, typecacheof(list(
 		update_appearance(UPDATE_ICON)
 
 ///Clear the linked indicator bitflags
-/obj/structure/cable/proc/Disconnect_cable()
+/obj/structure/cable/proc/Disconnect_cable(update_neighbors = TRUE)
 	for(var/check_dir in GLOB.cardinals)
 		var/inverse = REVERSE_DIR(check_dir)
 		if(linked_dirs & check_dir)
@@ -134,13 +134,17 @@ GLOBAL_LIST_INIT(wire_node_generating_types, typecacheof(list(
 			for(var/obj/structure/cable/C in TB)
 				if(cable_layer & C.cable_layer)
 					C.linked_dirs &= ~inverse
-					C.update_appearance()
+					if(update_neighbors)
+						C.update_appearance()
 
 /obj/structure/cable/Destroy() // called when a cable is deleted
-	Disconnect_cable()
+	// VOIDCREW EDIT START: skip neighbor redraws and powernet rebuild timers inside a footprint being torn down.
+	var/tearing_down = length(SSair?.rd_releasing_rects) && rd_feature_enabled("fast_teardown_qdel") && SSair.rd_in_releasing_rect(src)
+	Disconnect_cable(!tearing_down)
 
 	if(powernet)
-		cut_cable_from_powernet() // update the powernets
+		cut_cable_from_powernet(rebuild_neighbor_networks = !tearing_down) // update the powernets
+	// VOIDCREW EDIT END
 	GLOB.cable_list -= src //remove it from global cable list
 
 	return ..() // then go ahead and delete the cable
