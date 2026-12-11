@@ -81,6 +81,10 @@ SUBSYSTEM_DEF(persistence)
 
 ///Collects all data to persist.
 /datum/controller/subsystem/persistence/proc/collect_data()
+	// VOIDCREW EDIT ADDITION START - background ruin builder never persists round data.
+	if(rd_ho_is_builder())
+		return
+	// VOIDCREW EDIT ADDITION END
 	save_wall_engravings()
 	save_prisoner_tattoos()
 	collect_trophies()

@@ -25,8 +25,9 @@
 	var/static/rd_overlay_poll_at = 0
 	/// Legacy fixture views can be taken before the rest of their docked hull publishes luminosity.
 	var/static/list/rd_docked_fixtures
-#ifdef RUSTDREAM_BENCH
+	/// Last tick on which the native lighting drain queue emptied.
 	var/static/rd_render_idle_tick = -1
+#ifdef RUSTDREAM_BENCH
 	var/static/rd_render_ms = 0
 	var/static/rd_render_rows = 0
 	var/static/rd_terrain_holder_ms = 0
@@ -441,10 +442,8 @@
 #ifdef RUSTDREAM_BENCH
 		rd_render_rows += length(rows)
 #endif
-		#ifdef RUSTDREAM_BENCH
 		if(length(rows) < 16)
 			rd_render_idle_tick = world.time
-#endif
 		if(length(rows) < 16 || TICK_CHECK)
 			break
 	rd_refresh_overlays()

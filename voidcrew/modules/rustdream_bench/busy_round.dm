@@ -276,6 +276,8 @@
 	report["ticks"] = tick_samples
 	report["marks"] = busy_marks
 	report["runtimes"] = GLOB.total_runtimes - runtimes
+	if(rd_ruin_builder_enabled() && rd_has("handover", 4))
+		report["builder_stats"] = RD_CALL("rd_ho_pool_stats")()
 	rustg_file_write(json_encode(report), "[out_dir]/summary.json")
 	if(mode == "connected_round")
 		rustg_file_write("finished", "[out_dir]/load_finished.txt")

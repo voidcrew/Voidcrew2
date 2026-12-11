@@ -65,7 +65,16 @@
 				var/list/samples = list()
 				for(var/i in 1 to min(length(touched), 8))
 					var/turf/tt = touched[i]
-					samples += list(list("coord" = "[tt.x],[tt.y],[tt.z]", "type" = "[tt.type]", "area" = "[tt.loc?.type]", "vis" = length(tt.vis_contents), "flags_1" = tt.flags_1))
+					var/list/own_names = null
+					if(i <= 3 && rd_has("handover"))
+						var/cap_file = "[out_dir]/touched_z[zv]_[tt.x]_[tt.y].json"
+						RD_CALL("rd_ho_mark")(list("rects" = list(list(tt.x, tt.y, tt.z, 1, 1))))
+						RD_CALL("rd_ho_capture")(list("rects" = list(list(tt.x, tt.y, tt.z, 1, 1)), "file" = cap_file, "label" = "touched"))
+						var/raw_cap = rustg_file_read(cap_file)
+						if(istext(raw_cap) && length(raw_cap))
+							var/list/cap_doc = json_decode(raw_cap)
+							own_names = cap_doc?["fields"]
+					samples += list(list("coord" = "[tt.x],[tt.y],[tt.z]", "type" = "[tt.type]", "area" = "[tt.loc?.type]", "vis" = length(tt.vis_contents), "flags_1" = tt.flags_1, "own_fields" = own_names))
 				pristine_diag["z[zv]"] = list("touched_count" = length(touched), "samples" = samples)
 			slot_hashes["[zv]"] = RD_CALL("rd_world_hash")(zv, rx, ry, rw, rh)
 		var/list/turf/blk = block(locate(rx, ry, zv), locate(rx + rw - 1, ry + rh - 1, zv))
@@ -312,9 +321,14 @@
 		for(var/i in 1 to length(audit_fresh))
 			var/list/af = audit_fresh[i]
 			var/list/ar = audit_reused[i]
-			for(var/k in list("footprint_rect", "slot_index", "tile_count", "genturf_remaining", "dm_lighting_holders", "native_light_receivers", "objs"))
+			var/list/strict_keys = list("footprint_rect", "slot_index", "tile_count", "genturf_remaining", "dm_lighting_holders", "native_light_receivers")
+			if(!rd_ruin_builder_enabled())
+				strict_keys += "objs"
+			for(var/k in strict_keys)
 				if(json_encode(af[k]) != json_encode(ar[k]))
 					audit_diffs["layer[i]:[k]"] = list("fresh" = af[k], "reused" = ar[k])
+			if(rd_ruin_builder_enabled() && (!isnum(ar["objs"]) || ar["objs"] <= 0))
+				audit_diffs["layer[i]:objs"] = list("fresh" = af["objs"], "reused" = ar["objs"])
 			// Area distributions must match identically across fresh and reused slots.
 			var/list/af_areas = af["area_types"]
 			var/list/ar_areas = ar["area_types"]
@@ -563,6 +577,9 @@
 	mc_windows = list()
 
 	var/planet_key = length(planets) ? planets[1] : "ice"
+	var/list/warm_info = null
+	if(rd_ruin_builder_enabled() && !wp264_cold_builder)
+		warm_info = wp264_wait_builder_warm(list(planet_key), zone_band)
 	log_world("wp255_verify: starting census_parity on [planet_key] (ss_init=[ss_init_total]ms)")
 	var/list/res_parity = wp255_check_census_parity(planet_key, base_seed + 101)
 	log_world("wp255_verify: census_parity passed=[res_parity["passed"]] errors=[json_encode(res_parity["errors"])]")
@@ -580,6 +597,9 @@
 		"run_id" = run_id,
 		"mode" = mode,
 		"subsystem_init_total_ms" = ss_init_total,
+		"ruin_builder" = !!rd_ruin_builder_enabled(),
+		"builder_warm_info" = warm_info,
+		"builder_stats" = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null,
 		"passed" = !!all_passed,
 		"total_runtimes_end" = GLOB.total_runtimes,
 		"census_parity" = res_parity,

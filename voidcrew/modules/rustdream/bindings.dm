@@ -15,6 +15,8 @@ SUBSYSTEM_DEF(rd_planet_tiles)
 	var/region_all_type = FALSE
 
 /datum/controller/subsystem/rd_planet_tiles/Initialize()
+	if(rd_ho_is_builder())
+		return SS_INIT_NO_NEED
 	. = register_tiles()
 	rd_log_route_table()
 

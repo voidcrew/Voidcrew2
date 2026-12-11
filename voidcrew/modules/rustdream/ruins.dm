@@ -167,6 +167,15 @@
 /datum/rd_template_load/New(list/collect)
 	created = collect
 
+/// An atom that never ran Initialize still holds smoothing_groups and canSmoothWith as text.
+/// SMOOTH_AGAINST indexes a neighbour's groups as a list, so reading that text is a "bad index".
+#define RD_LEAVE_SMOOTHING(thing) \
+	if(!(thing.flags_1 & INITIALIZED_1) && (thing.smoothing_flags || thing.smoothing_groups || thing.canSmoothWith)) { \
+		thing.smoothing_flags = NONE; \
+		thing.smoothing_groups = null; \
+		thing.canSmoothWith = null; \
+	}
+
 /datum/rd_planet_plan/proc/hold_stamp_smoothing(datum/rd_template_load/load, turf/corner, width, height)
 	if(isnull(ruin_smoothing))
 		return
@@ -186,6 +195,9 @@
 /// A cancelled stamp stops initializing part way (CreateAtoms returns when its yield is refused),
 /// so some of its atoms keep their unparsed smoothing groups. Nothing may smooth against them:
 /// forget every queued smoother on the stamp or beside it instead of releasing it.
+/// Those atoms outlive this call: the teardown deletes the stamp one atom at a time over many
+/// ticks, and each deleted structure queues its neighbours again. So the atoms that never
+/// initialized also leave smoothing for good, as readers and as neighbours.
 /datum/rd_planet_plan/proc/drop_stamp_smoothers(datum/rd_template_load/load)
 	for(var/atom/held as anything in SSicon_smooth.deferred_by_source[load])
 		held.smoothing_flags &= ~SMOOTH_QUEUED
@@ -198,9 +210,13 @@
 	for(var/turf/tile as anything in block(low, high))
 		if(tile.smoothing_flags & SMOOTH_QUEUED)
 			SSicon_smooth.remove_from_queues(tile)
+		RD_LEAVE_SMOOTHING(tile)
 		for(var/atom/movable/thing as anything in tile)
 			if(thing.smoothing_flags & SMOOTH_QUEUED)
 				SSicon_smooth.remove_from_queues(thing)
+			RD_LEAVE_SMOOTHING(thing)
+
+#undef RD_LEAVE_SMOOTHING
 
 /datum/rd_template_load/proc/begin_deferred(datum/rd_planet_plan/plan, list/template_bounds)
 	budget = plan
@@ -294,6 +310,7 @@
 #endif
 	if(!rd_ruin_budget)
 		return
+	rd_ruin_budget.rd_ho_clear_prefetch()
 	rd_ruin_budget.finish_deferred_areasize()
 	rd_ruin_budget.finish_terrain_smoothing()
 	if(rd_ruin_budget != rd_build)
@@ -450,6 +467,8 @@
 	/// One-based worker index. The native stamp API uses this even after a reorder.
 	var/worker_index
 	var/berth_distance
+	/// TRUE when this placement was installed from the background ruin builder pool.
+	var/built_by_builder = FALSE
 
 /datum/rd_ruin_site/New(datum/map_template/ruin/template, turf/placement, list/worker_row, index)
 	ruin = template
@@ -484,6 +503,7 @@
 
 /datum/rd_planet_plan/proc/discard_pending_ruins()
 	cancel_ruins = TRUE
+	rd_ho_clear_prefetch()
 	for(var/datum/rd_ruin_site/placement as anything in pending_ruins)
 		placement.release()
 	pending_ruins = null
@@ -506,8 +526,15 @@
 	var/defer = isnull(owner.rd_defer_ruins) ? (site.is_whole_level() || site.is_exclusive_planet()) : owner.rd_defer_ruins
 	if(defer && !isnull(ruin_turfs))
 		pending_ruins = list()
+	var/list/cached_rows = planned_ruin_rows
+	planned_ruin_rows = null
 	while(consumed < count)
-		var/list/rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - consumed, 8))
+		var/list/rows
+		if(islist(cached_rows))
+			var/batch_end = min(consumed + 8, length(cached_rows))
+			rows = cached_rows.Copy(consumed + 1, batch_end + 1)
+		else
+			rows = RD_CALL("rd_planet_take")(job, "ruins", min(count - consumed, 8))
 		if(!length(rows) || length(rows) > count - consumed)
 			log_mapping("Invalid worker ruin count after [consumed]/[count] on [owner].")
 			return FALSE
@@ -560,10 +587,29 @@
 			SSrustdream_bench.wp244_ruin_end()
 #endif
 		return FALSE
-	if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
-		bounds = ruin.rd_load_planned(job, placement.worker_index, locate(site.low_x, site.low_y, site.z_value), placement.row)
-	else
-		bounds = ruin.load(corner)
+	var/used_builder = FALSE
+	if(rd_ruin_builder_enabled() && ruin.rd_can_use_builder(corner))
+		bounds = ruin.rd_install_from_builder(corner, owner, src)
+		if(bounds)
+			used_builder = TRUE
+			placement.built_by_builder = TRUE
+			if(isnull(pending_ruins))
+				LAZYINITLIST(builder_ruin_turfs)
+				var/turf/b_bl = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
+				var/turf/b_tr = locate(bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ])
+				for(var/turf/bt as anything in block(b_bl, b_tr))
+					builder_ruin_turfs[bt] = TRUE
+	if(!used_builder)
+		if(!build_owner_valid() || cancel_ruins)
+#ifdef RUSTDREAM_BENCH
+			if(wp244_own_ruin)
+				SSrustdream_bench.wp244_ruin_end()
+#endif
+			return FALSE
+		if(CONFIG_GET(flag/rustdream_native_ruins) && rd_has("ruin"))
+			bounds = ruin.rd_load_planned(job, placement.worker_index, locate(site.low_x, site.low_y, site.z_value), placement.row)
+		else
+			bounds = ruin.load(corner)
 
 	if(!bounds || !build_owner_valid() || site.owner != owner)
 #ifdef RUSTDREAM_BENCH
@@ -626,7 +672,10 @@
 	if(SSrustdream_bench?.wp244_active)
 		SSrustdream_bench.wp244_init_tag = "ruin_gen"
 #endif
-	owner.generate_ruin_terrain(site.level)
+	if(placement.built_by_builder)
+		owner.fill_orphaned_genturf(ruin_turfs)
+	else
+		owner.generate_ruin_terrain(site.level)
 #ifdef RUSTDREAM_BENCH
 	if(SSrustdream_bench?.wp244_active)
 		SSrustdream_bench.wp244_init_tag = wp244_prev_tag
