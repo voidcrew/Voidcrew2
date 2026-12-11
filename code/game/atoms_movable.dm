@@ -1239,8 +1239,9 @@
 		SET_PLANE(src, PLANE_TO_TRUE(src.plane), new_turf)
 		// a TON of overlays use planes, and thus require offsets
 		// so we do this. sucks to suck
-		// VOIDCREW EDIT START: skip redundant update_appearance() on carried items with no overlays.
-		if(!rd_feature_enabled("fast_z_layer_move") || isturf(loc) || ismob(src) || length(overlays) || length(managed_overlays))
+		// VOIDCREW EDIT START: skip redundant update_appearance() on carried items with no overlays,
+		// internal anatomy (bodyparts/organs), and items stored inside non-mob containers.
+		if(!rd_feature_enabled("fast_z_layer_move") || isturf(loc) || ismob(src) || (ismob(loc) && !istype(src, /obj/item/bodypart) && !istype(src, /obj/item/organ) && (length(overlays) || length(managed_overlays))))
 			update_appearance()
 		// VOIDCREW EDIT END
 

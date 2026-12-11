@@ -184,12 +184,21 @@
 		if(!plane.multiz_scaled)
 			continue
 
+		var/target_transform = offsets[visual_offset + offset_offset]
 		if(plane.force_hidden || plane.is_outside_bounds || visual_offset < 0)
 			// We don't animate here because it should be invisble, but we do mark because it'll look nice
-			plane.transform = offsets[visual_offset + offset_offset]
+			if(!rd_feature_enabled("fast_z_layer_move") || plane.transform != target_transform) // VOIDCREW EDIT
+				plane.transform = target_transform
 			continue
 
-		animate(plane, transform = offsets[visual_offset + offset_offset], 0.05 SECONDS, easing = LINEAR_EASING)
+		// VOIDCREW EDIT START: avoid spawning no-op transform animations when multiz scaling is off or unchanged.
+		if(rd_feature_enabled("fast_z_layer_move") && (!use_scale || plane.transform == target_transform))
+			if(plane.transform != target_transform)
+				plane.transform = target_transform
+			continue
+		// VOIDCREW EDIT END
+
+		animate(plane, transform = target_transform, 0.05 SECONDS, easing = LINEAR_EASING)
 
 /// Holds plane masters for popups, like camera windows
 /// Note: We do not scale this plane, even though we could

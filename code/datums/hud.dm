@@ -326,6 +326,22 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 	// Hud entries this mob ignores
 	var/list/mob_exceptions = hud_exceptions[requesting_mob]
 
+	// VOIDCREW EDIT START: batch client.images additions during z-level transitions.
+	if(rd_feature_enabled("fast_z_layer_move"))
+		var/list/images_to_add = list()
+		for(var/hud_category in hud_icons)
+			for(var/atom/hud_atom as anything in hud_atoms)
+				if(mob_exceptions && (hud_atom in mob_exceptions))
+					continue
+				var/image/output = hud_atom.active_hud_list?[hud_category]
+				if(!output)
+					continue
+				images_to_add |= output
+		if(length(images_to_add))
+			requesting_mob.client.images |= images_to_add
+		return
+	// VOIDCREW EDIT END
+
 	for(var/hud_category in hud_icons)
 		for(var/atom/hud_atom as anything in hud_atoms)
 			if(mob_exceptions && (hud_atom in hud_exceptions[requesting_mob]))
@@ -366,6 +382,18 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 /datum/atom_hud/proc/remove_all_atoms_from_single_hud(mob/client_mob, list/atom/atoms_to_remove)
 	if(!client_mob || !client_mob.client)
 		return
+	// VOIDCREW EDIT START: batch client.images removals during z-level transitions.
+	if(rd_feature_enabled("fast_z_layer_move"))
+		var/list/images_to_remove = list()
+		for(var/hud_image in hud_icons)
+			for(var/atom/atom_to_remove as anything in atoms_to_remove)
+				var/image/output = atom_to_remove.active_hud_list?[hud_image]
+				if(output)
+					images_to_remove |= output
+		if(length(images_to_remove))
+			client_mob.client.images -= images_to_remove
+		return
+	// VOIDCREW EDIT END
 	for(var/hud_image in hud_icons)
 		for(var/atom/atom_to_remove as anything in atoms_to_remove)
 			client_mob.client.images -= atom_to_remove.active_hud_list?[hud_image]
