@@ -607,40 +607,72 @@ GLOBAL_VAR_INIT(rd_tidal_skip_sea_area_count, 0)
 	cave_river = new /list(count)
 	var/list/heads = list()
 
-	var/list/candidates = list()
+	var/list/rem_ids = list()
+	var/list/rem_scores = list()
 	var/min_idx = (dock_top + 6) * size + 1
 	for(var/idx in min_idx to count)
 		if(budget && !(idx % 8192))
 			SSovermap.worldgen_yield(budget, min_iterations = 1)
 		if(stream[idx] && land_depth[idx] >= 6)
-			candidates["[idx]"] = drainage[idx] * 1000 + idx - 1
-	sortTim(candidates, GLOBAL_PROC_REF(cmp_numeric_dsc), associative = TRUE)
+			rem_ids += idx
+			rem_scores += drainage[idx] * 1000 + idx - 1
 	var/max_gorges = rng.rand_range(2, 4)
-	for(var/key in candidates)
-		if(length(heads) >= max_gorges)
-			break
-		var/start = text2num(key)
-		if(!far_from(start, heads, size, 24))
-			continue
-		var/length = rng.rand_range(8, 13)
-		var/list/path = list()
-		var/idx = start
-		while(length(path) < length && idx && land[idx] && land_depth[idx] >= 4)
-			path += idx
-			idx = down[idx]
-		if(length(path) < 6)
-			continue
-		heads += start
-		for(var/step in path)
-			canyon[step] = TRUE
-			for(var/nidx in list(step + 1, step - 1, step + size, step - size))
-				if(nidx >= 1 && nidx <= count && land[nidx] && land_depth[nidx] >= 3 && round((nidx - 1) / size) + 1 > dock_top + 4)
-					canyon[nidx] = TRUE
+	while(length(rem_ids) && length(heads) < max_gorges)
+		var/list/batch = list()
+		var/list/next_ids = list()
+		var/list/next_scores = list()
+		var/rem_len = length(rem_ids)
+		var/cutoff = (rem_len > 512) ? rd_grid_nth(rem_scores, 512, TRUE) : null
+		if(isnull(cutoff))
+			for(var/i in 1 to rem_len)
+				batch["[rem_ids[i]]"] = rem_scores[i]
+			sortTim(batch, GLOBAL_PROC_REF(cmp_numeric_dsc), associative = TRUE)
+		else
+			var/list/eq_ids = list()
+			for(var/i in 1 to rem_len)
+				var/sc = rem_scores[i]
+				if(sc > cutoff)
+					batch["[rem_ids[i]]"] = sc
+				else if(sc == cutoff)
+					eq_ids += rem_ids[i]
+				else
+					next_ids += rem_ids[i]
+					next_scores += sc
+				if(budget && !(i % 8192))
+					SSovermap.worldgen_yield(budget, min_iterations = 1)
+			if(length(batch))
+				sortTim(batch, GLOBAL_PROC_REF(cmp_numeric_dsc), associative = TRUE)
+			for(var/eq_id in eq_ids)
+				batch["[eq_id]"] = cutoff
+		for(var/key in batch)
+			if(length(heads) >= max_gorges)
+				break
+			var/start = text2num(key)
+			if(!far_from(start, heads, size, 24))
+				continue
+			var/length = rng.rand_range(8, 13)
+			var/list/path = list()
+			var/idx = start
+			while(length(path) < length && idx && land[idx] && land_depth[idx] >= 4)
+				path += idx
+				idx = down[idx]
+			if(length(path) < 6)
+				continue
+			heads += start
+			for(var/step in path)
+				canyon[step] = TRUE
+				for(var/nidx in list(step + 1, step - 1, step + size, step - size))
+					if(nidx >= 1 && nidx <= count && land[nidx] && land_depth[nidx] >= 3 && round((nidx - 1) / size) + 1 > dock_top + 4)
+						canyon[nidx] = TRUE
+		rem_ids = next_ids
+		rem_scores = next_scores
+		if(budget)
+			SSovermap.worldgen_yield(budget, min_iterations = 1)
 
 	if(length(heads) < 2)
 		// Score is land_depth * 1000 + jitter * 999 with jitter in [0, 1], so higher
-		// land_depth strictly dominates. Bucketing by land_depth avoids sorting up to
-		// ~100k associative entries in a single unyielding tick at 510x510.
+		// land_depth strictly dominates. Bucketing by land_depth and selecting top-512
+		// bands via rd_grid_nth avoids unyielding sortTim stalls at 510x510.
 		var/list/by_depth = list()
 		var/max_depth = 0
 		for(var/idx in min_idx to count)
@@ -661,24 +693,55 @@ GLOBAL_VAR_INIT(rd_tidal_skip_sea_area_count, 0)
 			var/list/bucket_ids = by_depth["[d]"]
 			if(!bucket_ids)
 				continue
-			var/list/bucket = list()
-			for(var/idx in bucket_ids)
-				bucket["[idx]"] = d * 1000 + jitter[idx] * 999
-			sortTim(bucket, GLOBAL_PROC_REF(cmp_numeric_dsc), associative = TRUE)
-			for(var/key in bucket)
-				if(length(heads) + length(sinks) >= 3)
-					break
-				var/center = text2num(key)
-				if(!far_from(center, heads + sinks, size, 22))
-					continue
-				sinks += center
-				for(var/dy in -2 to 2)
-					for(var/dx in -2 to 2)
-						var/nidx = center + dy * size + dx
-						if(dx * dx + dy * dy <= 3 && nidx >= 1 && nidx <= count && land[nidx] && land_depth[nidx] >= 2)
-							canyon[nidx] = TRUE
-			if(budget)
-				SSovermap.worldgen_yield(budget, min_iterations = 1)
+			var/list/b_rem_ids = bucket_ids
+			var/list/b_rem_scores = new /list(length(b_rem_ids))
+			for(var/bi in 1 to length(b_rem_ids))
+				b_rem_scores[bi] = d * 1000 + jitter[b_rem_ids[bi]] * 999
+				if(budget && !(bi % 8192))
+					SSovermap.worldgen_yield(budget, min_iterations = 1)
+			while(length(b_rem_ids) && length(heads) + length(sinks) < 3)
+				var/list/bucket = list()
+				var/list/b_next_ids = list()
+				var/list/b_next_scores = list()
+				var/b_len = length(b_rem_ids)
+				var/b_cut = (b_len > 512) ? rd_grid_nth(b_rem_scores, 512, TRUE) : null
+				if(isnull(b_cut))
+					for(var/bi in 1 to b_len)
+						bucket["[b_rem_ids[bi]]"] = b_rem_scores[bi]
+					sortTim(bucket, GLOBAL_PROC_REF(cmp_numeric_dsc), associative = TRUE)
+				else
+					var/list/b_eq = list()
+					for(var/bi in 1 to b_len)
+						var/sc = b_rem_scores[bi]
+						if(sc > b_cut)
+							bucket["[b_rem_ids[bi]]"] = sc
+						else if(sc == b_cut)
+							b_eq += b_rem_ids[bi]
+						else
+							b_next_ids += b_rem_ids[bi]
+							b_next_scores += sc
+						if(budget && !(bi % 8192))
+							SSovermap.worldgen_yield(budget, min_iterations = 1)
+					if(length(bucket))
+						sortTim(bucket, GLOBAL_PROC_REF(cmp_numeric_dsc), associative = TRUE)
+					for(var/eq_id in b_eq)
+						bucket["[eq_id]"] = b_cut
+				for(var/key in bucket)
+					if(length(heads) + length(sinks) >= 3)
+						break
+					var/center = text2num(key)
+					if(!far_from(center, heads + sinks, size, 22))
+						continue
+					sinks += center
+					for(var/dy in -2 to 2)
+						for(var/dx in -2 to 2)
+							var/nidx = center + dy * size + dx
+							if(dx * dx + dy * dy <= 3 && nidx >= 1 && nidx <= count && land[nidx] && land_depth[nidx] >= 2)
+								canyon[nidx] = TRUE
+				b_rem_ids = b_next_ids
+				b_rem_scores = b_next_scores
+				if(budget)
+					SSovermap.worldgen_yield(budget, min_iterations = 1)
 
 	for(var/idx in 1 to count)
 		if(budget && !(idx % 8192))
@@ -1076,12 +1139,24 @@ GLOBAL_VAR_INIT(rd_tidal_skip_sea_area_count, 0)
 		return FALSE
 	if(!islands.rd_cached_rows)
 		islands.rd_cached_rows = list()
+	var/list/valid_legend = new /list(legend_len)
+	for(var/li in 1 to legend_len)
+		var/candidate = legend[li]
+		if(ispath(candidate, /turf))
+			valid_legend[li] = candidate
 	var/yield_budget = rd_table_plan || throttled
 	for(var/depth in PLANET_STACK_DEPTH to 1 step -1)
+		var/list/table_grid = rd_table_turfs[depth]
 		var/list/pred_grid = new /list(count)
 		rd_tidal_predicted[depth] = pred_grid
+		var/list/seen_depth = rd_table_seen[depth]
+		var/list/legend_used = new /list(legend_len)
+		var/used_fallback = FALSE
 		var/fallback_turf = fallback_turfs[depth]
-		var/is_cave_depth = (depth == 2)
+		var/list/area_grid
+		if(native_sea_area && depth == 2)
+			area_grid = new /list(count)
+		var/any_area_override = FALSE
 		for(var/ly in 1 to size)
 			var/row_key = "row [depth] [ly]"
 			var/list/row = islands.part(row_key)
@@ -1090,23 +1165,36 @@ GLOBAL_VAR_INIT(rd_tidal_skip_sea_area_count, 0)
 			var/list/cells = islist(row) ? row["t"] : null
 			var/cells_ok = islist(cells) && length(cells) == size
 			var/row_offset = (ly - 1) * size
-			for(var/lx in 1 to size)
-				var/turf_path
-				if(cells_ok)
+			if(cells_ok)
+				for(var/lx in 1 to size)
+					var/idx = row_offset + lx
 					var/leg_idx = cells[lx]
-					if(isnum(leg_idx) && leg_idx >= 1 && leg_idx <= legend_len)
-						var/candidate = legend[leg_idx]
-						if(ispath(candidate, /turf))
-							turf_path = candidate
-				if(turf_path)
-					var/area_override = (native_sea_area && is_cave_depth && turf_path == /turf/open/openspace/tidal_water) ? /area/overmap_encounter/planetoid/tidal_sea : null
-					set_planned_turf(depth, lx, ly, turf_path, area_override)
-					pred_grid[row_offset + lx] = turf_path
-					seen_types[turf_path] = TRUE
-				else
-					set_planned_turf(depth, lx, ly, fallback_turf)
-			if(throttled && !(ly % 4))
+					var/turf_path = (isnum(leg_idx) && leg_idx >= 1 && leg_idx <= legend_len) ? valid_legend[leg_idx] : null
+					if(turf_path)
+						table_grid[idx] = turf_path
+						pred_grid[idx] = turf_path
+						legend_used[leg_idx] = TRUE
+						if(area_grid && turf_path == /turf/open/openspace/tidal_water)
+							area_grid[idx] = /area/overmap_encounter/planetoid/tidal_sea
+							any_area_override = TRUE
+					else
+						table_grid[idx] = fallback_turf
+						used_fallback = TRUE
+			else
+				for(var/lx in 1 to size)
+					table_grid[row_offset + lx] = fallback_turf
+				used_fallback = TRUE
+			if(throttled && !(ly % 8))
 				SSovermap.worldgen_yield(yield_budget, min_iterations = 1)
+		if(any_area_override)
+			rd_table_areas[depth] = area_grid
+		for(var/li in 1 to legend_len)
+			if(legend_used[li])
+				var/turf_path = valid_legend[li]
+				seen_depth[turf_path] = TRUE
+				seen_types[turf_path] = TRUE
+		if(used_fallback)
+			seen_depth[fallback_turf] = TRUE
 	return TRUE
 
 /// Predict all three levels for the DM fallback family (worldgen.dm) and populate the terrain table.
@@ -1116,89 +1204,164 @@ GLOBAL_VAR_INIT(rd_tidal_skip_sea_area_count, 0)
 	if(!islist(land) || length(land) != count || !islist(rubble) || !islist(cave_river) || !islist(cave_open))
 		return FALSE
 	var/yield_budget = rd_table_plan || throttled
-	var/list/pred_surface = new /list(count)
-	var/list/pred_caves = new /list(count)
-	var/list/pred_reef = new /list(count)
+	var/list/pred_surface = rd_table_turfs[1]
+	var/list/pred_caves = rd_table_turfs[2]
+	var/list/pred_reef = rd_table_turfs[3]
 	rd_tidal_predicted[1] = pred_surface
 	rd_tidal_predicted[2] = pred_caves
 	rd_tidal_predicted[3] = pred_reef
 
-	// Depth 3: reef
+	// Depth 3: reef (write directly into rd_table_turfs[3] without per-tile proc overhead)
+	var/seen_seabed = FALSE
+	var/seen_rubble = FALSE
+	var/seen_reef = FALSE
 	for(var/ly in 1 to size)
 		var/row_offset = (ly - 1) * size
 		for(var/lx in 1 to size)
 			var/idx = row_offset + lx
-			var/turf_path = /turf/closed/mineral/tidal_seabed
 			if(!land[idx])
-				turf_path = rubble[idx] ? /turf/open/misc/tidal_reef/rubble : /turf/open/misc/tidal_reef
-			set_planned_turf(3, lx, ly, turf_path)
-			pred_reef[idx] = turf_path
-			seen_types[turf_path] = TRUE
-		if(throttled && !(ly % 8))
+				if(rubble[idx])
+					pred_reef[idx] = /turf/open/misc/tidal_reef/rubble
+					seen_rubble = TRUE
+				else
+					pred_reef[idx] = /turf/open/misc/tidal_reef
+					seen_reef = TRUE
+			else
+				pred_reef[idx] = /turf/closed/mineral/tidal_seabed
+				seen_seabed = TRUE
+		if(throttled && !(ly % 16))
 			SSovermap.worldgen_yield(yield_budget, min_iterations = 1)
+	var/list/seen3 = rd_table_seen[3]
+	if(seen_seabed)
+		seen3[/turf/closed/mineral/tidal_seabed] = TRUE
+		seen_types[/turf/closed/mineral/tidal_seabed] = TRUE
+	if(seen_rubble)
+		seen3[/turf/open/misc/tidal_reef/rubble] = TRUE
+		seen_types[/turf/open/misc/tidal_reef/rubble] = TRUE
+	if(seen_reef)
+		seen3[/turf/open/misc/tidal_reef] = TRUE
+		seen_types[/turf/open/misc/tidal_reef] = TRUE
 
 	// Depth 2: caves and open water
-	var/sea_area_override = native_sea_area ? /area/overmap_encounter/planetoid/tidal_sea : null
+	var/list/area_caves
+	if(native_sea_area)
+		area_caves = new /list(count)
+		rd_table_areas[2] = area_caves
+	var/seen_rock = FALSE
+	var/seen_water = FALSE
+	var/seen_cstream = FALSE
+	var/seen_cdense = FALSE
 	for(var/ly in 1 to size)
 		var/row_offset = (ly - 1) * size
 		for(var/lx in 1 to size)
 			var/idx = row_offset + lx
-			var/turf_path = /turf/closed/mineral/random/beach
-			var/area_override
 			if(!land[idx])
-				turf_path = /turf/open/openspace/tidal_water
-				area_override = sea_area_override
+				pred_caves[idx] = /turf/open/openspace/tidal_water
+				if(area_caves)
+					area_caves[idx] = /area/overmap_encounter/planetoid/tidal_sea
+				seen_water = TRUE
 			else if(cave_river[idx])
-				turf_path = /turf/open/water/beach/tidal_stream
+				pred_caves[idx] = /turf/open/water/beach/tidal_stream
+				seen_cstream = TRUE
 			else if(cave_open[idx])
-				turf_path = /turf/open/misc/asteroid/sand/beach/dense
-			set_planned_turf(2, lx, ly, turf_path, area_override)
-			pred_caves[idx] = turf_path
-			seen_types[turf_path] = TRUE
-		if(throttled && !(ly % 8))
+				pred_caves[idx] = /turf/open/misc/asteroid/sand/beach/dense
+				seen_cdense = TRUE
+			else
+				pred_caves[idx] = /turf/closed/mineral/random/beach
+				seen_rock = TRUE
+		if(throttled && !(ly % 16))
 			SSovermap.worldgen_yield(yield_budget, min_iterations = 1)
+	var/list/seen2 = rd_table_seen[2]
+	if(seen_rock)
+		seen2[/turf/closed/mineral/random/beach] = TRUE
+		seen_types[/turf/closed/mineral/random/beach] = TRUE
+	if(seen_water)
+		seen2[/turf/open/openspace/tidal_water] = TRUE
+		seen_types[/turf/open/openspace/tidal_water] = TRUE
+	if(seen_cstream)
+		seen2[/turf/open/water/beach/tidal_stream] = TRUE
+		seen_types[/turf/open/water/beach/tidal_stream] = TRUE
+	if(seen_cdense)
+		seen2[/turf/open/misc/asteroid/sand/beach/dense] = TRUE
+		seen_types[/turf/open/misc/asteroid/sand/beach/dense] = TRUE
 
-	// Depth 1: surface (inlined equivalent of surface_turf() avoiding per-tile list allocs)
+	// Depth 1: surface (exact surface_turf() equivalence; sea_depth > 2 cannot touch any 8-neighbor cliff)
+	var/seen_open_sea = FALSE
+	var/seen_shallows = FALSE
+	var/seen_canyon = FALSE
+	var/seen_sdense = FALSE
+	var/seen_pond = FALSE
+	var/seen_sstream = FALSE
+	var/seen_beach = FALSE
 	for(var/ly in 1 to size)
 		var/row_offset = (ly - 1) * size
 		var/y0 = max(1, ly - 1)
 		var/y1 = min(size, ly + 1)
 		for(var/lx in 1 to size)
 			var/idx = row_offset + lx
-			var/turf_path
 			if(!land[idx])
-				var/near_cliff = FALSE
-				var/x0 = max(1, lx - 1)
-				var/x1 = min(size, lx + 1)
-				for(var/ny in y0 to y1)
-					var/nrow = (ny - 1) * size
-					for(var/nx in x0 to x1)
-						if((nx != lx || ny != ly) && cliff[nrow + nx])
-							near_cliff = TRUE
-							break
+				var/sd = sea_depth[idx]
+				if(-height[idx] < 0.04 || sd <= 1)
+					var/near_cliff = FALSE
+					if(sd <= 2)
+						var/x0 = max(1, lx - 1)
+						var/x1 = min(size, lx + 1)
+						for(var/ny in y0 to y1)
+							var/nrow = (ny - 1) * size
+							for(var/nx in x0 to x1)
+								if((nx != lx || ny != ly) && cliff[nrow + nx])
+									near_cliff = TRUE
+									break
+							if(near_cliff)
+								break
 					if(near_cliff)
-						break
-				if(near_cliff)
-					turf_path = /turf/open/water/beach/deep/tidal_open_sea
-				else if(-height[idx] < 0.04 || sea_depth[idx] <= 1)
-					turf_path = /turf/open/water/beach/tidal_shallows
+						pred_surface[idx] = /turf/open/water/beach/deep/tidal_open_sea
+						seen_open_sea = TRUE
+					else
+						pred_surface[idx] = /turf/open/water/beach/tidal_shallows
+						seen_shallows = TRUE
 				else
-					turf_path = /turf/open/water/beach/deep/tidal_open_sea
+					pred_surface[idx] = /turf/open/water/beach/deep/tidal_open_sea
+					seen_open_sea = TRUE
 			else if(canyon[idx])
-				turf_path = /turf/open/openspace/tidal_canyon
+				pred_surface[idx] = /turf/open/openspace/tidal_canyon
+				seen_canyon = TRUE
 			else if(cliff[idx])
-				turf_path = /turf/open/misc/asteroid/sand/beach/dense
+				pred_surface[idx] = /turf/open/misc/asteroid/sand/beach/dense
+				seen_sdense = TRUE
 			else if(lake[idx])
-				turf_path = /turf/open/water/beach/tidal_pond
+				pred_surface[idx] = /turf/open/water/beach/tidal_pond
+				seen_pond = TRUE
 			else if(stream[idx])
-				turf_path = /turf/open/water/beach/tidal_stream
+				pred_surface[idx] = /turf/open/water/beach/tidal_stream
+				seen_sstream = TRUE
 			else
-				turf_path = /turf/open/misc/asteroid/sand/beach
-			set_planned_turf(1, lx, ly, turf_path)
-			pred_surface[idx] = turf_path
-			seen_types[turf_path] = TRUE
-		if(throttled && !(ly % 8))
+				pred_surface[idx] = /turf/open/misc/asteroid/sand/beach
+				seen_beach = TRUE
+		if(throttled && !(ly % 16))
 			SSovermap.worldgen_yield(yield_budget, min_iterations = 1)
+	var/list/seen1 = rd_table_seen[1]
+	if(seen_open_sea)
+		seen1[/turf/open/water/beach/deep/tidal_open_sea] = TRUE
+		seen_types[/turf/open/water/beach/deep/tidal_open_sea] = TRUE
+	if(seen_shallows)
+		seen1[/turf/open/water/beach/tidal_shallows] = TRUE
+		seen_types[/turf/open/water/beach/tidal_shallows] = TRUE
+	if(seen_canyon)
+		seen1[/turf/open/openspace/tidal_canyon] = TRUE
+		seen_types[/turf/open/openspace/tidal_canyon] = TRUE
+	if(seen_sdense)
+		seen1[/turf/open/misc/asteroid/sand/beach/dense] = TRUE
+		seen_types[/turf/open/misc/asteroid/sand/beach/dense] = TRUE
+	if(seen_pond)
+		seen1[/turf/open/water/beach/tidal_pond] = TRUE
+		seen_types[/turf/open/water/beach/tidal_pond] = TRUE
+	if(seen_sstream)
+		seen1[/turf/open/water/beach/tidal_stream] = TRUE
+		seen_types[/turf/open/water/beach/tidal_stream] = TRUE
+	if(seen_beach)
+		seen1[/turf/open/misc/asteroid/sand/beach] = TRUE
+		seen_types[/turf/open/misc/asteroid/sand/beach] = TRUE
 	return TRUE
 
 // ---------------------------------------------------------------------------
