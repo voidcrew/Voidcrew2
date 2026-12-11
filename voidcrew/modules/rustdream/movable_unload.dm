@@ -34,17 +34,22 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 			return TRUE
 	return FALSE
 
-/proc/rd_movable_only_safe_signals(datum/inst)
+/proc/rd_movable_only_safe_signals(datum/inst, turf/scratch = null)
 	if(!rd_feature_enabled("movable_bulk_expand"))
-		return FALSE
+		return 0
 	var/has_self_sigprocs = FALSE
+	var/has_tile_sigprocs = FALSE
 	if(length(inst._signal_procs))
-		if(length(inst._signal_procs) != 1 || !(inst in inst._signal_procs))
-			return FALSE
-		has_self_sigprocs = TRUE
+		for(var/target in inst._signal_procs)
+			if(target == inst)
+				has_self_sigprocs = TRUE
+			else if(scratch && target == scratch)
+				has_tile_sigprocs = TRUE
+			else
+				return 0
 	var/list/lookup = inst._listen_lookup
 	if(!length(lookup))
-		return FALSE
+		return 0
 	var/static/list/safe_types = list(
 		/datum/element/floor_placeable = TRUE,
 		/datum/element/contextual_screentip_tools = TRUE,
@@ -65,6 +70,7 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 	)
 	var/has_self_listen = FALSE
 	var/has_beauty = FALSE
+	var/has_connect_loc = FALSE
 	for(var/sig in lookup)
 		if(sig == COMSIG_TURF_DECAL_DETACHED)
 			return 0
@@ -78,6 +84,10 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 				has_self_listen = TRUE
 			else if(listener.type == /datum/element/beauty)
 				has_beauty = TRUE
+			else if(listener.type == /datum/element/connect_loc)
+				if(is_elem_detach)
+					return 0
+				has_connect_loc = TRUE
 			else if(is_elem_detach || !safe_types[listener.type])
 				return 0
 		else if(islist(entry))
@@ -90,13 +100,19 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 					has_self_listen = TRUE
 				else if(listener.type == /datum/element/beauty)
 					has_beauty = TRUE
+				else if(listener.type == /datum/element/connect_loc)
+					if(is_elem_detach)
+						return 0
+					has_connect_loc = TRUE
 				else if(is_elem_detach || !safe_types[listener.type])
 					return 0
 		else
 			return 0
 	if(has_self_sigprocs != has_self_listen)
 		return 0
-	return has_beauty ? 2 : 1
+	if(has_tile_sigprocs && !has_connect_loc)
+		return 0
+	return 1 | (has_beauty ? 2 : 0) | (has_connect_loc ? 4 : 0)
 
 /proc/rd_certify_region_movables(z_value, list/rect, datum/rd_planet_plan/budget)
 	if(!rd_has("level_cleanup_movables") || !rd_has("probe"))
@@ -109,12 +125,16 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 	if(!islist(raw_candidates) || !length(raw_candidates))
 		return 0
 	var/list/to_probe = list()
+	var/needs_floor_pad = FALSE
+	var/expand_decals = rd_feature_enabled("movable_bulk_expand")
 	for(var/path in raw_candidates)
 		if(GLOB.rd_movable_unload_checked[path])
 			continue
 		GLOB.rd_movable_unload_checked[path] = TRUE
 		if(rd_is_probable_simple_movable(path))
 			to_probe += path
+			if(expand_decals && ispath(path, /obj/effect/decal))
+				needs_floor_pad = TRUE
 	if(!length(to_probe))
 		return 0
 	var/datum/turf_reservation/pad = SSmapping.request_turf_block_reservation(1, 1, turf_type_override = /turf/open/space/basic, requester = "RustDream movable unload probe")
@@ -123,6 +143,12 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 			GLOB.rd_movable_unload_checked -= path
 		return 0
 	var/turf/scratch = pad.reserved_turfs[1]
+	var/datum/turf_reservation/floor_pad
+	var/turf/floor_scratch
+	if(needs_floor_pad)
+		floor_pad = SSmapping.request_turf_block_reservation(1, 1, turf_type_override = /turf/open/floor/iron, requester = "RustDream decal unload probe")
+		if(floor_pad && length(floor_pad.reserved_turfs))
+			floor_scratch = floor_pad.reserved_turfs[1]
 	var/certified = 0
 	for(var/path in to_probe)
 		budget?.check_budget(4)
@@ -135,14 +161,16 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 			SSrustdream_bench.wp244_detail_timers = FALSE
 			SSrustdream_bench.wp244_active = FALSE
 #endif
+		var/turf/probe_turf = (floor_scratch && ispath(path, /obj/effect/decal)) ? floor_scratch : scratch
 		var/token = RD_CALL("rd_probe_begin")(path)
-		var/atom/movable/inst = new path(scratch)
+		var/atom/movable/inst = new path(probe_turf)
 		var/list/ctor_report = RD_CALL("rd_probe_end")(token)
 		var/result
-		if(inst && !QDELETED(inst) && inst.type == path && (inst.flags_1 & INITIALIZED_1) && inst.loc == scratch && !length(inst.contents) && !length(inst.light_sources))
-			var/safe_sig_mode = rd_movable_only_safe_signals(inst)
-			var/allow_safe_signals = !!safe_sig_mode
-			var/allow_beauty = (safe_sig_mode == 2)
+		if(inst && !QDELETED(inst) && inst.type == path && (inst.flags_1 & INITIALIZED_1) && inst.loc == probe_turf && !length(inst.contents) && !length(inst.light_sources))
+			var/safe_sig_flags = rd_movable_only_safe_signals(inst, probe_turf)
+			var/allow_safe_signals = !!(safe_sig_flags & 1)
+			var/allow_beauty = !!(safe_sig_flags & 2)
+			var/allow_connect_loc = !!(safe_sig_flags & 4)
 			// Match qdel()'s pre-Destroy state so on_changed_z_level sees QDELETED(src).
 			inst.gc_destroyed = world.time
 			var/dtoken = RD_CALL("rd_probe_begin")(inst)
@@ -156,6 +184,7 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 				"dtor_probe" = dtor_report,
 				"allow_safe_signals" = allow_safe_signals,
 				"allow_beauty" = allow_beauty,
+				"allow_connect_loc" = allow_connect_loc,
 			))
 		else
 			result = "constructor did not leave a clean initialized instance on scratch turf"
@@ -163,7 +192,7 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 			if(inst.loc || !QDELETED(inst))
 				inst.gc_destroyed = null
 				qdel(inst, force = TRUE)
-		for(var/atom/movable/leftover in scratch.contents.Copy())
+		for(var/atom/movable/leftover in probe_turf.contents.Copy())
 			if(!QDELETED(leftover))
 				qdel(leftover, force = TRUE)
 #ifdef RUSTDREAM_BENCH
@@ -178,5 +207,6 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		else
 			WRITE_LOG(GLOB.worldgen_log, "RD_MOVABLE_CERT_REFUSED path=[path] reason=[result]")
 #endif
+	floor_pad?.Release()
 	pad.Release()
 	return certified
