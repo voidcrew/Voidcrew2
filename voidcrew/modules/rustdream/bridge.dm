@@ -100,9 +100,22 @@
 	var/api = rd_api()
 	log_config("RustDream bridge [api ? "API [api]" : "off"].")
 
+/// Cache optional comma-separated env-level rollback disables alongside config disables.
+/proc/rd_env_disabled()
+	var/static/list/disabled
+	if(isnull(disabled))
+		disabled = list()
+		var/raw = world.GetConfig("env", "RUSTDREAM_DISABLE")
+		if(istext(raw) && length(raw))
+			for(var/part in splittext(raw, ","))
+				var/name = lowertext(trim(part))
+				if(length(name))
+					disabled[name] = TRUE
+	return disabled
+
 /// Cache the handshake for the world. Configuration can be loaded or reloaded after an early caller.
 /proc/rd_api()
-	if(global.config?.loaded && ("all" in CONFIG_GET(str_list/rustdream_disable)))
+	if(("all" in rd_env_disabled()) || (global.config?.loaded && ("all" in CONFIG_GET(str_list/rustdream_disable))))
 		return 0
 	var/static/confirmed_level
 	if(!isnull(confirmed_level))
@@ -121,7 +134,7 @@
 	return confirmed_level
 
 /proc/rd_has(system, version = 1)
-	if(!rd_api() || (global.config?.loaded && (system in CONFIG_GET(str_list/rustdream_disable))))
+	if(!rd_api() || (lowertext(system) in rd_env_disabled()) || (global.config?.loaded && (system in CONFIG_GET(str_list/rustdream_disable))))
 		return FALSE
 	var/static/list/caps
 	if(isnull(caps))

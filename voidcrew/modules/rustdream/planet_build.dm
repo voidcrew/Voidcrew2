@@ -27,12 +27,32 @@
 	if(x1 <= x2 && y1 <= y2)
 		ruin_turfs |= block(x1, y1, site.z_value, x2, y2, site.z_value)
 
-/// The engine has one live band cursor per world; one-shot calls on other
-/// footprints do not use it. Never suspend a DM listener across a budget yield.
+/// Active band cursors by stringified handle -> list(z, x1, y1, x2, y2).
+/// `rd_band_handle` remains nonzero whenever any band is open (used by world growth).
 /datum/controller/master/var/rd_band_handle = 0
+/datum/controller/master/var/list/rd_band_handles = list()
 /// A broken engine cursor can refuse both closure paths. Other footprints can
 /// still use the synchronous API, which does not acquire the shared cursor.
 /datum/controller/master/var/rd_unclosed_band = 0
+
+/datum/controller/master/proc/rd_register_band(handle, z, x1, y1, x2, y2)
+	rd_band_handles["[handle]"] = list(z, x1, y1, x2, y2)
+	rd_band_handle = handle
+
+/datum/controller/master/proc/rd_unregister_band(handle)
+	rd_band_handles -= "[handle]"
+	rd_band_handle = length(rd_band_handles) ? text2num(rd_band_handles[1]) : 0
+
+/datum/controller/master/proc/rd_band_blocked(z, x1, y1, x2, y2)
+	if(!length(rd_band_handles))
+		return FALSE
+	if(!rd_has("level_commit_concurrent"))
+		return TRUE
+	for(var/key as anything in rd_band_handles)
+		var/list/box = rd_band_handles[key]
+		if(box[1] == z && box[2] <= x2 && x1 <= box[4] && box[3] <= y2 && y1 <= box[5])
+			return TRUE
+	return FALSE
 
 #ifdef RUSTDREAM_BENCH
 /// Keep the second full lifecycle on the synchronous APIs for the local comparison.
@@ -59,11 +79,18 @@
 		return FALSE
 	var/area/basic_area = GLOB.areas_by_type[world.area]
 	var/handle
+	var/edge_smooth = rd_has("level_edge_smooth")
 	try
 		if(options)
-			handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, options)
+			handle = edge_smooth \
+				? RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, options, TRUE) \
+				: RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, options)
 		else if(layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && rd_has("level_commit_bands", 2))
-			handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, /turf/open)
+			handle = edge_smooth \
+				? RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, /turf/open, TRUE) \
+				: RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, /turf/open)
+		else if(edge_smooth)
+			handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, null, TRUE)
 		else
 			handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area)
 	catch(var/exception/begin_error)
@@ -72,7 +99,7 @@
 		if(own_parked)
 			rd_restore_nonphysical_occupants(parked, holding)
 		return FALSE
-	Master.rd_band_handle = handle
+	Master.rd_register_band(handle, layer.z_value, layer.low_x, layer.low_y, layer.high_x, layer.high_y)
 	var/turf/conflict
 	var/draining = FALSE
 	var/list/receipt
@@ -89,7 +116,7 @@
 #ifdef RUSTDREAM_BENCH
 			var/start = TICK_USAGE_REAL
 #endif
-			var/list/step = RD_CALL("rd_level_band")(handle, 8, 2000)
+			var/list/step = rd_has("level_commit_bulk") ? RD_CALL("rd_level_band")(handle, layer.get_height(), 2000, TRUE) : RD_CALL("rd_level_band")(handle, 8, 2000)
 #ifdef RUSTDREAM_BENCH
 			max_band_ms = max(max_band_ms, (TICK_USAGE_REAL - start) * world.tick_lag)
 			if(SSrustdream_bench?.response_phase)
@@ -109,7 +136,7 @@
 				// Neither cancel nor finish was possible. Protect the affected lease
 				// and its live areas. An engine-level failure must not block peer builds.
 				Master.rd_unclosed_band = handle
-				Master.rd_band_handle = 0
+				Master.rd_unregister_band(handle)
 				site.rd_failed_at = conflict
 				site.rd_unclosed_band_z = layer.z_value
 				log_mapping("Unclosed terrain band [handle] on z[layer.z_value]: [error.desc]")
@@ -128,7 +155,7 @@
 					conflict = locate(layer.low_x, layer.low_y, layer.z_value)
 				log_mapping("Partial stack on z[layer.z_value] could not reset: [cancel_error.desc]")
 				continue
-			Master.rd_band_handle = 0
+			Master.rd_unregister_band(handle)
 			if(conflict)
 				if(own_parked)
 					rd_restore_nonphysical_occupants(parked, holding)
@@ -137,7 +164,7 @@
 				rd_restore_nonphysical_occupants(parked, holding)
 			log_mapping("Terrain band on z[layer.z_value] declined: [error]")
 			return FALSE
-	Master.rd_band_handle = 0
+	Master.rd_unregister_band(handle)
 	if(islist(receipt["area_lists"]))
 		publish_banded_areas(receipt, layer.z_value)
 #ifdef RUSTDREAM_BENCH
@@ -226,7 +253,7 @@
 			if(!prepare_dense_substrate(layer))
 				site.rd_failed_at = refused_at
 				return null
-			if(!claim_stack_commit_tick(layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS))
+			if(!claim_stack_commit_tick(layer.is_whole_level() ? RD_PLANET_FULL_INSTALL_RESERVE_MS : RD_PLANET_NATIVE_RESERVE_MS, layer, FALSE))
 				return null
 			if(!can_replace_stack_layer(layer))
 				site.rd_failed_at = refused_at
@@ -238,7 +265,9 @@
 		var/list/watches = substrate_watches?[layer]
 		rd_set_substrate_watches(watches, TRUE)
 		try
-			receipt = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
+			receipt = rd_has("level_edge_smooth") \
+				? RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, null, null, null, TRUE) \
+				: RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
 		catch(var/exception/commit_error)
 			log_mapping("Terrain commit on z[layer.z_value] declined: [commit_error]")
 		rd_set_substrate_watches(watches, FALSE)
@@ -602,7 +631,7 @@
 		var/batch_end = min(offset + receiver_batch, length(eager_receivers) + 1)
 		rd_publish_terrain_receivers(eager_receivers.Copy(offset, batch_end), layer, area_tiles)
 	var/list/lighting = receipt["lighting_tiles"]
-	receipt["lighting_built"] = install_image_lighting(lighting, layer, area_tiles, planned_light)
+	receipt["lighting_built"] = install_image_lighting(lighting, layer, area_tiles, planned_light, depth)
 	if(isnull(receipt["lighting_built"]))
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_phase_end("terrain_lighting")
@@ -662,13 +691,36 @@
 
 /// The cursor visits depths in commit order and charges for inspected entries,
 /// including already-lit or replaced turfs. Never yield inside a claimed batch.
-/datum/rd_planet_plan/proc/install_image_lighting(list/lighting, datum/map_footprint/layer, list/areas, planned_light)
+/datum/rd_planet_plan/proc/install_image_lighting(list/lighting, datum/map_footprint/layer, list/areas, planned_light, depth = 1)
 	var/built = 0
 	if(!length(lighting))
 		return built
 	if(isnull(use_terrain_light_cursor))
 		use_terrain_light_cursor = rd_has("level_lighting")
 	var/unregistered = use_terrain_light_cursor && SSlighting.rd_terrain_lighting_v2 && SSlighting.rd_renderer_owned && planned_light
+	if(unregistered && SSlighting.initialized && rd_has("lighting") && rd_has("level_lighting_bulk"))
+		var/bulk_done = FALSE
+		while(!bulk_done)
+			check_receiver_budget()
+			if(!build_owner_valid())
+				return null
+			var/list/step = RD_CALL("rd_light_install_level")(job, depth, layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), /datum/lighting_object, GLOB.default_lighting_underlays_by_z[layer.z_value], areas, AMBIENT_BLEED_RANGE, 2000)
+			if(!islist(step))
+				break
+			for(var/turf/tile as anything in step["visibility_changed"])
+				tile.rd_dirty_overlay_cell()
+			for(var/turf/tile as anything in step["fallback_interior"])
+				built += rd_build_terrain_light(tile, TRUE)
+			for(var/turf/tile as anything in step["fallback_border"])
+				built += rd_build_terrain_light(tile, FALSE)
+			built += step["accepted"]
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench.terrain_receiver_runs++
+			SSrustdream_bench.terrain_receiver_tiles += step["accepted"]
+#endif
+			bulk_done = !!step["done"]
+		if(bulk_done)
+			return built
 	// Legacy mode installs real holders with private masks. It has no native receiver registry.
 	var/legacy_batch = layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && !SSlighting.rd_native && planned_light && use_terrain_light_cursor
 	var/bulk_receivers = SSlighting.initialized && rd_has("lighting") && ((unregistered && rd_has("terrain_holder_batches")) || (legacy_batch && rd_has("legacy_terrain_holder_batches")))

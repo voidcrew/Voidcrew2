@@ -299,10 +299,17 @@
 	harvest_verb_suffix = "s down"
 	delete_on_harvest = TRUE
 	flora_flags = FLORA_HERBAL | FLORA_WOODEN
+	// VOIDCREW EDIT ADDITION START: opted-in planet trees defer seethrough perimeter registration until a player steps behind them.
+	var/rd_lazy_seethrough = FALSE
+	// VOIDCREW EDIT ADDITION END
 
 /obj/structure/flora/tree/Initialize(mapload)
 	. = ..()
+	// VOIDCREW EDIT CHANGE START: skip eager seethrough perimeter signals on opted-in planet trees until a player enters their behind area.
+	if(rd_lazy_seethrough && rd_has("planet_populate_native"))
+		return
 	AddComponent(/datum/component/seethrough, get_seethrough_map())
+	// VOIDCREW EDIT CHANGE END
 
 ///Return a see_through_map, examples in seethrough.dm
 /obj/structure/flora/tree/proc/get_seethrough_map()

@@ -99,6 +99,19 @@
 				TRANSLATE_MATRIX(LARGE_TURF_SMOOTHING_X_OFFSET, LARGE_TURF_SMOOTHING_Y_OFFSET),
 				FALSE, 'icons/turf/floors/grass.dmi')
 		groups += new /datum/rd_certified_class(list(/turf/open/water/beach/planet, /turf/open/water/beach/deep/planet), null, null, "probe", 0)
+		if(rd_has("level_eager_certify"))
+			groups += new /datum/rd_certified_class(list(
+				/turf/closed/mineral/random/jungle,
+				/turf/closed/mineral/random/high_chance/wasteland), null, null, "reviewed", 0)
+			if(rd_has("level_smoothed"))
+				groups += new /datum/rd_certified_class/bitmask(list(
+					/turf/open/misc/grass/jungle),
+					TRANSLATE_MATRIX(LARGE_TURF_SMOOTHING_X_OFFSET, LARGE_TURF_SMOOTHING_Y_OFFSET),
+					FALSE, 'icons/turf/floors/junglegrass.dmi')
+			groups += new /datum/rd_certified_class(list(
+				/turf/open/floor/wood/yew/planet,
+				/turf/open/misc/ice/planet,
+				/turf/open/water/jungle/planet), null, null, "probe", 0)
 		by_path = list()
 		for(var/datum/rd_certified_class/group as anything in groups)
 			for(var/path in group.paths)

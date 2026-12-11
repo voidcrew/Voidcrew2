@@ -46,7 +46,7 @@
 	open_turf_types = list(/turf/open/misc/dirt/jungle/wasteland = 1)
 
 /datum/biome/jungle/water
-	open_turf_types = list(/turf/open/water/jungle = 1)
+	open_turf_types = list(/turf/open/water/jungle/planet = 1)
 	mob_spawn_chance = 1
 	mob_spawn_list = list(/mob/living/basic/carp = 1)
 	dangerous_mob_spawn_list = null // no jungle land predators in the water
@@ -117,7 +117,7 @@
 	mob_spawn_list = list(/mob/living/basic/bee/toxin = 1, /mob/living/basic/mushroom = 1, /mob/living/basic/slime/pet = 1)
 
 /datum/biome/cave/lush/bright
-	open_turf_types = list(/turf/open/misc/grass/jungle = 12, /turf/open/water/jungle = 1)
+	open_turf_types = list(/turf/open/misc/grass/jungle = 12, /turf/open/water/jungle/planet = 1)
 	flora_spawn_chance = 40
 	mob_spawn_chance = 1
 	mob_spawn_list = list(/mob/living/basic/slime/random = 1, /mob/living/basic/lightgeist = 1)

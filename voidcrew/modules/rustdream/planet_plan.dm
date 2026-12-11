@@ -690,6 +690,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	fast_tick = -1
 	var/headroom_waits = 0
 	var/start_tick = world.time
+	var/last_wait_tick = start_tick
 	var/peer_hops = 0
 	waiting_since = start_tick
 	waiting_reserve_ms = reserve_ms
@@ -765,12 +766,13 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		Master.rd_prune_playing_queue(src)
 		var/at_head = !length(Master.rd_playing_queue) || Master.rd_playing_queue[1] == src
 		now_ms = TICK_USAGE_REAL * world.tick_lag
-		if(!at_head && peer_hops < 2 && (!next_tick || world.time != start_tick) && (Master.rd_active_service_ms() < Master.rd_busy_floor_ms() || now_ms < recipe_end_ms))
+		if(!at_head && peer_hops < max(2, length(Master.rd_playing_queue)) && (!next_tick || world.time != start_tick) && (Master.rd_active_service_ms() < Master.rd_busy_floor_ms() || now_ms < recipe_end_ms))
 			peer_hops++
 			sleep(0)
 			continue
-		if(at_head)
+		if(at_head && world.time != last_wait_tick)
 			headroom_waits++
+			last_wait_tick = world.time
 		peer_hops = 0
 		sleep(world.tick_lag)
 #ifdef RUSTDREAM_BENCH
@@ -1096,7 +1098,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			cave = new cave_type(null, GET_Z_PLANE_OFFSET(site.z_value), FALSE, definition)
 			cave.map_generator = generator
 		if(use_playing_budget() && can_use_level_bands(site))
-			if(!claim_stack_commit_tick(RD_PLANET_NATIVE_RESERVE_MS))
+			var/can_band = !length(substrate_watches?[site]) && !length(substrate_corners?[site])
+			if(!claim_stack_commit_tick(can_band ? 2 : RD_PLANET_NATIVE_RESERVE_MS, site, can_band))
 				QDEL_NULL(cave)
 				return FALSE
 		else
@@ -1166,6 +1169,48 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			SSrustdream_bench.wp244_init_tag = "populate_[kind]"
 #endif
 		var/remaining = info[kind]
+		var/use_native_objects = kind == "objects" && remaining > 0 && rd_has("planet_populate_native") && rd_has("probe")
+#ifdef RUSTDREAM_BENCH
+		if(use_native_objects && !isnull(SSrustdream_bench?.distribution_sites))
+			use_native_objects = FALSE
+#endif
+		if(use_native_objects)
+			rd_certify_populate_objects(RD_CALL("rd_planet_object_types")(job), src)
+			while(remaining > 0)
+				if(!RD_CHECK_BUDGET(src) || !build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+					if(SSrustdream_bench?.wp244_active)
+						SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+					SSrustdream_bench?.wp244_phase_end("populate_[kind]")
+#endif
+					return FALSE
+				var/list/step = RD_CALL("rd_planet_populate_objects")(job, site.z_value, site.low_x, site.low_y, strip_top, areas, 2000)
+				if(!islist(step))
+					break
+#ifdef RUSTDREAM_BENCH
+				if(GLOB.rustdream_bench_counting)
+					GLOB.rustdream_bench_atoms_created += step["spawned"]
+#endif
+				remaining -= step["processed"]
+				var/list/fallback = step["fallback"]
+				if(length(fallback))
+					for(var/list/row as anything in fallback)
+						if(!RD_CHECK_BUDGET(src) || !build_owner_valid())
+#ifdef RUSTDREAM_BENCH
+							if(SSrustdream_bench?.wp244_active)
+								SSrustdream_bench.wp244_init_tag = wp244_prev_tag
+							SSrustdream_bench?.wp244_phase_end("populate_[kind]")
+#endif
+							return FALSE
+						var/turf/tile = locate(site.low_x + row[1], site.low_y + row[2], site.z_value - row[3] + 1)
+						if(!tile || tile.density || (tile.turf_flags & TURF_BLOCKS_POPULATE_TERRAIN_FLORAFEATURES))
+							continue
+						var/spawn_type = row[4]
+						new spawn_type(tile)
+				if(step["done"] || !step["processed"])
+					if(step["done"])
+						remaining = 0
+					break
 		while(remaining > 0)
 			var/list/rows = RD_CALL("rd_planet_take")(job, kind, min(remaining, 32))
 			if(!length(rows))
