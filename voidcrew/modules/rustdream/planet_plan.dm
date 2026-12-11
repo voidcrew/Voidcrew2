@@ -657,7 +657,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 /datum/rd_planet_plan/proc/recipe_due(reserve_ms, headroom_waits = 0)
 	if(RD_BEFORE_MASTER)
 		return TRUE
-	if(late_running && !urgent_ruin && !draining_cancelled_init && Master.rd_has_foreground_planet_work(src))
+	if(late_running && !urgent_ruin && !draining_cancelled_init && !cancel_ruins && Master.rd_has_foreground_planet_work(src))
 		return TRUE
 	Master.rd_advance_playing_clock()
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
@@ -794,7 +794,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				Master.rd_budget_epoch++
 				waiting_since = world.time
 				headroom_waits = 0
-		if(late_running && !urgent_ruin && !draining_cancelled_init && Master.rd_has_foreground_planet_work(src))
+		if(late_running && !urgent_ruin && !draining_cancelled_init && !cancel_ruins && Master.rd_has_foreground_planet_work(src))
 			if(Master.rd_service_owner == src)
 				Master.rd_end_service()
 			Master.rd_playing_queue -= src
@@ -838,7 +838,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	// Never steal the tick ahead of the Master Controller.
 	if(RD_BEFORE_MASTER)
 		return TRUE
-	if(late_running && !urgent_ruin && !draining_cancelled_init && Master.rd_has_foreground_planet_work(src))
+	if(late_running && !urgent_ruin && !draining_cancelled_init && !cancel_ruins && Master.rd_has_foreground_planet_work(src))
 		return TRUE
 	Master.rd_advance_playing_clock()
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
@@ -936,7 +936,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				return FALSE
 			if(world.time != ruin_tick)
 				Master.rd_playing_queue -= src
-		if(late_running && !urgent_ruin && !draining_cancelled_init && Master.rd_has_foreground_planet_work(src))
+		if(late_running && !urgent_ruin && !draining_cancelled_init && !cancel_ruins && Master.rd_has_foreground_planet_work(src))
 			Master.rd_playing_queue -= src
 			headroom_waits = 0
 			continue
@@ -966,7 +966,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			SSrustdream_bench?.on_worldgen_slice_start()
 #endif
 		return TICK_CHECK || rustg_time_milliseconds("rd_legacy_ruin_budget") >= 35 * world.tick_lag
-	if(late_running && !urgent_ruin && !draining_cancelled_init && Master.rd_has_foreground_planet_work(src))
+	if(late_running && !urgent_ruin && !draining_cancelled_init && !cancel_ruins && Master.rd_has_foreground_planet_work(src))
 		return TRUE
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 	if(Master.rd_budget_tick != world.time)
@@ -1073,7 +1073,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				return FALSE
 			Master.rd_budget_waiters |= src
 			Master.rd_budget_epoch++
-		if(late_running && !urgent_ruin && !draining_cancelled_init && Master.rd_has_foreground_planet_work(src))
+		if(late_running && !urgent_ruin && !draining_cancelled_init && !cancel_ruins && Master.rd_has_foreground_planet_work(src))
 			if(Master.rd_service_owner == src)
 				Master.rd_end_service()
 			Master.rd_budget_waiters -= src

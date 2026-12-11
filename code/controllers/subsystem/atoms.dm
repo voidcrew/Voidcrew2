@@ -163,7 +163,8 @@ SUBSYSTEM_DEF(atoms)
 		count = atoms.len
 		#endif
 
-		var/rd_draining = rd_budget?.draining_cancelled_init // VOIDCREW EDIT: finish initializing atoms already placed by a cancelled stamp.
+		var/rd_prev_drain = rd_budget?.draining_cancelled_init // VOIDCREW EDIT: keep cancelled-init drain active across yields until CreateAtoms exits.
+		var/rd_draining = rd_prev_drain
 		for(var/I in 1 to atoms.len)
 			var/atom/A = atoms[I]
 			// VOIDCREW EDIT: count already-initialized turfs too. Drop the mapload
@@ -174,8 +175,10 @@ SUBSYSTEM_DEF(atoms)
 				var/can_continue = rd_draining ? rd_budget.yield_init_drain(reserve_ms) : rd_budget.yield_budget(reserve_ms)
 				if(!can_continue && !rd_draining && rd_budget.can_drain_init())
 					rd_draining = TRUE
+					rd_budget.draining_cancelled_init = TRUE
 					can_continue = rd_budget.yield_init_drain(reserve_ms)
 				if(!can_continue) // VOIDCREW EDIT: the caller releases the receipt on cancellation.
+					rd_budget.draining_cancelled_init = rd_prev_drain
 					return
 				set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
 				A = atoms[I]
@@ -196,6 +199,8 @@ SUBSYSTEM_DEF(atoms)
 				rd_budget?.profile_eager_step("Initialize", A?.type, rd_start_tick, rd_start_usage)
 #endif
 				PROFILE_INIT_ATOM_END(A)
+		if(rd_budget) // VOIDCREW EDIT: restore draining_cancelled_init on normal exit.
+			rd_budget.draining_cancelled_init = rd_prev_drain
 	else
 		#ifdef TESTING
 		count = 0

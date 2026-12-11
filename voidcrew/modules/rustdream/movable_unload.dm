@@ -19,7 +19,14 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 	if(ispath(path, /obj/item/stack/ore) || ispath(path, /obj/item/toy/seashell))
 		return TRUE
 	if(ispath(path, /obj/effect/decal))
-		return !ispath(path, /obj/effect/decal/cleanable) && !ispath(path, /obj/effect/turf_decal)
+		if(ispath(path, /obj/effect/turf_decal))
+			return FALSE
+		if(ispath(path, /obj/effect/decal/cleanable))
+			if(!expanded)
+				return FALSE
+			var/obj/effect/decal/cleanable/clean_path = path
+			return !initial(clean_path.decal_reagent)
+		return TRUE
 	if(expanded)
 		if(ispath(path, /obj/structure/fence) || ispath(path, /obj/structure/sign) || ispath(path, /obj/structure/rack) || ispath(path, /obj/structure/stone_tile) || ispath(path, /obj/structure/chair) || ispath(path, /obj/structure/broken_flooring) || ispath(path, /obj/structure/railing) || ispath(path, /obj/structure/platform) || ispath(path, /obj/effect/invisible_wall) || ispath(path, /obj/structure/bed) || ispath(path, /obj/structure/girder) || ispath(path, /obj/structure/window))
 			return TRUE
@@ -57,29 +64,39 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		/datum/element/watery_tile = TRUE,
 	)
 	var/has_self_listen = FALSE
+	var/has_beauty = FALSE
 	for(var/sig in lookup)
-		if(sig == COMSIG_ELEMENT_DETACH || sig == COMSIG_TURF_DECAL_DETACHED)
-			return FALSE
+		if(sig == COMSIG_TURF_DECAL_DETACHED)
+			return 0
+		var/is_elem_detach = (sig == COMSIG_ELEMENT_DETACH)
 		var/entry = lookup[sig]
 		if(isdatum(entry))
 			var/datum/listener = entry
 			if(listener == inst)
+				if(is_elem_detach)
+					return 0
 				has_self_listen = TRUE
-			else if(!safe_types[listener.type])
-				return FALSE
+			else if(listener.type == /datum/element/beauty)
+				has_beauty = TRUE
+			else if(is_elem_detach || !safe_types[listener.type])
+				return 0
 		else if(islist(entry))
 			for(var/datum/listener as anything in entry)
 				if(!isdatum(listener))
-					return FALSE
+					return 0
 				if(listener == inst)
+					if(is_elem_detach)
+						return 0
 					has_self_listen = TRUE
-				else if(!safe_types[listener.type])
-					return FALSE
+				else if(listener.type == /datum/element/beauty)
+					has_beauty = TRUE
+				else if(is_elem_detach || !safe_types[listener.type])
+					return 0
 		else
-			return FALSE
+			return 0
 	if(has_self_sigprocs != has_self_listen)
-		return FALSE
-	return TRUE
+		return 0
+	return has_beauty ? 2 : 1
 
 /proc/rd_certify_region_movables(z_value, list/rect, datum/rd_planet_plan/budget)
 	if(!rd_has("level_cleanup_movables") || !rd_has("probe"))
@@ -123,10 +140,14 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		var/list/ctor_report = RD_CALL("rd_probe_end")(token)
 		var/result
 		if(inst && !QDELETED(inst) && inst.type == path && (inst.flags_1 & INITIALIZED_1) && inst.loc == scratch && !length(inst.contents) && !length(inst.light_sources))
-			var/allow_safe_signals = rd_movable_only_safe_signals(inst)
+			var/safe_sig_mode = rd_movable_only_safe_signals(inst)
+			var/allow_safe_signals = !!safe_sig_mode
+			var/allow_beauty = (safe_sig_mode == 2)
 			// Match qdel()'s pre-Destroy state so on_changed_z_level sees QDELETED(src).
 			inst.gc_destroyed = world.time
 			var/dtoken = RD_CALL("rd_probe_begin")(inst)
+			if(allow_beauty)
+				SEND_SIGNAL(inst, COMSIG_QDELETING, FALSE)
 			inst.Destroy()
 			var/list/dtor_report = RD_CALL("rd_probe_end")(dtoken)
 			result = RD_CALL("rd_movable_unload_certify")(path, list(
@@ -134,6 +155,7 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 				"ctor_probe" = ctor_report,
 				"dtor_probe" = dtor_report,
 				"allow_safe_signals" = allow_safe_signals,
+				"allow_beauty" = allow_beauty,
 			))
 		else
 			result = "constructor did not leave a clean initialized instance on scratch turf"

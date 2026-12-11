@@ -401,6 +401,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/bulk_strip = bulk_expanded ? (bulk_end - bulk_y + 1) : max(16, round(32768 / bulk_w))
 		var/bulk_budget_us = bulk_expanded ? 4000 : 2000
 		var/bulk_reserve_ms = bulk_expanded ? 4 : 2
+		var/allow_cleanable = bulk_expanded && !is_station_level(z_value)
 		while(bulk_y <= bulk_end)
 			if(!budget.check_budget(bulk_reserve_ms))
 #ifdef RUSTDREAM_BENCH
@@ -408,7 +409,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 #endif
 				return budget.decline_release("Lost release claim")
 			var/bulk_h = min(bulk_strip, bulk_end - bulk_y + 1)
-			var/list/bulk = RD_CALL("rd_region_bulk_delete_movables")(z_value, rect[1], bulk_y, bulk_w, bulk_h, bulk_budget_us)
+			var/list/bulk = allow_cleanable ? RD_CALL("rd_region_bulk_delete_movables")(z_value, rect[1], bulk_y, bulk_w, bulk_h, bulk_budget_us, TRUE) : RD_CALL("rd_region_bulk_delete_movables")(z_value, rect[1], bulk_y, bulk_w, bulk_h, bulk_budget_us)
 			if(!islist(bulk))
 				break
 #ifdef RUSTDREAM_BENCH
@@ -479,7 +480,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 			// rechecking the member's current location and evacuating any new occupants.
 			var/reserve_ms = 0
 			if(is_recipe)
-				reserve_ms = min(first_destroy_tick == world.time ? 4 : 1, 24 * world.tick_lag)
+				if(first_destroy_tick == world.time)
+					reserve_ms = min(4, 24 * world.tick_lag)
+				else if(!fast_teardown)
+					reserve_ms = min(1, 24 * world.tick_lag)
 			if(is_bounded)
 				if(ishuman(member))
 					reserve_ms = fast_human ? 6 : 26

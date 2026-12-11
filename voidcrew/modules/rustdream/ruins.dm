@@ -275,11 +275,16 @@
 			if(!(thing.flags_1 & INITIALIZED_1))
 				pending_movables += thing
 	var/list/pending = list()
+	var/list/new_areas = list()
+	var/list/registered_z = SSmapping.areas_in_z["[bounds[MAP_MINZ]]"]
 	for(var/area/tile_area as anything in areas)
 		if(!(tile_area.flags_1 & INITIALIZED_1))
 			pending += tile_area
-	if(length(areas))
-		SSmapping.reg_in_areas_in_z(areas)
+			new_areas += tile_area
+		else if(!registered_z || !(tile_area in registered_z))
+			new_areas += tile_area
+	if(length(new_areas))
+		SSmapping.reg_in_areas_in_z(new_areas)
 	pending += pending_turfs
 	pending += pending_movables
 	if(length(pending))
