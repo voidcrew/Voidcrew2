@@ -277,8 +277,8 @@ SUBSYSTEM_DEF(rd_cleanup)
 				if(!wait_cleanup_index(index_advanced = !blocked, band_blocked = blocked))
 					return FALSE
 			if(read_only_seal)
-				// The complete three-depth seal can take 17 ms (255) or ~28 ms (510) in one turn.
-				var/seal_reserve = single_wide_release ? 4 : (root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET ? min(30, 60 * world.tick_lag) : min(18, 50 * world.tick_lag))
+				// With vertical_adj_index, rd_region_released skips full-plane neighbor scans (~1-3 ms for 3 depths).
+				var/seal_reserve = single_wide_release ? 4 : (rd_feature_enabled("vertical_adj_index") ? 8 : (root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET ? min(30, 60 * world.tick_lag) : min(18, 50 * world.tick_lag)))
 				if(!check_budget(seal_reserve))
 					return decline_release("Lost release claim")
 			if(!rd_regions_band_blocked(regions) && RD_CALL("rd_cleanup_sync")())
@@ -397,15 +397,18 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/bulk_w = rect[3] - rect[1] + 1
 		var/bulk_y = rect[2]
 		var/bulk_end = rect[4]
-		var/bulk_strip = max(16, round(32768 / bulk_w))
+		var/bulk_expanded = rd_feature_enabled("movable_bulk_expand")
+		var/bulk_strip = bulk_expanded ? (bulk_end - bulk_y + 1) : max(16, round(32768 / bulk_w))
+		var/bulk_budget_us = bulk_expanded ? 4000 : 2000
+		var/bulk_reserve_ms = bulk_expanded ? 4 : 2
 		while(bulk_y <= bulk_end)
-			if(!budget.check_budget(2))
+			if(!budget.check_budget(bulk_reserve_ms))
 #ifdef RUSTDREAM_BENCH
 				SSrustdream_bench?.wp244_phase_end("td_bulk_delete_movables")
 #endif
 				return budget.decline_release("Lost release claim")
 			var/bulk_h = min(bulk_strip, bulk_end - bulk_y + 1)
-			var/list/bulk = RD_CALL("rd_region_bulk_delete_movables")(z_value, rect[1], bulk_y, bulk_w, bulk_h, 2000)
+			var/list/bulk = RD_CALL("rd_region_bulk_delete_movables")(z_value, rect[1], bulk_y, bulk_w, bulk_h, bulk_budget_us)
 			if(!islist(bulk))
 				break
 #ifdef RUSTDREAM_BENCH
@@ -473,7 +476,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 				reserve_ms = min(first_destroy_tick == world.time ? 4 : 1, 24 * world.tick_lag)
 			if(is_bounded)
 				if(ishuman(member))
-					reserve_ms = 26
+					reserve_ms = rd_feature_enabled("fast_human_destroy") ? 10 : 26
 				else if(istype(member, /obj/structure/closet))
 					reserve_ms = 16
 			if(reserve_ms ? !budget.check_budget(reserve_ms) : !RD_CHECK_BUDGET(budget))
@@ -597,7 +600,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 #endif
 		var/scrub_y = rect[2]
 		var/scrub_end = rect[4]
-		var/scrub_strip = max(32, round(32768 / width))
+		var/scrub_strip = rd_feature_enabled("movable_bulk_expand") ? (scrub_end - scrub_y + 1) : max(32, round(32768 / width))
 		while(scrub_y <= scrub_end)
 			if(!budget.check_budget(4))
 #ifdef RUSTDREAM_BENCH

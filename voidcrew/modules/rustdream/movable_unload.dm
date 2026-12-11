@@ -4,8 +4,14 @@
 GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 
 /proc/rd_is_probable_simple_movable(path)
+	var/expanded = rd_feature_enabled("movable_bulk_expand")
 	if(ispath(path, /obj/structure/flora))
-		return !ispath(path, /obj/structure/flora/tree)
+		if(ispath(path, /obj/structure/flora/tree))
+			if(!expanded)
+				return FALSE
+			var/obj/structure/flora/tree/tree_path = path
+			return !!initial(tree_path.rd_lazy_seethrough)
+		return TRUE
 	if(ispath(path, /obj/structure/fluff))
 		return TRUE
 	if(ispath(path, /obj/structure/grille) || ispath(path, /obj/structure/fake_stairs))
@@ -14,6 +20,11 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		return TRUE
 	if(ispath(path, /obj/effect/decal))
 		return !ispath(path, /obj/effect/decal/cleanable) && !ispath(path, /obj/effect/turf_decal)
+	if(expanded)
+		if(ispath(path, /obj/structure/fence) || ispath(path, /obj/structure/sign) || ispath(path, /obj/structure/rack) || ispath(path, /obj/structure/stone_tile) || ispath(path, /obj/structure/chair))
+			return TRUE
+		if(ispath(path, /obj/item/stack) || ispath(path, /obj/item/toy) || ispath(path, /obj/item/clothing) || ispath(path, /obj/item/trash) || ispath(path, /obj/item/cigarette))
+			return TRUE
 	return FALSE
 
 /proc/rd_certify_region_movables(z_value, list/rect, datum/rd_planet_plan/budget)
