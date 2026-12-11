@@ -76,3 +76,15 @@
 	light_range = 6
 	light_power = 1.3
 	light_color = "#FFF6E0"
+
+/// Daylight that has come a long way through the sea.
+/obj/effect/abstract/tidal_daylight/sea
+	light_range = 7
+	light_power = 0.9
+	light_color = "#7FD6E6"
+
+/// The glow of a grotto.
+/obj/effect/abstract/tidal_daylight/grotto
+	light_range = 7
+	light_power = 1.1
+	light_color = "#5CF2C2"

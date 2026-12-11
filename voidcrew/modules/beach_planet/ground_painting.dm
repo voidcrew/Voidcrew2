@@ -291,7 +291,7 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	var/path = native[place]
 	. = kinds[path]
 	if(isnull(.))
-		if(ispath(path, /turf/open/misc/grass) || ispath(path, /turf/open/misc/dirt) || ispath(path, /turf/open/misc/asteroid/sand) || ispath(path, /turf/open/misc/beach))
+		if(ispath(path, /turf/open/misc/grass) || ispath(path, /turf/open/misc/dirt) || ispath(path, /turf/open/misc/asteroid/sand) || ispath(path, /turf/open/misc/beach) || ispath(path, /turf/closed/mineral/random/beach/tidal))
 			. = GROUND_SAND
 		else
 			. = GROUND_NONE

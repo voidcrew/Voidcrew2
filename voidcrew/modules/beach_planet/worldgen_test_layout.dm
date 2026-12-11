@@ -39,10 +39,13 @@
 	var/cave_z = levels[2].z_value
 	var/area/overmap_encounter/planetoid/tidal_sea/sea_area = new(null, GET_Z_PLANE_OFFSET(cave_z))
 	sea_area.zone_band = zone_band
-	var/datum/ground_painting/painting = new(primary_fp, levels[1].z_value, ox, oy, size)
-	for(var/i in 1 to size * size)
-		painting.wet[i] = text2num(copytext(layout["bank_water"], i, i + 1))
-		painting.fresh[i] = text2num(copytext(layout["bank_own"], i, i + 1))
+	var/list/datum/ground_painting/paintings = list()
+	for(var/depth in 1 to 2)
+		var/datum/ground_painting/painting = new(primary_fp, levels[depth].z_value, ox, oy, size)
+		for(var/i in 1 to size * size)
+			painting.wet[i] = text2num(copytext(layout["bank_water"][depth], i, i + 1))
+			painting.fresh[i] = text2num(copytext(layout["bank_own"][depth], i, i + 1))
+		paintings += painting
 	// Bottom up, so things dropped through a hole have something to land on.
 	for(var/depth in list(3, 2, 1))
 		var/z = levels[depth].z_value
@@ -52,8 +55,8 @@
 				if(throttled && !(lx % 16))
 					SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 				var/turf/placed = place(locate(ox + lx, oy + ly, z), legend[cells[(ly - 1) * size + lx]])
-				if(depth == 1)
-					painting.native[(ly - 1) * size + lx] = placed.type
+				if(depth <= 2)
+					paintings[depth].native[(ly - 1) * size + lx] = placed.type
 				if(istype(placed, /turf/open/openspace/tidal_water))
 					placed.change_area(get_area(placed), sea_area)
 		if(depth == 2)
@@ -66,10 +69,11 @@
 		if(throttled && !(++count % 16))
 			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 		var/turf/spot = locate(ox + entry[2], oy + entry[3], levels[entry[1]].z_value)
+		var/datum/ground_painting/painting = entry[1] <= 2 ? paintings[entry[1]] : paintings[1]
 		if(entry[4] == "g")
 			var/look = painting.look(entry[5], entry[6], entry[7], entry[8], entry[9], spot, entry[11], entry[12])
 			LAZYADDASSOCLIST(ground, spot, look)
-			if(entry[1] != 1)
+			if(entry[1] > 2)
 				continue
 			var/place = painting.place_of(spot)
 			if(!(entry[5] in list("base", "ground", "fresh")))
@@ -82,7 +86,7 @@
 				painting.sea_state[place] = "none"
 		else
 			var/obj/built = build_entry(entry, spot, zone_band)
-			if(entry[1] == 1 && entry[4] == "s")
+			if(entry[1] <= 2 && entry[4] == "s")
 				painting.sea_state[painting.place_of(spot)] = entry[6]
 			else if(entry[1] == 1 && findtext(entry[5], "fall_") == 1)
 				var/list/across = get_icon_dimensions(built.icon)
@@ -91,11 +95,13 @@
 				painting.add_scenery(built, spot)
 	for(var/turf/spot as anything in ground)
 		spot.add_overlay(ground[spot])
-		if(spot.z == painting.z)
-			painting.worn[painting.place_of(spot)] = ground[spot]
+		for(var/datum/ground_painting/painting as anything in paintings)
+			if(spot.z == painting.z)
+				painting.worn[painting.place_of(spot)] = ground[spot]
 		if(throttled && !(++count % 16))
 			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
-	painting.watch()
+	for(var/datum/ground_painting/painting as anything in paintings)
+		painting.watch()
 	return TRUE
 
 /// Keeps the sea out where a cave opens onto it.
@@ -165,7 +171,8 @@
 			new /obj/effect/tidal_cave_exit(spot)
 			return
 		if("d")
-			new /obj/effect/abstract/tidal_daylight(spot)
+			var/path = text2path(entry[5])
+			new path(spot)
 			return
 		if("s")
 			spot.icon = layout_icon("sea")

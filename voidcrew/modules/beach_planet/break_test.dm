@@ -49,8 +49,11 @@
 			var/list/sides = list(list(hull[1] - 2, mid_y), list(hull[3] + 2, mid_y), list(mid_x, hull[2] - 2), list(mid_x, hull[4] + 2))
 			usr.forceMove(locate(sides[w][1], sides[w][2], corner.z))
 		if("check")
-			for(var/datum/ground_painting/painting as anything in GLOB.ground_paintings[corner.z])
-				painting.check_all()
+			for(var/list/level as anything in GLOB.ground_paintings)
+				for(var/datum/ground_painting/painting as anything in level)
+					painting.check_all()
+		if("lamp")
+			usr.put_in_hands(new /obj/item/flashlight/lantern/on(corner))
 		if("dig")
 			for(var/turf/open/misc/asteroid/sand in patch)
 				sand.getDug()
@@ -169,7 +172,7 @@
 						extra += "-[look.icon_state]"
 					log_world("GROUND CHECK [spot.x - off_x],[spot.y - off_y] [spot.type]: [extra.Join(" ")]")
 			CHECK_TICK
-	log_world("GROUND CHECK: [right] right, [wrong] wrong")
+	log_world("GROUND CHECK z[z]: [right] right, [wrong] wrong")
 
 /proc/planet_pave(turf/ground, path)
 	var/turf/plating = ground.place_on_top(/turf/open/floor/plating)

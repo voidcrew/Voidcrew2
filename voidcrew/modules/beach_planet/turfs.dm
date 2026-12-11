@@ -223,3 +223,30 @@
 
 #undef TIDAL_SWIM_TRAIT
 #undef TIDAL_UNDERWATER_ATMOS
+
+// --- Caves ---
+
+/// Cave rock, with faces that match the cliffs outside.
+/turf/closed/mineral/random/beach/tidal
+	icon = 'voidcrew/icons/beach_planet/caverock0.dmi'
+	icon_state = "caverock-255"
+	base_icon_state = "caverock"
+	baseturfs = /turf/open/misc/asteroid/sand/beach
+	// It leans out further than most rock, and mustn't cover anyone standing beside it.
+	layer = LOW_OBJ_LAYER
+	transform = MAP_SWITCH(TRANSLATE_MATRIX(-8, -8), matrix())
+
+/turf/closed/mineral/random/beach/tidal/Initialize(mapload)
+	var/turf/here = src
+	. = ..()
+	// Some ore comes as a turf of its own, which would stand out.
+	var/turf/closed/mineral/rock = locate(here.x, here.y, here.z)
+	if(istype(rock))
+		rock.match_cave_rock()
+
+/turf/closed/mineral/proc/match_cave_rock()
+	var/static/list/sheets = list('voidcrew/icons/beach_planet/caverock0.dmi', 'voidcrew/icons/beach_planet/caverock1.dmi', 'voidcrew/icons/beach_planet/caverock2.dmi')
+	icon = sheets[x % 3 + 1]
+	base_icon_state = "caverock"
+	layer = LOW_OBJ_LAYER
+	transform = TRANSLATE_MATRIX(-8, -8)
