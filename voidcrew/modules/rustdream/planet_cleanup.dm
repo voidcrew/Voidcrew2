@@ -467,6 +467,12 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/first_destroy_tick = world.time
 		var/is_bounded = budget.bounded_cleanup()
 		var/is_recipe = budget.recipe_headroom && !budget.use_playing_budget()
+		var/fast_human = rd_feature_enabled("fast_human_destroy")
+		var/fast_teardown = rd_feature_enabled("fast_teardown_qdel")
+#ifdef RUSTDREAM_BENCH
+		var/list/type_ms = list()
+		var/list/type_cnt = list()
+#endif
 		for(var/atom/movable/member in members)
 			// Humans synchronously retire anatomy and equipped items. Full containers
 			// can recursively destroy their contents. Reserve their measured cost before
@@ -476,9 +482,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 				reserve_ms = min(first_destroy_tick == world.time ? 4 : 1, 24 * world.tick_lag)
 			if(is_bounded)
 				if(ishuman(member))
-					reserve_ms = rd_feature_enabled("fast_human_destroy") ? 10 : 26
+					reserve_ms = fast_human ? 6 : 26
 				else if(istype(member, /obj/structure/closet))
-					reserve_ms = 16
+					reserve_ms = fast_teardown ? (length(member.contents) > 10 ? 12 : 4) : 16
 			if(reserve_ms ? !budget.check_budget(reserve_ms) : !RD_CHECK_BUDGET(budget))
 #ifdef RUSTDREAM_BENCH
 				SSrustdream_bench?.wp244_phase_end("td_clear_qdel")
@@ -514,6 +520,9 @@ SUBSYSTEM_DEF(rd_cleanup)
 			qdel(member)
 #ifdef RUSTDREAM_BENCH
 			var/destroy_ms = rustg_time_milliseconds("bench_build") - started
+			var/tkey = "[member_type]"
+			type_ms[tkey] += destroy_ms
+			type_cnt[tkey]++
 			if(destroy_ms >= 10)
 				WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_SLOW_MEMBER z=[z_value] type=[member_type] ms=[destroy_ms]")
 #endif
@@ -526,7 +535,22 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_phase_end("td_clear_qdel")
 		var/waits = budget.release_wait_ms - wait_start
-		WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_CONTENTS z=[z_value] pass=[pass] observers_ms=[moved-start-observer_wait] destroy_ms=[rustg_time_milliseconds("bench_build")-moved-(waits-observer_wait)] observers_wait_ms=[observer_wait] destroy_wait_ms=[waits-observer_wait] wait_ms=[waits]")
+		WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_CONTENTS z=[z_value] pass=[pass] count=[length(members)] observers_ms=[moved-start-observer_wait] destroy_ms=[rustg_time_milliseconds("bench_build")-moved-(waits-observer_wait)] observers_wait_ms=[observer_wait] destroy_wait_ms=[waits-observer_wait] wait_ms=[waits]")
+		if(pass == 1 && length(type_ms))
+			var/list/top = list()
+			for(var/i in 1 to 15)
+				var/best_k
+				var/best_v = 0
+				for(var/k in type_ms)
+					if(type_ms[k] > best_v)
+						best_v = type_ms[k]
+						best_k = k
+				if(!best_k)
+					break
+				top += "[best_k]:[best_v]ms/[type_cnt[best_k]]"
+				type_ms -= best_k
+			if(length(top))
+				WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_TOP_TYPES z=[z_value] [jointext(top, " ")]")
 #endif
 
 /datum/space_level/proc/rd_prepare_checked(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers, inspect_registrations = FALSE)
@@ -976,7 +1000,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/height = rect[4] - rect[2] + 1
 	var/can_yield = !atomic || budget.single_wide_release || budget.single_region_release
 	var/bounded_finish = width > 255 || (budget.bounded_cleanup() && width * height > 2048)
-	var/verify_rows = can_yield && bounded_finish && rd_has("level_cleanup", 2) ? max(16, round(16384 / width)) : 0
+	var/fast_bands = rd_feature_enabled("fast_teardown_qdel")
+	var/verify_rows = can_yield && bounded_finish && rd_has("level_cleanup", 2) ? (fast_bands ? max(64, round(65536 / width)) : max(16, round(16384 / width))) : 0
+	var/band_budget_us = fast_bands ? 4000 : 2000
+	var/band_reserve_ms = fast_bands ? 4 : 2
 #ifdef RUSTDREAM_BENCH
 	var/band_start = rustg_time_milliseconds("bench_build")
 	var/band_wait = budget.release_wait_ms
@@ -999,12 +1026,12 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/done = FALSE
 		while(!receipt)
 			if(can_yield)
-				budget.check_budget(2)
+				budget.check_budget(done ? 2 : band_reserve_ms)
 			var/list/step
 			if(done)
 				step = verify_rows ? RD_CALL("rd_level_finish")(handle, verify_rows) : RD_CALL("rd_level_finish")(handle)
 			else
-				step = RD_CALL("rd_level_band")(handle, height, 2000)
+				step = RD_CALL("rd_level_band")(handle, height, band_budget_us)
 			if(!step["ready"])
 				if(step["verifying"])
 					continue

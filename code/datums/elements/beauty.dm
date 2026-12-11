@@ -55,7 +55,8 @@
 	if(old_area.outdoors || !HAS_TRAIT(source, TRAIT_BEAUTY_APPLIED))
 		return
 	old_area.totalbeauty -= beauty * beauty_counter[source]
-	old_area.update_beauty()
+	if(!(QDELETED(source) && SSair?.rd_in_releasing_rect(source) && rd_feature_enabled("fast_teardown_qdel"))) // VOIDCREW EDIT: skip beauty broadcast during bulk planet teardown.
+		old_area.update_beauty()
 	REMOVE_TRAIT(source, TRAIT_BEAUTY_APPLIED, INNATE_TRAIT)
 
 ///Items only contribute to beauty while not inside other objects or mobs (e.g on the floor, on a table etc.).

@@ -21,7 +21,7 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 	if(ispath(path, /obj/effect/decal))
 		return !ispath(path, /obj/effect/decal/cleanable) && !ispath(path, /obj/effect/turf_decal)
 	if(expanded)
-		if(ispath(path, /obj/structure/fence) || ispath(path, /obj/structure/sign) || ispath(path, /obj/structure/rack) || ispath(path, /obj/structure/stone_tile) || ispath(path, /obj/structure/chair))
+		if(ispath(path, /obj/structure/fence) || ispath(path, /obj/structure/sign) || ispath(path, /obj/structure/rack) || ispath(path, /obj/structure/stone_tile) || ispath(path, /obj/structure/chair) || ispath(path, /obj/structure/broken_flooring) || ispath(path, /obj/structure/railing) || ispath(path, /obj/structure/platform) || ispath(path, /obj/effect/invisible_wall) || ispath(path, /obj/structure/bed) || ispath(path, /obj/structure/girder) || ispath(path, /obj/structure/window))
 			return TRUE
 		if(ispath(path, /obj/item/stack) || ispath(path, /obj/item/toy) || ispath(path, /obj/item/clothing) || ispath(path, /obj/item/trash) || ispath(path, /obj/item/cigarette))
 			return TRUE
@@ -30,8 +30,11 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 /proc/rd_movable_only_safe_signals(datum/inst)
 	if(!rd_feature_enabled("movable_bulk_expand"))
 		return FALSE
+	var/has_self_sigprocs = FALSE
 	if(length(inst._signal_procs))
-		return FALSE
+		if(length(inst._signal_procs) != 1 || !(inst in inst._signal_procs))
+			return FALSE
+		has_self_sigprocs = TRUE
 	var/list/lookup = inst._listen_lookup
 	if(!length(lookup))
 		return FALSE
@@ -40,21 +43,33 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		/datum/element/contextual_screentip_tools = TRUE,
 		/datum/element/decal = TRUE,
 		/datum/element/rust = TRUE,
+		/datum/element/openspace_item_click_handler = TRUE,
+		/datum/element/update_icon_blocker = TRUE,
+		/datum/element/update_icon_updates_onmob = TRUE,
 	)
+	var/has_self_listen = FALSE
 	for(var/sig in lookup)
 		if(sig == COMSIG_ELEMENT_DETACH || sig == COMSIG_TURF_DECAL_DETACHED)
 			return FALSE
 		var/entry = lookup[sig]
 		if(isdatum(entry))
 			var/datum/listener = entry
-			if(!safe_types[listener.type])
+			if(listener == inst)
+				has_self_listen = TRUE
+			else if(!safe_types[listener.type])
 				return FALSE
 		else if(islist(entry))
 			for(var/datum/listener as anything in entry)
-				if(!isdatum(listener) || !safe_types[listener.type])
+				if(!isdatum(listener))
+					return FALSE
+				if(listener == inst)
+					has_self_listen = TRUE
+				else if(!safe_types[listener.type])
 					return FALSE
 		else
 			return FALSE
+	if(has_self_sigprocs != has_self_listen)
+		return FALSE
 	return TRUE
 
 /proc/rd_certify_region_movables(z_value, list/rect, datum/rd_planet_plan/budget)
