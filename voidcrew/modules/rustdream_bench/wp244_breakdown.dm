@@ -20,7 +20,7 @@
 				CONFIG_SET(flag/rustdream_classic_recipes, !!job["rustdream_classic_recipes"])
 			if(job["rustdream_big_planet"])
 				CONFIG_SET(string/rustdream_big_planet, "[job["rustdream_big_planet"]]")
-			if(job["mode"] in list("wp244_breakdown", "wp244_probe", "wp255_verify", "wp264_planet_parity", "wp264_three_planets"))
+			if(job["mode"] in list("wp244_breakdown", "wp244_probe", "wp255_verify", "wp264_planet_parity", "wp264_three_planets", "wp264_beach_wave_stress"))
 				CONFIG_SET(number/rustdream_native_lighting, 1)
 				CONFIG_SET(flag/rustdream_checked_unload, TRUE)
 				CONFIG_SET(flag/rustdream_recipe_planets, TRUE)

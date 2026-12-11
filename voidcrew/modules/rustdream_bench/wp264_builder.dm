@@ -23,7 +23,7 @@
 
 /datum/controller/subsystem/rustdream_bench/proc/wp264_planet_ruin_trait(planet_key)
 	switch(planet_key)
-		if("beach", "beach_510")
+		if("beach", "beach_510", "classic_beach_510")
 			return ZTRAIT_BEACH_RUINS
 		if("ice", "ice_deep", "ice_deep_full")
 			return ZTRAIT_ICE_RUINS
