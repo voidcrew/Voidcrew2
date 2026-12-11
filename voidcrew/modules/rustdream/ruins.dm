@@ -167,6 +167,15 @@
 /datum/rd_template_load/New(list/collect)
 	created = collect
 
+/// An atom that never ran Initialize still holds smoothing_groups and canSmoothWith as text.
+/// SMOOTH_AGAINST indexes a neighbour's groups as a list, so reading that text is a "bad index".
+#define RD_LEAVE_SMOOTHING(thing) \
+	if(!(thing.flags_1 & INITIALIZED_1) && (thing.smoothing_flags || thing.smoothing_groups || thing.canSmoothWith)) { \
+		thing.smoothing_flags = NONE; \
+		thing.smoothing_groups = null; \
+		thing.canSmoothWith = null; \
+	}
+
 /datum/rd_planet_plan/proc/hold_stamp_smoothing(datum/rd_template_load/load, turf/corner, width, height)
 	if(isnull(ruin_smoothing))
 		return
@@ -186,6 +195,9 @@
 /// A cancelled stamp stops initializing part way (CreateAtoms returns when its yield is refused),
 /// so some of its atoms keep their unparsed smoothing groups. Nothing may smooth against them:
 /// forget every queued smoother on the stamp or beside it instead of releasing it.
+/// Those atoms outlive this call: the teardown deletes the stamp one atom at a time over many
+/// ticks, and each deleted structure queues its neighbours again. So the atoms that never
+/// initialized also leave smoothing for good, as readers and as neighbours.
 /datum/rd_planet_plan/proc/drop_stamp_smoothers(datum/rd_template_load/load)
 	for(var/atom/held as anything in SSicon_smooth.deferred_by_source[load])
 		held.smoothing_flags &= ~SMOOTH_QUEUED
@@ -198,9 +210,13 @@
 	for(var/turf/tile as anything in block(low, high))
 		if(tile.smoothing_flags & SMOOTH_QUEUED)
 			SSicon_smooth.remove_from_queues(tile)
+		RD_LEAVE_SMOOTHING(tile)
 		for(var/atom/movable/thing as anything in tile)
 			if(thing.smoothing_flags & SMOOTH_QUEUED)
 				SSicon_smooth.remove_from_queues(thing)
+			RD_LEAVE_SMOOTHING(thing)
+
+#undef RD_LEAVE_SMOOTHING
 
 /datum/rd_template_load/proc/begin_deferred(datum/rd_planet_plan/plan, list/template_bounds)
 	budget = plan
