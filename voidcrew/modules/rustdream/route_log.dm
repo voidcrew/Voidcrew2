@@ -42,6 +42,9 @@ GLOBAL_VAR(rd_export_reason)
 /proc/rd_table_route_block(datum/worldgen_v2/generator_type)
 	if(!ispath(generator_type, /datum/worldgen_v2) || !initial(generator_type.uses_terrain_table))
 		return "no recipe or terrain table"
+	var/switch_name = initial(generator_type.rd_table_switch)
+	if(switch_name && !rd_feature_enabled(switch_name))
+		return "disabled by [switch_name]"
 	if(!CONFIG_GET(flag/rustdream_recipe_planets))
 		return "config rustdream_recipe_planets is off"
 	for(var/system in list("planet_table", "recipe_perimeter", "level_commit_bands", "level_cleanup"))

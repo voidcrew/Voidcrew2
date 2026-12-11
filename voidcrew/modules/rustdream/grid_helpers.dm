@@ -120,3 +120,34 @@
 	if(islist(outputs) && length(outputs))
 		spec["outputs"] = outputs
 	return rd_grid_eval(spec, size, throttled, force_worker)
+
+/proc/rd_grid_octave_fbm(size, seed, period, octaves, warp = 0, warp_period = 30, throttled = FALSE, force_worker = FALSE)
+	if(!rd_has("grid", 2) || !isnum(size) || size < 1 || !isnum(seed) || !isnum(period) || period <= 0 || !isnum(octaves) || octaves < 1 || octaves > 16 || !isnum(warp))
+		return null
+	return rd_grid_eval(list(
+		"op" = "octave_fbm",
+		"size" = size,
+		"seed" = seed,
+		"period" = period,
+		"octaves" = octaves,
+		"warp" = warp,
+		"warp_period" = warp_period,
+	), size, throttled, force_worker)
+
+/proc/rd_grid_priority_flood(list/ground, list/land, size, eps = 0.0005, throttled = FALSE, force_worker = FALSE)
+	if(!rd_has("grid", 2) || !islist(ground) || !islist(land) || !isnum(size) || size < 1 || length(ground) != size * size || length(land) != size * size || !isnum(eps))
+		return null
+	return rd_grid_eval(list(
+		"op" = "priority_flood",
+		"size" = size,
+		"ground" = ground,
+		"land" = land,
+		"eps" = eps,
+	), size, throttled, force_worker)
+
+/proc/rd_grid_nth(list/values, rank, descending = FALSE, start = 1)
+	if(!rd_has("grid", 2) || !islist(values) || !isnum(rank) || rank < 1 || !isnum(start) || start < 1)
+		return null
+	if(start > length(values) || rank > length(values) - start + 1)
+		return null
+	return RD_CALL("rd_grid_nth")(values, rank, descending ? 1 : 0, start)

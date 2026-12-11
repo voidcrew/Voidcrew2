@@ -697,14 +697,16 @@
 		return built
 	if(isnull(use_terrain_light_cursor))
 		use_terrain_light_cursor = rd_has("level_lighting")
-	var/unregistered = use_terrain_light_cursor && SSlighting.rd_terrain_lighting_v2 && SSlighting.rd_renderer_owned && planned_light
-	if(unregistered && SSlighting.initialized && rd_has("lighting") && rd_has("level_lighting_bulk"))
+	var/bulk_eligible = SSlighting.rd_terrain_lighting_v2 && SSlighting.rd_renderer_owned && planned_light
+	if(bulk_eligible && SSlighting.initialized && rd_has("lighting") && rd_has("level_lighting_bulk"))
 		var/bulk_done = FALSE
 		while(!bulk_done)
 			check_receiver_budget()
 			if(!build_owner_valid())
 				return null
-			var/list/step = RD_CALL("rd_light_install_level")(job, depth, layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), /datum/lighting_object, GLOB.default_lighting_underlays_by_z[layer.z_value], areas, AMBIENT_BLEED_RANGE, 2000)
+			var/list/step = rd_has("level_lighting_openings") \
+				? RD_CALL("rd_light_install_level")(job, depth, layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), /datum/lighting_object, GLOB.default_lighting_underlays_by_z[layer.z_value], areas, AMBIENT_BLEED_RANGE, 2000, TRUE) \
+				: RD_CALL("rd_light_install_level")(job, depth, layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), /datum/lighting_object, GLOB.default_lighting_underlays_by_z[layer.z_value], areas, AMBIENT_BLEED_RANGE, 2000)
 			if(!islist(step))
 				break
 			for(var/turf/tile as anything in step["visibility_changed"])
@@ -721,6 +723,7 @@
 			bulk_done = !!step["done"]
 		if(bulk_done)
 			return built
+	var/unregistered = use_terrain_light_cursor && bulk_eligible
 	// Legacy mode installs real holders with private masks. It has no native receiver registry.
 	var/legacy_batch = layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && !SSlighting.rd_native && planned_light && use_terrain_light_cursor
 	var/bulk_receivers = SSlighting.initialized && rd_has("lighting") && ((unregistered && rd_has("terrain_holder_batches")) || (legacy_batch && rd_has("legacy_terrain_holder_batches")))

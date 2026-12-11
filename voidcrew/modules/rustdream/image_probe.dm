@@ -38,7 +38,7 @@ GLOBAL_VAR_INIT(rd_probing_class, FALSE)
 
 /// These exact field and list sites have native equivalents in the level commit.
 /// Scratch lists can escape only through a retained value, which has its own write.
-/proc/rd_probe_store_effect(list/entry)
+/proc/rd_probe_store_effect(list/entry, datum/rd_certified_class/claim)
 	if(length(entry) != 4)
 		return null
 	var/target = entry[1]
@@ -46,6 +46,11 @@ GLOBAL_VAR_INIT(rd_probing_class, FALSE)
 	var/site = entry[3]
 	if(target == "/list (new)")
 		return "temporary list"
+	if(claim?.static_overlay)
+		if(target == "/mutable_appearance" || findtext(target, "/mutable_appearance/") == 1)
+			return "temporary mutable_appearance"
+		if(target == "/list" && site == "/atom/proc/add_overlay")
+			return "overlay stats"
 	if(site == "/datum/controller/subsystem/icon_smooth/proc/add_to_queue")
 		if(target == "/list" || (target == "/datum/controller/subsystem/icon_smooth" && (member in list("smooth_queue", "can_fire"))))
 			return "native smoothing queue"
@@ -172,7 +177,7 @@ GLOBAL_VAR_INIT(rd_probing_class, FALSE)
 	var/list/seen_sites = list()
 	for(var/list/entry as anything in external)
 		var/key = json_encode(entry)
-		var/effect = rd_probe_store_effect(entry) || rd_probe_cache_effect(entry, subject, cold)
+		var/effect = rd_probe_store_effect(entry, claim) || rd_probe_cache_effect(entry, subject, cold)
 		if(!other[key])
 			other[key] = list("site" = entry, "effect" = effect, "samples" = 0, "events" = 0)
 		if(!effect)

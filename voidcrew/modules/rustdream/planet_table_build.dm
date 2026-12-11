@@ -7,6 +7,8 @@
 /// ChangeTurf placement with identical behavior.
 
 /datum/worldgen_v2
+	/// Optional RUSTDREAM_DISABLE / rustdream_disable switch name that forces the DM route.
+	var/rd_table_switch
 	/// Active table plan while realizing through the native terrain-table route.
 	var/datum/rd_planet_plan/authored/table/rd_table_plan
 	/// Z-value -> 1-based depth (1 = surface, N = bottom) during table recording.
@@ -432,7 +434,7 @@
 		var/list/eager = receipt["eager_tiles"]
 		stack_eager_counts[depth] = length(eager)
 		image_counts[depth] = receipt["tiles"] - length(eager)
-		if(length(eager) && image_counts[depth])
+		if(length(eager))
 			var/list/counts = list()
 			for(var/turf/tile as anything in eager)
 				counts["[tile.type]"]++
