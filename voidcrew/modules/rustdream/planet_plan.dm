@@ -675,6 +675,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	var/spent_ms = Master.rd_active_service_ms()
 	var/floor_rem_ms = max(0, floor_ms - spent_ms)
 	var/floor_cap_ms = min(RD_PLANET_WALL_CEILING_MS, tick_ms)
+	if(output_ms > 12 && rd_feature_enabled("fast_teardown_qdel"))
+		floor_cap_ms = max(12, floor_cap_ms - output_ms)
 	var/skipped = headroom_waits >= RD_PLANET_SKIP_LIMIT
 	var/floor_end_ms = now_ms
 	if(floor_rem_ms > 0)
@@ -736,6 +738,14 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 
 /datum/rd_planet_plan/proc/yield_recipe_tick(reserve_ms, next_tick)
 	fast_tick = -1
+	if(!yield_owner_valid())
+		if(Master.rd_service_owner == src)
+			Master.rd_end_service()
+		Master.rd_playing_queue -= src
+		Master.rd_budget_epoch++
+		waiting_since = null
+		waiting_reserve_ms = null
+		return FALSE
 	var/headroom_waits = 0
 	var/start_tick = world.time
 	var/last_wait_tick = start_tick
@@ -862,6 +872,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	var/effective_share_ms = max(share_ms, floor_ms)
 	var/floor_rem_ms = max(0, floor_ms - Master.rd_active_service_ms())
 	var/floor_cap_ms = min(RD_PLANET_WALL_CEILING_MS, tick_ms)
+	if(output_ms > 12 && rd_feature_enabled("fast_teardown_qdel"))
+		floor_cap_ms = max(12, floor_cap_ms - output_ms)
 	var/skipped = headroom_waits >= RD_PLANET_SKIP_LIMIT
 	var/floor_ceiling_ms = now_ms
 	if(floor_rem_ms > 0)
@@ -905,6 +917,11 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 
 /datum/rd_planet_plan/proc/yield_playing_tick(reserve_ms, next_tick = FALSE)
 	fast_tick = -1
+	if(!yield_owner_valid())
+		if(Master.rd_service_owner == src)
+			Master.rd_end_service()
+		Master.rd_playing_queue -= src
+		return FALSE
 	var/headroom_waits = 0
 	if(!next_tick && RD_BEFORE_MASTER)
 		if(Master.rd_service_owner == src)
@@ -1002,6 +1019,9 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	return due
 
 /datum/rd_planet_plan/proc/check_budget(reserve_ms = 0)
+	if(!yield_owner_valid())
+		fast_tick = -1
+		return FALSE
 	if(!reserve_ms && fast_tick == world.time && fast_epoch == Master.rd_budget_epoch && TICK_USAGE_REAL < fast_end_pct)
 		return TRUE
 	if(budget_due(reserve_ms) || (legacy_ruin_budget && Master.map_loading))
@@ -1012,6 +1032,15 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 /// sleep(0) puts this continuation behind the VM's other due tasks in the same tick.
 /datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, next_tick = FALSE)
 	fast_tick = -1
+	if(!yield_owner_valid())
+		if(Master.rd_service_owner == src)
+			Master.rd_end_service()
+		Master.rd_playing_queue -= src
+		Master.rd_budget_waiters -= src
+		Master.rd_budget_epoch++
+		waiting_since = null
+		waiting_reserve_ms = null
+		return FALSE
 	if(use_playing_budget())
 		return yield_playing_tick(reserve_ms, next_tick)
 	if(recipe_headroom && reserve_ms < min(RD_PLANET_FULL_INSTALL_RESERVE_MS, world.tick_lag * 70))

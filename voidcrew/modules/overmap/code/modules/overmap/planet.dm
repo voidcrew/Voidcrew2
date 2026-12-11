@@ -1337,8 +1337,8 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	var/list/rejected_areas = list()
 	var/list/skip_builder = rd_build?.builder_ruin_turfs
 	for(var/turf/tile as anything in block_turfs)
-		if(rd_build)
-			rd_build.check_budget()
+		if(rd_build && !rd_build.check_budget())
+			return
 		if(skip_builder && skip_builder[tile])
 			continue
 		var/area/tile_area = tile.loc
@@ -1355,9 +1355,12 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	for(var/area/ruin_area as anything in ruin_area_turfs)
 		generate_one_ruin_area(ruin_area, ruin_area_turfs[ruin_area])
 		if(rd_build)
-			rd_build.check_budget()
+			if(!rd_build.check_budget())
+				return
 		else
 			CHECK_TICK
+	if(rd_build && !rd_build.build_owner_valid())
+		return
 	fill_orphaned_genturf(block_turfs)
 
 /**
@@ -1382,7 +1385,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		return 0
 	var/filled = 0
 	for(var/turf/tile as anything in block_turfs)
-		SSovermap.worldgen_yield(rd_build || TRUE)
+		if(rd_build)
+			if(!rd_build.check_budget())
+				return filled
+		else
+			SSovermap.worldgen_yield(TRUE)
 		// Turf refs are locational, so entries the generators above replaced read as
 		// whatever now stands at those coordinates rather than as the old datum.
 		if(!istype(tile, /turf/open/genturf))
@@ -1431,12 +1438,18 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	var/datum/rd_planet_plan/guard = rd_build || rd_ruin_budget
 	for(var/turf/tile as anything in generated_turfs)
 		tile.lighting_clear_overlay()
-		SSovermap.worldgen_yield(guard || FALSE)
+		if(guard)
+			if(!guard.check_budget())
+				return
+		else
+			SSovermap.worldgen_yield(FALSE)
 
 	// The instantiation /area/RunTerrainGeneration() would have done, except that a
 	// generator somebody else already instantiated is reused instead of being skipped.
 	if(guard)
 		guard.generate_guarded_ruin_area(ruin_area, generated_turfs)
+		if(!guard.build_owner_valid())
+			return
 	else
 		var/datum/map_generator/ruin_generator = ruin_area.map_generator
 		if(ispath(ruin_generator))
@@ -1451,7 +1464,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		if(tile.space_lit || tile.lighting_object || tile.skips_lighting_object())
 			continue
 		tile.lighting_build_overlay()
-		SSovermap.worldgen_yield(guard || FALSE)
+		if(guard)
+			if(!guard.check_budget())
+				return
+		else
+			SSovermap.worldgen_yield(FALSE)
 
 /**
  * Puts the daylight back on the ground a ruin brought with it.
@@ -1503,7 +1520,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 
 	for(var/turf/tile as anything in block_turfs)
 		// Throttled yield, not CHECK_TICK - see worldgen_yield() in worldgen_queue.dm
-		SSovermap.worldgen_yield(rd_build || TRUE)
+		if(rd_build)
+			if(!rd_build.check_budget())
+				return
+		else
+			SSovermap.worldgen_yield(TRUE)
 		var/area/tile_area = tile.loc
 		if(isnull(tile_area) || istype(tile_area, /area/overmap_encounter))
 			continue
