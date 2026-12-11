@@ -362,6 +362,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "elem_movetype_attached", "kind" = "list", "holder_class" = "/datum/element/movetype_handler", "field" = "attached_atoms", "action" = "set_if_empty"),
 		list("name" = "elem_immerse_attached", "kind" = "list", "holder_class" = "/datum/element/immerse", "field" = "attached_turfs_and_movables", "action" = "merge_assoc_list"),
 		list("name" = "elem_immerse_overlays", "kind" = "list", "holder_class" = "/datum/element/immerse", "field" = "generated_visual_overlays", "action" = "keep_if_present"),
+		list("name" = "elem_immerse_overlay_app", "kind" = "field", "holder_class" = "/atom/movable/immerse_overlay", "field" = "overlay_appearance", "action" = "skip_semantic"),
 		list("name" = "elem_immerse_movables", "kind" = "list", "holder_class" = "/datum/element/immerse", "field" = "immersed_movables", "action" = "set_if_empty"),
 		list("name" = "hud_atoms_all_z", "kind" = "list", "holder_class" = "/datum/atom_hud", "field" = "hud_atoms_all_z_levels", "action" = "append_unique"),
 		list("name" = "hud_users_all_z", "kind" = "list", "holder_class" = "/datum/atom_hud", "field" = "hud_users_all_z_levels", "action" = "append_unique"),
@@ -465,6 +466,9 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		list("name" = "glob_standard_outfit_options_l", "kind" = "list", "global" = "standard_outfit_options", "action" = "keep_if_present"),
 		list("name" = "glob_orion_events_g", "kind" = "global", "global" = "orion_events", "action" = "keep_if_present"),
 		list("name" = "glob_orion_events_l", "kind" = "list", "global" = "orion_events", "action" = "keep_if_present"),
+		list("name" = "glob_rpd_first_atmos", "kind" = "global", "global" = "first_atmos", "action" = "keep_if_present"),
+		list("name" = "glob_rpd_first_disposal", "kind" = "global", "global" = "first_disposal", "action" = "keep_if_present"),
+		list("name" = "glob_rpd_first_transit", "kind" = "global", "global" = "first_transit", "action" = "keep_if_present"),
 
 		// --- 8. Area-owned lists when ruin atoms live inside an existing singleton area ---
 		// Match both `list` (warm area) and `field` (cold area created during build with new lists).
@@ -553,6 +557,10 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 	if(missing["chameleon_outfits"])
 		var/datum/action/chameleon_outfit/tmp_cham = new()
 		qdel(tmp_cham)
+
+	if(missing["rpd_pipe_recipes"])
+		var/obj/item/pipe_dispenser/tmp_rpd = new(null)
+		qdel(tmp_rpd)
 
 	for(var/freq_text in missing["radio_frequencies"])
 		var/freq_num = text2num("[freq_text]")
@@ -717,7 +725,7 @@ GLOBAL_VAR_INIT(rd_force_ruin_area_instancing, FALSE)
 		prep = istext(prep_txt) ? json_decode(prep_txt) : null
 		if(!islist(prep) || prep["refused"])
 			return list("ok" = FALSE, "refused" = TRUE, "stage" = "prepare_post_coa", "prepare" = prep)
-		if(!length(newly_created) && !length(prep["missing_singletons"]?["areas"]) && !length(prep["missing_singletons"]?["materials"]) && !length(prep["missing_singletons"]?["material_combos"]) && !prep["missing_singletons"]?["fantasy_affixes"] && !prep["missing_singletons"]?["orion_events"] && !prep["missing_singletons"]?["chameleon_outfits"] && !length(prep["missing_singletons"]?["radio_frequencies"]) && !length(prep["missing_singletons"]?["immerse_overlays"]) && !length(prep["missing_singletons"]?["human_npc_singletons"]) && !length(prep["missing_singletons"]?["shared_particles"]))
+		if(!length(newly_created) && !length(prep["missing_singletons"]?["areas"]) && !length(prep["missing_singletons"]?["materials"]) && !length(prep["missing_singletons"]?["material_combos"]) && !prep["missing_singletons"]?["fantasy_affixes"] && !prep["missing_singletons"]?["orion_events"] && !prep["missing_singletons"]?["chameleon_outfits"] && !prep["missing_singletons"]?["rpd_pipe_recipes"] && !length(prep["missing_singletons"]?["radio_frequencies"]) && !length(prep["missing_singletons"]?["immerse_overlays"]) && !length(prep["missing_singletons"]?["human_npc_singletons"]) && !length(prep["missing_singletons"]?["shared_particles"]))
 			break
 
 	// Pre-install border air detach on perimeter + noop turfs (leaving already-exact interior turfs intact).
