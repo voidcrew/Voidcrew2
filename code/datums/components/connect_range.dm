@@ -71,6 +71,8 @@
 	qdel(src)
 
 /datum/component/connect_range/proc/update_signals(atom/target, atom/old_loc)
+	if(QDELETED(src) || !parent) // VOIDCREW EDIT: an earlier COMSIG_MOVABLE_MOVED handler in the same SendSignal snapshot may have destroyed our parent.
+		return
 	var/turf/current_turf = get_turf(target)
 	if(isnull(current_turf))
 		unregister_signals(old_loc, turfs)
