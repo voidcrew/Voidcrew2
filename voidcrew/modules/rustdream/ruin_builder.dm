@@ -1204,6 +1204,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 				if(budget && Master.rd_service_owner == budget)
 					Master.rd_end_service()
 				sleep(world.tick_lag)
+				Master.rd_after_master()
 			var/list/cstep = RD_CALL("rd_ho_session_commit_step")(handle, step_ms)
 			if(!islist(cstep) || !cstep["ok"])
 				cres = null
