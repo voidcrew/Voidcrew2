@@ -755,7 +755,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		Master.rd_prune_playing_queue(src)
 		var/at_head = !length(Master.rd_playing_queue) || Master.rd_playing_queue[1] == src
 		now_ms = TICK_USAGE_REAL * world.tick_lag
-		if(!at_head && peer_hops < 2 && (!next_tick || world.time != start_tick) && (Master.rd_active_service_ms() < Master.rd_busy_floor_ms() || now_ms < recipe_end_ms))
+		if(!at_head && peer_hops < max(2, length(Master.rd_playing_queue)) && (!next_tick || world.time != start_tick) && (Master.rd_active_service_ms() < Master.rd_busy_floor_ms() || now_ms < recipe_end_ms))
 			peer_hops++
 			sleep(0)
 			continue

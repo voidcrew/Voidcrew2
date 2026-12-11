@@ -33,5 +33,10 @@
 	lazy_water_init = TRUE
 	fish_source = /datum/fish_source/ocean
 
+/turf/open/water/jungle/planet
+	baseturfs = /turf/open/water/jungle/planet
+	lazy_water_init = TRUE
+	fish_source = /datum/fish_source/river
+
 
 

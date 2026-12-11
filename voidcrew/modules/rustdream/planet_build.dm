@@ -79,11 +79,18 @@
 		return FALSE
 	var/area/basic_area = GLOB.areas_by_type[world.area]
 	var/handle
+	var/edge_smooth = rd_has("level_edge_smooth")
 	try
 		if(options)
-			handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, options)
+			handle = edge_smooth \
+				? RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, options, TRUE) \
+				: RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, options)
 		else if(layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && rd_has("level_commit_bands", 2))
-			handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, /turf/open)
+			handle = edge_smooth \
+				? RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, /turf/open, TRUE) \
+				: RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, /turf/open)
+		else if(edge_smooth)
+			handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area, null, TRUE)
 		else
 			handle = RD_CALL("rd_level_commit_begin")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, /turf/open/space/basic, basic_area)
 	catch(var/exception/begin_error)
@@ -109,7 +116,7 @@
 #ifdef RUSTDREAM_BENCH
 			var/start = TICK_USAGE_REAL
 #endif
-			var/list/step = rd_has("level_commit_bulk") ? RD_CALL("rd_level_band")(handle, layer.get_height(), 2000, TRUE) : RD_CALL("rd_level_band")(handle, 8, 2000, FALSE)
+			var/list/step = rd_has("level_commit_bulk") ? RD_CALL("rd_level_band")(handle, layer.get_height(), 2000, TRUE) : RD_CALL("rd_level_band")(handle, 8, 2000)
 #ifdef RUSTDREAM_BENCH
 			max_band_ms = max(max_band_ms, (TICK_USAGE_REAL - start) * world.tick_lag)
 			if(SSrustdream_bench?.response_phase)
@@ -244,7 +251,9 @@
 		var/list/watches = substrate_watches?[layer]
 		rd_set_substrate_watches(watches, TRUE)
 		try
-			receipt = RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
+			receipt = rd_has("level_edge_smooth") \
+				? RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas, null, null, null, TRUE) \
+				: RD_CALL("rd_level_commit")(job, depth, layer.z_value, layer.low_x, layer.low_y, areas)
 		catch(var/exception/commit_error)
 			log_mapping("Terrain commit on z[layer.z_value] declined: [commit_error]")
 		rd_set_substrate_watches(watches, FALSE)
