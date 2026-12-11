@@ -911,6 +911,11 @@
 		return target
 	var/turf/placed = target.ChangeTurf(turf_path, flags = CHANGETURF_IGNORE_AIR)
 	placed.assemble_baseturfs(initial(placed.baseturfs) || placed.type)
+	// What's under the green here is mud, then sand. Elsewhere there's a chasm.
+	if(istype(placed, /turf/open/misc/grass/jungle))
+		placed.baseturfs = baseturfs_string_list(list(/turf/open/misc/asteroid/sand/beach, /turf/open/misc/dirt/jungle/dark), placed)
+	else if(istype(placed, /turf/open/misc/grass) || istype(placed, /turf/open/misc/dirt))
+		placed.baseturfs = baseturfs_string_list(list(/turf/open/misc/asteroid/sand/beach), placed)
 	return placed
 
 #undef TIDAL_SEA

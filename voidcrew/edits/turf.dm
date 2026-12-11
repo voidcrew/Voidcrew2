@@ -461,6 +461,7 @@
 	if(flags_1 & INITIALIZED_1)
 		QUEUE_SMOOTH_NEIGHBORS(src)
 		QUEUE_SMOOTH(src)
+	ground_changed() // Beach planets draw their ground again (voidcrew/modules/beach_planet/ground_painting.dm)
 
 	return new_turf
 
