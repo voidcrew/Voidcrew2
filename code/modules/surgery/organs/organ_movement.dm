@@ -182,9 +182,11 @@
 	for(var/datum/status_effect/effect as anything in organ_effects)
 		organ_owner.remove_status_effect(effect, type)
 
+	var/fast_organ_qdel = QDELETED(src) && QDELETED(organ_owner) && rd_feature_enabled("fast_human_destroy") // VOIDCREW EDIT: skip post-harvest state on a deleting organ/owner.
 	SEND_SIGNAL(src, COMSIG_ORGAN_REMOVED, organ_owner)
 	SEND_SIGNAL(organ_owner, COMSIG_CARBON_LOSE_ORGAN, src, special)
-	ADD_TRAIT(src, TRAIT_USED_ORGAN, ORGAN_TRAIT)
+	if(!fast_organ_qdel)
+		ADD_TRAIT(src, TRAIT_USED_ORGAN, ORGAN_TRAIT)
 
 	if(!QDELETED(organ_owner) || !rd_feature_enabled("fast_human_destroy")) // VOIDCREW EDIT: skip bodytype/shape sync while owner is deleting.
 		organ_owner.synchronize_bodytypes()
@@ -200,6 +202,8 @@
 	if(!QDELETED(src) || !rd_feature_enabled("fast_human_destroy")) // VOIDCREW EDIT: do not register a deleting organ in SSobj.processing.
 		START_PROCESSING(SSobj, src)
 
+	if(fast_organ_qdel)
+		return
 	var/list/diseases = organ_owner.get_static_viruses()
 	if(!LAZYLEN(diseases))
 		return
@@ -227,10 +231,13 @@
 	if(!isnull(limb_owner))
 		limb = limb_owner.get_bodypart(deprecise_zone(zone))
 
-	UnregisterSignal(src, COMSIG_MOVABLE_MOVED) //DONT MOVE THIS!!!! we moves the organ right after, so we unregister before we move them physically
+	// VOIDCREW EDIT START: a deleting organ clears signals and moves to nullspace in Destroy().
+	if(!QDELETED(src) || !rd_feature_enabled("fast_human_destroy"))
+		UnregisterSignal(src, COMSIG_MOVABLE_MOVED) //DONT MOVE THIS!!!! we moves the organ right after, so we unregister before we move them physically
 
-	// The true movement is here
-	moveToNullspace()
+		// The true movement is here
+		moveToNullspace()
+	// VOIDCREW EDIT END
 	bodypart_owner = null
 
 	on_bodypart_remove(limb)

@@ -293,7 +293,9 @@
 	master = null
 	if(ismob(loc))
 		var/mob/m = loc
-		m.temporarilyRemoveItemFromInventory(src, TRUE)
+		// VOIDCREW EDIT: skip doUnEquip for bodyparts and non-inventory contents inside a deleting mob.
+		if(!QDELETED(m) || (item_flags & IN_INVENTORY) || (src in m.held_items) || !rd_feature_enabled("fast_human_destroy"))
+			m.temporarilyRemoveItemFromInventory(src, TRUE)
 
 	// Handle cleaning up our actions list
 	for(var/datum/action/action as anything in actions)
@@ -746,11 +748,13 @@
 	if(item_flags & DROPDEL && !QDELETED(src))
 		qdel(src)
 	item_flags &= ~IN_INVENTORY
-	UnregisterSignal(src, list(SIGNAL_ADDTRAIT(TRAIT_NO_WORN_ICON), SIGNAL_REMOVETRAIT(TRAIT_NO_WORN_ICON)))
+	if(!QDELETED(src) || !rd_feature_enabled("fast_human_destroy")) // VOIDCREW EDIT: _clear_signal_refs clears signals during Destroy.
+		UnregisterSignal(src, list(SIGNAL_ADDTRAIT(TRAIT_NO_WORN_ICON), SIGNAL_REMOVETRAIT(TRAIT_NO_WORN_ICON)))
 	SEND_SIGNAL(src, COMSIG_ITEM_DROPPED, user)
 	if(!silent)
 		play_drop_sound(DROP_SOUND_VOLUME)
-	user?.update_equipment(src)
+	if(!QDELETED(user) || !rd_feature_enabled("fast_human_destroy")) // VOIDCREW EDIT: skip O(N) equipment speed recalc while wearer is deleting.
+		user?.update_equipment(src)
 
 /// called just as an item is picked up (loc is not yet changed)
 /obj/item/proc/pickup(mob/user)
