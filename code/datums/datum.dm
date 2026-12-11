@@ -158,11 +158,7 @@
 	if(!_listen_lookup && !_signal_procs)
 		return
 	// VOIDCREW EDIT START: clear dying datum's incoming and outgoing signal tables natively when available.
-	var/static/has_native_clear
-	if(isnull(has_native_clear) && global.config?.loaded)
-		has_native_clear = rd_feature_enabled("fast_teardown_qdel") && rd_has("signal_clear")
-	if(has_native_clear)
-		RD_CALL("rd_clear_signal_refs")(src)
+	if(rd_clear_signal_refs(src))
 		return
 	// VOIDCREW EDIT END
 	var/list/lookup = _listen_lookup

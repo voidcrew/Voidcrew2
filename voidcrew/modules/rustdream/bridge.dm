@@ -125,6 +125,16 @@
 			return FALSE
 	return TRUE
 
+/// Clear a dying datum's incoming and outgoing signal tables natively when the engine supports it.
+/proc/rd_clear_signal_refs(datum/target)
+	var/static/has_native_clear
+	if(isnull(has_native_clear) && global.config?.loaded)
+		has_native_clear = rd_feature_enabled("fast_teardown_qdel") && rd_has("signal_clear")
+	if(!has_native_clear)
+		return FALSE
+	RD_CALL("rd_clear_signal_refs")(target)
+	return TRUE
+
 GLOBAL_LIST_EMPTY(rd_ai_z_transition_gen)
 GLOBAL_LIST_EMPTY(rd_ai_z_transition_running)
 
