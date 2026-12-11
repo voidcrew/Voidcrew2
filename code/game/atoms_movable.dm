@@ -1260,6 +1260,16 @@
 	if(!notify_contents)
 		return
 
+	// VOIDCREW EDIT START: when plane offset did not change, skip leaf /obj/item
+	// contents with no COMSIG_MOVABLE_Z_CHANGED listeners and no nested contents.
+	if(same_z_layer && rd_feature_enabled("fast_z_layer_move"))
+		for (var/atom/movable/content as anything in src)
+			if(isitem(content) && !length(content.contents) && !content._listen_lookup?[COMSIG_MOVABLE_Z_CHANGED])
+				continue
+			content.on_changed_z_level(old_turf, new_turf, same_z_layer)
+		return
+	// VOIDCREW EDIT END
+
 	for (var/atom/movable/content as anything in src) // Notify contents of Z-transition.
 		content.on_changed_z_level(old_turf, new_turf, same_z_layer)
 

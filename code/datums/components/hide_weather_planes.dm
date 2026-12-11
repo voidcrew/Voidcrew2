@@ -93,7 +93,8 @@
 	var/datum/plane_master_group/home = parent
 	var/mob/our_lad = home.our_hud?.mymob
 	for(var/atom/movable/screen/plane_master/weather_conscious as anything in plane_masters)
-		weather_conscious.hide_plane(our_lad)
+		if(!weather_conscious.force_hidden || !rd_feature_enabled("fast_z_layer_move")) // VOIDCREW EDIT: skip redundant screen removals when already hidden.
+			weather_conscious.hide_plane(our_lad)
 
 /datum/component/hide_weather_planes/proc/z_changed(datum/source, new_z)
 	SIGNAL_HANDLER

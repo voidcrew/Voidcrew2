@@ -54,6 +54,7 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		/datum/element/slapcrafting = TRUE,
 		/datum/element/can_barricade = TRUE,
 		/datum/element/climbable = TRUE,
+		/datum/element/watery_tile = TRUE,
 	)
 	var/has_self_listen = FALSE
 	for(var/sig in lookup)

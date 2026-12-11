@@ -262,7 +262,7 @@
 	if(!bodypart_overlay)
 		return
 
-	if(!QDELETED(limb) || !rd_feature_enabled("fast_human_destroy")) // VOIDCREW EDIT: skip overlay removal on a deleting limb/organ.
+	if((!QDELETED(limb) && !QDELETED(limb?.owner)) || !rd_feature_enabled("fast_human_destroy")) // VOIDCREW EDIT: skip overlay removal on a deleting limb/owner.
 		limb.remove_bodypart_overlay(bodypart_overlay)
 
 	if(QDELETED(src) && rd_feature_enabled("fast_human_destroy"))

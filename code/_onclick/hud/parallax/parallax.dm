@@ -134,7 +134,8 @@
 				C.parallax_rock.vis_contents = C.parallax_layers
 			C.screen -= C.parallax_rock
 			C.screen |= C.parallax_rock
-			update_parallax(screen_mob)
+			if(C.previous_turf != get_turf(C.eye))
+				update_parallax(screen_mob)
 			return
 	// VOIDCREW EDIT END
 	remove_parallax(screen_mob)

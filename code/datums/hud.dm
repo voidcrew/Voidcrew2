@@ -343,7 +343,7 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 				var/image/output = hud_atom.active_hud_list?[hud_category]
 				if(!output)
 					continue
-				images_to_add |= output
+				images_to_add += output
 		if(length(images_to_add))
 			requesting_mob.client.images |= images_to_add
 		return
@@ -396,7 +396,7 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 			for(var/atom/atom_to_remove as anything in atoms_to_remove)
 				var/image/output = atom_to_remove.active_hud_list?[hud_image]
 				if(output)
-					images_to_remove |= output
+					images_to_remove += output
 		if(length(images_to_remove))
 			client_mob.client.images -= images_to_remove
 		return

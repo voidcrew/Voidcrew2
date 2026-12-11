@@ -52,7 +52,7 @@
 /datum/element/beauty/proc/exit_area(datum/source, area/old_area)
 	SIGNAL_HANDLER
 
-	if(old_area.outdoors || !HAS_TRAIT(source, TRAIT_BEAUTY_APPLIED))
+	if(old_area.outdoors || !HAS_TRAIT(source, TRAIT_BEAUTY_APPLIED) || !beauty_counter[source]) // VOIDCREW EDIT: skip if fast teardown already detached beauty.
 		return
 	old_area.totalbeauty -= beauty * beauty_counter[source]
 	if(!(QDELETED(source) && SSair?.rd_in_releasing_rect(source) && rd_feature_enabled("fast_teardown_qdel"))) // VOIDCREW EDIT: skip beauty broadcast during bulk planet teardown.

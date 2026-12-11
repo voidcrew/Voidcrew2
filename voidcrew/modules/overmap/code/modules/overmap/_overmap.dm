@@ -426,7 +426,12 @@ GLOBAL_LIST_EMPTY(overmap_objects)
 		return
 	var/turf/posobj = get_turf(C.eye)
 	var/obj/structure/overmap/source = get_overmap_parallax_source(posobj)
-	var/new_key = source ? "[source.parallax_theme]-[REF(source)]" : null
+	var/new_key
+	if(source)
+		if(rd_feature_enabled("fast_z_layer_move") && !istype(source, /obj/structure/overmap/event/nebula))
+			new_key = "[source.parallax_theme]"
+		else
+			new_key = "[source.parallax_theme]-[REF(source)]"
 	if(new_key == C.overmap_parallax_key)
 		return
 	C.overmap_parallax_key = new_key
