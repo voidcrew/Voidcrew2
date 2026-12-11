@@ -393,7 +393,8 @@
 /obj/structure/window/Destroy()
 	set_density(FALSE)
 	air_update_turf(TRUE, FALSE)
-	update_nearby_icons()
+	if(!(SSair?.rd_in_releasing_rect_interior(src) && rd_feature_enabled("fast_teardown_qdel"))) // VOIDCREW EDIT: skip dead-window redraw and neighbor smoothing during planet teardown.
+		update_nearby_icons()
 	return ..()
 
 /obj/structure/window/Move()

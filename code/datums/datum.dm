@@ -167,6 +167,37 @@
 				comp.UnregisterSignal(src, sig)
 		_listen_lookup = lookup = null
 
+	// VOIDCREW EDIT START: clear dying datum's outgoing signals directly without per-target UnregisterSignal churn.
+	if(rd_feature_enabled("fast_teardown_qdel") && length(_signal_procs))
+		var/list/sp = _signal_procs
+		_signal_procs = null
+		for(var/datum/target as anything in sp)
+			if(!target)
+				continue
+			var/list/target_lookup = target._listen_lookup
+			if(!target_lookup)
+				continue
+			for(var/sig in sp[target])
+				var/entry = target_lookup[sig]
+				if(entry == src)
+					target_lookup -= sig
+					if(!length(target_lookup))
+						target._listen_lookup = null
+						break
+				else if(islist(entry))
+					var/list/listeners = entry
+					listeners -= src
+					var/remaining = length(listeners)
+					if(remaining == 1)
+						target_lookup[sig] = listeners[1]
+					else if(!remaining)
+						target_lookup -= sig
+						if(!length(target_lookup))
+							target._listen_lookup = null
+							break
+		return
+	// VOIDCREW EDIT END
+
 	for(var/target in _signal_procs)
 		UnregisterSignal(target, _signal_procs[target])
 

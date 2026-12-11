@@ -226,12 +226,19 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 		UnregisterSignal(hud_atom_to_remove, COMSIG_MOVABLE_Z_CHANGED)
 		UnregisterSignal(hud_atom_to_remove, COMSIG_QDELETING)
 
-	for(var/mob/mob_to_remove as anything in hud_users_all_z_levels)
-		remove_atom_from_single_hud(mob_to_remove, hud_atom_to_remove)
+	var/turf/atom_turf = get_turf(hud_atom_to_remove)
+	// VOIDCREW EDIT START: only hud users on z-levels that can see atom_turf hold its images.
+	if(atom_turf && rd_feature_enabled("fast_human_destroy"))
+		var/list/z_users = get_hud_users_for_z_level(atom_turf.z)
+		if(length(z_users))
+			remove_atom_from_all_huds(z_users, hud_atom_to_remove)
+	else
+		for(var/mob/mob_to_remove as anything in hud_users_all_z_levels)
+			remove_atom_from_single_hud(mob_to_remove, hud_atom_to_remove)
+	// VOIDCREW EDIT END
 
 	hud_atoms_all_z_levels -= hud_atom_to_remove
 
-	var/turf/atom_turf = get_turf(hud_atom_to_remove)
 	if(!atom_turf)
 		return TRUE
 

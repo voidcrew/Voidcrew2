@@ -41,6 +41,11 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 	var/static/list/safe_types = list(
 		/datum/element/floor_placeable = TRUE,
 		/datum/element/contextual_screentip_tools = TRUE,
+		/datum/element/contextual_screentip_bare_hands = TRUE,
+		/datum/element/contextual_screentip_item_typechecks = TRUE,
+		/datum/element/contextual_screentip_mob_typechecks = TRUE,
+		/datum/element/contextual_screentip_sharpness = TRUE,
+		/datum/element/weapon_description = TRUE,
 		/datum/element/decal = TRUE,
 		/datum/element/rust = TRUE,
 		/datum/element/openspace_item_click_handler = TRUE,
