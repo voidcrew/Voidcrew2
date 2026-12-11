@@ -621,6 +621,13 @@ GLOBAL_LIST_INIT(blacklisted_builds, list(
 	QDEL_NULL(loot_panel)
 	QDEL_NULL(parallax_rock)
 	QDEL_LIST(parallax_layers_cached)
+	// VOIDCREW EDIT START: clean up cached overmap parallax layers on client disconnect.
+	if(length(overmap_parallax_cache))
+		for(var/cache_key in overmap_parallax_cache)
+			QDEL_LIST(overmap_parallax_cache[cache_key])
+		overmap_parallax_cache = null
+	overmap_parallax_layers = null
+	// VOIDCREW EDIT END
 	parallax_layers = null
 	seen_messages = null
 	Master.UpdateTickRate()

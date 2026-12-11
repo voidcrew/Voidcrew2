@@ -97,6 +97,7 @@
 
 /datum/controller/subsystem/mapping/OnConfigLoad()
 	. = ..()
+	rd_feature_enabled(null, TRUE)
 	var/api = rd_api()
 	log_config("RustDream bridge [api ? "API [api]" : "off"].")
 
@@ -114,15 +115,25 @@
 	return disabled
 
 /// Whether a named optimization switch is enabled (not listed in RUSTDREAM_DISABLE or config).
-/proc/rd_feature_enabled(feature)
+/proc/rd_feature_enabled(feature, reset = FALSE)
+	var/static/list/feature_cache = list()
+	if(reset)
+		feature_cache.Cut()
+		return TRUE
+	var/cached = feature_cache[feature]
+	if(!isnull(cached))
+		return cached
 	var/key = lowertext(feature)
 	var/list/env_disabled = rd_env_disabled()
 	if(("all" in env_disabled) || (key in env_disabled))
+		if(global.config?.loaded)
+			feature_cache[feature] = FALSE
 		return FALSE
 	if(global.config?.loaded)
 		var/list/cfg = CONFIG_GET(str_list/rustdream_disable)
-		if(("all" in cfg) || (key in cfg) || (feature in cfg))
-			return FALSE
+		var/enabled = !(("all" in cfg) || (key in cfg) || (feature in cfg))
+		feature_cache[feature] = enabled
+		return enabled
 	return TRUE
 
 /// Clear a dying datum's incoming and outgoing signal tables natively when the engine supports it.
@@ -151,6 +162,7 @@ GLOBAL_LIST_EMPTY(rd_ai_z_transition_running)
 	INVOKE_ASYNC(GLOBAL_PROC, GLOBAL_PROC_REF(rd_drain_ai_z_transition), z_level)
 
 /proc/rd_drain_ai_z_transition(z_level)
+	sleep(world.tick_lag)
 	var/key = "[z_level]"
 	while(TRUE)
 		var/gen = GLOB.rd_ai_z_transition_gen[key]

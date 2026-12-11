@@ -98,14 +98,16 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 		stack_trace("get_hud_atoms_for_z_level() was given a z level index out of bounds of hud_atoms!")
 		return FALSE
 
-	// VOIDCREW EDIT START: avoid list allocations when empty or only one connected z-level has atoms.
+	// VOIDCREW EDIT START: avoid list allocations and level_trait calls when empty or only one connected z-level has atoms.
 	if(rd_feature_enabled("fast_z_layer_move"))
 		if(!length(hud_atoms_all_z_levels))
 			return null
 		var/list/first = hud_atoms[z_level]
 		var/list/merged
+		var/list/mz = SSmapping.multiz_levels
+		var/mz_len = length(mz)
 		var/max_links = 10
-		while(max_links && SSmapping.level_trait(z_level, ZTRAIT_DOWN))
+		while(max_links && z_level <= mz_len && mz[z_level]?[Z_LEVEL_DOWN])
 			z_level--
 			max_links--
 			var/list/lower = hud_atoms[z_level]
@@ -143,14 +145,16 @@ GLOBAL_LIST_INIT(trait_to_hud, list(
 		stack_trace("get_hud_atoms_for_z_level() was given a z level index [z_level] out of bounds 1->[length(hud_users)] of hud_atoms!")
 		return FALSE
 
-	// VOIDCREW EDIT START: avoid list allocations when empty or only one connected z-level has users.
+	// VOIDCREW EDIT START: avoid list allocations and level_trait calls when empty or only one connected z-level has users.
 	if(rd_feature_enabled("fast_z_layer_move"))
 		if(!length(hud_users_all_z_levels))
 			return null
 		var/list/first = hud_users[z_level]
 		var/list/merged
+		var/list/mz = SSmapping.multiz_levels
+		var/mz_len = length(mz)
 		var/max_links = 10
-		while(max_links && SSmapping.level_trait(z_level, ZTRAIT_UP))
+		while(max_links && z_level <= mz_len && mz[z_level]?[Z_LEVEL_UP])
 			z_level++
 			max_links--
 			var/list/upper = hud_users[z_level]

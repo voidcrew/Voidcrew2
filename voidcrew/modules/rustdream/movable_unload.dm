@@ -67,6 +67,7 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		/datum/element/can_barricade = TRUE,
 		/datum/element/climbable = TRUE,
 		/datum/element/watery_tile = TRUE,
+		/datum/element/swabable = TRUE,
 	)
 	var/has_self_listen = FALSE
 	var/has_beauty = FALSE
@@ -149,6 +150,7 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		floor_pad = SSmapping.request_turf_block_reservation(1, 1, turf_type_override = /turf/open/floor/iron, requester = "RustDream decal unload probe")
 		if(floor_pad && length(floor_pad.reserved_turfs))
 			floor_scratch = floor_pad.reserved_turfs[1]
+			floor_scratch.tiled_dirt = FALSE
 	var/certified = 0
 	for(var/path in to_probe)
 		budget?.check_budget(4)
@@ -162,6 +164,16 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 			SSrustdream_bench.wp244_active = FALSE
 #endif
 		var/turf/probe_turf = (floor_scratch && ispath(path, /obj/effect/decal)) ? floor_scratch : scratch
+		var/had_station_cache = FALSE
+		var/saved_station_level
+		if(expand_decals && ispath(path, /obj/effect/decal/cleanable) && probe_turf)
+			var/pz = probe_turf.z
+			if(length(GLOB.station_levels_cache) < pz)
+				GLOB.station_levels_cache.len = pz
+			saved_station_level = GLOB.station_levels_cache[pz]
+			GLOB.station_levels_cache[pz] = FALSE
+			GLOB.station_level_z_scratch = pz
+			had_station_cache = TRUE
 		var/token = RD_CALL("rd_probe_begin")(path)
 		var/atom/movable/inst = new path(probe_turf)
 		var/list/ctor_report = RD_CALL("rd_probe_end")(token)
@@ -173,6 +185,8 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 			var/allow_connect_loc = !!(safe_sig_flags & 4)
 			// Match qdel()'s pre-Destroy state so on_changed_z_level sees QDELETED(src).
 			inst.gc_destroyed = world.time
+			if(had_station_cache)
+				GLOB.station_level_z_scratch = probe_turf.z
 			var/dtoken = RD_CALL("rd_probe_begin")(inst)
 			if(allow_beauty)
 				SEND_SIGNAL(inst, COMSIG_QDELETING, FALSE)
@@ -188,6 +202,8 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 			))
 		else
 			result = "constructor did not leave a clean initialized instance on scratch turf"
+		if(had_station_cache)
+			GLOB.station_levels_cache[probe_turf.z] = saved_station_level
 		if(inst)
 			if(inst.loc || !QDELETED(inst))
 				inst.gc_destroyed = null
