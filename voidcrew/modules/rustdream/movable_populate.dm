@@ -13,7 +13,8 @@ GLOBAL_LIST_EMPTY(rd_movable_spawn_checked)
 		return FALSE
 	if(ispath(path, /obj/structure/flora))
 		if(ispath(path, /obj/structure/flora/tree))
-			return FALSE
+			var/obj/structure/flora/tree/tree_path = path
+			return !!initial(tree_path.rd_lazy_seethrough)
 		if(ispath(path, /obj/structure/flora/ash/cacti))
 			return FALSE
 		return TRUE
@@ -71,6 +72,10 @@ GLOBAL_LIST_EMPTY(rd_movable_spawn_checked)
 			return list("tall_grass_8", "tall_grass_9")
 		if(/obj/structure/flora/branches)
 			return rd_numbered_icon_states("stick", 1, 5)
+		if(/obj/structure/flora/tree/dead/tall)
+			return rd_numbered_icon_states("tree_", 1, 3)
+		if(/obj/structure/flora/tree/dead/tall/grey)
+			return rd_numbered_icon_states("tree_", 1, 3)
 	if(ispath(path, /obj/structure/flora/junglebush))
 		var/atom/bush_path = path
 		return rd_numbered_icon_states(initial(bush_path.icon_state), 1, 3)
@@ -176,3 +181,55 @@ GLOBAL_LIST_EMPTY(rd_movable_spawn_checked)
 #endif
 	pad.Release()
 	return certified
+
+/obj/structure/flora/tree/palm
+	rd_lazy_seethrough = TRUE
+
+/obj/structure/flora/tree/jungle
+	rd_lazy_seethrough = TRUE
+
+/obj/structure/flora/tree/pine
+	rd_lazy_seethrough = TRUE
+
+/obj/structure/flora/tree/dead_pine
+	rd_lazy_seethrough = TRUE
+
+/obj/structure/flora/tree/dead
+	rd_lazy_seethrough = TRUE
+
+/obj/structure/flora/tree/stonepine
+	rd_lazy_seethrough = TRUE
+
+/obj/structure/flora/tree/dead_african
+	rd_lazy_seethrough = TRUE
+
+/obj/structure/flora/tree/proc/rd_ensure_seethrough(turf/trigger_turf, mob/trigger_mob)
+	if(!rd_lazy_seethrough)
+		return
+	rd_lazy_seethrough = FALSE
+	var/datum/component/seethrough/st = AddComponent(/datum/component/seethrough, get_seethrough_map())
+	if(st && trigger_mob && trigger_turf && (trigger_turf in st.watched_turfs))
+		st.on_entered(trigger_turf, trigger_mob)
+
+/proc/rd_wake_lazy_tree_seethrough(mob/viewer)
+	if(!viewer?.client || !isturf(viewer.loc))
+		return
+	var/turf/spot = viewer.loc
+	var/min_x = max(1, spot.x - 1)
+	var/max_x = min(world.maxx, spot.x + 1)
+	var/min_y = max(1, spot.y - 3)
+	var/max_y = spot.y
+	var/z = spot.z
+	for(var/ty in min_y to max_y)
+		for(var/tx in min_x to max_x)
+			var/turf/cand = locate(tx, ty, z)
+			if(!cand || !length(cand.contents))
+				continue
+			for(var/obj/structure/flora/tree/tree in cand.contents)
+				if(tree.rd_lazy_seethrough)
+					tree.rd_ensure_seethrough(spot, viewer)
+
+/mob/Moved(atom/old_loc, movement_dir, forced, list/old_locs, momentum_change = TRUE)
+	. = ..()
+	if(client && isturf(loc))
+		rd_wake_lazy_tree_seethrough(src)
