@@ -493,6 +493,8 @@
 	var/mob/living/basic/neighbour_mob = allocate(/mob/living/basic, neighbour_turf)
 	var/datum/space_level/level = SSmapping.get_level(cleanup_turf.z)
 	TEST_ASSERT_NOTNULL(level, "Fixture turf missing space level")
+	SSair.remove_from_active(neighbour_turf)
+	TEST_ASSERT(!(neighbour_turf in SSair.active_turfs), "Fixture neighbour turf must start inactive")
 	level.wipe_turfs(
 		list(cleanup_turf),
 		list(cleanup_turf),

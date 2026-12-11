@@ -64,6 +64,9 @@
 		qdel(field)
 		qdel(ordinary)
 
+/datum/targeting_strategy/basic/test_ignore_sight
+	ignore_sight = TRUE
+
 /// Moving a tracked mob into sight of a target destroys the target field during
 /// COMSIG_MOVABLE_MOVED; the queued connect_range callback must not call
 /// parent.RegisterSignal() after its parent has already been destroyed.
@@ -73,13 +76,14 @@
 	var/turf/target_turf = get_step(step_east, EAST)
 	TEST_ASSERT(isturf(step_east) && isturf(target_turf), "Test area too small for connect_range movement test")
 
-	var/mob/living/basic/mouse/pawn = allocate(/mob/living/basic/mouse, start)
+	var/mob/living/basic/carp/pawn = allocate(/mob/living/basic/carp, start)
 	var/mob/living/carbon/human/consistent/victim = allocate(/mob/living/carbon/human/consistent, target_turf)
-	TEST_ASSERT_NOTNULL(pawn.ai_controller, "Mouse pawn missing ai_controller")
+	TEST_ASSERT_NOTNULL(pawn.ai_controller, "Carp pawn missing ai_controller")
 	TEST_ASSERT(!QDELETED(victim), "Victim failed to allocate")
 
 	var/datum/ai_behavior/find_potential_targets/behavior = GET_AI_BEHAVIOR(/datum/ai_behavior/find_potential_targets)
-	pawn.ai_controller.set_blackboard_key(BB_TARGETING_STRATEGY, /datum/targeting_strategy/basic)
+	pawn.ai_controller.set_blackboard_key(BB_TARGETING_STRATEGY, /datum/targeting_strategy/basic/test_ignore_sight)
+	pawn.ai_controller.set_blackboard_key(BB_TARGET_MINIMUM_STAT, UNCONSCIOUS)
 	var/datum/proximity_monitor/advanced/ai_target_tracking/field = new(
 		pawn,
 		1,

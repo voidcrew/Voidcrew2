@@ -148,6 +148,12 @@
 /datum/rd_ruin_site/test_urgent_failure
 	var/released = FALSE
 
+/datum/rd_ruin_site/test_urgent_failure/Destroy()
+	ruin = null
+	corner = null
+	row = null
+	return ..()
+
 /datum/rd_ruin_site/test_urgent_failure/release()
 	released = TRUE
 
@@ -164,6 +170,14 @@
 /datum/rd_planet_plan/test_urgent_failure
 	var/datum/rd_ruin_site/failing_site
 	var/list/stamped_sites = list()
+
+/datum/rd_planet_plan/test_urgent_failure/Destroy()
+	failing_site = null
+	active_ruin = null
+	urgent_ruin = null
+	pending_ruins = null
+	stamped_sites = null
+	return ..()
 
 /datum/rd_planet_plan/test_urgent_failure/stamp_guarded_ruin(datum/rd_ruin_site/placement)
 	if(placement == failing_site)
