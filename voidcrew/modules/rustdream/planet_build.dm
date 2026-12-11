@@ -704,7 +704,9 @@
 			check_receiver_budget()
 			if(!build_owner_valid())
 				return null
-			var/list/step = RD_CALL("rd_light_install_level")(job, depth, layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), /datum/lighting_object, GLOB.default_lighting_underlays_by_z[layer.z_value], areas, AMBIENT_BLEED_RANGE, 2000)
+			var/list/step = rd_has("level_lighting_openings") \
+				? RD_CALL("rd_light_install_level")(job, depth, layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), /datum/lighting_object, GLOB.default_lighting_underlays_by_z[layer.z_value], areas, AMBIENT_BLEED_RANGE, 2000, TRUE) \
+				: RD_CALL("rd_light_install_level")(job, depth, layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), /datum/lighting_object, GLOB.default_lighting_underlays_by_z[layer.z_value], areas, AMBIENT_BLEED_RANGE, 2000)
 			if(!islist(step))
 				break
 			for(var/turf/tile as anything in step["visibility_changed"])
