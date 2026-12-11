@@ -608,7 +608,7 @@
 		var/batch_end = min(offset + receiver_batch, length(eager_receivers) + 1)
 		rd_publish_terrain_receivers(eager_receivers.Copy(offset, batch_end), layer, area_tiles)
 	var/list/lighting = receipt["lighting_tiles"]
-	receipt["lighting_built"] = install_image_lighting(lighting, layer, area_tiles, planned_light)
+	receipt["lighting_built"] = install_image_lighting(lighting, layer, area_tiles, planned_light, depth)
 	if(isnull(receipt["lighting_built"]))
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_phase_end("terrain_lighting")
@@ -668,13 +668,36 @@
 
 /// The cursor visits depths in commit order and charges for inspected entries,
 /// including already-lit or replaced turfs. Never yield inside a claimed batch.
-/datum/rd_planet_plan/proc/install_image_lighting(list/lighting, datum/map_footprint/layer, list/areas, planned_light)
+/datum/rd_planet_plan/proc/install_image_lighting(list/lighting, datum/map_footprint/layer, list/areas, planned_light, depth = 1)
 	var/built = 0
 	if(!length(lighting))
 		return built
 	if(isnull(use_terrain_light_cursor))
 		use_terrain_light_cursor = rd_has("level_lighting")
 	var/unregistered = use_terrain_light_cursor && SSlighting.rd_terrain_lighting_v2 && SSlighting.rd_renderer_owned && planned_light
+	if(unregistered && SSlighting.initialized && rd_has("lighting") && rd_has("level_lighting_bulk"))
+		var/bulk_done = FALSE
+		while(!bulk_done)
+			check_receiver_budget()
+			if(!build_owner_valid())
+				return null
+			var/list/step = RD_CALL("rd_light_install_level")(job, depth, layer.z_value, layer.low_x, layer.low_y, layer.get_width(), layer.get_height(), /datum/lighting_object, GLOB.default_lighting_underlays_by_z[layer.z_value], areas, AMBIENT_BLEED_RANGE, 2000)
+			if(!islist(step))
+				break
+			for(var/turf/tile as anything in step["visibility_changed"])
+				tile.rd_dirty_overlay_cell()
+			for(var/turf/tile as anything in step["fallback_interior"])
+				built += rd_build_terrain_light(tile, TRUE)
+			for(var/turf/tile as anything in step["fallback_border"])
+				built += rd_build_terrain_light(tile, FALSE)
+			built += step["accepted"]
+#ifdef RUSTDREAM_BENCH
+			SSrustdream_bench.terrain_receiver_runs++
+			SSrustdream_bench.terrain_receiver_tiles += step["accepted"]
+#endif
+			bulk_done = !!step["done"]
+		if(bulk_done)
+			return built
 	// Legacy mode installs real holders with private masks. It has no native receiver registry.
 	var/legacy_batch = layer.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET && !SSlighting.rd_native && planned_light && use_terrain_light_cursor
 	var/bulk_receivers = SSlighting.initialized && rd_has("lighting") && ((unregistered && rd_has("terrain_holder_batches")) || (legacy_batch && rd_has("legacy_terrain_holder_batches")))
