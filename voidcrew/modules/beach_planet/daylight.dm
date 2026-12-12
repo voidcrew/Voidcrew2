@@ -259,7 +259,7 @@
 		glints.transform = matrix().Scale(side, 1)
 		rim.remove_filter("lit")
 		rim.add_filter("lit", 2, alpha_mask_filter(x = -2 * side, y = -2, render_source = rim.render_source, flags = MASK_INVERSE))
-		low.alpha = high.alpha = trees.alpha = angle ? 255 : 0
+		low.alpha = high.alpha = angle ? 255 : 0
 		if(angle)
 			trees.render_source = OFFSET_RENDER_TARGET((side > 0 ? "*beach_east" : "*beach_west"), 0)
 			var/dx = -side * angle
@@ -286,6 +286,9 @@
 			)
 		else
 			cast.filters = filter(type = "drop_shadow", x = 0, y = -3, size = 1, color = COLOR_BLACK)
+	// The tree projection has a fixed root. Fade it through the composite's
+	// 1/4 alpha cutoff as direct light rises, instead of popping in a full crown.
+	trees.alpha = angle ? min(255, 64 + 2 * sky.beach_strength) : 0
 	shade.alpha = sky.beach_shadow
 	rim.alpha = min(255, sky.beach_strength * 1.5)
 	path.alpha = sky.beach_reflection
@@ -516,7 +519,12 @@ SUBSYSTEM_DEF(beach_sky)
 		rd_publish_terrain_sources(sources)
 
 ADMIN_VERB(beach_time, R_DEBUG, "Set Beach Time", "Set a beach planet's local minute without changing its tide.", ADMIN_CATEGORY_DEBUG)
-	var/obj/structure/overmap/planet/beach/site = tgui_input_list(user, "Planet", "Set Beach Time", SSbeach_sky.active.Copy())
+	var/list/choices = list()
+	for(var/obj/structure/overmap/planet/beach/candidate in SSbeach_sky.active)
+		if(candidate.loaded && !candidate.unloading)
+			choices["[candidate] ([candidate.x], [candidate.y], [candidate.z])"] = candidate
+	var/choice = tgui_input_list(user, "Planet", "Set Beach Time", choices)
+	var/obj/structure/overmap/planet/beach/site = choices[choice]
 	if(!site)
 		return
 	var/minute = tgui_input_number(user, "Minute of the 48-minute day", "Set Beach Time", 26, 47, 0)
