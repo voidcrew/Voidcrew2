@@ -25,6 +25,10 @@
 	if(!SSmapping.rd_enable_large_planet())
 		CRASH("failure_reclaim: rd_enable_large_planet() failed")
 
+	var/list/builder_warm = null
+	if(rd_ruin_builder_enabled())
+		builder_warm = wp264_wait_builder_warm(list("ice"), ZONE_YELLOW, list(list(ZTRAIT_ICE_RUINS, ZONE_YELLOW)))
+
 	var/list/cases = list()
 	var/all_passed = TRUE
 
@@ -67,7 +71,12 @@
 	var/list/report = list(
 		"run_id" = run_id,
 		"mode" = mode,
-		"all_passed" = all_passed,
+		"ruin_builder" = !!rd_ruin_builder_enabled(),
+		"builder_warm" = builder_warm,
+		"builder_aborts" = SSrd_ruin_builder?.live_aborts || 0,
+		"builder_pool_end" = (rd_ruin_builder_enabled() && rd_has("handover", 4)) ? RD_CALL("rd_ho_pool_stats")() : null,
+		"air_releasing_rects_end" = length(SSair?.rd_releasing_rects),
+		"all_passed" = all_passed && !length(SSair?.rd_releasing_rects),
 		"cases" = cases,
 		"large_planet_leases_end" = SSovermap.large_planet_leases(),
 		"retained_cleanups_end" = length(SSovermap.rd_retained_cleanups),
@@ -91,36 +100,57 @@
 /datum/controller/subsystem/rustdream_bench/proc/proof_wait_reclaimed(obj/structure/overmap/planet/target, timeout_ds = 90 SECONDS)
 	var/deadline = world.time + timeout_ds
 	while(world.time < deadline)
-		if(!target.loading && !target.unloading && !target.rd_reclaiming && !target.footprint && !target.mapzone && !target.rd_build && SSovermap.large_planet_leases() == 0 && !length(SSovermap.rd_retained_cleanups))
+		if(!target.loading && !target.unloading && !target.rd_reclaiming && !target.footprint && !target.mapzone && !target.rd_build && SSovermap.large_planet_leases() == 0 && !length(SSovermap.rd_retained_cleanups) && !length(SSair?.rd_releasing_rects))
 			return TRUE
 		sleep(world.tick_lag)
 	return FALSE
+
+/// Wait until `target` holds its large-planet lease (and when ruin builder is enabled, wait
+/// until a handover session/prefetch/commit is actively in flight so abort/reclaim proves it).
+/datum/controller/subsystem/rustdream_bench/proc/proof_wait_lease_or_handover(obj/structure/overmap/planet/target, timeout_ds = 90 SECONDS)
+	var/claim_deadline = world.time + timeout_ds
+	var/saw_lease = 0
+	var/saw_ho = FALSE
+	var/want_ho = rd_ruin_builder_enabled()
+	while(world.time < claim_deadline && target.loading)
+		if(target.footprint && SSovermap.large_planet_leases() > 0)
+			saw_lease = SSovermap.large_planet_leases()
+			if(!want_ho)
+				break
+			var/datum/rd_planet_plan/plan = target.rd_build
+			if(plan && (length(plan.rd_ho_active_sessions) || plan.rd_ho_in_commit || plan.rd_ho_prefetch_job))
+				saw_ho = TRUE
+				break
+		sleep(world.tick_lag)
+	return list("lease" = saw_lease, "handover" = saw_ho)
 
 /datum/controller/subsystem/rustdream_bench/proc/proof_case_watchdog(obj/structure/overmap/planet/target)
 	var/orig_timeout = SSovermap.rd_planet_build_timeout
 	var/rt_before = GLOB.total_runtimes
 	var/t0 = world.time
-	// Start the build, let it claim its large-planet lease, then arm a short watchdog timeout.
+	var/orig_defer = target.rd_defer_ruins
+	if(rd_ruin_builder_enabled())
+		target.rd_defer_ruins = FALSE
+	// Start the build, let it claim its large-planet lease (and open a handover if builder is ON), then trip watchdog.
 	target.start_level_load()
-	var/claim_deadline = world.time + 60 SECONDS
-	var/saw_lease = 0
-	while(world.time < claim_deadline && target.loading)
-		if(target.footprint && SSovermap.large_planet_leases() > 0)
-			saw_lease = SSovermap.large_planet_leases()
-			break
-		sleep(world.tick_lag)
+	var/list/wait_res = proof_wait_lease_or_handover(target, 90 SECONDS)
+	var/saw_lease = wait_res["lease"]
+	var/saw_ho = wait_res["handover"]
 	SSovermap.rd_planet_build_timeout = 5
 	target.rd_build_started_at = world.time - 10
 	var/reclaimed = proof_wait_reclaimed(target, 90 SECONDS)
 	SSovermap.rd_planet_build_timeout = orig_timeout
-	var/passed = saw_lease >= 1 && reclaimed && !target.loaded && !target.loading && !target.footprint && !target.mapzone && SSovermap.large_planet_leases() == 0 && !length(SSovermap.rd_retained_cleanups)
+	target.rd_defer_ruins = orig_defer
+	var/passed = saw_lease >= 1 && (!rd_ruin_builder_enabled() || saw_ho) && reclaimed && !target.loaded && !target.loading && !target.footprint && !target.mapzone && SSovermap.large_planet_leases() == 0 && !length(SSovermap.rd_retained_cleanups)
 	return list(
 		"passed" = passed,
 		"saw_lease_during_build" = saw_lease,
+		"saw_handover_in_flight" = saw_ho,
 		"reclaimed" = reclaimed,
 		"elapsed_s" = round((world.time - t0) / 10, 0.01),
 		"leases_after" = SSovermap.large_planet_leases(),
 		"retained_after" = length(SSovermap.rd_retained_cleanups),
+		"air_rects_after" = length(SSair?.rd_releasing_rects),
 		"loading_after" = target.loading,
 		"loaded_after" = target.loaded,
 		"runtimes" = GLOB.total_runtimes - rt_before,
@@ -148,29 +178,31 @@
 /datum/controller/subsystem/rustdream_bench/proc/proof_case_cancelled_charting(obj/structure/overmap/planet/target)
 	var/rt_before = GLOB.total_runtimes
 	var/t0 = world.time
+	var/orig_defer = target.rd_defer_ruins
+	if(rd_ruin_builder_enabled())
+		target.rd_defer_ruins = FALSE
 	var/obj/structure/overmap/ship/hull = length(SSovermap.simulated_ships) ? SSovermap.simulated_ships[1] : new /obj/structure/overmap/ship(SSovermap.get_unused_overmap_square())
 	var/spawned_hull = !(hull in SSovermap.simulated_ships)
 	hull.request_site_load(target, null)
-	var/claim_deadline = world.time + 60 SECONDS
-	var/saw_lease = 0
-	while(world.time < claim_deadline && target.loading)
-		if(target.footprint && SSovermap.large_planet_leases() > 0)
-			saw_lease = SSovermap.large_planet_leases()
-			break
-		sleep(world.tick_lag)
+	var/list/wait_res = proof_wait_lease_or_handover(target, 90 SECONDS)
+	var/saw_lease = wait_res["lease"]
+	var/saw_ho = wait_res["handover"]
 	var/cancelled = hull.cancel_site_load("proof-cancelled-charting")
 	var/reclaimed = proof_wait_reclaimed(target, 90 SECONDS)
+	target.rd_defer_ruins = orig_defer
 	if(spawned_hull)
 		qdel(hull)
-	var/passed = saw_lease >= 1 && cancelled && reclaimed && !target.loaded && !target.loading && !target.footprint && !target.mapzone && SSovermap.large_planet_leases() == 0 && !length(SSovermap.rd_retained_cleanups)
+	var/passed = saw_lease >= 1 && (!rd_ruin_builder_enabled() || saw_ho) && cancelled && reclaimed && !target.loaded && !target.loading && !target.footprint && !target.mapzone && SSovermap.large_planet_leases() == 0 && !length(SSovermap.rd_retained_cleanups)
 	return list(
 		"passed" = passed,
 		"saw_lease_during_build" = saw_lease,
+		"saw_handover_in_flight" = saw_ho,
 		"cancelled" = cancelled,
 		"reclaimed" = reclaimed,
 		"elapsed_s" = round((world.time - t0) / 10, 0.01),
 		"leases_after" = SSovermap.large_planet_leases(),
 		"retained_after" = length(SSovermap.rd_retained_cleanups),
+		"air_rects_after" = length(SSair?.rd_releasing_rects),
 		"loading_after" = target.loading,
 		"loaded_after" = target.loaded,
 		"runtimes" = GLOB.total_runtimes - rt_before,
@@ -187,25 +219,27 @@
 	var/used_real_client = !!victim_client
 	if(!victim)
 		return list("passed" = FALSE, "error" = "no connected client available for client_left proof")
+	var/orig_defer = target.rd_defer_ruins
+	if(rd_ruin_builder_enabled())
+		target.rd_defer_ruins = FALSE
 	target.start_level_load(victim, null)
-	var/claim_deadline = world.time + 60 SECONDS
-	var/saw_lease = 0
-	while(world.time < claim_deadline && target.loading)
-		if(target.footprint && SSovermap.large_planet_leases() > 0)
-			saw_lease = SSovermap.large_planet_leases()
-			break
-		sleep(world.tick_lag)
+	var/list/wait_res = proof_wait_lease_or_handover(target, 90 SECONDS)
+	var/saw_lease = wait_res["lease"]
+	var/saw_ho = wait_res["handover"]
 	qdel(victim_client)
 	var/reclaimed = proof_wait_reclaimed(target, 90 SECONDS)
-	var/passed = used_real_client && saw_lease >= 1 && reclaimed && !target.loaded && !target.loading && !target.footprint && !target.mapzone && SSovermap.large_planet_leases() == 0 && !length(SSovermap.rd_retained_cleanups)
+	target.rd_defer_ruins = orig_defer
+	var/passed = used_real_client && saw_lease >= 1 && (!rd_ruin_builder_enabled() || saw_ho) && reclaimed && !target.loaded && !target.loading && !target.footprint && !target.mapzone && SSovermap.large_planet_leases() == 0 && !length(SSovermap.rd_retained_cleanups)
 	return list(
 		"passed" = passed,
 		"used_real_client" = used_real_client,
 		"saw_lease_during_build" = saw_lease,
+		"saw_handover_in_flight" = saw_ho,
 		"reclaimed" = reclaimed,
 		"elapsed_s" = round((world.time - t0) / 10, 0.01),
 		"leases_after" = SSovermap.large_planet_leases(),
 		"retained_after" = length(SSovermap.rd_retained_cleanups),
+		"air_rects_after" = length(SSair?.rd_releasing_rects),
 		"loading_after" = target.loading,
 		"loaded_after" = target.loaded,
 		"runtimes" = GLOB.total_runtimes - rt_before,

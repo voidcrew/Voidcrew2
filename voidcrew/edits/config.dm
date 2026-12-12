@@ -157,3 +157,11 @@ GLOBAL_VAR_INIT(optimize_signal_updates, TRUE)
 	default = 350
 	integer = TRUE
 	min_val = 1
+
+/// Estimated committed RAM (MiB) reserved for the background ruin builder world plus its capture pool
+/// (~2 GiB builder world + 256 MiB pool). Subtracted from max_large_planet_memory_mib when
+/// rustdream_ruin_builder is enabled or the builder world has been started.
+/datum/config_entry/number/ruin_builder_memory_mib
+	default = 2304
+	integer = TRUE
+	min_val = 0

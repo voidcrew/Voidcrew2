@@ -291,9 +291,13 @@ SUBSYSTEM_DEF(air)
 	var/list/queue = adjacent_rebuild
 
 	while (length(queue))
-		var/turf/currT = queue[1]
+		// VOIDCREW EDIT CHANGE START: pop from the back in O(1) instead of Cut(1, 2) (O(N) shift per pop).
+		// SSovermap initializes after SSair and queues ~150k ship/transit/cordon turfs; shifting the
+		// whole list per turf turns boot drain into O(N^2) and stalls live atmos for ~55 seconds.
+		var/turf/currT = queue[length(queue)]
 		var/goal = queue[currT]
-		queue.Cut(1,2)
+		queue.len--
+		// VOIDCREW EDIT CHANGE END
 		// VOIDCREW EDIT: skip adjacency rebuilds inside a planet footprint being unloaded.
 		if(length(rd_releasing_rects) && rd_in_releasing_rect(currT))
 			continue

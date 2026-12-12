@@ -59,6 +59,18 @@
 			reusable++
 	return reusable
 
+/// Effective memory budget (MiB) left for concurrent 510x510 large-planet z-levels after
+/// subtracting the background ruin builder world and pool reserve when active.
+/datum/controller/subsystem/overmap/proc/large_planet_effective_memory_mib()
+	if(!config)
+		return 0
+	var/mem_budget_mib = CONFIG_GET(number/max_large_planet_memory_mib)
+	if(mem_budget_mib <= 0)
+		return 0
+	var/builder_active = rd_ruin_builder_enabled() || SSrd_ruin_builder?.builder_started
+	var/builder_mib = builder_active ? max(0, CONFIG_GET(number/ruin_builder_memory_mib)) : 0
+	return max(0, mem_budget_mib - builder_mib)
+
 /// Concurrent large-planet lease limit derived from z-level headroom, memory budget, and config.
 /datum/controller/subsystem/overmap/proc/large_planet_lease_limit(stack_depth = 1)
 	stack_depth = max(1, round(stack_depth))
@@ -78,8 +90,9 @@
 		var/mem_budget_mib = CONFIG_GET(number/max_large_planet_memory_mib)
 		var/per_level_mib = max(1, CONFIG_GET(number/large_planet_level_mib))
 		if(mem_budget_mib > 0)
+			var/effective_mem_mib = large_planet_effective_memory_mib()
 			var/used_levels = large_planet_leased_levels()
-			var/budget_levels = round(mem_budget_mib / per_level_mib)
+			var/budget_levels = round(effective_mem_mib / per_level_mib)
 			var/mem_limit = active + round(max(0, budget_levels - used_levels) / stack_depth)
 			limit = isnull(limit) ? mem_limit : min(limit, mem_limit)
 
@@ -103,9 +116,10 @@
 		var/mem_budget_mib = CONFIG_GET(number/max_large_planet_memory_mib)
 		var/per_level_mib = max(1, CONFIG_GET(number/large_planet_level_mib))
 		if(mem_budget_mib > 0)
+			var/effective_mem_mib = large_planet_effective_memory_mib()
 			var/used_levels = large_planet_leased_levels()
-			if((used_levels + stack_depth) * per_level_mib > mem_budget_mib)
-				return "large-planet memory budget reached ([(used_levels + stack_depth) * per_level_mib]/[mem_budget_mib] MiB)"
+			if((used_levels + stack_depth) * per_level_mib > effective_mem_mib)
+				return "large-planet memory budget reached ([(used_levels + stack_depth) * per_level_mib]/[effective_mem_mib] MiB)"
 	return null
 
 /datum/controller/subsystem/overmap/proc/can_lease_large_planet(stack_depth = 1)

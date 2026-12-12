@@ -28,7 +28,10 @@
  * - `site_bound`: the anomaly stays on its own site (see /datum/component/anomaly_site_leash).
  *   It never wanders into the cordon, onto a neighbour's site on a shared z-level, onto a
  *   docked ship or into a planet's landing strip, and the dimensional anomaly relocates
- *   within the site instead of across the sector.
+ *   within the site instead of across the sector. Site-bound anomalies also stay dormant
+ *   while their planet is still building or while no living players are present on their
+ *   site (matching mob AI, spawners and ambient NPCs), so a vortex or dimensional anomaly
+ *   cannot damage a freshly built planet before a crew arrives.
  * - the pyroclastic anomaly spits short jets of flame instead of venting plasma. The
  *   stock version's gas release gives every planet turf it spreads to a private air
  *   mix that never goes back to the shared one (voidcrew/edits/planetary_shared_air.dm),
@@ -74,6 +77,35 @@ GLOBAL_LIST_INIT(voidcrew_planet_anomalies, list(
 /obj/effect/anomaly/Destroy()
 	impact_area = null
 	return ..()
+
+// Chains onto the upstream process: site-bound anomalies stay dormant while their site is
+// still building or has no living players present, matching mob AI, spawners and ambient NPCs.
+/obj/effect/anomaly/process(seconds_per_tick)
+	if(site_bound && !can_process_on_site())
+		return
+	return ..()
+
+/// Whether a site-bound anomaly should tick this cycle: its planet must have finished
+/// building and at least one living player must be on its z-level (and inside its
+/// footprint when one exists).
+/obj/effect/anomaly/proc/can_process_on_site()
+	var/turf/here = get_turf(src)
+	if(!here)
+		return FALSE
+	var/datum/component/anomaly_site_leash/leash = GetComponent(/datum/component/anomaly_site_leash)
+	var/datum/map_footprint/site = leash?.site_footprint_ref?.resolve() || map_region_for_turf(here)
+	if(istype(site))
+		var/obj/structure/overmap/planet/planet = site.owner
+		if(istype(planet) && (planet.loading || !planet.loaded))
+			return FALSE
+	if(!islist(SSmobs?.clients_by_zlevel) || here.z <= 0 || here.z > length(SSmobs.clients_by_zlevel))
+		return FALSE
+	var/list/clients = SSmobs.clients_by_zlevel[here.z]
+	if(!length(clients))
+		return FALSE
+	if(istype(site))
+		return footprint_holds_any_client(site, clients)
+	return TRUE
 
 /obj/effect/anomaly/flux/planetary
 	immortal = TRUE
@@ -195,6 +227,17 @@ GLOBAL_LIST_INIT(voidcrew_planet_anomalies, list(
 	immortal = TRUE
 	site_bound = TRUE
 
+/// Never blast or pull turfs outside its own site: no docked hull, no landing strip,
+/// no cordon, and no co-tenant on a packed z-level.
+/obj/effect/anomaly/bhole/planetary/affect_coord(x, y, ex_act_force, pull_chance, turf_removal_chance)
+	var/turf/target = locate(x, y, z)
+	if(isnull(target))
+		return
+	var/datum/component/anomaly_site_leash/leash = GetComponent(/datum/component/anomaly_site_leash)
+	if(leash && !leash.allows(target))
+		return
+	return ..()
+
 /**
  * # Anomaly site leash
  *
@@ -211,6 +254,8 @@ GLOBAL_LIST_INIT(voidcrew_planet_anomalies, list(
 /datum/component/anomaly_site_leash
 	/// The z-level the anomaly formed on
 	var/home_z
+	/// Weakref to the site's map footprint when one exists
+	var/datum/weakref/site_footprint_ref
 	/// Inclusive bounds, null when the anomaly formed outside any known site
 	var/low_x
 	var/low_y
@@ -226,6 +271,10 @@ GLOBAL_LIST_INIT(voidcrew_planet_anomalies, list(
 	home_z = home.z
 	derive_bounds(home)
 
+/datum/component/anomaly_site_leash/Destroy()
+	site_footprint_ref = null
+	return ..()
+
 /datum/component/anomaly_site_leash/RegisterWithParent()
 	RegisterSignal(parent, COMSIG_MOVABLE_PRE_MOVE, PROC_REF(on_pre_move))
 
@@ -236,6 +285,7 @@ GLOBAL_LIST_INIT(voidcrew_planet_anomalies, list(
 	var/datum/map_footprint/footprint = map_region_for_turf(home)
 	if(!istype(footprint))
 		return
+	site_footprint_ref = WEAKREF(footprint)
 	low_x = footprint.low_x
 	low_y = footprint.low_y
 	high_x = footprint.high_x
