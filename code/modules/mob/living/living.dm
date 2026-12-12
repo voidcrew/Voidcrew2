@@ -1932,7 +1932,7 @@ GLOBAL_LIST_EMPTY(fire_appearances)
 	//this excludes us because at this point we are not registered to any z level.
 	var/old_level_new_clients = (registered_z ? SSmobs.clients_by_zlevel[registered_z].len : null)
 	//No one is left after we're gone, shut off inactive ones
-	if(registered_z && old_level_new_clients == 0)
+	if(registered_z && old_level_new_clients == 0 && !rd_idle_empty_level(registered_z)) // VOIDCREW EDIT CHANGE: a crowded level goes idle over a few ticks (voidcrew/modules/rustdream/empty_level.dm) - ORIGINAL: if(registered_z && old_level_new_clients == 0)
 		for(var/datum/ai_controller/controller as anything in GLOB.ai_controllers_by_zlevel[registered_z])
 			controller.set_ai_status(AI_STATUS_OFF)
 

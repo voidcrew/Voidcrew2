@@ -44,6 +44,8 @@
 #define RD_PLANET_NATIVE_RESERVE_MS 16
 /// Reserve admission plus a monolithic 255-square install until banded commits are available.
 #define RD_PLANET_FULL_INSTALL_RESERVE_MS 68
+/// NPC controllers switched off per tick on a level its last player left, in milliseconds.
+#define RD_IDLE_CONTROLLERS_MS 2
 /// Deleting one dressed person while a planet unloads.
 #define RD_TEARDOWN_PERSON_MS 16
 /// A synchronous ruin mob constructor has taken 70 ms. Start it before 25 ms of tick use.
