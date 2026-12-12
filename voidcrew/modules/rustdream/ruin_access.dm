@@ -68,10 +68,20 @@ GLOBAL_LIST_EMPTY(rd_ruin_holds_by_z)
 		views += list(list(eye, half_x, half_y))
 	return views
 
+/// The smallest distance() to any of these views. Measured here because it runs for every waiting yard.
 /datum/rd_ruin_site/proc/nearest_guard_view(list/views)
 	var/nearest = INFINITY
+	if(!length(views))
+		return nearest
+	var/low_x = corner.x
+	var/low_y = corner.y
+	var/high_x = low_x + ruin.width - 1
+	var/high_y = low_y + ruin.height - 1
 	for(var/list/view_rect as anything in views)
-		nearest = min(nearest, distance(view_rect[1], view_rect[2], view_rect[3]))
+		var/turf/point = view_rect[1]
+		var/half_x = view_rect[2]
+		var/half_y = view_rect[3]
+		nearest = min(nearest, max(0, low_x - point.x - half_x, point.x - high_x - half_x, low_y - point.y - half_y, point.y - high_y - half_y))
 		if(!nearest)
 			break
 	return nearest

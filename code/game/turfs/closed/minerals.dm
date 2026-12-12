@@ -470,7 +470,12 @@
 		icon = 'icons/turf/walls/icerock_wall.dmi'
 		icon_state = "icerock_wall-0"
 		base_icon_state = "icerock_wall"
-		smoothing_flags = SMOOTH_BITMASK | SMOOTH_BORDER
+		// VOIDCREW EDIT CHANGE START - a ruin's vein can spread into a wall planet generation already drew: keep a queued
+		// smooth queued, and keep the joined shape of a finished wall (modules/rustdream). ORIGINAL: smoothing_flags = SMOOTH_BITMASK | SMOOTH_BORDER
+		smoothing_flags = SMOOTH_BITMASK | SMOOTH_BORDER | (smoothing_flags & SMOOTH_QUEUED)
+		if(!isnull(smoothing_junction))
+			set_smoothed_icon_state(smoothing_junction)
+		// VOIDCREW EDIT CHANGE END
 
 /turf/closed/mineral/random/snow/mineral_chances()
 	return list(
@@ -574,7 +579,12 @@
 		icon = 'icons/turf/walls/icerock_wall.dmi'
 		icon_state = "icerock_wall-0"
 		base_icon_state = "icerock_wall"
-		smoothing_flags = SMOOTH_BITMASK | SMOOTH_BORDER
+		// VOIDCREW EDIT CHANGE START - a ruin's vein can spread into a wall planet generation already drew: keep a queued
+		// smooth queued, and keep the joined shape of a finished wall (modules/rustdream). ORIGINAL: smoothing_flags = SMOOTH_BITMASK | SMOOTH_BORDER
+		smoothing_flags = SMOOTH_BITMASK | SMOOTH_BORDER | (smoothing_flags & SMOOTH_QUEUED)
+		if(!isnull(smoothing_junction))
+			set_smoothed_icon_state(smoothing_junction)
+		// VOIDCREW EDIT CHANGE END
 
 /turf/closed/mineral/iron
 	mineralType = /obj/item/stack/ore/iron
