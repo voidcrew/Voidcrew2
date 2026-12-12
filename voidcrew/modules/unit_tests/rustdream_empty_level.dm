@@ -10,9 +10,9 @@
 	for(var/datum/ai_controller/controller as anything in controllers)
 		controller.set_ai_status(AI_STATUS_ON)
 	TEST_ASSERT(rd_idle_empty_level(place.z), "A level with 60 controllers was not spread over ticks.")
-	TEST_ASSERT_EQUAL(count_on(controllers), 60, "Controllers were switched off in the tick the players left.")
+	TEST_ASSERT_EQUAL(count_awake(controllers), 60, "Controllers were switched off in the tick the players left.")
 	sleep(1 SECONDS)
-	TEST_ASSERT_EQUAL(count_on(controllers), 0, "Controllers are still on a second after the last player left.")
+	TEST_ASSERT_EQUAL(count_awake(controllers), 0, "Controllers are still awake a second after the last player left.")
 
 	for(var/datum/ai_controller/controller as anything in controllers)
 		controller.set_ai_status(AI_STATUS_ON)
@@ -21,12 +21,12 @@
 	var/mob/living/visitor = first.pawn
 	SSmobs.clients_by_zlevel[place.z] += visitor
 	sleep(1 SECONDS)
-	var/still_on = count_on(controllers)
+	var/still_awake = count_awake(controllers)
 	SSmobs.clients_by_zlevel[place.z] -= visitor
-	TEST_ASSERT_EQUAL(still_on, 60, "Controllers were switched off after a player came back.")
+	TEST_ASSERT_EQUAL(still_awake, 60, "Controllers were switched off after a player came back.")
 
-/datum/unit_test/rustdream_empty_level/proc/count_on(list/controllers)
+/datum/unit_test/rustdream_empty_level/proc/count_awake(list/controllers)
 	. = 0
 	for(var/datum/ai_controller/controller as anything in controllers)
-		if(controller.ai_status == AI_STATUS_ON)
+		if(controller.ai_status && controller.ai_status != AI_STATUS_OFF)
 			.++
