@@ -189,9 +189,11 @@
 
 	// 8. Cleanup obligations: certified native see-through tiles must not carry SHAFT/SIGNAL obligations.
 	var/list/page
-	// The cold cleanup index is built in the background, so wait on the clock, not on a slice count.
-	var/sync_deadline = REALTIMEOFDAY + 2 MINUTES
-	while(!RD_CALL("rd_cleanup_sync")() && REALTIMEOFDAY < sync_deadline)
+	// The cold cleanup index is built in slices, so wait on game time, not on a slice count. Not on the wall clock
+	// either: a garbage collector reference search stops a test world for minutes without a slice running. A cold
+	// index takes over a minute, and two to three after such a search. A planet release also allows it eight.
+	var/sync_deadline = world.time + 8 MINUTES
+	while(!RD_CALL("rd_cleanup_sync")() && world.time < sync_deadline)
 		CHECK_TICK
 	page = RD_CALL("rd_region_obligations")(top_layer.z_value, cx, cy, 1, 1, 0)
 	if(!page?["ready"])
