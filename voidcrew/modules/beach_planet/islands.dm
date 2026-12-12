@@ -146,10 +146,37 @@
 		var/static/list/rock_height = list("fall_cliff3" = 3, "fall_cliff2" = 2, "fall_gorge" = 2)
 		if(entry[3] == "fall_cave" || entry[3] == "fall_cave_pool")
 			painting.add_scenery(built, spot, 2, 1)
+			if(entry[3] == "fall_cave" && findtext(entry[4], "column_") == 1)
+				draw_cave_flow(built, spot, painting, copytext(entry[4], -1))
 		else
 			painting.add_scenery(built, locate(spot.x, spot.y - 1, spot.z), 2, (rock_height[entry[3]] || 1) + 1)
 	else if(depth == 1 && entry[2] == "o" && isopenspaceturf(spot))
 		painting.add_scenery(built, spot)
+
+/// One row per turf keeps the stream in view when the landing scrolls off screen.
+/// Opaque rock can hide a row before plane sorting. Project just the water from the
+/// visible landing too, without exposing the rock's contents or changing its light.
+/datum/worldgen_v2/tidal/proc/draw_cave_flow(obj/landing, turf/spot, datum/ground_painting/painting, phase)
+	var/flow_icon = 'voidcrew/icons/beach_planet/fall_cave_flow.dmi'
+	var/turf/above = spot
+	for(var/row in 0 to 15)
+		var/state = "flow[row % 6]_[phase]"
+		var/mutable_appearance/water = mutable_appearance(flow_icon, state, ABOVE_MOB_LAYER, spot, ABOVE_LIGHTING_PLANE, 211)
+		water.pixel_x = -landing.pixel_x
+		water.pixel_y = (row + 1) * world.icon_size - landing.pixel_y
+		water.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+		landing.add_overlay(water)
+
+		above = get_step(above, NORTH)
+		if(!above || !painting.place_of(above))
+			break
+		var/obj/effect/overlay/tidal_scenery/slice = new(above)
+		slice.icon = flow_icon
+		slice.icon_state = state
+		slice.layer = ABOVE_MOB_LAYER
+		slice.alpha = 155
+		SET_PLANE_EXPLICIT(slice, ABOVE_LIGHTING_PLANE, above)
+		painting.add_scenery(slice, spot, 2, 1)
 
 /// Draws the ground on one turf. numbers: which looks. made: this level's looks so far, by number. known: whether the painting covers this level.
 /datum/worldgen_v2/tidal/proc/draw_tile(turf/spot, list/numbers, list/made, datum/ground_painting/painting, known)
