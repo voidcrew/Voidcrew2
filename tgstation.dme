@@ -7132,6 +7132,7 @@
 #include "voidcrew\modules\beach_planet\ground_painting.dm"
 #include "voidcrew\modules\beach_planet\islands.dm"
 #include "voidcrew\modules\beach_planet\planet.dm"
+#include "voidcrew\modules\beach_planet\regional.dm"
 #include "voidcrew\modules\beach_planet\rocks.dm"
 #include "voidcrew\modules\beach_planet\swimming.dm"
 #include "voidcrew\modules\beach_planet\turfs.dm"

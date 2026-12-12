@@ -3,6 +3,7 @@
 #include "_voidcrew_test_selection.dm"
 #include "armor_partial_modifiers.dm"
 #include "atmos_component_pipeline.dm"
+#include "beach_regions.dm"
 #include "blood_jaunt_destinations.dm"
 #include "drift_vectors.dm"
 #include "gas_connector_lifecycle.dm"

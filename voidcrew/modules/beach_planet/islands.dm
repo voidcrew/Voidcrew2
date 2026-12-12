@@ -12,17 +12,24 @@
 	var/list/looks
 	/// By look: whether the turf it's on keeps it, or the ground redraws it.
 	var/list/lasting
+	/// One fitted sheet and its row runs per mountain range.
+	var/list/mountains
 
 /datum/island_plan/Destroy()
+	release_job()
+	return ..()
+
+/datum/island_plan/proc/release_job()
 	if(id)
 		call_ext(ISLANDS_LIBRARY, "planet_drop")(id)
-	return ..()
+		id = null
 
 /// Works out the planet with this number. Sleeps until it's done. FALSE if there's no library, or it failed.
 /datum/island_plan/proc/draw_up(seed, size)
-	if(!fexists("[ISLANDS_LIBRARY].dll"))
+	// The stock 32-bit daemon cannot load the native 64-bit library.
+	if(!rd_api() || !fexists("[ISLANDS_LIBRARY].dll"))
 		return FALSE
-	id = size ? call_ext(ISLANDS_LIBRARY, "planet_start")(num2text(seed, 12), num2text(size)) : call_ext(ISLANDS_LIBRARY, "planet_start")(num2text(seed, 12))
+	id = call_ext(ISLANDS_LIBRARY, "planet_start")(num2text(seed, 12), size ? num2text(size) : "", "regional")
 	var/state = "working"
 	while(state == "working")
 		sleep(world.tick_lag)
@@ -39,15 +46,90 @@
 		var/turf_path = text2path(path)
 		if(!ispath(turf_path, /turf))
 			log_mapping("Beach planet [seed]: unknown turf [path]")
-			turf_path = /turf/open/misc/asteroid/sand/beach
+			return FALSE
 		legend += turf_path
 	looks = list()
 	for(var/n in 1 to head["looks"])
 		looks += part("looks [n]")
-		stoplag()
+		SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 	lasting = list()
 	for(var/list/look as anything in looks)
-		lasting += !(look[1] in list("base", "ground", "fresh"))
+		lasting += !(look[1] in list("base", "ground", "fresh", "dune_pool"))
+		if(!(length(lasting) % 256))
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+	for(var/index in 1 to (head["mountains"] || 0))
+		var/list/ridge = part("mountain [index]")
+		var/sheet = read_atlas(index)
+		if(!sheet)
+			log_mapping("Beach planet [seed]: missing mountain sheet [index]")
+			return FALSE
+		ridge["sheet"] = sheet
+		LAZYADD(mountains, list(ridge))
+	return TRUE
+
+/// All chunks except the last encode 24 KiB, so padding occurs only at the end.
+/// Import the DMI as one resource. Decoding to DM text would lose binary zeros.
+/datum/island_plan/proc/read_atlas(index)
+	var/count = text2num(call_ext(ISLANDS_LIBRARY, "planet_part")(id, "atlas [index]"))
+	if(!count)
+		return
+	var/list/chunks = list("face = filedata(\"name=range[id]_[index].dmi;encoding=base64\",{\"\n")
+	for(var/i in 1 to count)
+		var/chunk = call_ext(ISLANDS_LIBRARY, "planet_part")(id, "atlas [index] [i]")
+		if(!length(chunk))
+			return
+		chunks += chunk
+		SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+	chunks += "\n\"})\n"
+	sleep(world.tick_lag)
+	var/savefile/buffer = new
+	buffer.ImportText("/", jointext(chunks, ""))
+	var/sheet
+	READ_FILE(buffer["face"], sheet)
+	sleep(world.tick_lag)
+	return sheet
+
+/// The collision mask is the surface turf itself. Only the solid cells have art.
+/// Keep each slice on its own turf so the client can cull them independently.
+/datum/island_plan/proc/draw_ranges(datum/map_footprint/site, z, throttled)
+	for(var/list/ridge as anything in mountains)
+		var/list/slices = list()
+		for(var/list/run as anything in ridge["runs"])
+			var/y = site.low_y + run[1] - 1
+			var/start = site.low_x + run[2] - 1
+			for(var/i in 0 to length(run[4]) - 1)
+				var/turf/closed/massif/rock = locate(start + i, y, z)
+				if(!istype(rock))
+					log_mapping("Beach mountain outside closed rock at [start + i], [y], [z]")
+					return FALSE
+				var/mutable_appearance/face = mutable_appearance(ridge["sheet"], "[run[3] + i]", ridge["layer"], rock, ridge["plane"], 255, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
+				face.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+				rock.add_overlay(face)
+				slices[rock] = face.icon_state
+				if(throttled)
+					SSovermap.worldgen_yield(TRUE, min_iterations = 8)
+
+		// Sight stops at the first wall. Carry the static face up to the far
+		// edge of a 19x15 view from each exposed rim, like the cave stream.
+		// Never project across a pass or copy contents, light or interactions.
+		for(var/turf/closed/massif/rim as anything in slices)
+			if(throttled)
+				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			for(var/outward in GLOB.alldirs)
+				if(slices[get_step(rim, outward)])
+					continue
+				var/inward = turn(outward, 180)
+				var/turf/behind = rim
+				for(var/distance in 1 to 9)
+					behind = get_step(behind, inward)
+					var/state = slices[behind]
+					if(!state)
+						break
+					var/mutable_appearance/extension = mutable_appearance(ridge["sheet"], state, ridge["layer"], rim, ABOVE_LIGHTING_PLANE, 255, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
+					extension.pixel_x = (behind.x - rim.x) * world.icon_size
+					extension.pixel_y = (behind.y - rim.y) * world.icon_size
+					extension.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+					rim.add_overlay(extension)
 	return TRUE
 
 /datum/island_plan/proc/part(name)
@@ -67,6 +149,9 @@
 #endif
 	plan_seed = seed
 	plan_size = size
+	// Register before spawning the first stack. Water handles immersion as soon as a rock arrives.
+	GLOB.immerse_ignored_movable[/obj/structure/flora/rock/tidal_boulder/standing] = TRUE
+	GLOB.immerse_ignored_movable[/obj/structure/flora/tree/jungle/mangrove] = TRUE
 	islands = new
 	if(islands.draw_up(seed, size))
 		return TRUE
@@ -75,8 +160,6 @@
 
 /datum/worldgen_v2/tidal/proc/realize_islands(datum/map_footprint/primary_fp, list/datum/space_level/levels, zone_band, throttled)
 	log_mapping("Beach planet [plan_seed]")
-	// Register before spawning the first stack. Water handles immersion as soon as a rock arrives.
-	GLOB.immerse_ignored_movable[/obj/structure/flora/rock/tidal_boulder/standing] = TRUE
 	var/size = plan_size
 	var/ox = primary_fp.low_x - 1
 	var/oy = primary_fp.low_y - 1
@@ -88,8 +171,8 @@
 		var/datum/ground_painting/painting = new(primary_fp, levels[depth].z_value, ox, oy, size)
 		var/list/banks = islands.part("banks [depth]")
 		for(var/i in 1 to size * size)
-			painting.wet[i] = text2num(copytext(banks["water"], i, i + 1))
-			painting.fresh[i] = text2num(copytext(banks["own"], i, i + 1))
+			painting.wet[i] = text2ascii(banks["water"], i) - 48
+			painting.fresh[i] = text2ascii(banks["own"], i) - 48
 			if(throttled && !(i % 64))
 				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 		paintings += painting
@@ -102,6 +185,8 @@
 		for(var/ly in 1 to size)
 			var/list/row = islands.part("row [depth] [ly]")
 			rows[depth] += list(row)
+			if(throttled)
+				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 			var/list/cells = row["t"]
 			for(var/lx in 1 to size)
 				if(throttled && !(lx % 16))
@@ -111,6 +196,7 @@
 					paintings[depth].native[(ly - 1) * size + lx] = placed.type
 				if(istype(placed, /turf/open/openspace/tidal_water))
 					placed.change_area(get_area(placed), sea_area)
+			row["t"] = null
 		if(depth == 2)
 			seal_caves(primary_fp, size, cave_z, throttled)
 	sea_area.reg_in_areas_in_z()
@@ -119,6 +205,7 @@
 		var/list/made = new(length(islands.looks)) // this level's looks
 		for(var/ly in 1 to size)
 			var/list/row = rows[depth][ly]
+			rows[depth][ly] = null
 			for(var/list/entry as anything in row["o"])
 				var/turf/spot = locate(ox + entry[1], oy + ly, levels[depth].z_value)
 				var/obj/built = build_entry(entry, spot, zone_band)
@@ -139,6 +226,8 @@
 /datum/worldgen_v2/tidal/proc/note_entry(list/entry, turf/spot, obj/built, depth, datum/ground_painting/painting)
 	if(entry[2] == "s")
 		painting.sea_state[painting.place_of(spot)] = entry[4]
+		if(entry[9])
+			painting.note_sea_color(spot, entry[9])
 	else if(!built)
 		return
 	else if(findtext(entry[3], "fall_") == 1)
@@ -190,6 +279,13 @@
 		var/appearance = made[n]
 		if(!appearance)
 			appearance = made[n] = painting.look(look[1], look[2], look[3], look[4], look[5], spot, look[6], look[7])
+		if(known)
+			switch(look[1])
+				if("blacksand_tube", "blacksand_pits", "mangrove_mud", "mangrove_reflect")
+					regional_ground(look, spot, appearance, painting)
+				if("dune_pool", "fresh")
+					if(look[1] == "dune_pool" || look[6])
+						painting.note_bank(place, look)
 		drawn += appearance
 		if(!known || !islands.lasting[n])
 			continue
@@ -242,19 +338,22 @@
 		if("s")
 			spot.icon = ground_sheet("sea")
 			spot.icon_state = entry[4]
-			spot.color = null
+			spot.color = entry[9]
 			spot.alpha = 255
 			return
 		if("c")
 			built = new /obj/structure/tidal_cliff(spot)
 		if("r")
-			var/obj/structure/flora/rock/tidal_boulder/boulder
-			if(entry[3] == "seastack" || entry[3] == "seastack_small")
-				boulder = new /obj/structure/flora/rock/tidal_boulder/standing(spot)
+			if(istype(spot, /turf/closed/massif))
+				built = new /obj/effect/overlay/tidal_scenery(spot)
 			else
-				boulder = new(spot)
-			boulder.ore_zone = zone_band
-			built = boulder
+				var/obj/structure/flora/rock/tidal_boulder/boulder
+				if(entry[3] == "seastack" || entry[3] == "seastack_small")
+					boulder = new /obj/structure/flora/rock/tidal_boulder/standing(spot)
+				else
+					boulder = new(spot)
+				boulder.ore_zone = zone_band
+				built = boulder
 		if("f")
 			built = entry[3] == "palms" ? new /obj/structure/flora/tree/palm/tidal(spot) : new /obj/structure/flora/tree/jungle/small/tidal(spot)
 		if("p")
@@ -263,7 +362,7 @@
 			if(findtext(entry[3], "surf_") == 1)
 				wash_rock(entry, spot)
 				return
-			built = new /obj/effect/overlay/tidal_scenery(spot)
+			built = regional_object(entry, spot, zone_band)
 	built.icon = ground_sheet(entry[3])
 	built.icon_state = entry[4]
 	built.pixel_x = entry[5]
@@ -271,8 +370,14 @@
 	built.layer = entry[7]
 	if(entry[8])
 		SET_PLANE_EXPLICIT(built, FLOOR_PLANE, spot)
+	else if(istype(built, /obj/structure/flora/tree))
+		// Tree parents normally sit above the game plane. Mist must cross the crowns.
+		SET_PLANE_EXPLICIT(built, GAME_PLANE, spot)
 	built.color = entry[9]
 	built.alpha = entry[10]
+	if(length(entry) > 10 && entry[11])
+		var/flip = entry[11]
+		built.transform = matrix((flip & 1) ? -1 : 1, 0, 0, 0, (flip & 2) ? -1 : 1, 0)
 	var/cave_spray = entry[3] == "fall_cave" && findtext(built.icon_state, "spray_") == 1
 	if((entry[3] == "fall_cave" && !cave_spray) || entry[3] == "fall_cliff2" || entry[3] == "fall_cliff3")
 		// Keep the main flow behind the swimmer, with a translucent copy in front.
@@ -282,7 +387,7 @@
 		// The pool already carries the foam. Only a thin veil of spray crosses the swimmer.
 		built.add_overlay(mutable_appearance(built.icon, built.icon_state, built.layer, alpha = 90))
 		built.layer = BELOW_MOB_LAYER + 0.01
-	if(entry[2] == "r")
+	if(entry[2] == "r" && !istype(spot, /turf/closed/massif))
 		var/static/list/tall = icon_states_fast('voidcrew/icons/beach_planet/rocktops.dmi')
 		if(built.icon_state in tall) // people walk in front of its foot and behind its top
 			built.add_overlay(mutable_appearance('voidcrew/icons/beach_planet/rocktops.dmi', built.icon_state, ABOVE_MOB_LAYER))

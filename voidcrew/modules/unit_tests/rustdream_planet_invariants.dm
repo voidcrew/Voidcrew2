@@ -171,9 +171,13 @@
 	var/datum/overmap/planet/overmap_def = new test_planet.planet
 	var/surface_area_type = overmap_def.surface_area
 	var/datum/planet/planet_def = new overmap_def.planet_template
-	var/datum/planet_rivers/river_def = new planet_def.river_settings
-	var/river_enabled = river_def.enabled
-	var/river_turf_type = river_def.turf_type
+	// Authored islands have their own streams and surface palette.
+	var/tidal = istype(planet_def, /datum/planet/multiz/beach)
+	var/datum/planet_rivers/river_def
+	if(planet_def.river_settings)
+		river_def = new planet_def.river_settings
+	var/river_enabled = river_def?.enabled
+	var/river_turf_type = river_def?.turf_type
 	qdel(river_def)
 	qdel(overmap_def)
 
@@ -312,7 +316,16 @@
 				if(tile.luminosity != !!tile_area.area_has_base_lighting)
 					return TEST_FAIL("Unlit cave has incorrect visibility.")
 
-		if(is_gen_surface)
+		if(tidal)
+			surface_count++
+			if(!istype(tile_area, /area/overmap_encounter/planetoid/tidal_isles))
+				return TEST_FAIL("Unexpected island area [tile_area.type] at ([tile.x],[tile.y]).")
+			if(istype(tile, /turf/closed/massif))
+				if(!tile.density || !tile.opacity || !tile.blocks_air || !length(tile.overlays))
+					return TEST_FAIL("Incomplete mountain at ([tile.x],[tile.y]).")
+			else if(!istype(tile, /turf/open/water/beach) && !istype(tile, /turf/open/openspace/tidal_canyon) && !istype(tile, /turf/open/misc/asteroid/sand/beach) && !istype(tile, /turf/open/misc/grass) && !istype(tile, /turf/open/misc/dirt))
+				return TEST_FAIL("Unexpected island surface [tile.type] at ([tile.x],[tile.y]).")
+		else if(is_gen_surface)
 			surface_count++
 		else if(is_gen_cave)
 			cave_count++
@@ -470,6 +483,8 @@
 		dock_strip_tiles++
 		var/area/strip_area = strip_tile.loc
 		var/in_planetoid = istype(strip_area, /area/overmap_encounter/planetoid) && istype(strip_area.map_generator, /datum/map_generator/planet_generator)
+		if(tidal)
+			in_planetoid = istype(strip_area, /area/overmap_encounter/planetoid/tidal_isles)
 		if(!in_planetoid || ruin_rect_turfs[strip_tile])
 			dock_ruin_violations++
 		if(!(strip_tile.turf_flags & NO_RUINS))

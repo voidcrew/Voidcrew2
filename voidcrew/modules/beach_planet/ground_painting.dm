@@ -28,7 +28,10 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	var/kind = kinds[path]
 	if(isnull(kind))
 		kind = GROUND_NONE
-		if(ispath(path, /turf/open/misc/grass/jungle))
+		// The regional silt and salt sheets have their own quarter tiles.
+		if(ispath(path, /turf/open/misc/tidal_mud) || ispath(path, /turf/open/misc/saltpan))
+			kind = GROUND_NONE
+		else if(ispath(path, /turf/open/misc/grass/jungle))
 			kind = GROUND_JUNGLE
 		else if(ispath(path, /turf/open/misc/grass))
 			kind = GROUND_GRASS
@@ -46,13 +49,42 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	var/static/list/sheets = list(
 		"arch2" = 'voidcrew/icons/beach_planet/arch2.dmi',
 		"base" = 'voidcrew/icons/beach_planet/base.dmi',
+		"blacksand" = 'voidcrew/icons/beach_planet/blacksand.dmi',
+		"blacksand_bits" = 'voidcrew/icons/beach_planet/blacksand_bits.dmi',
+		"blacksand_drift" = 'voidcrew/icons/beach_planet/blacksand_drift.dmi',
+		"blacksand_drip" = 'voidcrew/icons/beach_planet/blacksand_drip.dmi',
+		"blacksand_pits" = 'voidcrew/icons/beach_planet/blacksand_pits.dmi',
+		"blacksand_rocks" = 'voidcrew/icons/beach_planet/blacksand_rocks.dmi',
+		"blacksand_tube" = 'voidcrew/icons/beach_planet/blacksand_tube.dmi',
+		"blacksand_wash" = 'voidcrew/icons/beach_planet/blacksand_wash.dmi',
+		"breakers" = 'voidcrew/icons/beach_planet/breakers.dmi',
 		"cavemouth" = 'voidcrew/icons/beach_planet/cavemouth.dmi',
 		"cliffs" = 'voidcrew/icons/beach_planet/cliffs.dmi',
+		"cloudforest_bits" = 'voidcrew/icons/beach_planet/cloudforest_bits.dmi',
+		"cloudforest_detail" = 'voidcrew/icons/beach_planet/cloudforest_detail.dmi',
+		"cloudforest_fern_low" = 'voidcrew/icons/beach_planet/cloudforest_fern_low.dmi',
+		"cloudforest_fx" = 'voidcrew/icons/beach_planet/cloudforest_fx.dmi',
+		"cloudforest_ground" = 'voidcrew/icons/beach_planet/cloudforest_ground.dmi',
+		"cloudforest_log" = 'voidcrew/icons/beach_planet/cloudforest_log.dmi',
+		"cloudforest_mist_e" = 'voidcrew/icons/beach_planet/cloudforest_mist_e.dmi',
+		"cloudforest_mist_n" = 'voidcrew/icons/beach_planet/cloudforest_mist_n.dmi',
+		"cloudforest_mist_ne" = 'voidcrew/icons/beach_planet/cloudforest_mist_ne.dmi',
+		"cloudforest_rock" = 'voidcrew/icons/beach_planet/cloudforest_rock.dmi',
+		"cloudforest_rock_small" = 'voidcrew/icons/beach_planet/cloudforest_rock_small.dmi',
+		"cloudforest_skimmer" = 'voidcrew/icons/beach_planet/cloudforest_skimmer.dmi',
+		"cloudforest_tree" = 'voidcrew/icons/beach_planet/cloudforest_tree.dmi',
 		"cluster" = 'voidcrew/icons/beach_planet/cluster.dmi',
 		"coast" = 'voidcrew/icons/beach_planet/coast.dmi',
 		"columns" = 'voidcrew/icons/beach_planet/columns.dmi',
 		"columns_low" = 'voidcrew/icons/beach_planet/columns_low.dmi',
+		"coral" = 'voidcrew/icons/beach_planet/coral.dmi',
 		"depth" = 'voidcrew/icons/beach_planet/depth.dmi',
+		"dune_flora" = 'voidcrew/icons/beach_planet/dune_flora.dmi',
+		"dune_ground" = 'voidcrew/icons/beach_planet/dune_ground.dmi',
+		"dune_pool" = 'voidcrew/icons/beach_planet/dune_pool.dmi',
+		"dune_relief" = 'voidcrew/icons/beach_planet/dune_relief.dmi',
+		"dune_ripple" = 'voidcrew/icons/beach_planet/dune_ripple.dmi',
+		"dune_veil" = 'voidcrew/icons/beach_planet/dune_veil.dmi',
 		"dunes" = 'voidcrew/icons/beach_planet/dunes.dmi',
 		"edges" = 'voidcrew/icons/beach_planet/edges.dmi',
 		"fall_cave" = 'voidcrew/icons/beach_planet/fall_cave.dmi',
@@ -63,15 +95,47 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 		"fall_gorge" = 'voidcrew/icons/beach_planet/fall_gorge.dmi',
 		"fresh" = 'voidcrew/icons/beach_planet/fresh.dmi',
 		"ground" = 'voidcrew/icons/beach_planet/ground.dmi',
+		"hero_fern" = 'voidcrew/icons/beach_planet/hero_fern.dmi',
+		"hero_glasswort" = 'voidcrew/icons/beach_planet/hero_glasswort.dmi',
+		"hero_mangrove" = 'voidcrew/icons/beach_planet/hero_mangrove.dmi',
+		"hero_marram_sway" = 'voidcrew/icons/beach_planet/hero_marram_sway.dmi',
+		"hero_obsidian" = 'voidcrew/icons/beach_planet/hero_obsidian.dmi',
+		"hero_pumice" = 'voidcrew/icons/beach_planet/hero_pumice.dmi',
+		"hero_tree" = 'voidcrew/icons/beach_planet/hero_tree.dmi',
 		"hexground" = 'voidcrew/icons/beach_planet/hexground.dmi',
+		"kelp" = 'voidcrew/icons/beach_planet/kelp.dmi',
+		"kelpbed" = 'voidcrew/icons/beach_planet/kelpbed.dmi',
 		"lightshaft" = 'voidcrew/icons/beach_planet/lightshaft.dmi',
+		"mangrove_bits" = 'voidcrew/icons/beach_planet/mangrove_bits.dmi',
+		"mangrove_glints" = 'voidcrew/icons/beach_planet/mangrove_glints.dmi',
+		"mangrove_leaf" = 'voidcrew/icons/beach_planet/mangrove_leaf.dmi',
+		"mangrove_mud" = 'voidcrew/icons/beach_planet/mangrove_mud.dmi',
+		"mangrove_reflect" = 'voidcrew/icons/beach_planet/mangrove_reflect.dmi',
+		"mangrove_tide" = 'voidcrew/icons/beach_planet/mangrove_tide.dmi',
+		"mangrove_water" = 'voidcrew/icons/beach_planet/mangrove_water.dmi',
+		"mangroves" = 'voidcrew/icons/beach_planet/mangroves.dmi',
 		"marks" = 'voidcrew/icons/beach_planet/marks.dmi',
+		"mountain_brush" = 'voidcrew/icons/beach_planet/mountain_brush.dmi',
+		"mountain_fall" = 'voidcrew/icons/beach_planet/mountain_fall.dmi',
+		"mountain_shade" = 'voidcrew/icons/beach_planet/mountain_shade.dmi',
+		"mountain_wind" = 'voidcrew/icons/beach_planet/mountain_wind.dmi',
 		"palms" = 'voidcrew/icons/beach_planet/palms.dmi',
 		"pools" = 'voidcrew/icons/beach_planet/pools.dmi',
+		"reef" = 'voidcrew/icons/beach_planet/reef.dmi',
 		"rims" = 'voidcrew/icons/beach_planet/rims.dmi',
 		"rockground" = 'voidcrew/icons/beach_planet/rockground.dmi',
 		"rocks" = 'voidcrew/icons/beach_planet/rocks.dmi',
+		"saltpan_bits" = 'voidcrew/icons/beach_planet/saltpan_bits.dmi',
+		"saltpan_brine" = 'voidcrew/icons/beach_planet/saltpan_brine.dmi',
+		"saltpan_fx" = 'voidcrew/icons/beach_planet/saltpan_fx.dmi',
+		"saltpan_ground" = 'voidcrew/icons/beach_planet/saltpan_ground.dmi',
+		"saltpan_nodes" = 'voidcrew/icons/beach_planet/saltpan_nodes.dmi',
+		"saltpan_tufa" = 'voidcrew/icons/beach_planet/saltpan_tufa.dmi',
+		"saltpan_tufa_tops" = 'voidcrew/icons/beach_planet/saltpan_tufa_tops.dmi',
+		"sandbar" = 'voidcrew/icons/beach_planet/sandbar.dmi',
+		"school" = 'voidcrew/icons/beach_planet/school.dmi',
 		"sea" = 'voidcrew/icons/beach_planet/sea.dmi',
+		"seagrass" = 'voidcrew/icons/beach_planet/seagrass.dmi',
 		"seastack" = 'voidcrew/icons/beach_planet/seastack.dmi',
 		"seastack_small" = 'voidcrew/icons/beach_planet/seastack_small.dmi',
 		"slab" = 'voidcrew/icons/beach_planet/slab.dmi',
@@ -102,6 +166,9 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	var/list/worn
 	/// By place: the state the sea's own sprite is in.
 	var/list/sea_state
+	/// Sparse by place. All four quarters of a bank use the same tint or phase prefix.
+	var/list/water_tints = list()
+	var/list/dune_banks = list()
 	/// By place: rock drawn down the walls of a hole.
 	var/list/scenery
 	/// By piece of scenery: the places it covers.
@@ -160,10 +227,21 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 		return 0
 	return (y - 1) * size + x
 
+/datum/ground_painting/proc/note_sea_color(turf/spot, tint)
+	water_tints["[place_of(spot)]"] = tint
+
+/datum/ground_painting/proc/note_bank(place, list/bank)
+	if(bank[1] == "dune_pool")
+		dune_banks["[place]"] = copytext(bank[2], 1, 3)
+	else
+		water_tints["[place]"] = bank[6]
+
 /// A look, shared between every turf that has it.
 /datum/ground_painting/proc/look(sheet, state, px, py, layer, turf/spot, color, alpha = 255)
 	var/static/list/looks = list()
-	var/key = "[spot.z] [sheet] [state] [px] [py] [layer] [color] [alpha]"
+	// A color matrix must be keyed by its coefficients.
+	var/tint_key = islist(color) ? json_encode(color) : color
+	var/key = "[spot.z] [sheet] [state] [px] [py] [num2text(layer, 9)] [tint_key] [alpha]"
 	. = looks[key]
 	if(.)
 		return
@@ -245,7 +323,7 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 		spot.icon_state = sea_state[place]
 		spot.alpha = 255
 		if(sea_state[place] != "none")
-			spot.color = null
+			spot.color = water_tints["[place]"]
 	if(istype(spot, /turf/open/openspace/tidal_water))
 		tidal_seal(spot)
 	if(!same && (isclosedturf(spot) || isfloorturf(spot)))
@@ -362,6 +440,9 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 				shore = TRUE
 	if(!shore)
 		return
+	var/prefix = dune_banks["[place]"]
+	var/sheet = prefix ? "dune_pool" : "fresh"
+	var/tint = water_tints["[place]"]
 	for(var/q in 0 to 3)
 		var/dx = (q % 2) ? 0 : 1
 		var/dy = (q < 2) ? 1 : 0
@@ -372,7 +453,7 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 		var/corners = "[is_wet(cx, cy) ? 1 : 0][is_wet(cx + 1, cy) ? 1 : 0][is_wet(cx, cy + 1) ? 1 : 0][is_wet(cx + 1, cy + 1) ? 1 : 0]"
 		if(corners == "0000")
 			continue
-		looks += look("fresh", "[corners]-[(cx + 2) % 2][(cy + 2) % 2][3 - q]", (q % 2) * 16, (q < 2) ? 0 : 16, 10007.3, spot)
+		looks += look(sheet, "[prefix][corners]-[(cx + 2) % 2][(cy + 2) % 2][3 - q]", (q % 2) * 16, (q < 2) ? 0 : 16, 10007.3, spot, tint)
 
 /// Whether somebody has dug through to the sea at this corner.
 /datum/ground_painting/proc/is_new_shore(x, y)
@@ -452,7 +533,7 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 
 /// Whether this is water with ground beside it, which shows past the curve of the bank.
 /datum/ground_window/proc/is_shore(turf/spot)
-	if(!istype(spot, /turf/open/water/beach) || istype(spot, /turf/open/water/beach/tidal_pond/spring))
+	if(!istype(spot, /turf/open/water/beach) || istype(spot, /turf/open/water/beach/tidal_pond/spring) || istype(spot, /turf/open/water/beach/saltpan_brine))
 		return FALSE
 	var/x = spot.x - painting.off_x - 1 - low_x
 	var/y = spot.y - painting.off_y - 1 - low_y

@@ -819,7 +819,15 @@
 	if(!primary_fp || length(levels) < PLANET_STACK_DEPTH)
 		return FALSE
 	if(islands)
-		return realize_islands(primary_fp, levels, zone_band, throttled)
+		if(!realize_islands(primary_fp, levels, zone_band, throttled))
+			return FALSE
+		if(islands.mountains && !islands.draw_ranges(primary_fp, levels[1].z_value, throttled))
+			return FALSE
+		// Release the worker result on a fresh tick, after both replay paths finish.
+		if(throttled)
+			sleep(world.tick_lag)
+		islands.release_job()
+		return TRUE
 	var/size = plan_size
 	var/ox = primary_fp.low_x
 	var/oy = primary_fp.low_y

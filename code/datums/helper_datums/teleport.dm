@@ -61,7 +61,7 @@
 	var/turf/curturf = get_turf(teleatom)
 	var/turf/destturf = get_teleport_turf(get_turf(destination), precision)
 
-	if(!destturf || !curturf || destturf.is_transition_turf())
+	if(!destturf || !curturf || destturf.is_transition_turf() || istype(destturf, /turf/closed/massif)) // VOIDCREW EDIT CHANGE - keep forced arrivals outside beach mountains
 		return FALSE
 
 	if(!forced)
@@ -219,7 +219,7 @@
 		// nothing wrong with it. Filtering here rather than only refusing in
 		// check_teleport_valid() means an imprecise teleport picks other ground instead of
 		// failing outright. See the matching guard in check_teleport_valid().
-		if(istype(T, /turf/cordon))
+		if(istype(T, /turf/cordon) || istype(T, /turf/closed/massif)) // VOIDCREW EDIT CHANGE - exclude mountain rock from scattered arrivals
 			continue
 		// VOIDCREW EDIT END
 		var/area/A = T.loc

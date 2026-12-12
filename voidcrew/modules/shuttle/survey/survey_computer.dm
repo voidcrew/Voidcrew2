@@ -783,10 +783,9 @@
 	banked_points = 0
 
 /obj/machinery/computer/camera_advanced/shuttle_docker/survey/checkLandingTurf(turf/T, list/overlappers)
-	. = ..()
-
-	if(!T)
+	if(!T || istype(T, /turf/closed/massif))
 		return SHUTTLE_DOCKER_BLOCKED
+	. = ..()
 
 	// Reserved z-levels stay off-limits outright. There used to be an exception for the
 	// orbited space ruin's own reservation; ruins and asteroid fields are map-zone tenants
