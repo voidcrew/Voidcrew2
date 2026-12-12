@@ -31,6 +31,11 @@
 	/// The last client object greeted in the player's slot, to tell a return from the first visit
 	var/client/session_seen
 	var/obj/item/session_item
+	var/mob/living/carbon/human/session_home_body
+	var/mob/living/carbon/human/session_guest
+	var/obj/item/clothing/head/utility/hardhat/session_hat
+	var/obj/item/wrench/session_wrench
+	var/obj/structure/ladder/session_ladder
 
 /// One hull and optional residents: nothing moves that the script did not ask for
 /datum/controller/subsystem/rustdream_bench/proc/session_prepare_round(list/report)
@@ -285,6 +290,8 @@
 		return "the player has no body yet"
 	if(findtext(step, "wp264_") == 1)
 		return wp264_session_do(player, step)
+	if(findtext(step, "visual_") == 1)
+		return session_visual_step(player, step)
 	switch(step)
 		if("spot")
 			var/turf/spot = session_walk_spot()
@@ -382,6 +389,107 @@
 			session_ended = TRUE
 			return TRUE
 	return "unknown step"
+
+/// Real-client inspection course. Both crews use ordinary membership and HUD registration.
+/// A single stock client visits each body so both crew views can be recorded on one desktop.
+/datum/controller/subsystem/rustdream_bench/proc/session_visual_step(client/player, step)
+	var/mob/living/carbon/human/body = player.mob
+	switch(step)
+		if("visual_crews")
+			if(session_home_body || !(body.mind in session_ship.ship_team.members))
+				return "the home viewer must be a member of the seated ship"
+			var/obj/structure/overmap/ship/other_ship
+			for(var/obj/structure/overmap/ship/candidate in SSovermap.simulated_ships)
+				if(candidate != session_ship && candidate.ship_team && candidate.ship_team != session_ship.ship_team)
+					other_ship = candidate
+					break
+			if(!other_ship)
+				other_ship = SSshuttle.create_ship(/datum/map_template/shuttle/voidcrew/goon)
+			if(!other_ship?.ship_team)
+				return "missing second ship team"
+			session_home_body = body
+			var/mob/living/carbon/human/companion = new /mob/living/carbon/human/consistent(get_step(body, WEST))
+			session_guest = new /mob/living/carbon/human/consistent(get_step(body, EAST))
+			companion.mind_initialize()
+			session_guest.mind_initialize()
+			companion.fully_replace_character_name(companion.real_name, "Blue crew")
+			session_guest.fully_replace_character_name(session_guest.real_name, "Red crew")
+			companion.equip_to_slot_if_possible(new /obj/item/clothing/under/color/blue(companion), ITEM_SLOT_ICLOTHING)
+			session_guest.equip_to_slot_if_possible(new /obj/item/clothing/under/color/red(session_guest), ITEM_SLOT_ICLOTHING)
+			if(!session_ship.ship_team.join_member(companion.mind) || !other_ship.ship_team.join_member(session_guest.mind))
+				return "crew enrollment failed"
+			var/mob/living/carbon/human/guest_mate = new /mob/living/carbon/human/consistent(get_step(body, NORTH))
+			guest_mate.mind_initialize()
+			guest_mate.fully_replace_character_name(guest_mate.real_name, "Red crewmate")
+			guest_mate.equip_to_slot_if_possible(new /obj/item/clothing/under/color/red(guest_mate), ITEM_SLOT_ICLOTHING)
+			return other_ship.ship_team.join_member(guest_mate.mind) ? TRUE : "second crew enrollment failed"
+		if("visual_guest", "visual_home")
+			var/mob/living/carbon/human/next_viewer = step == "visual_guest" ? session_guest : session_home_body
+			if(!next_viewer || next_viewer.client)
+				return "missing available crew body"
+			var/datum/antagonist/crew/prior_crew = next_viewer.mind?.has_antag_datum(/datum/antagonist/crew)
+			player.mob = next_viewer
+			if(player.mob != next_viewer || !prior_crew || next_viewer.mind?.has_antag_datum(/datum/antagonist/crew) != prior_crew)
+				return "crew membership changed on viewer transfer"
+			return TRUE
+		if("visual_equip")
+			if(body.head && !body.dropItemToGround(body.head))
+				return "occupied head slot"
+			if(!session_hat)
+				session_hat = new(get_turf(body))
+				session_wrench = new(get_turf(body))
+			if(!body.equip_to_slot_if_possible(session_hat, ITEM_SLOT_HEAD) || !body.put_in_hands(session_wrench))
+				return "hat or wrench equip failed"
+			if(!session_hat.on)
+				session_hat.toggle_helmet_light(body)
+			body.setDir(SOUTH)
+			return body.head == session_hat && body.get_held_index_of_item(session_wrench) ? TRUE : "missing equipped item"
+		if("visual_unequip")
+			if(!body.dropItemToGround(session_hat) || !body.dropItemToGround(session_wrench))
+				return "hat or wrench drop failed"
+			return session_hat.loc == get_turf(body) && session_wrench.loc == get_turf(body) ? TRUE : "missing dropped item"
+		if("visual_storm")
+			var/datum/weather_site/site = SSweather.get_weather_site_for_turf(get_turf(body))
+			if(!site || session_ship.loc != session_site || !session_site.footprint.contains_turf(get_turf(body)))
+				return "missing planet weather site"
+			if(!site.has_active_weather())
+				site.active_weather = SSweather.run_weather(/datum/weather/snow_storm, list(site.z_value), null, site)
+			return site.has_active_weather() ? TRUE : "no active weather"
+		if("visual_ladder")
+			var/datum/map_footprint/lower = session_site.footprint?.footprint_for_depth(2)
+			if(!lower || session_ship.loc != session_site)
+				return "expected a multi-level planet and a landed ship"
+			var/turf/ground = get_turf(body)
+			for(var/turf/top in RANGE_TURFS(18, ground))
+				var/turf/bottom = locate(top.x, top.y, lower.z_value)
+				if(!lower.contains_turf(bottom) || !session_clear_ground(top, session_ship.shuttle) || !session_clear_ground(bottom, session_ship.shuttle))
+					continue
+				if(!session_site.footprint.contains_turf(top) || (locate(/obj/structure/ladder) in top) || (locate(/obj/structure/ladder) in bottom))
+					continue
+				var/obj/structure/ladder/base = new(bottom)
+				session_ladder = new(top, null, base)
+				body.forceMove(top)
+				return session_ladder.down == base ? TRUE : "ladder failed to link"
+			return "no walkable pair of adjacent planet levels"
+		if("visual_injury")
+			if(!session_ladder || get_turf(body) != get_turf(session_ladder))
+				return "injury scene must be at the top of the ladder"
+			var/obj/item/bodypart/arm = body.get_bodypart(BODY_ZONE_L_ARM)
+			if(!arm)
+				return "left arm already missing"
+			REMOVE_TRAIT(body, TRAIT_GODMODE, "connected_round")
+			arm.dismember()
+			ADD_TRAIT(body, TRAIT_GODMODE, "connected_round")
+			return !body.get_bodypart(BODY_ZONE_L_ARM) ? TRUE : "limb was not lost"
+		if("visual_climb")
+			if(!session_ladder?.down || !body.Adjacent(session_ladder))
+				return "cannot reach linked ladder"
+			session_ladder.use(body, FALSE)
+			var/stop_at = world.time + 10 SECONDS
+			while(body.z != session_ladder.down.z && world.time < stop_at)
+				sleep(world.tick_lag)
+			return body.z == session_ladder.down.z ? TRUE : "climb did not reach lower level"
+	return "unknown visual step"
 
 /datum/controller/subsystem/rustdream_bench/proc/session_follow_chart()
 	set waitfor = FALSE

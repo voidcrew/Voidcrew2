@@ -277,8 +277,8 @@ SUBSYSTEM_DEF(rd_cleanup)
 				if(!wait_cleanup_index(index_advanced = !blocked, band_blocked = blocked))
 					return FALSE
 			if(read_only_seal)
-				// The complete three-depth seal can take 17 ms (255) or ~28 ms (510) in one turn.
-				var/seal_reserve = single_wide_release ? 4 : (root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET ? min(30, 60 * world.tick_lag) : min(18, 50 * world.tick_lag))
+				// With vertical_adj_index, rd_region_released skips full-plane neighbor scans (~1-3 ms for 3 depths).
+				var/seal_reserve = single_wide_release ? 4 : (rd_feature_enabled("vertical_adj_index") ? 8 : (root.tenant_class == MAP_TENANT_CLASS_LARGE_PLANET ? min(30, 60 * world.tick_lag) : min(18, 50 * world.tick_lag)))
 				if(!check_budget(seal_reserve))
 					return decline_release("Lost release claim")
 			if(!rd_regions_band_blocked(regions) && RD_CALL("rd_cleanup_sync")())
@@ -403,15 +403,18 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/bulk_w = rect[3] - rect[1] + 1
 		var/bulk_y = rect[2]
 		var/bulk_end = rect[4]
-		var/bulk_strip = max(16, round(32768 / bulk_w))
+		var/bulk_expanded = rd_feature_enabled("movable_bulk_expand")
+		var/bulk_strip = bulk_expanded ? (bulk_end - bulk_y + 1) : max(16, round(32768 / bulk_w))
+		var/bulk_budget_us = bulk_expanded ? 4000 : 2000
+		var/bulk_reserve_ms = bulk_expanded ? 4 : 2
 		while(bulk_y <= bulk_end)
-			if(!budget.check_budget(2))
+			if(!budget.check_budget(bulk_reserve_ms))
 #ifdef RUSTDREAM_BENCH
 				SSrustdream_bench?.wp244_phase_end("td_bulk_delete_movables")
 #endif
 				return budget.decline_release("Lost release claim")
 			var/bulk_h = min(bulk_strip, bulk_end - bulk_y + 1)
-			var/list/bulk = RD_CALL("rd_region_bulk_delete_movables")(z_value, rect[1], bulk_y, bulk_w, bulk_h, 2000)
+			var/list/bulk = RD_CALL("rd_region_bulk_delete_movables")(z_value, rect[1], bulk_y, bulk_w, bulk_h, bulk_budget_us)
 			if(!islist(bulk))
 				break
 #ifdef RUSTDREAM_BENCH
@@ -475,18 +478,22 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/first_destroy_tick = world.time
 		var/is_bounded = budget.bounded_cleanup()
 		var/is_recipe = budget.recipe_headroom && !budget.use_playing_budget()
+		var/fast_teardown = rd_feature_enabled("fast_teardown_qdel")
 		for(var/atom/movable/member in members)
 			// Humans synchronously retire anatomy and equipped items. Full containers
 			// can recursively destroy their contents. Reserve their measured cost before
 			// rechecking the member's current location and evacuating any new occupants.
 			var/reserve_ms = 0
 			if(is_recipe)
-				reserve_ms = min(first_destroy_tick == world.time ? 4 : 1, 24 * world.tick_lag)
+				if(first_destroy_tick == world.time)
+					reserve_ms = min(4, 24 * world.tick_lag)
+				else if(!fast_teardown)
+					reserve_ms = min(1, 24 * world.tick_lag)
 			if(is_bounded)
 				if(ishuman(member))
 					reserve_ms = 26
 				else if(istype(member, /obj/structure/closet))
-					reserve_ms = 16
+					reserve_ms = fast_teardown ? (length(member.contents) > 10 ? 12 : 4) : 16
 			if(reserve_ms ? !budget.check_budget(reserve_ms) : !RD_CHECK_BUDGET(budget))
 #ifdef RUSTDREAM_BENCH
 				SSrustdream_bench?.wp244_phase_end("td_clear_qdel")
@@ -535,7 +542,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 #ifdef RUSTDREAM_BENCH
 		SSrustdream_bench?.wp244_phase_end("td_clear_qdel")
 		var/waits = budget.release_wait_ms - wait_start
-		WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_CONTENTS z=[z_value] pass=[pass] observers_ms=[moved-start-observer_wait] destroy_ms=[rustg_time_milliseconds("bench_build")-moved-(waits-observer_wait)] observers_wait_ms=[observer_wait] destroy_wait_ms=[waits-observer_wait] wait_ms=[waits]")
+		WRITE_LOG(GLOB.worldgen_log, "RD_CLEAN_CONTENTS z=[z_value] pass=[pass] count=[length(members)] observers_ms=[moved-start-observer_wait] destroy_ms=[rustg_time_milliseconds("bench_build")-moved-(waits-observer_wait)] observers_wait_ms=[observer_wait] destroy_wait_ms=[waits-observer_wait] wait_ms=[waits]")
 #endif
 
 /datum/space_level/proc/rd_prepare_checked(list/rect, datum/rd_planet_plan/budget, turf/holding, list/observers, inspect_registrations = FALSE)
@@ -609,7 +616,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 #endif
 		var/scrub_y = rect[2]
 		var/scrub_end = rect[4]
-		var/scrub_strip = max(32, round(32768 / width))
+		var/scrub_strip = rd_feature_enabled("movable_bulk_expand") ? (scrub_end - scrub_y + 1) : max(32, round(32768 / width))
 		while(scrub_y <= scrub_end)
 			if(!budget.check_budget(4))
 #ifdef RUSTDREAM_BENCH
@@ -991,7 +998,10 @@ SUBSYSTEM_DEF(rd_cleanup)
 	var/height = rect[4] - rect[2] + 1
 	var/can_yield = !atomic || budget.single_wide_release || budget.single_region_release
 	var/bounded_finish = width > 255 || (budget.bounded_cleanup() && width * height > 2048)
-	var/verify_rows = can_yield && bounded_finish && rd_has("level_cleanup", 2) ? max(16, round(16384 / width)) : 0
+	var/fast_bands = rd_feature_enabled("fast_teardown_qdel")
+	var/verify_rows = can_yield && bounded_finish && rd_has("level_cleanup", 2) ? (fast_bands ? max(64, round(65536 / width)) : max(16, round(16384 / width))) : 0
+	var/band_budget_us = fast_bands ? 4000 : 2000
+	var/band_reserve_ms = fast_bands ? 4 : 2
 #ifdef RUSTDREAM_BENCH
 	var/band_start = rustg_time_milliseconds("bench_build")
 	var/band_wait = budget.release_wait_ms
@@ -1014,12 +1024,12 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/done = FALSE
 		while(!receipt)
 			if(can_yield)
-				budget.check_budget(2)
+				budget.check_budget(done ? 2 : band_reserve_ms)
 			var/list/step
 			if(done)
 				step = verify_rows ? RD_CALL("rd_level_finish")(handle, verify_rows) : RD_CALL("rd_level_finish")(handle)
 			else
-				step = RD_CALL("rd_level_band")(handle, height, 2000)
+				step = RD_CALL("rd_level_band")(handle, height, band_budget_us)
 			if(!step["ready"])
 				if(step["verifying"])
 					continue

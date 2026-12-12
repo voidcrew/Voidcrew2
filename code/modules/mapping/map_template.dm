@@ -89,7 +89,10 @@
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_ruin_step_end("collect_atoms")
 #endif
+			// VOIDCREW EDIT START - initialize already constructed atoms before releasing this footprint.
+			rd_finish_cancelled_stamp_init(bounds, rd_budget, rd_receipt)
 			return
+			// VOIDCREW EDIT END
 	// VOIDCREW EDIT ADDITION END
 	var/rd_collect_stride = 0
 	for(var/turf/current_turf as anything in turfs_to_scan) // VOIDCREW EDIT: legacy discovery.
@@ -97,7 +100,10 @@
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_ruin_step_end("collect_atoms")
 #endif
+			// VOIDCREW EDIT START - initialize already constructed atoms before releasing this footprint.
+			rd_finish_cancelled_stamp_init(bounds, rd_budget, rd_receipt)
 			return
+			// VOIDCREW EDIT END
 		var/area/current_turfs_area = current_turf.loc
 		areas |= current_turfs_area
 		if(!SSatoms.initialized)
@@ -266,11 +272,20 @@
 	if((T.y+height) - 1 > world.maxy)
 		return
 
+	// VOIDCREW EDIT START - keep the footprint until every yielding phase has returned.
+	var/datum/rd_planet_plan/rd_budget = rd_template_budget(T)
+	if(rd_budget && !rd_budget.build_owner_valid())
+		return
+	rd_budget?.begin_stamp()
+	. = rd_load_at_corner(T, rd_budget)
+	rd_budget?.end_stamp()
+
+/datum/map_template/proc/rd_load_at_corner(turf/T, datum/rd_planet_plan/rd_budget)
+	// VOIDCREW EDIT END
 	// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).
 	var/datum/worldgen_probe/probe = worldgen_begin("template", "[name] [width]x[height] @ [T.x],[T.y],[T.z]")
 
 	// Cache for sonic speed
-	var/datum/rd_planet_plan/rd_budget = rd_template_budget(T) // VOIDCREW EDIT: planet ruin eager phase.
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.wp244_ruin_step_begin("border_air_detach")
 #endif
@@ -309,6 +324,7 @@
 	UNSETEMPTY(turf_blacklist)
 	parsed.turf_blacklist = turf_blacklist
 	rd_budget?.hold_stamp_smoothing(receipt, T, width, height) // VOIDCREW EDIT: own the rectangle before replacing turfs.
+	var/list/rd_stamp_bounds = rd_budget ? list(T.x, T.y, T.z, min(world.maxx, T.x + width - 1), min(world.maxy, T.y + height - 1), T.z) : null // VOIDCREW EDIT
 	if(!parsed.load(
 		T.x,
 		T.y,
@@ -319,14 +335,22 @@
 	))
 		// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).
 		worldgen_end(probe, "parse-failed")
-		rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
+		// VOIDCREW EDIT START - drain the partial rectangle before releasing its smoothers.
+		if(rd_budget)
+			rd_finish_cancelled_stamp_init(rd_stamp_bounds, rd_budget, receipt)
+		rd_budget?.release_stamp_smoothing(receipt)
+		// VOIDCREW EDIT END
 		return
 
 	var/list/bounds = parsed.bounds
 	if(!bounds)
 		// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).
 		worldgen_end(probe, "no-bounds")
-		rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
+		// VOIDCREW EDIT START - drain the partial rectangle before releasing its smoothers.
+		if(rd_budget)
+			rd_finish_cancelled_stamp_init(rd_stamp_bounds, rd_budget, receipt)
+		rd_budget?.release_stamp_smoothing(receipt)
+		// VOIDCREW EDIT END
 		return
 
 	// VOIDCREW EDIT START: retain completed model dictionaries for later stamps from the same definition.
