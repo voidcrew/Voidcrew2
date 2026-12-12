@@ -300,6 +300,17 @@
 			body.forceMove(lane)
 			body.setDir(EAST)
 			return TRUE
+		if("fov_cues")
+			// Sound cues behind a limited field of view: the player looks west from the west end of the
+			// hallway, and everything the cues stand on lies behind them, under the dark of the cone.
+			var/turf/lane = session_walk_lane()
+			if(!lane)
+				return "no clear east-west hallway in the hull"
+			body.forceMove(lane)
+			body.setDir(WEST)
+			body.add_fov_trait("rdsession", FOV_90_DEGREES)
+			session_follow_fov_cues(body, lane)
+			return TRUE
 		if("close_popups")
 			GLOB.tutorial_checklist_hidden |= player.ckey
 			var/datum/tgui/ui = SStgui.get_open_ui(body, GLOB.tutorial_checklist)
@@ -382,6 +393,18 @@
 			session_ended = TRUE
 			return TRUE
 	return "unknown step"
+
+/// Repeats the game's own cues for a minute: their icons play once and end empty
+/datum/controller/subsystem/rustdream_bench/proc/session_follow_fov_cues(mob/living/body, turf/lane)
+	set waitfor = FALSE
+	var/list/cues = list("footstep" = 2, "talk" = 3, "attack" = 4, "gunfire" = 5)
+	for(var/repeats in 1 to 40)
+		for(var/state in cues)
+			var/turf/tile = locate(lane.x + cues[state], lane.y, lane.z)
+			play_fov_effect(tile, 7, state, time = 1.5 SECONDS, override_list = list(body))
+		sleep(1.5 SECONDS)
+		if(session_ended || QDELETED(body))
+			return
 
 /datum/controller/subsystem/rustdream_bench/proc/session_follow_chart()
 	set waitfor = FALSE
