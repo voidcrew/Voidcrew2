@@ -142,10 +142,10 @@
 	else if(!built)
 		return
 	else if(findtext(entry[3], "fall_") == 1)
-		// A waterfall is there while the rock it comes down and the water at its foot are.
+		// The ceiling fall depends on its two landing tiles. Surface falls also need their rock face.
 		var/static/list/rock_height = list("fall_cliff3" = 3, "fall_cliff2" = 2, "fall_gorge" = 2)
-		if(entry[3] == "fall_cave_lip")
-			painting.add_scenery(built, spot, 4, 1)
+		if(entry[3] == "fall_cave" || entry[3] == "fall_cave_pool")
+			painting.add_scenery(built, spot, 2, 1)
 		else
 			painting.add_scenery(built, locate(spot.x, spot.y - 1, spot.z), 2, (rock_height[entry[3]] || 1) + 1)
 	else if(depth == 1 && entry[2] == "o" && isopenspaceturf(spot))
@@ -243,17 +243,15 @@
 		SET_PLANE_EXPLICIT(built, FLOOR_PLANE, spot)
 	built.color = entry[9]
 	built.alpha = entry[10]
-	if(entry[3] == "fall_cave" || entry[3] == "fall_cliff2" || entry[3] == "fall_cliff3")
-		// Keep the rock covered, but let a swimmer show through the front of the sheet.
+	var/cave_spray = entry[3] == "fall_cave" && findtext(built.icon_state, "spray_") == 1
+	if((entry[3] == "fall_cave" && !cave_spray) || entry[3] == "fall_cliff2" || entry[3] == "fall_cliff3")
+		// Keep the main flow behind the swimmer, with a translucent copy in front.
 		built.add_overlay(mutable_appearance(built.icon, built.icon_state, built.layer, alpha = 126))
 		built.layer = BELOW_MOB_LAYER
-	else if(entry[3] == "fall_foot" && !entry[8])
+	else if(cave_spray || (entry[3] == "fall_foot" && !entry[8]))
 		// The pool already carries the foam. Only a thin veil of spray crosses the swimmer.
 		built.add_overlay(mutable_appearance(built.icon, built.icon_state, built.layer, alpha = 90))
 		built.layer = BELOW_MOB_LAYER + 0.01
-	if(entry[3] == "fall_cave" || entry[3] == "fall_cave_lip")
-		// The stream comes into the cave out of the daylight, so it shows where the rock it comes through is dark.
-		built.add_overlay(emissive_appearance(built.icon, entry[3] == "fall_cave" ? built.icon_state : "fall_cave_lip_glow", built, alpha = 130, effect_type = EMISSIVE_NO_BLOOM))
 	if(entry[2] == "r")
 		var/static/list/tall = icon_states_fast('voidcrew/icons/beach_planet/rocktops.dmi')
 		if(built.icon_state in tall) // people walk in front of its foot and behind its top

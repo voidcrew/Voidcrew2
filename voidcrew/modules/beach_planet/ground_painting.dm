@@ -56,7 +56,7 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 		"dunes" = 'voidcrew/icons/beach_planet/dunes.dmi',
 		"edges" = 'voidcrew/icons/beach_planet/edges.dmi',
 		"fall_cave" = 'voidcrew/icons/beach_planet/fall_cave.dmi',
-		"fall_cave_lip" = 'voidcrew/icons/beach_planet/fall_cave_lip.dmi',
+		"fall_cave_pool" = 'voidcrew/icons/beach_planet/fall_cave_pool.dmi',
 		"fall_cliff2" = 'voidcrew/icons/beach_planet/fall_cliff2.dmi',
 		"fall_cliff3" = 'voidcrew/icons/beach_planet/fall_cliff3.dmi',
 		"fall_foot" = 'voidcrew/icons/beach_planet/fall_foot.dmi',
