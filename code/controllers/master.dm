@@ -627,6 +627,11 @@ ADMIN_VERB(cmd_controller_view_ui, R_SERVER|R_DEBUG, "Controller Overview", "Vie
 
 	queue_head = null
 	queue_tail = null
+	// VOIDCREW EDIT ADDITION START - This loop restarts at every init stage. What was still queued then stayed in the
+	// running totals until the queue next emptied, so every subsystem got a sliver of its share of the tick.
+	queue_priority_count = 0
+	queue_priority_count_bg = 0
+	// VOIDCREW EDIT ADDITION END
 	//these sort by lower priorities first to reduce the number of loops needed to add subsequent SS's to the queue
 	//(higher subsystems will be sooner in the queue, adding them later in the loop means we don't have to loop thru them next queue add)
 	sortTim(tickersubsystems, GLOBAL_PROC_REF(cmp_subsystem_priority))
