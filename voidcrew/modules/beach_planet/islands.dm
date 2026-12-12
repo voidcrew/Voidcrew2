@@ -129,6 +129,9 @@
 				var/horizontal = outward & (EAST|WEST)
 				var/vertical = outward & (NORTH|SOUTH)
 				var/corner = horizontal && vertical && !slices[get_step(rim, horizontal)] && !slices[get_step(rim, vertical)]
+				// Each corner owns at most 2 * (8 + ... + 1) extra slices.
+				// Keep them off the turf, which also carries the face and shading.
+				var/obj/effect/overlay/tidal_scenery/wing = null
 				var/turf/behind = rim
 				for(var/distance in 1 to 9)
 					behind = get_step(behind, inward)
@@ -140,13 +143,17 @@
 						var/turf/along = behind
 						for(var/extra in 1 to 9 - distance)
 							along = get_step(along, side)
-							if(!project_slice(ridge, rim, along, slices, accents))
+							if(!slices[along])
 								break
+							if(!wing)
+								wing = new(rim)
+								wing.icon = null
+							project_slice(ridge, wing, along, slices)
 					if(throttled)
 						SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 	return TRUE
 
-/datum/island_plan/proc/project_slice(list/ridge, turf/rim, turf/behind, list/slices, list/accents)
+/datum/island_plan/proc/project_slice(list/ridge, atom/rim, turf/behind, list/slices, list/accents)
 	var/state = slices[behind]
 	if(!state)
 		return FALSE
@@ -155,6 +162,8 @@
 	extension.pixel_y = (behind.y - rim.y) * world.icon_size
 	extension.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
 	rim.add_overlay(extension)
+	if(!accents)
+		return TRUE
 	for(var/obj/effect/overlay/tidal_scenery/accent as anything in accents[behind])
 		var/mutable_appearance/detail = mutable_appearance(accent.icon, accent.icon_state, accent.layer, rim, ABOVE_LIGHTING_PLANE, accent.alpha, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
 		detail.pixel_x = extension.pixel_x + accent.pixel_x
