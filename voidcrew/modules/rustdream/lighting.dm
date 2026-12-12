@@ -279,11 +279,16 @@
 	// A virgin basic-space row has no explicit link, reservation or transparency
 	// trait. Those cells inherit the level links published by rd_light_stack.
 	var/skip_virgin = recipe_budget && default_area && rd_has("level_pristine")
+	// A planet refreshes each of its levels, and the controller still runs a whole tick
+	// after this. A few ms a tick per level is done within half a second.
+	var/static/sliced = rd_feature_enabled("level_links_slice")
+	var/turn_start = TICK_USAGE_REAL
 	for(var/y in 1 to world.maxy)
 		// This timer can run before the authored planner resumes. Bound its own
 		// turn without borrowing the planner's ticket or its ownership checks.
-		if(recipe_budget && TICK_USAGE_REAL >= 60)
+		if(recipe_budget && (TICK_USAGE_REAL >= 60 || (sliced && TICK_USAGE_REAL - turn_start >= 8)))
 			sleep(world.tick_lag)
+			turn_start = TICK_USAGE_REAL
 		if(skip_virgin && RD_CALL("rd_region_pristine")(z, 1, y, world.maxx, 1, /turf/open/space/basic, default_area))
 			continue
 		for(var/x in 1 to world.maxx)
