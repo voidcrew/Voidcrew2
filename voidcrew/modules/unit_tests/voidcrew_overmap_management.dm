@@ -49,6 +49,10 @@
 	planet.preserve_level = FALSE
 	planet.loading = TRUE
 	TEST_ASSERT(planet.admin_load_blocker() && planet.admin_unload_blocker() && planet.admin_delete_blocker(), "A generation in progress allowed an overlapping admin operation")
+	var/turf/outside = get_step(inside, EAST)
+	operator.forceMove(outside)
+	planet.attack_ghost(operator)
+	TEST_ASSERT_EQUAL(get_turf(operator), outside, "A ghost jump entered a planet before its terrain was ready")
 	planet.loading = FALSE
 
 	var/mob/living/basic/body = allocate(/mob/living/basic, inside)
@@ -78,6 +82,9 @@
 
 	var/obj/docking_port/stationary/port = allocate(/obj/docking_port/stationary, inside)
 	planet.reserve_dock = port
+	planet.attack_ghost(operator)
+	TEST_ASSERT_EQUAL(get_turf(operator), inside, "A ghost jump missed the completed planet's landing pad")
+	operator.forceMove(outside)
 	var/list/ports = planet.admin_ports()
 	TEST_ASSERT_EQUAL(ports["Landing pad 1"], port, "The assigned primary port was not exposed")
 	TEST_ASSERT_EQUAL(planet.admin_interior_turf(), inside, "Interior jump ignored the assigned berth")
