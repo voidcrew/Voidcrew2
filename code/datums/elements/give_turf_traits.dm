@@ -19,9 +19,7 @@
 		add_to_occupied_turfs(target.loc, target)
 
 /datum/element/give_turf_traits/Detach(atom/movable/source)
-	// VOIDCREW EDIT: _clear_signal_refs clears source's signals during Destroy().
-	if(!QDELETED(source) || !rd_feature_enabled("fast_teardown_qdel"))
-		UnregisterSignal(source, COMSIG_MOVABLE_MOVED)
+	UnregisterSignal(source, COMSIG_MOVABLE_MOVED)
 	if(isturf(source.loc))
 		remove_from_occupied_turfs(source.loc, source)
 	return ..()
@@ -66,9 +64,8 @@
 		REMOVE_TRAIT(location, trait, trait_source)
 
 	if((TRAIT_TURF_IGNORE_SLOWDOWN in traits) && !HAS_TRAIT(location, TRAIT_TURF_IGNORE_SLOWDOWN))
-		if(!(QDELETED(source) && SSair?.rd_in_releasing_rect(location) && rd_feature_enabled("fast_teardown_qdel"))) // VOIDCREW EDIT: skip mob movespeed updates during planet teardown.
-			for(var/mob/living/living in location)
-				living.update_turf_movespeed()
+		for(var/mob/living/living in location)
+			living.update_turf_movespeed()
 
 /// Signals are carried over when the turf is changed, but traits aren't, so they've to be readded post-change.
 /datum/element/give_turf_traits/proc/pre_change_turf(turf/changed, path, list/new_baseturfs, flags, list/post_change_callbacks)

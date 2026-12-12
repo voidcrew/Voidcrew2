@@ -19,10 +19,6 @@
 
 /datum/element/connect_loc/Detach(atom/movable/listener)
 	. = ..()
-	// VOIDCREW EDIT START: a dying listener clears all outgoing and incoming signals in _clear_signal_refs().
-	if(QDELETED(listener) && rd_feature_enabled("fast_teardown_qdel"))
-		return
-	// VOIDCREW EDIT END
 	unregister_signals(listener, listener.loc)
 	UnregisterSignal(listener, COMSIG_MOVABLE_MOVED)
 

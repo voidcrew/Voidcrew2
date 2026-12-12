@@ -155,12 +155,6 @@
 ///Only override this if you know what you're doing. You do not know what you're doing
 ///This is a threat
 /datum/proc/_clear_signal_refs()
-	if(!_listen_lookup && !_signal_procs)
-		return
-	// VOIDCREW EDIT START: clear dying datum's incoming and outgoing signal tables natively when available.
-	if(rd_clear_signal_refs(src))
-		return
-	// VOIDCREW EDIT END
 	var/list/lookup = _listen_lookup
 	if(lookup)
 		for(var/sig in lookup)

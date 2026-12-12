@@ -23,11 +23,6 @@
 	register_turf(atom_target, atom_target.loc)
 
 /datum/element/elevation/Detach(atom/movable/source)
-	// VOIDCREW EDIT START: _clear_signal_refs clears source's signals during Destroy().
-	if(QDELETED(source) && rd_feature_enabled("fast_teardown_qdel"))
-		unregister_turf(source, source.loc)
-		return ..()
-	// VOIDCREW EDIT END
 	UnregisterSignal(source, COMSIG_MOVABLE_MOVED)
 	unregister_turf(source, source.loc)
 	REMOVE_TRAIT(source, TRAIT_ELEVATING_OBJECT, ref(src))

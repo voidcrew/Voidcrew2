@@ -54,10 +54,6 @@
 		x_cutoff = ceil(worldviewsize[1] * 1.25 / 2) // * 1.25 gives us some extra range to fade out with
 		z_cutoff = ceil(worldviewsize[2] * 1.25 / 2) // and / 2 is because world view is the whole screen, and we want the centre
 
-	// VOIDCREW EDIT: register COMSIG_QDELETING before connect_range so parent_delete
-	// marks the jukebox QDELETED before connect_range tears down its tracked tiles.
-	RegisterSignal(parent, COMSIG_QDELETING, PROC_REF(parent_delete))
-
 	if(requires_range_check)
 		var/static/list/connections = list(COMSIG_ATOM_ENTERED = PROC_REF(check_new_listener))
 		AddComponent(/datum/component/connect_range, parent, connections, max(x_cutoff, z_cutoff))
@@ -68,6 +64,7 @@
 
 	RegisterSignal(parent, COMSIG_ENTER_AREA, PROC_REF(on_enter_area))
 	RegisterSignal(parent, COMSIG_MOVABLE_MOVED, PROC_REF(on_moved))
+	RegisterSignal(parent, COMSIG_QDELETING, PROC_REF(parent_delete))
 
 /datum/jukebox/Destroy()
 	unlisten_all()

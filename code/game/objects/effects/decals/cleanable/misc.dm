@@ -91,7 +91,7 @@
 		QUEUE_SMOOTH_NEIGHBORS(src)
 
 /obj/effect/decal/cleanable/dirt/Destroy()
-	if((smoothing_flags & USES_SMOOTHING) && !(SSair?.rd_in_releasing_rect_interior(src) && rd_feature_enabled("fast_teardown_qdel"))) // VOIDCREW EDIT: skip neighbor smoothing during planet teardown.
+	if(smoothing_flags & USES_SMOOTHING)
 		QUEUE_SMOOTH_NEIGHBORS(src)
 	return ..()
 

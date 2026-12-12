@@ -88,10 +88,6 @@ SUBSYSTEM_DEF(icon_smooth)
 /datum/controller/subsystem/icon_smooth/proc/add_to_queue(atom/thing)
 	if(thing.smoothing_flags & SMOOTH_QUEUED)
 		return
-	// VOIDCREW EDIT START: skip queueing icon smooths inside a footprint being torn down.
-	if(length(SSair?.rd_releasing_rects) && rd_feature_enabled("fast_teardown_qdel") && SSair.rd_in_releasing_rect(thing))
-		return
-	// VOIDCREW EDIT END
 	thing.smoothing_flags |= SMOOTH_QUEUED
 	// If we're currently locked into mapload BY something
 	// Then put us in a deferred list that we release when this mapload run is finished
