@@ -94,6 +94,7 @@
 /datum/island_plan/proc/draw_ranges(datum/map_footprint/site, z, throttled)
 	for(var/list/ridge as anything in mountains)
 		var/list/slices = list()
+		var/list/accents = list()
 		for(var/list/run as anything in ridge["runs"])
 			var/y = site.low_y + run[1] - 1
 			var/start = site.low_x + run[2] - 1
@@ -106,6 +107,10 @@
 				face.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
 				rock.add_overlay(face)
 				slices[rock] = face.icon_state
+				// Only the baked wind and stream belong to the hidden face.
+				for(var/obj/effect/overlay/tidal_scenery/accent in rock)
+					if(accent.icon == 'voidcrew/icons/beach_planet/mountain_wind.dmi' || accent.icon == 'voidcrew/icons/beach_planet/mountain_fall.dmi')
+						LAZYADD(accents[rock], accent)
 				if(throttled)
 					SSovermap.worldgen_yield(TRUE, min_iterations = 8)
 
@@ -130,6 +135,12 @@
 					extension.pixel_y = (behind.y - rim.y) * world.icon_size
 					extension.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
 					rim.add_overlay(extension)
+					for(var/obj/effect/overlay/tidal_scenery/accent as anything in accents[behind])
+						var/mutable_appearance/detail = mutable_appearance(accent.icon, accent.icon_state, accent.layer, rim, ABOVE_LIGHTING_PLANE, accent.alpha, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
+						detail.pixel_x = extension.pixel_x + accent.pixel_x
+						detail.pixel_y = extension.pixel_y + accent.pixel_y
+						detail.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+						rim.add_overlay(detail)
 	return TRUE
 
 /datum/island_plan/proc/part(name)
@@ -370,6 +381,10 @@
 	built.layer = entry[7]
 	if(entry[8])
 		SET_PLANE_EXPLICIT(built, FLOOR_PLANE, spot)
+	else if(istype(spot, /turf/closed/massif) && istype(built, /obj/effect/overlay/tidal_scenery))
+		// Adjacent rim slices can overlap the two-cell entrance. Keep the
+		// visible cave arch and cliff details above those projected slices.
+		SET_PLANE_EXPLICIT(built, ABOVE_LIGHTING_PLANE, spot)
 	else if(istype(built, /obj/structure/flora/tree))
 		// Tree parents normally sit above the game plane. Mist must cross the crowns.
 		SET_PLANE_EXPLICIT(built, GAME_PLANE, spot)
