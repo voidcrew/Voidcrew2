@@ -66,8 +66,14 @@ SUBSYSTEM_DEF(server_maint)
 	var/afk_period
 	if(kick_inactive)
 		afk_period = CONFIG_GET(number/afk_period)
-	for(var/I in currentrun)
-		var/client/C = I
+	// VOIDCREW EDIT CHANGE START - A resumed run used to start again from the first client, so on a busy server it never
+	// finished: it stayed queued, filled every tick to the controller's limit and sent clients a ping on each restart.
+	while(length(currentrun))
+		var/client/C = currentrun[length(currentrun)]
+		currentrun.len--
+		if(!C)
+			continue
+	// VOIDCREW EDIT CHANGE END
 		//handle kicking inactive players
 		if(round_started && kick_inactive && !C.holder && C.is_afk(afk_period))
 			var/cmob = C.mob
