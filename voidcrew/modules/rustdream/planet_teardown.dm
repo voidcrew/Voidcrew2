@@ -577,22 +577,14 @@
 				grun.len = n - 1
 			idx--
 
-	// 3. O(N) associative filter for SSair.adjacent_rebuild (preserves queue order and goal values).
+	// Across a yield SSair may pop, append, or change the goal on the very same list.
+	// Remove only footprint keys from the live queue. Never republish a saved outside entry.
 	if(length(SSair.adjacent_rebuild))
-		var/list/old_rebuild = SSair.adjacent_rebuild
-		var/list/kept_rebuild = list()
-		var/dropped = FALSE
-		for(var/turf/rebuild_tile as anything in old_rebuild)
+		for(var/turf/rebuild_tile as anything in SSair.adjacent_rebuild.Copy())
 			if(rebuild_tile && rebuild_tile.z == z_value && ISINRANGE(rebuild_tile.x, x1, x2) && ISINRANGE(rebuild_tile.y, y1, y2))
-				dropped = TRUE
-			else
-				kept_rebuild[rebuild_tile] = old_rebuild[rebuild_tile]
+				SSair.adjacent_rebuild -= rebuild_tile
 			if(!(++steps % 256) && budget)
 				budget.check_budget()
-				if(SSair.adjacent_rebuild != old_rebuild)
-					break
-		if(dropped && SSair.adjacent_rebuild == old_rebuild)
-			SSair.adjacent_rebuild = kept_rebuild
 	for(var/turf/open/hp_tile as anything in SSair.high_pressure_delta.Copy())
 		if(hp_tile && hp_tile.z == z_value && ISINRANGE(hp_tile.x, x1, rect[3]) && ISINRANGE(hp_tile.y, y1, rect[4]))
 			SSair.high_pressure_delta -= hp_tile
