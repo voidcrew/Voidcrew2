@@ -124,23 +124,43 @@
 				if(slices[get_step(rim, outward)])
 					continue
 				var/inward = turn(outward, 180)
+				// At a convex corner both adjacent walls can be out of sight.
+				// Fill the wedge between their rays, still stopping at open air.
+				var/horizontal = outward & (EAST|WEST)
+				var/vertical = outward & (NORTH|SOUTH)
+				var/corner = horizontal && vertical && !slices[get_step(rim, horizontal)] && !slices[get_step(rim, vertical)]
 				var/turf/behind = rim
 				for(var/distance in 1 to 9)
 					behind = get_step(behind, inward)
-					var/state = slices[behind]
-					if(!state)
+					if(!project_slice(ridge, rim, behind, slices, accents))
 						break
-					var/mutable_appearance/extension = mutable_appearance(ridge["sheet"], state, ridge["layer"], rim, ABOVE_LIGHTING_PLANE, 255, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
-					extension.pixel_x = (behind.x - rim.x) * world.icon_size
-					extension.pixel_y = (behind.y - rim.y) * world.icon_size
-					extension.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
-					rim.add_overlay(extension)
-					for(var/obj/effect/overlay/tidal_scenery/accent as anything in accents[behind])
-						var/mutable_appearance/detail = mutable_appearance(accent.icon, accent.icon_state, accent.layer, rim, ABOVE_LIGHTING_PLANE, accent.alpha, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
-						detail.pixel_x = extension.pixel_x + accent.pixel_x
-						detail.pixel_y = extension.pixel_y + accent.pixel_y
-						detail.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
-						rim.add_overlay(detail)
+					if(!corner || distance == 9)
+						continue
+					for(var/side in list(turn(inward, 45), turn(inward, -45)))
+						var/turf/along = behind
+						for(var/extra in 1 to 9 - distance)
+							along = get_step(along, side)
+							if(!project_slice(ridge, rim, along, slices, accents))
+								break
+					if(throttled)
+						SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+	return TRUE
+
+/datum/island_plan/proc/project_slice(list/ridge, turf/rim, turf/behind, list/slices, list/accents)
+	var/state = slices[behind]
+	if(!state)
+		return FALSE
+	var/mutable_appearance/extension = mutable_appearance(ridge["sheet"], state, ridge["layer"], rim, ABOVE_LIGHTING_PLANE, 255, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
+	extension.pixel_x = (behind.x - rim.x) * world.icon_size
+	extension.pixel_y = (behind.y - rim.y) * world.icon_size
+	extension.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+	rim.add_overlay(extension)
+	for(var/obj/effect/overlay/tidal_scenery/accent as anything in accents[behind])
+		var/mutable_appearance/detail = mutable_appearance(accent.icon, accent.icon_state, accent.layer, rim, ABOVE_LIGHTING_PLANE, accent.alpha, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
+		detail.pixel_x = extension.pixel_x + accent.pixel_x
+		detail.pixel_y = extension.pixel_y + accent.pixel_y
+		detail.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+		rim.add_overlay(detail)
 	return TRUE
 
 /datum/island_plan/proc/part(name)
