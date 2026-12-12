@@ -14,8 +14,9 @@
 	var/y = here.y + (length(words) > 2 ? text2num(words[3]) : 0)
 	var/w = length(words) > 3 ? text2num(words[4]) : 5
 	var/h = length(words) > 4 ? text2num(words[5]) : 4
-	ADD_TRAIT(mob, TRAIT_GODMODE, "rdbreak")
-	ADD_TRAIT(mob, TRAIT_BOMBIMMUNE, "rdbreak")
+	if(!(words[1] in list("who", "dive", "rise", "tire"))) // swimming is tried as a mortal
+		ADD_TRAIT(mob, TRAIT_GODMODE, "rdbreak")
+		ADD_TRAIT(mob, TRAIT_BOMBIMMUNE, "rdbreak")
 	planet_break(words[1], locate(x, y, here.z), w, h, length(words) > 5 ? splittext(words[6], "|") : null)
 
 /// Whether there's a wall of rock or otherwise beside this turf, and which way.
@@ -30,6 +31,17 @@
 		return
 	var/list/patch = block(corner, locate(min(world.maxx, corner.x + w - 1), min(world.maxy, corner.y + h - 1), corner.z))
 	switch(what)
+		if("who") // where the player is and what the water has done to them
+			planet_break_who(usr)
+		if("dive")
+			INVOKE_ASYNC(usr, /mob/verb/down)
+		if("rise")
+			INVOKE_ASYNC(usr, /mob/verb/up)
+		if("tire") // w: how worn out to be
+			var/mob/living/tired = usr
+			for(var/source in GET_TRAIT_SOURCES(tired, TRAIT_GODMODE))
+				REMOVE_TRAIT(tired, TRAIT_GODMODE, source)
+			tired.adjustStaminaLoss(w)
 		if("off") // ground that never redraws, to compare with
 			GLOB.ground_paintings.Cut()
 		if("land")
@@ -197,6 +209,31 @@
 				for(var/obj/thing in ground)
 					if(!istype(thing, /obj/effect/overlay/tidal_scenery) && !istype(thing, /obj/structure/flora))
 						qdel(thing)
+
+/proc/planet_break_who(mob/living/user)
+	var/turf/open/spot = get_turf(user)
+	var/datum/map_footprint/footprint = SSrustdream_bench.session_site?.footprint
+	var/list/out = list("[spot.type] at [spot.x - footprint?.low_x + 1],[spot.y - footprint?.low_y + 1] z[spot.z]")
+	out += "turf icon [spot.icon] [spot.icon_state]"
+	out += "movetype [user.movement_type] immersed [HAS_TRAIT(user, TRAIT_IMMERSED) ? 1 : 0] lying [user.body_position == LYING_DOWN ? 1 : 0]"
+	var/turf/open/water/wet = spot
+	if(istype(wet))
+		out += "added [wet.immerse_added]"
+	var/list/listening = list()
+	var/heard = spot._listen_lookup?[COMSIG_ATOM_ABSTRACT_ENTERED]
+	for(var/datum/element/immerse/dip in (islist(heard) ? heard : list(heard)))
+		listening += "[dip.icon_state]/[dip.mask_icon]:[(user in dip.immersed_movables) ? "has me" : "not me"]"
+	out += "immerse on turf: [listening.Join(" ") || "none"]"
+	var/list/worn = list()
+	for(var/atom/movable/shown as anything in user.vis_contents)
+		worn += "[shown.type]"
+	out += "vis: [worn.Join(" ") || "none"]"
+	var/list/effects = list()
+	for(var/datum/status_effect/effect as anything in user.status_effects)
+		effects += effect.id
+	out += "effects: [effects.Join(" ") || "none"]"
+	out += "stamina [user.getStaminaLoss()] oxy [user.getOxyLoss()] stat [user.stat]"
+	log_world("WHO [out.Join("; ")]")
 
 /proc/planet_break_try(mob/living/user, list/things)
 	var/turf/here = get_turf(user)
