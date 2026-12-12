@@ -9,8 +9,7 @@
 		return
 
 	for(var/atom/movable/screen/plane_master/parallax as anything in get_true_plane_masters(PLANE_SPACE_PARALLAX))
-		if(parallax.force_hidden || !rd_feature_enabled("fast_z_layer_move")) // VOIDCREW EDIT: skip redundant screen re-adds when already visible.
-			parallax.unhide_plane(screenmob)
+		parallax.unhide_plane(screenmob)
 
 	if(isnull(C.parallax_rock))
 		C.parallax_rock = new(null, src)
@@ -70,26 +69,17 @@
 		plane_master.color = initial(plane_master.color)
 	C.parallax_layers = null
 
-/datum/hud/var/rd_space_planes_hidden = FALSE // VOIDCREW EDIT: skip PLANE_SPACE plane master scan when already visible.
-
 /datum/hud/proc/apply_parallax_pref(mob/viewmob)
 	var/mob/screenmob = viewmob || mymob
 	var/turf/screen_location = get_turf(screenmob)
 
 	if(SSmapping.level_trait(screen_location?.z, ZTRAIT_NOPARALLAX))
-		rd_space_planes_hidden = TRUE // VOIDCREW EDIT
 		for(var/atom/movable/screen/plane_master/white_space as anything in get_true_plane_masters(PLANE_SPACE))
 			white_space.hide_plane(screenmob)
 		return FALSE
 
-	// VOIDCREW EDIT START: skip PLANE_SPACE plane master list allocation when already visible.
-	if(rd_space_planes_hidden || screenmob != mymob || !rd_feature_enabled("fast_z_layer_move"))
-		for(var/atom/movable/screen/plane_master/white_space as anything in get_true_plane_masters(PLANE_SPACE))
-			if(white_space.force_hidden || !rd_feature_enabled("fast_z_layer_move"))
-				white_space.unhide_plane(screenmob)
-		if(screenmob == mymob)
-			rd_space_planes_hidden = FALSE
-	// VOIDCREW EDIT END
+	for(var/atom/movable/screen/plane_master/white_space as anything in get_true_plane_masters(PLANE_SPACE))
+		white_space.unhide_plane(screenmob)
 
 	if (SSlag_switch.measures[DISABLE_PARALLAX] && !HAS_TRAIT(viewmob, TRAIT_BYPASS_MEASURES))
 		return FALSE
@@ -124,28 +114,8 @@
 
 /datum/hud/proc/update_parallax_pref(mob/viewmob)
 	var/mob/screen_mob = viewmob || mymob
-	var/client/C = screen_mob.client
-	if(!C)
+	if(!screen_mob.client)
 		return
-	// VOIDCREW EDIT START: when parallax stays enabled across a z change, bounce
-	// parallax_rock on client.screen without tearing down and reallocating every
-	// PLANE_SPACE master color matrix.
-	if(rd_feature_enabled("fast_z_layer_move") && screen_mob == mymob && !isnull(C.parallax_rock) && length(C.parallax_layers))
-		var/old_max = C.parallax_layers_max
-		if(apply_parallax_pref(viewmob))
-			if(C.parallax_layers_max != old_max)
-				C.parallax_layers = C.parallax_layers_cached.Copy()
-				if(length(C.parallax_layers) > C.parallax_layers_max)
-					C.parallax_layers.len = C.parallax_layers_max
-				if(length(C.overmap_parallax_layers))
-					C.parallax_layers |= C.overmap_parallax_layers
-				C.parallax_rock.vis_contents = C.parallax_layers
-			C.screen -= C.parallax_rock
-			C.screen |= C.parallax_rock
-			if(C.previous_turf != get_turf(C.eye))
-				update_parallax(screen_mob)
-			return
-	// VOIDCREW EDIT END
 	remove_parallax(screen_mob)
 	create_parallax(screen_mob)
 	update_parallax(screen_mob)

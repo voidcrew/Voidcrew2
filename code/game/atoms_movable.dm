@@ -866,18 +866,8 @@
 	// If we ain't moving diagonally right now, update our parallax
 	// We don't do this all the time because diag movements should trigger one call to this, not two
 	// Waste of cpu time, and it fucks the animate
-	// VOIDCREW EDIT START: on a z-level change, eye_z_changed() schedules the deferred parallax refresh;
-	// avoid running update_parallax() synchronously before on_changed_z_level().
 	if (!moving_diagonally && client_mobs_in_contents)
-		var/skip_z_parallax = FALSE
-		if(rd_feature_enabled("fast_z_layer_move") && SStimer?.initialized)
-			var/turf/pre_old_turf = get_turf(old_loc)
-			var/turf/pre_new_turf = get_turf(src)
-			if(pre_old_turf?.z != pre_new_turf?.z)
-				skip_z_parallax = TRUE
-		if(!skip_z_parallax)
-			update_parallax_contents()
-	// VOIDCREW EDIT END
+		update_parallax_contents()
 
 	// VOIDCREW EDIT START: resample game-defined visual offsets on the moving owner or its holder.
 	if(rd_light_registered || rd_carried_lights)
@@ -1249,11 +1239,7 @@
 		SET_PLANE(src, PLANE_TO_TRUE(src.plane), new_turf)
 		// a TON of overlays use planes, and thus require offsets
 		// so we do this. sucks to suck
-		// VOIDCREW EDIT START: skip redundant update_appearance() on carried items with no overlays,
-		// internal anatomy (bodyparts/organs), and items stored inside non-mob containers.
-		if(!rd_feature_enabled("fast_z_layer_move") || isturf(loc) || ismob(src) || (ismob(loc) && !istype(src, /obj/item/bodypart) && !istype(src, /obj/item/organ) && (length(overlays) || length(managed_overlays))))
-			update_appearance()
-		// VOIDCREW EDIT END
+		update_appearance()
 
 		if(update_on_z)
 			// I so much wish this could be somewhere else. alas, no.
@@ -1269,16 +1255,6 @@
 
 	if(!notify_contents)
 		return
-
-	// VOIDCREW EDIT START: when plane offset did not change, skip leaf /obj/item
-	// contents with no COMSIG_MOVABLE_Z_CHANGED listeners and no nested contents.
-	if(same_z_layer && rd_feature_enabled("fast_z_layer_move"))
-		for (var/atom/movable/content as anything in src)
-			if(isitem(content) && !length(content.contents) && !content._listen_lookup?[COMSIG_MOVABLE_Z_CHANGED])
-				continue
-			content.on_changed_z_level(old_turf, new_turf, same_z_layer)
-		return
-	// VOIDCREW EDIT END
 
 	for (var/atom/movable/content as anything in src) // Notify contents of Z-transition.
 		content.on_changed_z_level(old_turf, new_turf, same_z_layer)

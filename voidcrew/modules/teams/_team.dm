@@ -106,8 +106,6 @@
 	show_roundend_report = TRUE
 	var/obj/structure/overmap/ship/ship
 	var/datum/voidcrew_crew_record/crew_record
-	/// Shared friendly-marker HUD for all members of this ship team (when fast_z_layer_move is enabled).
-	var/datum/atom_hud/alternate_appearance/crew_team/crew_hud
 
 /datum/team/voidcrew/proc/ensure_crew_record()
 	if(QDELETED(crew_record))
@@ -208,7 +206,6 @@
 /datum/team/voidcrew/Destroy(force, ...)
 	for(var/datum/mind/team_minds in members.Copy())
 		remove_member(team_minds)
-	QDEL_NULL(crew_hud)
 	var/datum/voidcrew_crew_record/previous = crew_record
 	previous?.teams.Remove(src)
 	crew_record = null

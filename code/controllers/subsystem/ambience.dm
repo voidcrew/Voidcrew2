@@ -104,24 +104,19 @@ SUBSYSTEM_DEF(ambience)
 		ambience_tracked_area = new_area
 		RegisterSignal(ambience_tracked_area, COMSIG_AREA_POWER_CHANGE, PROC_REF(refresh_looping_ambience), TRUE)
 
-	// VOIDCREW EDIT START: defer looping ambience sound refresh by one tick so multi-player moves stay light.
-	if(rd_feature_enabled("fast_z_layer_move") && SStimer?.initialized)
-		addtimer(CALLBACK(src, PROC_REF(refresh_looping_ambience)), world.tick_lag, TIMER_UNIQUE)
-	else
-		refresh_looping_ambience()
-	// VOIDCREW EDIT END
+	refresh_looping_ambience()
 
 /mob/proc/refresh_looping_ambience()
 	SIGNAL_HANDLER
 
-	if(QDELETED(src) || !client || isobserver(client.mob)) // If a tree falls in the woods. sadboysuss: Don't refresh for ghosts, it sounds bad
+	if(!client || isobserver(client.mob)) // If a tree falls in the woods. sadboysuss: Don't refresh for ghosts, it sounds bad
 		return
 
 	var/area/my_area = get_area(src)
 	var/sound_to_use = my_area.ambient_buzz
 	var/volume_modifier = client.prefs.read_preference(/datum/preference/numeric/volume/sound_ship_ambience_volume)
 
-	if(!sound_to_use || !volume_modifier)
+	if(!sound_to_use || !(client.prefs.read_preference(/datum/preference/numeric/volume/sound_ship_ambience_volume)))
 		SEND_SOUND(src, sound(null, repeat = 0, wait = 0, channel = CHANNEL_BUZZ))
 		client.current_ambient_sound = null
 		return

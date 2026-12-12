@@ -39,8 +39,6 @@
 // VOIDCREW EDIT START - PR #123: ship systems and overmap integration.
 /datum/element/weather_listener/proc/handle_z_level_change(datum/source, turf/old_loc, turf/new_loc)
 	SIGNAL_HANDLER
-	if(rd_feature_enabled("fast_z_layer_move") && !SSmapping.level_trait(new_loc?.z, weather_trait))
-		return
 	var/list/fitting_z_levels = SSmapping.levels_by_trait(weather_trait)
 	if(!(new_loc?.z in fitting_z_levels))
 		return

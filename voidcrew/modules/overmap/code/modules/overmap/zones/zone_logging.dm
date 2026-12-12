@@ -78,9 +78,6 @@
 	var/ship_identity
 	/// The most recent entry observation, retained through room/zone changes and logins.
 	var/boarding_context
-	/// Skip duplicate same-tick same-turf checks when on_area_entered and on_moved both fire.
-	var/rd_last_checked_tick = -1
-	var/turf/rd_last_checked_turf
 
 /datum/component/ship_zone_logging/Initialize()
 	if(!isliving(parent))
@@ -116,11 +113,6 @@
 	var/mob/living/occupant = parent
 	if(QDELETED(occupant))
 		return
-	var/turf/current_turf = get_turf(occupant)
-	if(!initial_observation && rd_feature_enabled("fast_z_layer_move") && rd_last_checked_tick == world.time && rd_last_checked_turf == current_turf)
-		return
-	rd_last_checked_tick = world.time
-	rd_last_checked_turf = current_turf
 	var/obj/structure/overmap/ship/old_ship = ship_ref?.resolve()
 	if(old_ship?.shuttle?.move_in_flight())
 		addtimer(CALLBACK(src, PROC_REF(update_ship)), 1 SECONDS, TIMER_UNIQUE)
