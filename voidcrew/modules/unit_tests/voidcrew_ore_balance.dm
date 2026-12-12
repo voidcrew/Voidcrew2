@@ -135,6 +135,26 @@
 	wall.Change_Ore(/obj/item/boulder/gulag)
 	TEST_ASSERT_EQUAL(wall.mineralAmt, 7, "A gulag boulder was treated as ordinary ore")
 
+/turf/closed/mineral/random/snow/ore_look_probe/ore_initial_roll(percentile = rand(1, 100))
+	return FALSE
+
+/turf/closed/mineral/random/labormineral/ice/ore_look_probe/ore_initial_roll(percentile = rand(1, 100))
+	return FALSE
+
+/// Ore spreading into a frozen wall swaps its icon. The wall must keep the shape it was joined in, and a waiting redraw must still happen.
+/datum/unit_test/voidcrew_ore_balance/frozen_wall_look/Run()
+	for(var/wall_type in list(/turf/closed/mineral/random/snow/ore_look_probe, /turf/closed/mineral/random/labormineral/ice/ore_look_probe))
+		var/turf/closed/mineral/wall = change(run_loc_floor_bottom_left, wall_type)
+		var/turf/closed/mineral/beside = change(get_step(wall, EAST), wall_type)
+		wall.smooth_icon()
+		var/junction = wall.smoothing_junction
+		TEST_ASSERT(junction, "[wall_type] did not join the wall beside it")
+		wall.Change_Ore(/obj/item/stack/ore/iron)
+		TEST_ASSERT_EQUAL(wall.icon_state, "icerock_wall-[junction]", "[wall_type] lost its joined shape to spreading ore")
+		TEST_ASSERT(beside.smoothing_flags & SMOOTH_QUEUED, "A new [wall_type] was not waiting to be smoothed")
+		beside.Change_Ore(/obj/item/stack/ore/iron)
+		TEST_ASSERT(beside.smoothing_flags & SMOOTH_QUEUED, "Spreading ore cancelled the redraw of a [wall_type]")
+
 /turf/closed/mineral/random/asteroid_field/ore_balance_probe
 	var/test_zone = 1
 	var/roll_calls = 0
