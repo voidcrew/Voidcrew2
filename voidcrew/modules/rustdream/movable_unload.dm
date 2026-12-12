@@ -68,7 +68,6 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		for(var/atom/movable/leftover in scratch.contents.Copy())
 			if(!QDELETED(leftover))
 				qdel(leftover, force = TRUE)
-#ifdef RUSTDREAM_BENCH
 		if(result == TRUE)
 			certified++
 #ifdef RUSTDREAM_BENCH
