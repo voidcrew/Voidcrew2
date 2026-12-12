@@ -30,6 +30,7 @@
 #include "rustdream_controller_share.dm"
 #include "rustdream_install_hints.dm"
 #include "rustdream_map_warning.dm"
+#include "rustdream_ruin_scan.dm"
 #include "shuttle_cling_lifecycle.dm"
 #include "shuttle_cling_rethrow.dm"
 #include "shuttle_load_ownership.dm"
