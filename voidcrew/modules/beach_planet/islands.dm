@@ -191,7 +191,13 @@
 		if("t")
 			var/path = text2path(entry[3])
 			if(path)
+#ifdef RUSTDREAM_BENCH
+				built = new path(spot)
+				if(istype(built, /obj/structure/flora) && !GET_Z_PLANE_OFFSET(spot.z))
+					beach_mark_height(built, entry)
+#else
 				new path(spot)
+#endif
 			return
 		if("in")
 			new /obj/structure/tidal_cave_mouth(spot)
@@ -212,7 +218,17 @@
 		if("c")
 			built = new /obj/structure/tidal_cliff(spot)
 		if("r")
+#ifdef RUSTDREAM_BENCH
+			var/obj/structure/flora/rock/tidal_boulder/boulder
+			if(entry[3] == "seastack" || entry[3] == "seastack_small")
+				// The generic wading overlay paints a straight blue cut across the rock.
+				GLOB.immerse_ignored_movable[/obj/structure/flora/rock/tidal_boulder/sea_stack] = TRUE
+				boulder = new /obj/structure/flora/rock/tidal_boulder/sea_stack(spot)
+			else
+				boulder = new(spot)
+#else
 			var/obj/structure/flora/rock/tidal_boulder/boulder = new(spot)
+#endif
 			boulder.ore_zone = zone_band
 			built = boulder
 		if("f")
@@ -235,6 +251,10 @@
 		if(built.icon_state in tall) // people walk in front of its foot and behind its top
 			built.add_overlay(mutable_appearance('voidcrew/icons/beach_planet/rocktops.dmi', built.icon_state, ABOVE_MOB_LAYER))
 			built.AddComponent(/datum/component/seethrough, SEE_THROUGH_MAP_THREE_X_TWO)
+#ifdef RUSTDREAM_BENCH
+	if(!GET_Z_PLANE_OFFSET(spot.z))
+		beach_mark_height(built, entry)
+#endif
 	return built
 
 #if defined(PLANET_TEST) || defined(RUSTDREAM_BENCH)

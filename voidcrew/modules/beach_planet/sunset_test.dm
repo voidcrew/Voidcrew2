@@ -4,13 +4,95 @@
 // One session planet, one ship. Rebuild the rim index only after the ship moves.
 GLOBAL_LIST_EMPTY(beach_test_exits)
 
+#define BEACH_FLAT_PLANE 32
+#define BEACH_LOW_PLANE 38
+#define BEACH_HIGH_PLANE 39
+#define BEACH_EAST_PLANE 33
+#define BEACH_WEST_PLANE 34
 #define BEACH_PATH_PLANE 6
 #define BEACH_SHADE_PLANE 7
 #define BEACH_WATER_PLANE 8
 #define BEACH_SUN_PLANE 9
 #define BEACH_LAYER (abs(LOWEST_EVER_PLANE * 30))
 
-// These three targets and the exposed area mask belong to the top level only.
+/obj/structure/flora/rock/tidal_boulder/sea_stack
+
+// Isolate the alpha channels before any drop shadows are applied. Flat
+// scenery and unprojected trees only need to mask the moving-object cast.
+/atom/movable/screen/plane_master/beach_height
+	name = "Beach ground cover"
+	documentation = "Exclude ground cover and trees from the standing silhouette."
+	plane = BEACH_FLAT_PLANE
+	render_target = "*beach_flat"
+	render_relay_planes = list()
+	offsetting_flags = BLOCKS_PLANE_OFFSETTING
+	mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+	appearance_flags = PLANE_MASTER | NO_CLIENT_COLOR
+	multiz_scaled = FALSE
+
+/atom/movable/screen/plane_master/beach_height/low
+	name = "Beach rocks"
+	documentation = "Boulders and bushes."
+	plane = BEACH_LOW_PLANE
+	render_target = "*beach_low"
+
+/atom/movable/screen/plane_master/beach_height/high
+	name = "Beach cliffs"
+	documentation = "Cliffs and rock spires."
+	plane = BEACH_HIGH_PLANE
+	render_target = "*beach_high"
+
+/atom/movable/screen/plane_master/beach_height/east
+	name = "East sun"
+	documentation = "Tree shadows falling west."
+	plane = BEACH_EAST_PLANE
+	render_target = "*beach_east"
+
+/atom/movable/screen/plane_master/beach_height/west
+	name = "West sun"
+	documentation = "Tree shadows falling east."
+	plane = BEACH_WEST_PLANE
+	render_target = "*beach_west"
+
+/// The solid cliff objects are blank. Follow the visible wall pieces on the floor.
+/proc/beach_mark_cliff(mutable_appearance/face)
+	var/mutable_appearance/mark = mutable_appearance(face.icon, face.icon_state, plane = BEACH_HIGH_PLANE, offset_const = 0, appearance_flags = KEEP_APART)
+	mark.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+	face.overlays += mark
+
+/// Attach shared appearances once during placement. Harvesting removes them with the object.
+/proc/beach_mark_height(obj/scenery, list/entry)
+	var/target
+	switch(entry[2])
+		if("f", "p")
+			target = BEACH_FLAT_PLANE
+		if("r")
+			target = (entry[3] in list("spire", "twin", "stack", "seastack", "seastack_small")) ? BEACH_HIGH_PLANE : BEACH_LOW_PLANE
+		if("t")
+			target = findtext(entry[3], "grass") ? BEACH_FLAT_PLANE : BEACH_LOW_PLANE
+		else
+			return
+	var/static/list/cache = list()
+	var/id = "[target]-[entry[3]]-[scenery.icon_state]"
+	var/list/marks = cache[id]
+	if(!marks)
+		var/mutable_appearance/height = mutable_appearance(scenery.icon, scenery.icon_state, plane = target, offset_const = 0, appearance_flags = KEEP_APART | RESET_COLOR)
+		height.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+		marks = list(height)
+		if(entry[2] == "f")
+			// Both sheets have their trunk five pixels above the bottom. Project
+			// each row about that point, so even a leaning palm stays rooted.
+			var/list/dimensions = get_icon_dimensions(scenery.icon)
+			var/pivot = dimensions["height"] / 2 - 5
+			for(var/side in list(-1, 1))
+				var/mutable_appearance/leaf = new(height)
+				SET_PLANE_W_SCALAR(leaf, side > 0 ? BEACH_EAST_PLANE : BEACH_WEST_PLANE, 0)
+				var/slope = -side * 1.05
+				leaf.transform = matrix(1, slope, slope * pivot, 0, -0.65, -1.65 * pivot)
+				marks += leaf
+		cache[id] = marks
+	scenery.add_overlay(marks)
+
 /atom/movable/screen/plane_master/beach_sun
 	name = "Beach sunlight"
 	documentation = "The exposed part of the test beach."
@@ -23,6 +105,9 @@ GLOBAL_LIST_EMPTY(beach_test_exits)
 	multiz_scaled = FALSE
 	var/atom/movable/render_plane_relay/shade
 	var/atom/movable/render_plane_relay/cast
+	var/atom/movable/render_plane_relay/low
+	var/atom/movable/render_plane_relay/high
+	var/atom/movable/render_plane_relay/trees
 	var/atom/movable/render_plane_relay/glow
 	var/atom/movable/render_plane_relay/path
 	var/atom/movable/render_plane_relay/glints
@@ -91,22 +176,28 @@ GLOBAL_LIST_EMPTY(beach_test_exits)
 		0,0,0,-7, 0,0,0,0, 0,0,0,7, 0,0,0,0, 0,0,0,-0.12,
 	)
 	var/sea = OFFSET_RENDER_TARGET("*beach_water", 0)
-	var/shadow = OFFSET_RENDER_TARGET("*beach_shade", 0)
 	cast = sample(RENDER_PLANE_GAME_WORLD, BEACH_SHADE_PLANE, 0)
 	cast.color = COLOR_BLACK
+	low = sample(BEACH_LOW_PLANE, BEACH_SHADE_PLANE, 1)
+	high = sample(BEACH_HIGH_PLANE, BEACH_SHADE_PLANE, 2)
+	trees = sample(BEACH_EAST_PLANE, BEACH_SHADE_PLANE, 3)
+	low.color = COLOR_BLACK
+	high.color = COLOR_BLACK
+	trees.color = COLOR_BLACK
 	shade = sample(BEACH_SHADE_PLANE, RENDER_PLANE_UNLIT_GAME, FLOOR_PLANE + 0.5)
-	shade.add_filter("land", 1, alpha_mask_filter(render_source = sea, flags = MASK_INVERSE))
-	shade.add_filter("outside", 2, alpha_mask_filter(render_source = render_target))
+	shade.add_filter("edge", 0, color_matrix_filter(list(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,2, 0,0,0,-0.5)))
+	shade.add_filter("faces", 1, alpha_mask_filter(render_source = high.render_source, flags = MASK_INVERSE))
+	shade.add_filter("land", 2, alpha_mask_filter(render_source = sea, flags = MASK_INVERSE))
+	shade.add_filter("outside", 3, alpha_mask_filter(render_source = render_target))
 
 	glints = sample(null, BEACH_PATH_PLANE, 0)
-	glints.screen_loc = "CENTER+3,CENTER-7"
 	glints.icon = 'voidcrew/icons/beach_planet/sunpath.dmi'
 	glints.icon_state = "glints"
 	path = sample(BEACH_PATH_PLANE, RENDER_PLANE_GAME, RENDER_PLANE_LIGHTING + 0.4, BLEND_ADD)
 	path.add_filter("sea", 1, alpha_mask_filter(render_source = sea))
 	path.add_filter("outside", 2, alpha_mask_filter(render_source = render_target))
-	// A stack cuts the reflection instead of painting a black shadow across the sea.
-	path.add_filter("occlusion", 3, alpha_mask_filter(render_source = shadow, flags = MASK_INVERSE))
+	// Only the visible sprite blocks a glint, never the projection onto land.
+	path.add_filter("occlusion", 3, alpha_mask_filter(render_source = cast.render_source, flags = MASK_INVERSE))
 
 	// Add direct sun to the sky light before local light attenuation. Warm, bright
 	// surfaces catch red. The negative bias keeps most of the canopy in shade.
@@ -136,21 +227,39 @@ GLOBAL_LIST_EMPTY(beach_test_exits)
 	if(angle != last_angle)
 		last_angle = angle
 		var/side = bench.beach_side
-		glints.screen_loc = side > 0 ? "CENTER+3,CENTER-7" : "CENTER-9,CENTER-7"
+		// The 11 by 15 sheet fits inside the view. Its core is 112 pixels
+		// from the seaward edge, with more space on the inland side.
+		glints.screen_loc = side > 0 ? "CENTER-1,CENTER-7" : "CENTER-9,CENTER-7"
+		glints.transform = matrix().Scale(side, 1)
 		rim.remove_filter("lit")
 		rim.add_filter("lit", 2, alpha_mask_filter(x = -2 * side, y = -2, render_source = rim.render_source, flags = MASK_INVERSE))
-		// Successive offsets double the number of samples without moving
-		// the foot of the shadow with the screen row.
-		cast.filters = null
+		low.alpha = high.alpha = trees.alpha = angle ? 255 : 0
 		if(angle)
+			trees.render_source = OFFSET_RENDER_TARGET((side > 0 ? "*beach_east" : "*beach_west"), 0)
 			var/dx = -side * angle
+			// Each hard offset doubles the number of samples. Combine them
+			// before applying opacity so overlapping shadows stay one tone.
+			low.filters = list(
+				filter(type = "drop_shadow", x = dx / 2, y = -2, size = 0.5, color = COLOR_BLACK),
+				filter(type = "drop_shadow", x = dx, y = -4, size = 0.5, color = COLOR_BLACK),
+			)
 			cast.filters = list(
-				filter(type = "drop_shadow", x = dx, y = -4, size = 1, color = "#000000f0"),
-				filter(type = "drop_shadow", x = dx * 2, y = -8, size = 1, color = "#000000e0"),
-				filter(type = "drop_shadow", x = dx * 4, y = -16, size = 1, color = "#000000d0"),
+				filter(type = "alpha", render_source = low.render_source, flags = MASK_INVERSE),
+				filter(type = "alpha", render_source = high.render_source, flags = MASK_INVERSE),
+				filter(type = "alpha", render_source = OFFSET_RENDER_TARGET("*beach_flat", 0), flags = MASK_INVERSE),
+				// A partly transparent pixel masked by itself leaves a*(1-a),
+				// at most 1/4. Cut that fringe before repeating the live silhouette.
+				filter(type = "color", color = list(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,2, 0,0,0,-0.5)),
+				filter(type = "drop_shadow", x = dx, y = -5, size = 0.5, color = COLOR_BLACK),
+				filter(type = "drop_shadow", x = dx * 2, y = -10, size = 0.5, color = COLOR_BLACK),
+			)
+			high.filters = list(
+				filter(type = "drop_shadow", x = dx, y = -4, size = 0.5, color = COLOR_BLACK),
+				filter(type = "drop_shadow", x = dx * 2, y = -8, size = 0.5, color = COLOR_BLACK),
+				filter(type = "drop_shadow", x = dx * 4, y = -16, size = 0.5, color = COLOR_BLACK),
 			)
 		else
-			cast.filters = filter(type = "drop_shadow", x = 0, y = -4, size = 2, color = COLOR_BLACK)
+			cast.filters = filter(type = "drop_shadow", x = 0, y = -3, size = 1, color = COLOR_BLACK)
 	shade.alpha = bench.beach_shadow
 	rim.alpha = min(255, bench.beach_strength * 1.5)
 	glow.alpha = bench.beach_strength
@@ -289,6 +398,11 @@ GLOBAL_LIST_EMPTY(beach_test_exits)
 			surface.test_sunlight(frame == 8 ? finish : BlendRGB(start, finish, frame / 8), from_key, to_key, frame)
 	beach_fading = FALSE
 
+#undef BEACH_FLAT_PLANE
+#undef BEACH_LOW_PLANE
+#undef BEACH_HIGH_PLANE
+#undef BEACH_EAST_PLANE
+#undef BEACH_WEST_PLANE
 #undef BEACH_SUN_PLANE
 #undef BEACH_LAYER
 #undef BEACH_WATER_PLANE

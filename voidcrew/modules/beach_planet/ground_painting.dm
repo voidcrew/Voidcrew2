@@ -167,6 +167,10 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	made.pixel_x = px
 	made.pixel_y = py
 	made.color = color
+#ifdef RUSTDREAM_BENCH
+	if(sheet == "walls" && !GET_Z_PLANE_OFFSET(spot.z))
+		beach_mark_cliff(made)
+#endif
 	return looks[key] = made.appearance
 
 /turf/proc/ground_changed()
