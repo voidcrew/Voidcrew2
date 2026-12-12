@@ -483,6 +483,8 @@
 
 /datum/controller/subsystem/rustdream_bench/proc/tg_recall_players_from(obj/structure/overmap/planet/site, list/entry)
 	var/list/recalled = list()
+	// One file write for the whole group. A write per player was 13-25 ms of the tick this bench times.
+	busy_held_marks = list()
 	for(var/slot_key in tg_landed_site_by_slot)
 		if(tg_landed_site_by_slot[slot_key] != site)
 			continue
@@ -497,6 +499,7 @@
 		tg_mark_slot_group(slot_num, tg_home_group[slot_key], "", home?.z || 0)
 	if(length(recalled))
 		busy_mark("tg_recalled", list("id" = entry["id"], "slots" = recalled, "unix_ms" = rustg_formatted_timestamp("%s%3f")))
+	busy_write_held_marks()
 	return recalled
 
 /datum/controller/subsystem/rustdream_bench/proc/tg_snapshot_wp244()

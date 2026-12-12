@@ -8,7 +8,19 @@
 	var/list/mark = list("label" = label, "wt" = world.time, "ms" = rustg_time_milliseconds("busy_round"),
 		"fires" = list(SSair.times_fired, SSmobs.times_fired, SSmachines.times_fired), "detail" = detail)
 	busy_marks += list(mark)
+	if(busy_held_marks)
+		busy_held_marks += "[json_encode(mark)]\n"
+		return
 	rustg_file_append("[json_encode(mark)]\n", "[out_dir]/marks.ndjson")
+
+/// Lines of marks.ndjson waiting for busy_write_held_marks(). Null writes every mark as it is made.
+/datum/controller/subsystem/rustdream_bench/var/list/busy_held_marks
+
+/datum/controller/subsystem/rustdream_bench/proc/busy_write_held_marks()
+	var/list/lines = busy_held_marks
+	busy_held_marks = null
+	if(length(lines))
+		rustg_file_append(lines.Join(), "[out_dir]/marks.ndjson")
 
 /datum/controller/subsystem/rustdream_bench/proc/busy_contact(key, worker_seed)
 	var/obj/structure/overmap/planet/site = find_or_spawn_planet(key)
