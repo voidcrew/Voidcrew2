@@ -159,7 +159,8 @@
 /datum/worldgen_v2/tidal/proc/draw_cave_flow(obj/landing, turf/spot, datum/ground_painting/painting, phase)
 	var/flow_icon = 'voidcrew/icons/beach_planet/fall_cave_flow.dmi'
 	var/turf/above = spot
-	for(var/row in 0 to 15)
+	// Allow a full 15-row view beyond the four rows of water north of impact.
+	for(var/row in 0 to 19)
 		var/state = "flow[row % 6]_[phase]"
 		var/mutable_appearance/water = mutable_appearance(flow_icon, state, ABOVE_MOB_LAYER, spot, ABOVE_LIGHTING_PLANE, 211)
 		water.pixel_x = -landing.pixel_x
@@ -167,9 +168,11 @@
 		water.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
 		landing.add_overlay(water)
 
-		above = get_step(above, NORTH)
+		if(above)
+			above = get_step(above, NORTH)
 		if(!above || !painting.place_of(above))
-			break
+			above = null
+			continue
 		var/obj/effect/overlay/tidal_scenery/slice = new(above)
 		slice.icon = flow_icon
 		slice.icon_state = state
