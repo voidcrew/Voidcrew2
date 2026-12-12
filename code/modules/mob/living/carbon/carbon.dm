@@ -12,10 +12,6 @@
 	breathing_loop = new(src, _direct = TRUE)
 
 /mob/living/carbon/Destroy()
-	// VOIDCREW EDIT: suppress redundant bodypart overlay redraws while ..() destroys contents.
-	var/fast_destroy = rd_feature_enabled("fast_human_destroy")
-	if(fast_destroy)
-		living_flags |= STOP_OVERLAY_UPDATE_BODY_PARTS
 	//This must be done first, so the mob ghosts correctly before DNA etc is nulled
 	. = ..()
 
@@ -29,8 +25,7 @@
 		qdel(wound)
 	for(var/scar in all_scars)
 		qdel(scar)
-	if(!fast_destroy) // VOIDCREW EDIT: /mob/living/Destroy() already ran remove_from_all_data_huds().
-		remove_from_all_data_huds()
+	remove_from_all_data_huds()
 	QDEL_NULL(dna)
 	QDEL_NULL(breathing_loop)
 	GLOB.carbon_list -= src

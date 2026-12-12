@@ -473,7 +473,6 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/first_destroy_tick = world.time
 		var/is_bounded = budget.bounded_cleanup()
 		var/is_recipe = budget.recipe_headroom && !budget.use_playing_budget()
-		var/fast_human = rd_feature_enabled("fast_human_destroy")
 		var/fast_teardown = rd_feature_enabled("fast_teardown_qdel")
 		for(var/atom/movable/member in members)
 			// Humans synchronously retire anatomy and equipped items. Full containers
@@ -487,7 +486,7 @@ SUBSYSTEM_DEF(rd_cleanup)
 					reserve_ms = min(1, 24 * world.tick_lag)
 			if(is_bounded)
 				if(ishuman(member))
-					reserve_ms = fast_human ? 6 : 26
+					reserve_ms = 26
 				else if(istype(member, /obj/structure/closet))
 					reserve_ms = fast_teardown ? (length(member.contents) > 10 ? 12 : 4) : 16
 			if(reserve_ms ? !budget.check_budget(reserve_ms) : !RD_CHECK_BUDGET(budget))

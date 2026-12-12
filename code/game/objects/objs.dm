@@ -65,10 +65,8 @@ GLOBAL_LIST_EMPTY(objects_by_id_tag)
 		GLOB.objects_by_id_tag[id_tag] = src
 
 /obj/Destroy(force)
-	// VOIDCREW EDIT START: skip SSobj list removals when DF_ISPROCESSING is clear.
-	if(!ismachinery(src) && ((datum_flags & DF_ISPROCESSING) || !rd_feature_enabled("fast_teardown_qdel")))
-		STOP_PROCESSING(SSobj, src)
-	// VOIDCREW EDIT END
+	if(!ismachinery(src))
+		STOP_PROCESSING(SSobj, src) // TODO: Have a processing bitflag to reduce on unnecessary loops through the processing lists
 	// VOIDCREW EDIT ADDITION START: an untagged ripple never joined the ID index or opened a UI.
 	if(length(open_uis))
 		SStgui.close_uis(src)

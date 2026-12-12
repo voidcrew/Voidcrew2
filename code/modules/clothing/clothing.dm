@@ -237,20 +237,17 @@
 	..()
 	if(!istype(user))
 		return
-	var/fast_user_qdel = QDELETED(user) && rd_feature_enabled("fast_human_destroy") // VOIDCREW EDIT: skip redundant unregistration, tint, and var restores on a deleting wearer.
-	if(!fast_user_qdel)
-		UnregisterSignal(user, COMSIG_MOVABLE_MOVED)
+	UnregisterSignal(user, COMSIG_MOVABLE_MOVED)
 	for(var/trait in clothing_traits)
 		REMOVE_CLOTHING_TRAIT(user, trait)
-	if(iscarbon(user) && tint && !fast_user_qdel)
+	if(iscarbon(user) && tint)
 		var/mob/living/carbon/carbon_user = user
 		carbon_user.update_tint()
 	if(LAZYLEN(user_vars_remembered))
-		if(!fast_user_qdel)
-			for(var/variable in user_vars_remembered)
-				if(variable in user.vars)
-					if(user.vars[variable] == user_vars_to_edit[variable]) //Is it still what we set it to? (if not we best not change it)
-						user.vars[variable] = user_vars_remembered[variable]
+		for(var/variable in user_vars_remembered)
+			if(variable in user.vars)
+				if(user.vars[variable] == user_vars_to_edit[variable]) //Is it still what we set it to? (if not we best not change it)
+					user.vars[variable] = user_vars_remembered[variable]
 		user_vars_remembered = initial(user_vars_remembered) // Effectively this sets it to null.
 
 /obj/item/clothing/equipped(mob/living/user, slot)

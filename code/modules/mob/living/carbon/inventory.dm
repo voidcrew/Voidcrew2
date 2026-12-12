@@ -259,10 +259,9 @@
 	if(not_handled)
 		return
 
-	if(!QDELETED(src) || !rd_feature_enabled("fast_human_destroy")) // VOIDCREW EDIT: skip redundant speed/body/overlay rebuilds while deleting.
-		update_equipment_speed_mods()
-		update_obscured_slots(item_dropping.flags_inv)
-		hud_used?.update_locked_slots()
+	update_equipment_speed_mods()
+	update_obscured_slots(item_dropping.flags_inv)
+	hud_used?.update_locked_slots()
 
 /// Returns the helmet if an air tank compatible helmet is equipped.
 /mob/living/carbon/proc/can_breathe_helmet()
