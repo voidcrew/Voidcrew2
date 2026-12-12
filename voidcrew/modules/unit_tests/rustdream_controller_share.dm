@@ -3,6 +3,12 @@
 /datum/unit_test/rd_controller_share
 
 /datum/unit_test/rd_controller_share/Run()
+	// At 20 fps, even an otherwise idle tick needs a window for movement.
+	TEST_ASSERT_EQUAL(Master.rd_planet_spare_end_ms(50, 0, 98, TRUE), 22.5, "An authored build consumed the input window.")
+	TEST_ASSERT_EQUAL(Master.rd_planet_spare_end_ms(50, 20, 75, TRUE), 17.5, "A busy map did not reduce spare time.")
+	TEST_ASSERT_EQUAL(Master.rd_planet_spare_end_ms(50, 0, 98, FALSE), 45, "An empty world lost its fast build.")
+	TEST_ASSERT_EQUAL(Master.rd_planet_spare_end_ms(50, 0, 75, FALSE), 37.5, "An empty world ignored its plan ceiling.")
+
 	var/datum/rd_planet_plan/waiter = allocate(/datum/rd_planet_plan)
 	var/list/old_waiters = Master.rd_budget_waiters
 	var/list/old_queue = Master.rd_playing_queue

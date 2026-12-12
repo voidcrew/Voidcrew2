@@ -25,7 +25,7 @@
 		id = null
 
 /// Works out the planet with this number. Sleeps until it's done. FALSE if there's no library, or it failed.
-/datum/island_plan/proc/draw_up(seed, size)
+/datum/island_plan/proc/draw_up(seed, size, throttled)
 	// The stock 32-bit daemon cannot load the native 64-bit library.
 	if(!rd_api() || !fexists("[ISLANDS_LIBRARY].dll"))
 		return FALSE
@@ -37,6 +37,9 @@
 	if(state != "done")
 		log_mapping("Beach planet [seed]: [state]")
 		return FALSE
+	// Table plans run outside the worldgen queue. Charge their own budget
+	// instead of borrowing whichever job happens to hold the queue.
+	SSovermap.worldgen_yield(throttled, min_iterations = 1)
 	var/list/head = part("head")
 	if(!islist(head) || (size && head["size"] != size))
 		log_mapping("Beach planet [seed]: library returned size [head?["size"]], expected [size]")
@@ -51,15 +54,15 @@
 	looks = list()
 	for(var/n in 1 to head["looks"])
 		looks += part("looks [n]")
-		SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+		SSovermap.worldgen_yield(throttled, min_iterations = 1)
 	lasting = list()
 	for(var/list/look as anything in looks)
 		lasting += !(look[1] in list("base", "ground", "fresh", "dune_pool"))
 		if(!(length(lasting) % 256))
-			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+			SSovermap.worldgen_yield(throttled, min_iterations = 1)
 	for(var/index in 1 to (head["mountains"] || 0))
 		var/list/ridge = part("mountain [index]")
-		var/sheet = read_atlas(index)
+		var/sheet = read_atlas(index, throttled)
 		if(!sheet)
 			log_mapping("Beach planet [seed]: missing mountain sheet [index]")
 			return FALSE
@@ -69,7 +72,7 @@
 
 /// All chunks except the last encode 24 KiB, so padding occurs only at the end.
 /// Import the DMI as one resource. Decoding to DM text would lose binary zeros.
-/datum/island_plan/proc/read_atlas(index)
+/datum/island_plan/proc/read_atlas(index, throttled)
 	var/count = text2num(call_ext(ISLANDS_LIBRARY, "planet_part")(id, "atlas [index]"))
 	if(!count)
 		return
@@ -79,11 +82,19 @@
 		if(!length(chunk))
 			return
 		chunks += chunk
-		SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+		SSovermap.worldgen_yield(throttled, min_iterations = 1)
 	chunks += "\n\"})\n"
+	// The savefile decoder needs the complete DMI. Give the string join,
+	// import and resource read separate turns behind input processing.
 	sleep(world.tick_lag)
+	SSovermap.worldgen_yield(throttled, min_iterations = 1)
+	var/encoded = jointext(chunks, "")
+	sleep(world.tick_lag)
+	SSovermap.worldgen_yield(throttled, min_iterations = 1)
 	var/savefile/buffer = new
-	buffer.ImportText("/", jointext(chunks, ""))
+	buffer.ImportText("/", encoded)
+	sleep(world.tick_lag)
+	SSovermap.worldgen_yield(throttled, min_iterations = 1)
 	var/sheet
 	READ_FILE(buffer["face"], sheet)
 	sleep(world.tick_lag)
@@ -143,7 +154,7 @@
 	QDEL_NULL(islands)
 	return ..()
 
-/datum/worldgen_v2/tidal/proc/plan_islands(seed, size)
+/datum/worldgen_v2/tidal/proc/plan_islands(seed, size, throttled)
 #if defined(PLANET_TEST) || defined(RUSTDREAM_BENCH)
 	seed = planet_test_seed() || seed
 #endif
@@ -153,7 +164,7 @@
 	GLOB.immerse_ignored_movable[/obj/structure/flora/rock/tidal_boulder/standing] = TRUE
 	GLOB.immerse_ignored_movable[/obj/structure/flora/tree/jungle/mangrove] = TRUE
 	islands = new
-	if(islands.draw_up(seed, size))
+	if(islands.draw_up(seed, size, throttled))
 		return TRUE
 	QDEL_NULL(islands)
 	return FALSE

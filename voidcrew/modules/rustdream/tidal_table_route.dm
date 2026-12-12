@@ -948,7 +948,7 @@ GLOBAL_VAR_INIT(rd_tidal_skip_sea_area_count, 0)
 		return ..(seed, size, throttled)
 	plan_seed = seed
 	plan_size = size
-	if(plan_islands(seed, size))
+	if(plan_islands(seed, size, throttled))
 		return TRUE
 	var/prev_throttled = rd_plan_throttled
 	rd_plan_throttled = throttled
@@ -1184,7 +1184,7 @@ GLOBAL_VAR_INIT(rd_tidal_skip_sea_area_count, 0)
 				for(var/lx in 1 to size)
 					table_grid[row_offset + lx] = fallback_turf
 				used_fallback = TRUE
-			if(throttled && !(ly % 8))
+			if(throttled)
 				SSovermap.worldgen_yield(yield_budget, min_iterations = 1)
 		if(any_area_override)
 			rd_table_areas[depth] = area_grid

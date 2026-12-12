@@ -45,6 +45,14 @@
 	rd_playing_output_tick = world.time
 	return rd_playing_output_ms
 
+/// Client commands, map publication and lighting still need time after the DM
+/// sleepers run. Measure spare work from tick entry across every
+/// continuation. This also covers observers and clients joining mid-build.
+/datum/controller/master/proc/rd_planet_spare_end_ms(tick_ms, output_ms, limit_pct, connected = length(GLOB.clients))
+	if(connected)
+		return min(tick_ms * 0.45, tick_ms - max(10, tick_ms * 0.25) - output_ms)
+	return min(tick_ms * limit_pct / 100, tick_ms - max(4, tick_ms * 0.10) - output_ms)
+
 /// Total active game-thread planet build/unload time spent in this tick, including any open slice.
 /datum/controller/master/proc/rd_active_service_ms()
 	if(rd_service_tick != world.time)
@@ -640,7 +648,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		// to run this tick. Never spend a full spare-time window ahead of a due queue.
 		Master.rd_tick_end_ms = now_ms < floor_cap_ms ? min(floor_cap_ms, now_ms + minimum_ms) : now_ms
 		return
-	var/spare_end_ms = RD_QUEUE_BACKLOG ? now_ms : min(RD_PLANET_TICK_CEILING * world.tick_lag, tick_ms - max(4, tick_ms * 0.10) - output_ms)
+	var/spare_end_ms = RD_QUEUE_BACKLOG ? now_ms : Master.rd_planet_spare_end_ms(tick_ms, output_ms, RD_PLANET_TICK_CEILING)
 	var/floor_end_ms = now_ms < floor_cap_ms ? min(floor_cap_ms, now_ms + minimum_ms) : now_ms
 	Master.rd_tick_end_ms = max(spare_end_ms, floor_end_ms)
 #ifdef RUSTDREAM_BENCH
@@ -666,7 +674,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		Master.rd_prune_playing_queue(src)
 		if(length(Master.rd_playing_queue) && Master.rd_playing_queue[1] != src)
 			return TRUE
-	var/spare_end_ms = RD_QUEUE_BACKLOG ? now_ms : min(TICK_LIMIT_RUNNING * world.tick_lag, tick_ms - max(4, tick_ms * 0.10) - output_ms)
+	var/spare_end_ms = RD_QUEUE_BACKLOG ? now_ms : Master.rd_planet_spare_end_ms(tick_ms, output_ms, TICK_LIMIT_RUNNING)
 	var/floor_ms = Master.rd_busy_floor_ms()
 	var/spent_ms = Master.rd_active_service_ms()
 	var/floor_rem_ms = max(0, floor_ms - spent_ms)
@@ -843,7 +851,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	// Leave at least 55% of the tick (and 25% margin plus recent map/lighting output)
 	// for SendMaps, lighting publication, and between-tick player input dispatch,
 	// with a shared busy-tick floor so populated rounds never starve builds/unloads.
-	var/spare_ceiling_ms = RD_QUEUE_BACKLOG ? now_ms : min(TICK_LIMIT_MC * world.tick_lag, tick_ms * 0.45, tick_ms - max(10, tick_ms * 0.25) - output_ms)
+	var/spare_ceiling_ms = RD_QUEUE_BACKLOG ? now_ms : Master.rd_planet_spare_end_ms(tick_ms, output_ms, TICK_LIMIT_MC, TRUE)
 	var/continuing = Master.rd_service_owner == src && Master.rd_service_tick == world.time
 	if(!continuing)
 		if(Master.rd_service_owner)
@@ -981,7 +989,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	// An indivisible unit larger than a normal tick share can start early
 	// enough to fit under the hard ceiling, including on its first request.
 	var/end_ms = Master.rd_tick_end_ms
-	if(use_spare_tick && reserve_ms <= 2 && !RD_BEFORE_MASTER && !RD_QUEUE_BACKLOG && !peer_count)
+	if(use_spare_tick && !length(GLOB.clients) && reserve_ms <= 2 && !RD_BEFORE_MASTER && !RD_QUEUE_BACKLOG && !peer_count)
 		end_ms = max(end_ms, min(RD_PLANET_WALL_CEILING_MS, 100 * world.tick_lag - max(4, world.tick_lag * 10) - Master.rd_update_playing_output()))
 	if(now_ms >= end_ms)
 		return TRUE
