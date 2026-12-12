@@ -1,12 +1,29 @@
-// Beach planet turfs. Open water is a place to swim: a living thing in it floats, so the
-// ordinary Move Up / Move Down keys dive and surface. Under the sea there is no air.
+// Beach planet turfs. Open water is a place to swim, and the ordinary Move Up / Move Down keys
+// dive and surface in it (see swimming.dm). Under the sea there is no air.
 
-#define TIDAL_SWIM_TRAIT "tidal_swim"
 /// Under the sea: water pressure, no air to breathe.
 #define TIDAL_UNDERWATER_ATMOS GAS_N2 + "=103;TEMP=287"
 
 /// Water a living thing swims in rather than stands in.
 /turf/open/var/tidal_swim = FALSE
+
+/// The planet paints every water tile with a sprite of its own, so whoever wades in it is drawn
+/// in the look of that kind of water instead: one look, and one immerse element, for a whole
+/// river or sea. A state of sea.dmi.
+/turf/open/water/beach/var/tidal_wading_look
+
+/turf/open/water/beach/make_immersed(atom/movable/triggering_atom)
+	if(!tidal_wading_look)
+		return ..()
+	if(immerse_added || is_type_in_typecache(triggering_atom, GLOB.immerse_ignored_movable))
+		return FALSE
+	if(lazy_water_init)
+		AddElement(/datum/element/watery_tile)
+	AddElement(/datum/element/immerse, 'voidcrew/icons/beach_planet/sea.dmi', tidal_wading_look, immerse_overlay, immerse_overlay_color, alpha = immerse_overlay_alpha)
+	immerse_added = TRUE
+	if(is_swimming_tile)
+		AddElement(/datum/element/swimming_tile, stamina_entry_cost, ticking_stamina_cost, ticking_oxy_damage, exhaust_swimmer_prob)
+	return TRUE
 
 /// Keeps the cave air out of the sea where a cave opens onto the water.
 /obj/effect/abstract/tidal_seal
@@ -20,19 +37,6 @@
 	air_update_turf(TRUE, FALSE)
 	return ..()
 
-/proc/tidal_start_swimming(atom/movable/arrived)
-	if(isliving(arrived))
-		ADD_TRAIT(arrived, TRAIT_MOVE_FLOATING, TIDAL_SWIM_TRAIT)
-
-/// Exited runs after the mover's loc changed, so its new turf decides.
-/proc/tidal_stop_swimming(atom/movable/gone)
-	if(!isliving(gone))
-		return
-	var/turf/open/now = gone.loc
-	if(istype(now) && now.tidal_swim)
-		return
-	REMOVE_TRAIT(gone, TRAIT_MOVE_FLOATING, TIDAL_SWIM_TRAIT)
-
 // --- Surface ---
 
 /// Wading water at the shore. Divers can surface into it from below.
@@ -41,6 +45,9 @@
 	baseturfs = /turf/open/water/beach/tidal_shallows
 	light_range = 0
 	light_power = 0
+	tidal_wading_look = "1-00"
+	immerse_overlay_color = "#A9CFE6"
+	immerse_overlay_alpha = 215
 
 /turf/open/water/beach/tidal_shallows/zPassIn(direction)
 	if(direction == UP)
@@ -55,6 +62,9 @@
 	baseturfs = /turf/open/water/beach/tidal_stream
 	light_range = 0
 	light_power = 0
+	tidal_wading_look = "1-00"
+	immerse_overlay_color = "#FFFFFF"
+	immerse_overlay_alpha = 215
 
 /// The pool at the bottom of a gorge. Deep enough to break a fall.
 /turf/open/water/beach/tidal_stream/pool
@@ -74,6 +84,9 @@
 	baseturfs = /turf/open/water/beach/tidal_pond
 	light_range = 0
 	light_power = 0
+	tidal_wading_look = "1-00"
+	immerse_overlay_color = "#FFFFFF"
+	immerse_overlay_alpha = 215
 
 /// The lake in an old crater.
 /turf/open/water/beach/tidal_pond/crater
@@ -103,6 +116,11 @@
 	light_range = 0
 	light_power = 0
 	tidal_swim = TRUE
+	is_swimming_tile = TRUE
+	immerse_overlay = "immerse_deep"
+	tidal_wading_look = "1-00"
+	immerse_overlay_color = "#426EA3"
+	immerse_overlay_alpha = 225
 
 /// The water is clear enough to make out the depths below.
 /turf/open/water/beach/deep/tidal_open_sea/Initialize(mapload)
@@ -111,12 +129,8 @@
 	ADD_TURF_TRANSPARENCY(src, INNATE_TRAIT)
 
 /turf/open/water/beach/deep/tidal_open_sea/Entered(atom/movable/arrived, atom/old_loc, list/atom/old_locs)
-	tidal_start_swimming(arrived)
+	tidal_splash(arrived, old_loc)
 	return ..()
-
-/turf/open/water/beach/deep/tidal_open_sea/Exited(atom/movable/gone, direction)
-	. = ..()
-	tidal_stop_swimming(gone)
 
 /turf/open/water/beach/deep/tidal_open_sea/zPassIn(direction)
 	if(direction == UP)
@@ -148,7 +162,7 @@
 
 // --- Under the sea ---
 
-/// The sea between the surface and the reef. Swimmers float in it; dropped things sink.
+/// The sea between the surface and the reef. Swimmers hang in it while they keep swimming; anything else sinks.
 /turf/open/openspace/tidal_water
 	name = "open water"
 	desc = "Cold, dark water."
@@ -156,18 +170,24 @@
 	initial_gas_mix = TIDAL_UNDERWATER_ATMOS
 	planetary_atmos = TRUE
 	tidal_swim = TRUE
+	footstep = FOOTSTEP_WATER
+	barefootstep = FOOTSTEP_WATER
+	clawfootstep = FOOTSTEP_WATER
+	heavyfootstep = FOOTSTEP_WATER
 
 /turf/open/openspace/tidal_water/Initialize(mapload)
 	. = ..()
 	add_overlay(mutable_appearance('icons/turf/beach.dmi', "water", alpha = 110))
 
 /turf/open/openspace/tidal_water/Entered(atom/movable/arrived, atom/old_loc, list/atom/old_locs)
-	tidal_start_swimming(arrived)
-	return ..()
-
-/turf/open/openspace/tidal_water/Exited(atom/movable/gone, direction)
+	var/mob/living/swimmer = arrived
+	if(isliving(swimmer))
+		swimmer.apply_status_effect(/datum/status_effect/tidal_underwater)
+		tidal_splash(swimmer, old_loc)
 	. = ..()
-	tidal_stop_swimming(gone)
+	// Anything that isn't swimming has gone on down by now.
+	if(arrived.loc == src)
+		tidal_flood(arrived, tiring = TRUE)
 
 /// The sea floor.
 /turf/open/misc/tidal_reef
@@ -187,12 +207,16 @@
 	heavyfootstep = FOOTSTEP_GENERIC_HEAVY
 
 /turf/open/misc/tidal_reef/Entered(atom/movable/arrived, atom/old_loc, list/atom/old_locs)
-	tidal_start_swimming(arrived)
-	return ..()
-
-/turf/open/misc/tidal_reef/Exited(atom/movable/gone, direction)
 	. = ..()
-	tidal_stop_swimming(gone)
+	tidal_flood(arrived)
+	// On the bottom there is ground to stand on.
+	var/mob/living/walker = arrived
+	if(isliving(walker))
+		walker.remove_status_effect(/datum/status_effect/swimming)
+
+/// Whatever comes down through the water settles on the bottom unhurt.
+/turf/open/misc/tidal_reef/zImpact(atom/movable/falling, levels = 1, turf/prev_turf, flags = NONE)
+	return ..(falling, levels, prev_turf, flags | FALL_INTERCEPTED | FALL_NO_MESSAGE)
 
 /turf/open/misc/tidal_reef/rubble
 	name = "coral rubble"
@@ -221,7 +245,6 @@
 	baseturfs = /turf/open/misc/tidal_reef
 	turf_type = /turf/open/misc/tidal_reef
 
-#undef TIDAL_SWIM_TRAIT
 #undef TIDAL_UNDERWATER_ATMOS
 
 // --- Caves ---

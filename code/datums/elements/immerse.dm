@@ -103,7 +103,11 @@ GLOBAL_LIST_INIT(immerse_ignored_movable, typecacheof(list(
 		return
 	if(HAS_TRAIT(movable, TRAIT_IMMERSED) || HAS_TRAIT(movable, TRAIT_WALLMOUNTED))
 		return
-	if(!ISINRANGE(movable.plane, MUTATE_PLANE(FLOOR_PLANE, source), MUTATE_PLANE(GAME_PLANE, source)))
+	// VOIDCREW EDIT CHANGE START - compare planes without their z-level offset: Moved() sends this signal before it gives
+	// a movable arriving from another level its new offset, so nothing that fell, dived or climbed into water was immersed.
+	// Original: if(!ISINRANGE(movable.plane, MUTATE_PLANE(FLOOR_PLANE, source), MUTATE_PLANE(GAME_PLANE, source)))
+	if(!ISINRANGE(PLANE_TO_TRUE(movable.plane), FLOOR_PLANE, GAME_PLANE))
+	// VOIDCREW EDIT CHANGE END
 		return
 	var/layer_to_check = IS_TOPDOWN_PLANE(source.plane) ? TOPDOWN_ABOVE_WATER_LAYER : ABOVE_ALL_MOB_LAYER
 	//First, floor plane objects use TOPDOWN_LAYER, second this check shouldn't apply to them anyway.
