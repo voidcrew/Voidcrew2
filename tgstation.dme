@@ -6850,6 +6850,7 @@
 #include "voidcrew\edits\_onclick\hud\screen_objects.dm"
 #include "voidcrew\edits\_onclick\hud\parallax\parallax.dm"
 #include "voidcrew\edits\code\modules\cargo\supplypod_containment.dm"
+#include "voidcrew\edits\components\connect_range.dm"
 #include "voidcrew\edits\components\tether_pulling.dm"
 #include "voidcrew\edits\controllers\subsystem\air.dm"
 #include "voidcrew\edits\controllers\subsystem\mapping.dm"

@@ -66,8 +66,14 @@ SUBSYSTEM_DEF(server_maint)
 	var/afk_period
 	if(kick_inactive)
 		afk_period = CONFIG_GET(number/afk_period)
+	// VOIDCREW EDIT START: remember the processed prefix when rustdream spans several MC ticks.
+	var/processed = 0
 	for(var/I in currentrun)
+		processed++
 		var/client/C = I
+		if(!C)
+			continue
+		// VOIDCREW EDIT END
 		//handle kicking inactive players
 		if(round_started && kick_inactive && !C.holder && C.is_afk(afk_period))
 			var/cmob = C.mob
@@ -81,6 +87,7 @@ SUBSYSTEM_DEF(server_maint)
 			winset(C, null, "command=.update_ping+[num2text(world.time+world.tick_lag*TICK_USAGE_REAL/100, 32)]")
 
 		if (MC_TICK_CHECK) //one day, when ss13 has 1000 people per server, you guys are gonna be glad I added this tick check
+			currentrun.Cut(1, processed + 1) // VOIDCREW EDIT: resume at the next client in original order.
 			return
 
 /datum/controller/subsystem/server_maint/Shutdown()

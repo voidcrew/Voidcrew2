@@ -1281,6 +1281,17 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		load = rd_begin_ruins(owned_areas)
 	else
 		planet_ruin_area_instancing_begin(surface_level.z_value)
+	load?.begin_stamp()
+	var/success = rd_seed_with_budget(surface_level, planet_type, surface_area_type, owned_areas)
+	load?.end_stamp()
+	if(load)
+		if(rd_ruin_budget == load)
+			rd_end_ruins()
+	else
+		planet_ruin_area_instancing_end(surface_level.z_value)
+	return success
+
+/obj/structure/overmap/planet/proc/rd_seed_with_budget(datum/space_level/surface_level, planet_type, area/surface_area_type, list/owned_areas)
 	var/success = TRUE
 	if(rd_build?.info?["ruins"])
 		success = rd_build.stamp_ruins(src)
@@ -1288,11 +1299,6 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		if(isnull(owned_areas))
 			owned_areas = get_owned_planet_areas(surface_level)
 		generate_planet_ruins(planet_type, list(surface_level.z_value), list(surface_area_type, /area/overmap_encounter/planetoid/cave), get_terrain_bounds(surface_level), owned_areas)
-	if(load)
-		if(rd_ruin_budget == load)
-			rd_end_ruins()
-	else
-		planet_ruin_area_instancing_end(surface_level.z_value)
 	return success
 
 /**
@@ -1337,8 +1343,8 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	var/list/rejected_areas = list()
 	var/list/skip_builder = rd_build?.builder_ruin_turfs
 	for(var/turf/tile as anything in block_turfs)
-		if(rd_build)
-			rd_build.check_budget()
+		if(rd_build && !rd_build.check_budget())
+			return
 		if(skip_builder && skip_builder[tile])
 			continue
 		var/area/tile_area = tile.loc
@@ -1355,9 +1361,12 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	for(var/area/ruin_area as anything in ruin_area_turfs)
 		generate_one_ruin_area(ruin_area, ruin_area_turfs[ruin_area])
 		if(rd_build)
-			rd_build.check_budget()
+			if(!rd_build.check_budget())
+				return
 		else
 			CHECK_TICK
+	if(rd_build && !rd_build.build_owner_valid())
+		return
 	fill_orphaned_genturf(block_turfs)
 
 /**
@@ -1382,7 +1391,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		return 0
 	var/filled = 0
 	for(var/turf/tile as anything in block_turfs)
-		SSovermap.worldgen_yield(rd_build || TRUE)
+		if(rd_build)
+			if(!rd_build.check_budget())
+				return filled
+		else
+			SSovermap.worldgen_yield(TRUE)
 		// Turf refs are locational, so entries the generators above replaced read as
 		// whatever now stands at those coordinates rather than as the old datum.
 		if(!istype(tile, /turf/open/genturf))
@@ -1431,12 +1444,18 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	var/datum/rd_planet_plan/guard = rd_build || rd_ruin_budget
 	for(var/turf/tile as anything in generated_turfs)
 		tile.lighting_clear_overlay()
-		SSovermap.worldgen_yield(guard || FALSE)
+		if(guard)
+			if(!guard.check_budget())
+				return
+		else
+			SSovermap.worldgen_yield(FALSE)
 
 	// The instantiation /area/RunTerrainGeneration() would have done, except that a
 	// generator somebody else already instantiated is reused instead of being skipped.
 	if(guard)
 		guard.generate_guarded_ruin_area(ruin_area, generated_turfs)
+		if(!guard.build_owner_valid())
+			return
 	else
 		var/datum/map_generator/ruin_generator = ruin_area.map_generator
 		if(ispath(ruin_generator))
@@ -1451,7 +1470,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		if(tile.space_lit || tile.lighting_object || tile.skips_lighting_object())
 			continue
 		tile.lighting_build_overlay()
-		SSovermap.worldgen_yield(guard || FALSE)
+		if(guard)
+			if(!guard.check_budget())
+				return
+		else
+			SSovermap.worldgen_yield(FALSE)
 
 /**
  * Puts the daylight back on the ground a ruin brought with it.
@@ -1503,7 +1526,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 
 	for(var/turf/tile as anything in block_turfs)
 		// Throttled yield, not CHECK_TICK - see worldgen_yield() in worldgen_queue.dm
-		SSovermap.worldgen_yield(rd_build || TRUE)
+		if(rd_build)
+			if(!rd_build.check_budget())
+				return
+		else
+			SSovermap.worldgen_yield(TRUE)
 		var/area/tile_area = tile.loc
 		if(isnull(tile_area) || istype(tile_area, /area/overmap_encounter))
 			continue
@@ -1984,9 +2011,9 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	if(!loading)
 		return TRUE
 	rd_build_cancelled = TRUE
-	if(rd_build)
-		rd_build.cancel_ruins = TRUE
-		rd_build.discard_pending_ruins()
+	var/datum/rd_planet_plan/plan = rd_ruin_budget || rd_build
+	if(plan)
+		plan.cancel_ruins = TRUE
 	WRITE_LOG(GLOB.worldgen_log, "RD_BUILD_CANCELLED planet=[type] name=\"[display_name || name]\" reason=[reason]")
 	INVOKE_ASYNC(src, PROC_REF(rd_reclaim_aborted_build), rd_build_generation, reason)
 	return TRUE
@@ -2000,10 +2027,14 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		return
 	rd_reclaiming = TRUE
 	var/datum/rd_planet_plan/plan = rd_build
+	rd_stop_pending_ruins()
+	if(QDELETED(src))
+		rd_reclaiming = FALSE
+		return
 	if(plan)
-		plan.cancel_ruins = TRUE
 		plan.discard_pending_ruins()
-		rd_end_ruins()
+	rd_end_ruins()
+	if(plan)
 		plan.finish_terrain_smoothing()
 		if(Master.rd_service_owner == plan)
 			Master.rd_end_service()
@@ -2059,13 +2090,9 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	rd_courses = null
 	rd_approach_release_at = null
 	rd_drop_prewarm()
-	if(rd_build)
-		rd_build.cancel_ruins = TRUE
-		rd_build.discard_pending_ruins()
-		rd_end_ruins()
-		rd_build.finish_terrain_smoothing()
-		if(Master.rd_service_owner == rd_build)
-			Master.rd_end_service()
+	var/datum/rd_planet_plan/plan = rd_ruin_budget || rd_build
+	if(plan)
+		plan.cancel_ruins = TRUE
 	if(!mapzone && !footprint && !rd_build)
 		rd_clear_build_tracking()
 		loading = FALSE

@@ -44,15 +44,6 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 	var/certified = 0
 	for(var/path in to_probe)
 		budget?.check_budget(4)
-#ifdef RUSTDREAM_BENCH
-		var/saved_detail = SSrustdream_bench?.wp244_detail_timers
-		var/saved_counting = GLOB.rustdream_bench_counting
-		var/saved_active = SSrustdream_bench?.wp244_active
-		GLOB.rustdream_bench_counting = FALSE
-		if(SSrustdream_bench)
-			SSrustdream_bench.wp244_detail_timers = FALSE
-			SSrustdream_bench.wp244_active = FALSE
-#endif
 		var/token = RD_CALL("rd_probe_begin")(path)
 		var/atom/movable/inst = new path(scratch)
 		var/list/ctor_report = RD_CALL("rd_probe_end")(token)
@@ -77,12 +68,6 @@ GLOBAL_LIST_EMPTY(rd_movable_unload_checked)
 		for(var/atom/movable/leftover in scratch.contents.Copy())
 			if(!QDELETED(leftover))
 				qdel(leftover, force = TRUE)
-#ifdef RUSTDREAM_BENCH
-		GLOB.rustdream_bench_counting = saved_counting
-		if(SSrustdream_bench)
-			SSrustdream_bench.wp244_detail_timers = saved_detail
-			SSrustdream_bench.wp244_active = saved_active
-#endif
 		if(result == TRUE)
 			certified++
 #ifdef RUSTDREAM_BENCH

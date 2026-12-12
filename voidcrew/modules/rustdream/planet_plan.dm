@@ -216,6 +216,12 @@
 	var/rd_ho_demand_priority = 99
 	/// Active initialization receipts, in entry order for nested loads on this footprint.
 	var/list/template_loads
+	/// Active template stamps that may have created uninitialized atoms on this footprint.
+	var/rd_active_stamps = 0
+	/// The first writer pins the owner until the last writer leaves, including through qdel(force).
+	var/obj/structure/overmap/planet/stamp_planet
+	var/list/stamp_delete_requests
+	var/close_stamps_when_idle = FALSE
 	/// Null during terrain initialization. During worker ruins each active stamp owns its halo.
 	var/list/ruin_smoothing
 	/// Ordinary DM ruin loading keeps its original 35% slice and MC yield check.
@@ -239,6 +245,9 @@
 	var/fast_epoch = -1
 	var/fast_end_pct = 0
 	var/playing_wait_tick = -1
+	/// Tick and end of the slice a cancelled build may still use. See yield_cancelled.
+	var/cancelled_tick = -1
+	var/cancelled_end_ms = 0
 	var/waiting_since
 	var/waiting_reserve_ms
 
@@ -661,7 +670,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 /datum/rd_planet_plan/proc/recipe_due(reserve_ms, headroom_waits = 0)
 	if(RD_BEFORE_MASTER)
 		return TRUE
-	if(late_running && !urgent_ruin && !rd_ho_in_commit && Master.rd_has_foreground_planet_work(src))
+	if(late_running && !urgent_ruin && !rd_ho_in_commit && !cancel_ruins && Master.rd_has_foreground_planet_work(src))
 		return TRUE
 	Master.rd_advance_playing_clock()
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
@@ -679,6 +688,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	var/spent_ms = Master.rd_active_service_ms()
 	var/floor_rem_ms = max(0, floor_ms - spent_ms)
 	var/floor_cap_ms = min(RD_PLANET_WALL_CEILING_MS, tick_ms)
+	if(output_ms > 12 && rd_feature_enabled("fast_teardown_qdel"))
+		floor_cap_ms = max(12, floor_cap_ms - output_ms)
 	var/skipped = headroom_waits >= RD_PLANET_SKIP_LIMIT
 	var/floor_end_ms = now_ms
 	if(floor_rem_ms > 0)
@@ -688,6 +699,12 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				floor_end_ms = now_ms + min(4, floor_rem_ms)
 		else if(now_ms < floor_cap_ms)
 			floor_end_ms = min(floor_cap_ms, now_ms + floor_rem_ms)
+	if(istype(src, /datum/rd_planet_plan/release_budget) && rd_feature_enabled("fast_teardown_qdel"))
+		var/release_floor_ms = min(20, tick_ms * 0.40)
+		var/release_rem_ms = max(0, release_floor_ms - spent_ms)
+		var/release_cap_ms = max(12, tick_ms - max(6, output_ms) - 4)
+		if(release_rem_ms > 0 && now_ms < release_cap_ms)
+			floor_end_ms = max(floor_end_ms, min(release_cap_ms, now_ms + release_rem_ms))
 	var/end_ms = max(spare_end_ms, floor_end_ms)
 	recipe_tick = world.time
 	recipe_output_ms = output_ms
@@ -798,7 +815,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				Master.rd_budget_epoch++
 				waiting_since = world.time
 				headroom_waits = 0
-		if(late_running && !urgent_ruin && !rd_ho_in_commit && Master.rd_has_foreground_planet_work(src))
+		if(late_running && !urgent_ruin && !rd_ho_in_commit && !cancel_ruins && Master.rd_has_foreground_planet_work(src))
 			if(Master.rd_service_owner == src)
 				Master.rd_end_service()
 			Master.rd_playing_queue -= src
@@ -842,7 +859,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	// Never steal the tick ahead of the Master Controller.
 	if(RD_BEFORE_MASTER)
 		return TRUE
-	if(late_running && !urgent_ruin && !rd_ho_in_commit && Master.rd_has_foreground_planet_work(src))
+	if(late_running && !urgent_ruin && !rd_ho_in_commit && !cancel_ruins && Master.rd_has_foreground_planet_work(src))
 		return TRUE
 	Master.rd_advance_playing_clock()
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
@@ -866,6 +883,8 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	var/effective_share_ms = max(share_ms, floor_ms)
 	var/floor_rem_ms = max(0, floor_ms - Master.rd_active_service_ms())
 	var/floor_cap_ms = min(RD_PLANET_WALL_CEILING_MS, tick_ms)
+	if(output_ms > 12 && rd_feature_enabled("fast_teardown_qdel"))
+		floor_cap_ms = max(12, floor_cap_ms - output_ms)
 	var/skipped = headroom_waits >= RD_PLANET_SKIP_LIMIT
 	var/floor_ceiling_ms = now_ms
 	if(floor_rem_ms > 0)
@@ -940,7 +959,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				return FALSE
 			if(world.time != ruin_tick)
 				Master.rd_playing_queue -= src
-		if(late_running && !urgent_ruin && !rd_ho_in_commit && Master.rd_has_foreground_planet_work(src))
+		if(late_running && !urgent_ruin && !rd_ho_in_commit && !cancel_ruins && Master.rd_has_foreground_planet_work(src))
 			Master.rd_playing_queue -= src
 			headroom_waits = 0
 			continue
@@ -970,7 +989,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			SSrustdream_bench?.on_worldgen_slice_start()
 #endif
 		return TICK_CHECK || rustg_time_milliseconds("rd_legacy_ruin_budget") >= 35 * world.tick_lag
-	if(late_running && !urgent_ruin && !rd_ho_in_commit && Master.rd_has_foreground_planet_work(src))
+	if(late_running && !urgent_ruin && !rd_ho_in_commit && !cancel_ruins && Master.rd_has_foreground_planet_work(src))
 		return TRUE
 	var/now_ms = TICK_USAGE_REAL * world.tick_lag
 	if(Master.rd_budget_tick != world.time)
@@ -1007,15 +1026,48 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 	return due
 
 /datum/rd_planet_plan/proc/check_budget(reserve_ms = 0)
+	if(!build_owner_valid())
+		return yield_cancelled()
 	if(!reserve_ms && fast_tick == world.time && fast_epoch == Master.rd_budget_epoch && TICK_USAGE_REAL < fast_end_pct)
 		return TRUE
 	if(budget_due(reserve_ms) || (legacy_ruin_budget && Master.map_loading))
 		return yield_budget(reserve_ms)
 	return TRUE
 
+/// Always FALSE, and at once while the tick has room, so a caller that checks can unwind.
+/// Generators that ignore the answer finish what they started. They must still hand the tick back.
+/datum/rd_planet_plan/proc/yield_cancelled()
+	fast_tick = -1
+	if(Master.rd_service_owner == src)
+		Master.rd_end_service()
+	if((src in Master.rd_playing_queue) || (src in Master.rd_budget_waiters))
+		Master.rd_playing_queue -= src
+		Master.rd_budget_waiters -= src
+		Master.rd_budget_epoch++
+	waiting_since = null
+	waiting_reserve_ms = null
+	var/now_ms = TICK_USAGE_REAL * world.tick_lag
+	if(cancelled_tick == world.time && now_ms >= cancelled_end_ms)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.on_worldgen_slice_yield()
+#endif
+		sleep(world.tick_lag)
+		Master.rd_after_master()
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.on_worldgen_slice_start()
+#endif
+		now_ms = TICK_USAGE_REAL * world.tick_lag
+	if(cancelled_tick != world.time)
+		cancelled_tick = world.time
+		// Half a quiet tick, the shared floor on a busy one, a token step on an overrun one.
+		cancelled_end_ms = now_ms >= RD_PLANET_WALL_CEILING_MS ? now_ms + 4 : max(now_ms + Master.rd_busy_floor_ms(), world.tick_lag * 50)
+	return FALSE
+
 /// Parsed readers and atom initializers have returned their globals before entering.
 /// sleep(0) puts this continuation behind the VM's other due tasks in the same tick.
 /datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, next_tick = FALSE)
+	if(!build_owner_valid())
+		return yield_cancelled()
 	fast_tick = -1
 	if(use_playing_budget())
 		return yield_playing_tick(reserve_ms, next_tick)
@@ -1078,7 +1130,7 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 				return FALSE
 			Master.rd_budget_waiters |= src
 			Master.rd_budget_epoch++
-		if(late_running && !urgent_ruin && !rd_ho_in_commit && Master.rd_has_foreground_planet_work(src))
+		if(late_running && !urgent_ruin && !rd_ho_in_commit && !cancel_ruins && Master.rd_has_foreground_planet_work(src))
 			if(Master.rd_service_owner == src)
 				Master.rd_end_service()
 			Master.rd_budget_waiters -= src
@@ -1122,6 +1174,65 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 
 /datum/rd_planet_plan/proc/build_owner_valid()
 	return !cancel_ruins && !QDELETED(src) && (!owner_planet || (!QDELETED(owner_planet) && !owner_planet.rd_build_cancelled)) && (!recipe_ticket || recipe_ticket == SSovermap.worldgen_active_ticket) && (!site || (!QDELETED(site) && site.owner))
+
+/// Whether a cancelled ruin stamp can still slice through initializing atoms it already
+/// placed on the map before releasing the footprint to teardown.
+/datum/rd_planet_plan/proc/can_drain_init()
+	return !QDELETED(src) && (!owner_planet || !QDELETED(owner_planet)) && (!site || !QDELETED(site))
+
+/datum/rd_planet_plan/proc/begin_stamp()
+	if(!rd_active_stamps)
+		stamp_planet = site?.owner || owner_planet
+		RegisterSignal(src, COMSIG_PREQDELETED, PROC_REF(defer_stamp_deletion))
+		if(stamp_planet)
+			RegisterSignal(stamp_planet, COMSIG_PREQDELETED, PROC_REF(defer_stamp_deletion))
+	rd_active_stamps++
+
+/datum/rd_planet_plan/proc/defer_stamp_deletion(datum/source, force)
+	SIGNAL_HANDLER
+	cancel_ruins = TRUE
+	if(source == stamp_planet)
+		stamp_planet.rd_build_cancelled = TRUE
+	LAZYINITLIST(stamp_delete_requests)
+	stamp_delete_requests[source] = force || stamp_delete_requests[source] || FALSE
+	return TRUE
+
+/datum/rd_planet_plan/proc/end_stamp()
+	if(--rd_active_stamps)
+		return
+	var/obj/structure/overmap/planet/planet = stamp_planet
+	if(planet)
+		UnregisterSignal(planet, COMSIG_PREQDELETED)
+	UnregisterSignal(src, COMSIG_PREQDELETED)
+	stamp_planet = null
+	for(var/datum/request as anything in stamp_delete_requests)
+		addtimer(CALLBACK(GLOBAL_PROC, GLOBAL_PROC_REF(qdel), request, stamp_delete_requests[request]), 0)
+	stamp_delete_requests = null
+	if(close_stamps_when_idle && planet?.rd_ruin_budget == src)
+		close_stamps_when_idle = FALSE
+		planet.rd_end_ruins()
+
+/// This initializer's scheduler may drain constructed atoms after cancellation. Other users of
+/// the owning plan keep the original cancellation, yard, deferred callbacks and service state.
+/datum/rd_planet_plan/init_drain
+	var/datum/rd_planet_plan/stamp_owner
+
+/datum/rd_planet_plan/init_drain/New(datum/rd_planet_plan/owner)
+	..()
+	stamp_owner = owner
+	mob_reserve_ms = owner.mob_reserve_ms
+	playing_share = owner.playing_share
+	playing_share_limit = owner.playing_share_limit
+	recipe_headroom = owner.recipe_headroom
+	legacy_ruin_budget = owner.legacy_ruin_budget
+	use_spare_tick = owner.use_spare_tick
+
+/datum/rd_planet_plan/init_drain/build_owner_valid()
+	return !QDELETED(src) && stamp_owner?.can_drain_init()
+
+/datum/rd_planet_plan/init_drain/Destroy()
+	stamp_owner = null
+	return ..()
 
 /// Claim the empty terrain rectangle using the strongest available bridge.
 /datum/rd_planet_plan/proc/install(area/overmap_encounter/planetoid/ground, datum/map_footprint/footprint)

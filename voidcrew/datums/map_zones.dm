@@ -977,6 +977,24 @@
 				// DO NOT CHECK_TICK HERE. IT CAN CAUSE ITEMS TO GET LEFT BEHIND
 				// THIS IS REALLY IMPORTANT FOR CONSISTENCY. SORRY ABOUT THE LAG SPIKE
 
+	// Detach every wiped turf from SSair and neighbouring turfs' atmos_adjacent_turfs before
+	// draining its air and turning it into space. Otherwise empty() / Destroy() wakes adjacent
+	// live turfs (such as a neighbouring encounter slot) while they still link to this vacuum
+	// turf, and an SSair tick during the yield below blasts mobs across the boundary into the
+	// slot being wiped.
+	var/list/to_rebuild = SSair.adjacent_rebuild
+	for(var/turf/tile as anything in block_turfs)
+		if(isopenturf(tile))
+			var/turf/open/open_tile = tile
+			if(open_tile.excited || open_tile.excited_group)
+				SSair.remove_from_active(open_tile)
+		if(to_rebuild[tile])
+			to_rebuild -= tile
+		if(tile.atmos_adjacent_turfs)
+			for(var/turf/sub_turf as anything in tile.atmos_adjacent_turfs)
+				sub_turf.atmos_adjacent_turfs?.Remove(tile)
+			tile.atmos_adjacent_turfs.Cut()
+
 	// Empty the ground's air before the sweep below turns it into space a turf at a time.
 	// That sweep yields, and each old turf's Destroy() wakes its atmos neighbours, including
 	// tiles already swept to space (adjacency is only rebuilt by the AfterChange() pass at the

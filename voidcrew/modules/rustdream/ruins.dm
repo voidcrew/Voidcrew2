@@ -159,6 +159,7 @@
 	var/list/late = list()
 	var/list/created
 	var/list/queued_deletions
+	var/datum/rd_planet_plan/init_drain/init_pacer
 	var/datum/rd_planet_plan/budget
 	var/list/bounds
 	var/list/corpses
@@ -218,6 +219,11 @@
 
 #undef RD_LEAVE_SMOOTHING
 
+/datum/rd_template_load/proc/drain_pacer(datum/rd_planet_plan/owner)
+	if(!init_pacer)
+		init_pacer = new(owner)
+	return init_pacer
+
 /datum/rd_template_load/proc/begin_deferred(datum/rd_planet_plan/plan, list/template_bounds)
 	budget = plan
 	bounds = template_bounds
@@ -243,6 +249,53 @@
 		var/list/bounds = load.bounds
 		if(tile.x >= bounds[MAP_MINX] && tile.x <= bounds[MAP_MAXX] && tile.y >= bounds[MAP_MINY] && tile.y <= bounds[MAP_MAXY] && tile.z >= bounds[MAP_MINZ] && tile.z <= bounds[MAP_MAXZ])
 			return load
+
+/datum/map_template/proc/rd_finish_cancelled_stamp_init(list/bounds, datum/rd_planet_plan/budget, datum/rd_template_load/receipt)
+	if(!SSatoms.initialized || !length(bounds) || !budget?.can_drain_init())
+		return
+	if(!receipt)
+		receipt = new(returns_created_atoms ? created_atoms : null)
+	var/datum/rd_planet_plan/pacer = receipt.drain_pacer(budget)
+	rd_drain_constructed_atoms(bounds, budget, receipt, pacer)
+	QDEL_NULL(receipt.init_pacer)
+
+/datum/map_template/proc/rd_drain_constructed_atoms(list/bounds, datum/rd_planet_plan/budget, datum/rd_template_load/receipt, datum/rd_planet_plan/pacer)
+	var/turf/low = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
+	var/turf/high = locate(bounds[MAP_MAXX], bounds[MAP_MAXY], bounds[MAP_MAXZ])
+	if(!low || !high)
+		return
+	var/list/areas = list()
+	var/list/pending_turfs = list()
+	var/list/pending_movables = list()
+	var/stride = 0
+	for(var/turf/tile as anything in block(low, high))
+		if(!(++stride & 15) && !pacer.check_budget())
+			return
+		var/area/tile_area = tile.loc
+		if(tile_area)
+			areas |= tile_area
+		if(!(tile.flags_1 & INITIALIZED_1))
+			pending_turfs += tile
+		for(var/atom/movable/thing as anything in tile)
+			if(istype(thing, /obj/docking_port/mobile))
+				continue
+			if(!(thing.flags_1 & INITIALIZED_1))
+				pending_movables += thing
+	var/list/pending = list()
+	var/list/new_areas = list()
+	var/list/registered_z = SSmapping.areas_in_z["[bounds[MAP_MINZ]]"]
+	for(var/area/tile_area as anything in areas)
+		if(!(tile_area.flags_1 & INITIALIZED_1))
+			pending += tile_area
+			new_areas += tile_area
+		else if(!registered_z || !(tile_area in registered_z))
+			new_areas += tile_area
+	if(length(new_areas))
+		SSmapping.reg_in_areas_in_z(new_areas)
+	pending += pending_turfs
+	pending += pending_movables
+	if(length(pending))
+		rd_initialize_bounds_atoms(pending, bounds, budget, receipt)
 
 /datum/map_template/proc/rd_initialize_bounds_atoms(list/atoms, list/bounds, datum/rd_planet_plan/budget, datum/rd_template_load/receipt)
 #ifdef RUSTDREAM_BENCH
@@ -305,6 +358,9 @@
 	return rd_ruin_budget
 
 /obj/structure/overmap/planet/proc/rd_end_ruins()
+	if(rd_ruin_budget?.rd_active_stamps)
+		rd_ruin_budget.close_stamps_when_idle = TRUE
+		return
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_ruins_end(src)
 #endif
@@ -543,7 +599,8 @@
 			log_mapping("Invalid worker ruin count after [consumed]/[count] on [owner].")
 			return FALSE
 		for(var/list/row as anything in rows)
-			check_budget()
+			if(!check_budget())
+				return FALSE
 			consumed++
 			var/datum/map_template/ruin/ruin = length(row) == 4 ? templates[row[4]] : null
 			if(!ruin || !ruin.rd_corner_fits(row, site, strip_top))
@@ -592,9 +649,10 @@
 #endif
 		return FALSE
 	var/used_builder = FALSE
+	var/list/install_state = list()
 	var/builder_eligible_here = rd_ruin_builder_enabled() && ruin.rd_can_use_builder(corner)
 	if(builder_eligible_here)
-		bounds = ruin.rd_install_from_builder(corner, owner, src)
+		bounds = ruin.rd_install_from_builder(corner, owner, src, install_state)
 		if(bounds)
 			used_builder = TRUE
 			placement.built_by_builder = TRUE
@@ -608,7 +666,7 @@
 		if(builder_eligible_here)
 			var/fb_band = rd_ruin_builder_zone_band(owner, corner)
 			rd_ho_consume_demand(rd_ruin_builder_pool_key(ruin, fb_band))
-		if(!build_owner_valid() || cancel_ruins)
+		if(install_state["started"] || !build_owner_valid() || cancel_ruins)
 #ifdef RUSTDREAM_BENCH
 			if(wp244_own_ruin)
 				SSrustdream_bench.wp244_ruin_end()
@@ -635,8 +693,8 @@
 	var/no_ruins_stride = 0
 	for(var/turf/tile as anything in block(placed_corner, far_corner))
 		tile.turf_flags |= NO_RUINS
-		if(!(++no_ruins_stride & 63))
-			RD_CHECK_BUDGET(src)
+		if(!(++no_ruins_stride & 63) && !check_budget())
+			return FALSE
 	var/turf/center = locate(placed_corner.x + round(ruin.width / 2), placed_corner.y + round(ruin.height / 2), placed_corner.z)
 	new /obj/effect/landmark/ruin(center, ruin)
 	owner.rd_stamped_ruins++
@@ -696,7 +754,8 @@
 #endif
 	if(!SSlighting.rd_native)
 		for(var/turf/tile as anything in ruin_turfs)
-			check_budget()
+			if(!check_budget())
+				return FALSE
 			if(tile.lighting_object?.needs_update)
 				tile.lighting_object.update()
 	if(!build_owner_valid())
@@ -735,8 +794,13 @@
 			var/stamped = stamp_guarded_ruin(priority)
 			urgent_ruin = null
 			if(!stamped)
-				cancel_ruins = TRUE
-				return FALSE
+				if(!build_owner_valid())
+					return FALSE
+				// Only the urgent ruin failed while the planet is staying loaded:
+				// retire that single yard and let the interrupted stamp and remaining ruins finish.
+				priority.release()
+				pending_ruins -= priority
+				log_mapping("Planet [owner_planet] skipped failed urgent ruin [priority.ruin?.name] and resumed remaining stamps.")
 			continue
 		var/blocked = !active_ruin.nearest_guard_view(views) || active_ruin.display_blocked()
 #ifdef RUSTDREAM_RUIN_SHADOW
@@ -759,6 +823,7 @@
 	SSrustdream_bench?.wp244_phase_begin("ruins_deferred")
 #endif
 	plan.late_running = TRUE
+	plan.begin_stamp()
 	var/paused_cleanup = FALSE
 	if(SSrd_cleanup)
 		SSrd_cleanup.active_builds++
@@ -769,6 +834,9 @@
 	if(paused_cleanup)
 		SSrd_cleanup.active_builds--
 	plan.late_running = FALSE
+	plan.end_stamp()
+	if(rd_ruin_budget == plan)
+		rd_end_ruins()
 	if(rd_build == plan && !length(plan.pending_ruins) && !plan.cancel_ruins)
 		QDEL_NULL(rd_build)
 #ifdef RUSTDREAM_BENCH
@@ -782,20 +850,21 @@
 		var/stamped = plan.stamp_guarded_ruin(placement)
 		plan.urgent_ruin = null
 		if(!stamped)
-			if(!plan.cancel_ruins)
-				log_mapping("Planet [name] retained [length(plan.pending_ruins)] closed ruin yards after [placement.ruin.name] failed.")
-			break
+			if(!plan.build_owner_valid())
+				break
+			placement.release()
+			plan.pending_ruins -= placement
+			log_mapping("Planet [name] skipped failed ruin [placement.ruin?.name] and continued with [length(plan.pending_ruins)] remaining yards.")
+			continue
 	if(!length(plan.pending_ruins) && plan.build_owner_valid())
 		footprint.add_planetary_faction_to_existing_mobs()
-	if(rd_ruin_budget == plan)
-		rd_end_ruins()
 
 /obj/structure/overmap/planet/proc/rd_stop_pending_ruins()
-	var/datum/rd_planet_plan/plan = rd_build
-	if(isnull(plan?.pending_ruins))
+	var/datum/rd_planet_plan/plan = rd_ruin_budget || rd_build
+	if(!plan || QDELETED(plan))
 		return
 	plan.cancel_ruins = TRUE
-	while(plan.late_running)
+	while(!QDELETED(plan) && (plan.late_running || plan.rd_active_stamps))
 		sleep(world.tick_lag)
 
 #undef RD_RUIN_GUARD_RADIUS
@@ -829,10 +898,17 @@
 	var/turf/corner = locate(origin.x + row[1], origin.y + row[2], origin.z)
 	if(!corner || corner.x + width - 1 > world.maxx || corner.y + height - 1 > world.maxy)
 		return null
+	var/datum/rd_planet_plan/budget = rd_template_budget(corner)
+	if(budget && !budget.build_owner_valid())
+		return null
 	if(isnull(rd_area_paths) || rd_fallback_reason)
 		return load(corner)
+	budget?.begin_stamp()
+	. = rd_stamp_planned(job, index, origin, corner, budget)
+	budget?.end_stamp()
+
+/datum/map_template/ruin/proc/rd_stamp_planned(job, index, turf/origin, turf/corner, datum/rd_planet_plan/budget)
 	var/list/bounds = list(corner.x, corner.y, corner.z, corner.x + width - 1, corner.y + height - 1, corner.z)
-	var/datum/rd_planet_plan/budget = rd_template_budget(corner)
 	// Mirror map_template/load's air detachment before any live turf replacement.
 	var/list/to_rebuild = SSair.adjacent_rebuild
 	for(var/turf/border as anything in CORNER_BLOCK_OFFSET(corner, width + 2, height + 2, -1, -1))
@@ -854,12 +930,15 @@
 	reader.rd_end_slice()
 	if(istext(result))
 		budget?.release_stamp_smoothing(receipt)
-		return load(corner)
+		return (!budget || budget.build_owner_valid()) ? load(corner) : null
 	if(!islist(result))
+		rd_finish_cancelled_stamp_init(bounds, budget, receipt)
 		budget?.release_stamp_smoothing(receipt)
-		CRASH("Invalid spawn result for [mappath]")
+		log_mapping("Native stamp failed after starting [mappath] at ([corner.x],[corner.y],[corner.z]).")
+		return null
 	for(var/turf/tile as anything in block(corner, locate(bounds[MAP_MAXX], bounds[MAP_MAXY], corner.z)))
 		if(budget && !budget.check_budget())
+			rd_finish_cancelled_stamp_init(bounds, budget, receipt)
 			budget.release_stamp_smoothing(receipt)
 			return null
 		tile.AfterChange(CHANGETURF_IGNORE_AIR)

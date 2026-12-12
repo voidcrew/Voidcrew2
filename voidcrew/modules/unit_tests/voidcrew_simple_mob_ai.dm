@@ -63,3 +63,42 @@
 		TEST_ASSERT_EQUAL(!!field._signal_procs[center][COMSIG_ATOM_EXITED], !enabled, "Resizing changed the monitor's signal selection")
 		qdel(field)
 		qdel(ordinary)
+
+/datum/targeting_strategy/basic/test_ignore_sight
+	ignore_sight = TRUE
+
+/// Moving a tracked mob into sight of a target destroys the target field during
+/// COMSIG_MOVABLE_MOVED; the queued connect_range callback must not call
+/// parent.RegisterSignal() after its parent has already been destroyed.
+/datum/unit_test/voidcrew_connect_range_destroyed_on_move/Run()
+	var/turf/start = run_loc_floor_bottom_left
+	var/turf/step_east = get_step(start, EAST)
+	var/turf/target_turf = get_step(get_step(step_east, EAST), EAST)
+	TEST_ASSERT(isturf(step_east) && isturf(target_turf), "Test area too small for connect_range movement test")
+
+	var/mob/living/basic/carp/pawn = allocate(/mob/living/basic/carp, start)
+	var/mob/living/carbon/human/consistent/victim = allocate(/mob/living/carbon/human/consistent, target_turf)
+	TEST_ASSERT_NOTNULL(pawn.ai_controller, "Carp pawn missing ai_controller")
+	TEST_ASSERT(!QDELETED(victim), "Victim failed to allocate")
+
+	var/datum/ai_behavior/find_potential_targets/behavior = GET_AI_BEHAVIOR(/datum/ai_behavior/find_potential_targets)
+	pawn.ai_controller.set_blackboard_key(BB_TARGETING_STRATEGY, /datum/targeting_strategy/basic/test_ignore_sight)
+	pawn.ai_controller.set_blackboard_key(BB_TARGET_MINIMUM_STAT, UNCONSCIOUS)
+	var/datum/proximity_monitor/advanced/ai_target_tracking/field = allocate(
+		/datum/proximity_monitor/advanced/ai_target_tracking,
+		pawn,
+		2,
+		TRUE,
+		behavior,
+		pawn.ai_controller,
+		BB_BASIC_MOB_CURRENT_TARGET,
+		BB_TARGETING_STRATEGY,
+		BB_BASIC_MOB_CURRENT_TARGET_HIDING_LOCATION,
+	)
+	pawn.ai_controller.set_blackboard_key(BB_FIND_TARGETS_FIELD(behavior.type), field)
+
+	// One tile east brings victim from distance 3 into edge_turfs at range=2, so
+	// field.on_moved qdels field before connect_range.on_moved runs from the same
+	// SendSignal snapshot.
+	pawn.forceMove(step_east)
+	TEST_ASSERT(QDELETED(field), "Target field did not self-delete after moving into sight of a target")
