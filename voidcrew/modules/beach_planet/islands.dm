@@ -75,6 +75,8 @@
 
 /datum/worldgen_v2/tidal/proc/realize_islands(datum/map_footprint/primary_fp, list/datum/space_level/levels, zone_band, throttled)
 	log_mapping("Beach planet [plan_seed]")
+	// Register before spawning the first stack. Water handles immersion as soon as a rock arrives.
+	GLOB.immerse_ignored_movable[/obj/structure/flora/rock/tidal_boulder/standing] = TRUE
 	var/size = plan_size
 	var/ox = primary_fp.low_x - 1
 	var/oy = primary_fp.low_y - 1
@@ -139,9 +141,13 @@
 		painting.sea_state[painting.place_of(spot)] = entry[4]
 	else if(!built)
 		return
-	else if(depth == 1 && findtext(entry[3], "fall_") == 1)
-		var/list/across = get_icon_dimensions(built.icon)
-		painting.add_scenery(built, spot, round(across["width"] / ICON_SIZE_X), round(across["height"] / ICON_SIZE_Y))
+	else if(findtext(entry[3], "fall_") == 1)
+		// A waterfall is there while the rock it comes down and the water at its foot are.
+		var/static/list/rock_height = list("fall_cliff3" = 3, "fall_cliff2" = 2, "fall_gorge" = 2)
+		if(entry[3] == "fall_cave_lip")
+			painting.add_scenery(built, spot, 4, 1)
+		else
+			painting.add_scenery(built, locate(spot.x, spot.y - 1, spot.z), 2, (rock_height[entry[3]] || 1) + 1)
 	else if(depth == 1 && entry[2] == "o" && isopenspaceturf(spot))
 		painting.add_scenery(built, spot)
 
@@ -212,7 +218,11 @@
 		if("c")
 			built = new /obj/structure/tidal_cliff(spot)
 		if("r")
-			var/obj/structure/flora/rock/tidal_boulder/boulder = new(spot)
+			var/obj/structure/flora/rock/tidal_boulder/boulder
+			if(entry[3] == "seastack" || entry[3] == "seastack_small")
+				boulder = new /obj/structure/flora/rock/tidal_boulder/standing(spot)
+			else
+				boulder = new(spot)
 			boulder.ore_zone = zone_band
 			built = boulder
 		if("f")
@@ -220,6 +230,9 @@
 		if("p")
 			built = new /obj/structure/flora/rock/pile/tidal_rubble(spot)
 		else
+			if(findtext(entry[3], "surf_") == 1)
+				wash_rock(entry, spot)
+				return
 			built = new /obj/effect/overlay/tidal_scenery(spot)
 	built.icon = ground_sheet(entry[3])
 	built.icon_state = entry[4]
@@ -230,12 +243,33 @@
 		SET_PLANE_EXPLICIT(built, FLOOR_PLANE, spot)
 	built.color = entry[9]
 	built.alpha = entry[10]
+	if(entry[3] == "fall_cave" || entry[3] == "fall_cliff2" || entry[3] == "fall_cliff3")
+		// Keep the rock covered, but let a swimmer show through the front of the sheet.
+		built.add_overlay(mutable_appearance(built.icon, built.icon_state, built.layer, alpha = 126))
+		built.layer = BELOW_MOB_LAYER
+	else if(entry[3] == "fall_foot" && !entry[8])
+		// The pool already carries the foam. Only a thin veil of spray crosses the swimmer.
+		built.add_overlay(mutable_appearance(built.icon, built.icon_state, built.layer, alpha = 90))
+		built.layer = BELOW_MOB_LAYER + 0.01
+	if(entry[3] == "fall_cave" || entry[3] == "fall_cave_lip")
+		// The stream comes into the cave out of the daylight, so it shows where the rock it comes through is dark.
+		built.add_overlay(emissive_appearance(built.icon, entry[3] == "fall_cave" ? built.icon_state : "fall_cave_lip_glow", built, alpha = 130, effect_type = EMISSIVE_NO_BLOOM))
 	if(entry[2] == "r")
 		var/static/list/tall = icon_states_fast('voidcrew/icons/beach_planet/rocktops.dmi')
 		if(built.icon_state in tall) // people walk in front of its foot and behind its top
 			built.add_overlay(mutable_appearance('voidcrew/icons/beach_planet/rocktops.dmi', built.icon_state, ABOVE_MOB_LAYER))
 			built.AddComponent(/datum/component/seethrough, SEE_THROUGH_MAP_THREE_X_TWO)
 	return built
+
+/// Attach the surf to its stack so the foam disappears when the rock is mined.
+/datum/worldgen_v2/tidal/proc/wash_rock(list/entry, turf/spot)
+	var/obj/structure/flora/rock/tidal_boulder/rock = locate() in spot
+	if(!rock)
+		return
+	var/mutable_appearance/surf = mutable_appearance(ground_sheet(entry[3]), entry[4], entry[7])
+	surf.pixel_x = entry[5] - rock.pixel_x
+	surf.pixel_y = entry[6] - rock.pixel_y
+	rock.add_overlay(surf)
 
 #if defined(PLANET_TEST) || defined(RUSTDREAM_BENCH)
 /// Test builds can ask for one planet in particular: the number on disk, else the one there was when this was compiled.

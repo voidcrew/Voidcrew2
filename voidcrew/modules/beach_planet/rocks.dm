@@ -26,6 +26,9 @@
 		product_types = tidal_boulder_products(ore_zone)
 	return ..()
 
+/// A sea stack rises clear of the water, with surf around its foot.
+/obj/structure/flora/rock/tidal_boulder/standing
+
 /// Half sand, half ore by the zone's ordinary ore odds. Shared per zone; never mutate it.
 /proc/tidal_boulder_products(zone_type)
 	var/static/list/by_zone = list()
