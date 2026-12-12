@@ -225,9 +225,10 @@
 /// What redrawing the ground needs to know about a thing that was just put down.
 /datum/worldgen_v2/tidal/proc/note_entry(list/entry, turf/spot, obj/built, depth, datum/ground_painting/painting)
 	if(entry[2] == "s")
-		painting.sea_state[painting.place_of(spot)] = entry[4]
+		var/place = painting.place_of(spot)
+		painting.sea_state[place] = entry[4]
 		if(entry[9])
-			painting.note_sea_color(spot, entry[9])
+			painting.note_water(spot, place, entry[9])
 	else if(!built)
 		return
 	else if(findtext(entry[3], "fall_") == 1)
@@ -283,9 +284,11 @@
 			switch(look[1])
 				if("blacksand_tube", "blacksand_pits", "mangrove_mud", "mangrove_reflect")
 					regional_ground(look, spot, appearance, painting)
-				if("dune_pool", "fresh")
-					if(look[1] == "dune_pool" || look[6])
-						painting.note_bank(place, look)
+				if("dune_pool")
+					painting.note_water(spot, place, null, copytext(look[2], 1, 3))
+				if("fresh")
+					if(look[6])
+						painting.note_water(spot, place, look[6])
 		drawn += appearance
 		if(!known || !islands.lasting[n])
 			continue
