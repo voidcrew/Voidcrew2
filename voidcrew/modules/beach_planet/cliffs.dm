@@ -52,10 +52,19 @@
 
 /obj/effect/tidal_cave_exit/Initialize(mapload)
 	. = ..()
+#ifdef RUSTDREAM_BENCH
+	GLOB.beach_test_exits += src
+#endif
 	var/static/list/loc_connections = list(
 		COMSIG_ATOM_ENTERED = PROC_REF(on_entered),
 	)
 	AddElement(/datum/element/connect_loc, loc_connections)
+
+#ifdef RUSTDREAM_BENCH
+/obj/effect/tidal_cave_exit/Destroy()
+	GLOB.beach_test_exits -= src
+	return ..()
+#endif
 
 /obj/effect/tidal_cave_exit/proc/on_entered(datum/source, atom/movable/arrived, atom/old_loc)
 	SIGNAL_HANDLER
