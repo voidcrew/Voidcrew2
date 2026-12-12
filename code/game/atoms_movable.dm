@@ -866,8 +866,18 @@
 	// If we ain't moving diagonally right now, update our parallax
 	// We don't do this all the time because diag movements should trigger one call to this, not two
 	// Waste of cpu time, and it fucks the animate
+	// VOIDCREW EDIT START: on a z-level change, eye_z_changed() schedules the deferred parallax refresh;
+	// avoid running update_parallax() synchronously before on_changed_z_level().
 	if (!moving_diagonally && client_mobs_in_contents)
-		update_parallax_contents()
+		var/skip_z_parallax = FALSE
+		if(rd_feature_enabled("fast_z_layer_move") && SStimer?.initialized)
+			var/turf/pre_old_turf = get_turf(old_loc)
+			var/turf/pre_new_turf = get_turf(src)
+			if(pre_old_turf?.z != pre_new_turf?.z)
+				skip_z_parallax = TRUE
+		if(!skip_z_parallax)
+			update_parallax_contents()
+	// VOIDCREW EDIT END
 
 	// VOIDCREW EDIT START: resample game-defined visual offsets on the moving owner or its holder.
 	if(rd_light_registered || rd_carried_lights)
