@@ -414,6 +414,8 @@ GLOBAL_LIST_EMPTY(overmap_objects)
 	var/list/overmap_parallax_layers
 	/// Cache key ("theme-ref") of the applied overmap parallax context; null = plain space
 	var/overmap_parallax_key
+	/// Cached overmap parallax layers keyed by static theme key so z changes avoid new/qdel churn.
+	var/list/overmap_parallax_cache
 
 /**
  * Resolves the viewer's overmap context and swaps the client's context layers if it
@@ -426,19 +428,29 @@ GLOBAL_LIST_EMPTY(overmap_objects)
 		return
 	var/turf/posobj = get_turf(C.eye)
 	var/obj/structure/overmap/source = get_overmap_parallax_source(posobj)
-	var/new_key = source ? "[source.parallax_theme]-[REF(source)]" : null
+	var/fast_parallax = rd_feature_enabled("fast_z_layer_move")
+	var/cacheable = fast_parallax && source && !istype(source, /obj/structure/overmap/event/nebula)
+	var/new_key
+	if(source)
+		if(cacheable)
+			new_key = "[source.parallax_theme]"
+		else
+			new_key = "[source.parallax_theme]-[REF(source)]"
 	if(new_key == C.overmap_parallax_key)
 		return
+	var/old_key = C.overmap_parallax_key
 	C.overmap_parallax_key = new_key
 
-	// Tear down the previous context's layers
+	// Tear down the previous context's layers (keeping cached static themes alive for reuse).
 	if(length(C.overmap_parallax_layers))
+		var/keep_cached = fast_parallax && old_key && C.overmap_parallax_cache?[old_key] == C.overmap_parallax_layers
 		for(var/atom/movable/screen/parallax_layer/old_layer as anything in C.overmap_parallax_layers)
 			if(C.parallax_layers)
 				C.parallax_layers -= old_layer
 			if(C.parallax_rock)
 				C.parallax_rock.vis_contents -= old_layer
-			qdel(old_layer)
+			if(!keep_cached)
+				qdel(old_layer)
 	C.overmap_parallax_layers = null
 
 	if(!source)
@@ -449,15 +461,34 @@ GLOBAL_LIST_EMPTY(overmap_objects)
 	if(isnull(C.parallax_rock) || isnull(C.parallax_layers))
 		return // parallax not built for this client (pref-disabled, NOPARALLAX z); nothing to attach to
 
-	C.overmap_parallax_layers = list()
-	for(var/layer_type in layer_types)
-		var/atom/movable/screen/parallax_layer/layer = new layer_type(null, src)
-		if(QDELETED(layer)) // no canon client - see parallax_layer/Initialize
-			continue
-		source.configure_parallax_layer(layer)
-		C.overmap_parallax_layers += layer
-		C.parallax_layers += layer
-		C.parallax_rock.vis_contents += layer
+	var/list/cached_layers = cacheable ? C.overmap_parallax_cache?[new_key] : null
+	if(length(cached_layers))
+		var/cache_valid = TRUE
+		for(var/atom/movable/screen/parallax_layer/cached_layer as anything in cached_layers)
+			if(QDELETED(cached_layer))
+				cache_valid = FALSE
+				break
+		if(cache_valid)
+			C.overmap_parallax_layers = cached_layers
+			for(var/atom/movable/screen/parallax_layer/cached_layer as anything in cached_layers)
+				C.parallax_layers += cached_layer
+				C.parallax_rock.vis_contents += cached_layer
+		else
+			C.overmap_parallax_cache -= new_key
+			cached_layers = null
+
+	if(!length(C.overmap_parallax_layers))
+		C.overmap_parallax_layers = list()
+		for(var/layer_type in layer_types)
+			var/atom/movable/screen/parallax_layer/layer = new layer_type(null, src)
+			if(QDELETED(layer)) // no canon client - see parallax_layer/Initialize
+				continue
+			source.configure_parallax_layer(layer)
+			C.overmap_parallax_layers += layer
+			C.parallax_layers += layer
+			C.parallax_rock.vis_contents += layer
+		if(cacheable && length(C.overmap_parallax_layers))
+			LAZYSET(C.overmap_parallax_cache, new_key, C.overmap_parallax_layers)
 
 	// If an in-transit scroll is already running, fold the new tiled layers into the
 	// same loop set_parallax_movedir()/update_parallax_motionblur() would have set up

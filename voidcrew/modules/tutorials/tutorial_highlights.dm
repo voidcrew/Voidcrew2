@@ -312,6 +312,8 @@ GLOBAL_LIST_EMPTY(tutorial_highlighters)
 	var/atom/movable/screen/tutorial_arrow/arrow
 	/// What the arrow points at.
 	var/datum/weakref/arrow_target_ref
+	/// Coalesced deferred rebuild timer for movement/z-change events.
+	var/rebuild_timer
 
 /datum/tutorial_highlight/New(mob/user)
 	. = ..()
@@ -320,6 +322,9 @@ GLOBAL_LIST_EMPTY(tutorial_highlighters)
 	watch(user)
 
 /datum/tutorial_highlight/Destroy()
+	if(rebuild_timer)
+		deltimer(rebuild_timer)
+		rebuild_timer = null
 	clear_images()
 	hide_arrow()
 	QDEL_NULL(arrow)
@@ -350,6 +355,9 @@ GLOBAL_LIST_EMPTY(tutorial_highlighters)
 
 /// Recomputes the guide step, outlines and arrow target.
 /datum/tutorial_highlight/proc/rebuild(mob/user)
+	if(rebuild_timer)
+		deltimer(rebuild_timer)
+		rebuild_timer = null
 	if(QDELETED(src))
 		return
 	user ||= viewer
@@ -555,6 +563,17 @@ GLOBAL_LIST_EMPTY(tutorial_highlighters)
 		return
 	UnregisterSignal(viewer, list(COMSIG_MOVABLE_MOVED, COMSIG_MOVABLE_Z_CHANGED))
 
+/datum/tutorial_highlight/proc/schedule_rebuild(delay)
+	if(rebuild_timer)
+		deltimer(rebuild_timer)
+	rebuild_timer = addtimer(CALLBACK(src, PROC_REF(run_deferred_rebuild)), delay, TIMER_STOPPABLE | TIMER_DELETE_ME)
+
+/datum/tutorial_highlight/proc/run_deferred_rebuild()
+	rebuild_timer = null
+	if(QDELETED(src) || !viewer || QDELETED(viewer))
+		return
+	rebuild(viewer)
+
 /datum/tutorial_highlight/proc/on_viewer_moved(mob/source)
 	SIGNAL_HANDLER
 	update_arrow()
@@ -564,11 +583,19 @@ GLOBAL_LIST_EMPTY(tutorial_highlighters)
 	if(last_turf && here && here.z == last_turf.z && get_dist(here, last_turf) < TUTORIAL_HIGHLIGHT_MOVE_TILES)
 		return
 	last_move_rebuild = world.time
+	if(rd_feature_enabled("fast_z_layer_move"))
+		schedule_rebuild(world.tick_lag)
+		return
 	INVOKE_ASYNC(src, PROC_REF(rebuild), source)
 
 /datum/tutorial_highlight/proc/on_viewer_z_changed(mob/source)
 	SIGNAL_HANDLER
 	last_move_rebuild = world.time
+	if(rd_feature_enabled("fast_z_layer_move"))
+		var/static/stagger = 0
+		stagger = (stagger + 1) % 3
+		schedule_rebuild(world.tick_lag * (1 + stagger))
+		return
 	INVOKE_ASYNC(src, PROC_REF(rebuild), source)
 
 /datum/tutorial_highlight/proc/on_target_deleted(atom/source)

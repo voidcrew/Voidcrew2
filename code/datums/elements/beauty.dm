@@ -52,10 +52,11 @@
 /datum/element/beauty/proc/exit_area(datum/source, area/old_area)
 	SIGNAL_HANDLER
 
-	if(old_area.outdoors || !HAS_TRAIT(source, TRAIT_BEAUTY_APPLIED))
+	if(old_area.outdoors || !HAS_TRAIT(source, TRAIT_BEAUTY_APPLIED) || !beauty_counter[source]) // VOIDCREW EDIT: skip if fast teardown already detached beauty.
 		return
 	old_area.totalbeauty -= beauty * beauty_counter[source]
-	old_area.update_beauty()
+	if(!(QDELETED(source) && SSair?.rd_in_releasing_rect(source) && rd_feature_enabled("fast_teardown_qdel"))) // VOIDCREW EDIT: skip beauty broadcast during bulk planet teardown.
+		old_area.update_beauty()
 	REMOVE_TRAIT(source, TRAIT_BEAUTY_APPLIED, INNATE_TRAIT)
 
 ///Items only contribute to beauty while not inside other objects or mobs (e.g on the floor, on a table etc.).
@@ -76,6 +77,15 @@
 /datum/element/beauty/Detach(atom/source)
 	if(!beauty_counter[source])
 		return ..()
+
+	// VOIDCREW EDIT START: fast-path planet teardown detach for turf-hosted movables; _clear_signal_refs handles signals.
+	if(QDELETED(source) && isturf(source.loc) && SSair?.rd_in_releasing_rect(source) && rd_feature_enabled("fast_teardown_qdel"))
+		var/area/current_area = get_area(source)
+		if(current_area && !current_area.outdoors && HAS_TRAIT(source, TRAIT_BEAUTY_APPLIED))
+			current_area.totalbeauty -= beauty * beauty_counter[source]
+		beauty_counter -= source
+		return
+	// VOIDCREW EDIT END
 
 	var/area/current_area = (!isitem(source) || isturf(source.loc)) ? get_area(source) : null
 	if(!QDELETED(source))//lower the 'counter' down by one, update the area, and call parent if it's reached zero.

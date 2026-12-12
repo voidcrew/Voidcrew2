@@ -175,6 +175,18 @@
 		overlays_standing[i] = update_appearance_planes(cache_grouping, new_offset)
 
 /atom/proc/update_appearance_planes(list/mutable_appearance/appearances, new_offset)
+	// VOIDCREW EDIT START: skip rebuilding overlays that have no fixed-plane or nested children.
+	if(rd_feature_enabled("fast_z_layer_move"))
+		var/needs_plane_update = FALSE
+		for(var/mutable_appearance/appearance as anything in appearances)
+			if(!appearance)
+				continue
+			if(!istype(appearance, /mutable_appearance) || appearance.plane != FLOAT_PLANE || length(appearance.overlays))
+				needs_plane_update = TRUE
+				break
+		if(!needs_plane_update)
+			return appearances
+	// VOIDCREW EDIT END
 	var/list/build_list = build_planeed_apperance_queue(appearances)
 
 	if(!length(build_list))

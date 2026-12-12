@@ -333,6 +333,6 @@
 	return ..()
 
 /obj/structure/mineral_door/paperframe/Destroy()
-	if(smoothing_flags & USES_SMOOTHING)
+	if((smoothing_flags & USES_SMOOTHING) && !(SSair?.rd_in_releasing_rect_interior(src) && rd_feature_enabled("fast_teardown_qdel"))) // VOIDCREW EDIT: skip neighbor smoothing during planet teardown.
 		QUEUE_SMOOTH_NEIGHBORS(src)
 	return ..()

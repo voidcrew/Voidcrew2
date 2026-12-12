@@ -199,10 +199,22 @@ GLOBAL_LIST_INIT(available_ui_styles, list(
 /datum/hud/proc/should_sight_scale(sight_flags)
 	return (sight_flags & (SEE_TURFS | SEE_OBJS)) != SEE_TURFS
 
+/datum/hud/proc/rd_refresh_z_visuals() // VOIDCREW EDIT: deferred client visual refresh after z-level move.
+	if(QDELETED(src) || !mymob?.client)
+		return
+	update_parallax_pref()
+	resend_healthdoll()
+
 /datum/hud/proc/eye_z_changed(atom/eye)
 	SIGNAL_HANDLER
-	update_parallax_pref() // If your eye changes z level, so should your parallax prefs
-	resend_healthdoll() // VOIDCREW EDIT ADDITION - the client drops the doll's vis_contents on a z change, see the proc
+	// VOIDCREW EDIT START: defer pure client visual refresh (parallax + healthdoll bounce)
+	// by one tick so multi-player z transitions do not stack visual churn onto the move tick.
+	if(rd_feature_enabled("fast_z_layer_move") && mymob?.client && SStimer?.initialized)
+		addtimer(CALLBACK(src, PROC_REF(rd_refresh_z_visuals)), world.tick_lag, TIMER_UNIQUE)
+	else
+		update_parallax_pref() // If your eye changes z level, so should your parallax prefs
+		resend_healthdoll() // VOIDCREW EDIT ADDITION - the client drops the doll's vis_contents on a z change, see the proc
+	// VOIDCREW EDIT END
 	var/turf/eye_turf = get_turf(eye)
 	if(!eye_turf)
 		return

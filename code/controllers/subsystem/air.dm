@@ -77,6 +77,24 @@ SUBSYSTEM_DEF(air)
 		if(tz == rect[1] && tx >= rect[2] && tx <= rect[4] && ty >= rect[3] && ty <= rect[5])
 			return TRUE
 	return FALSE
+
+/datum/controller/subsystem/air/proc/rd_in_releasing_rect_interior(atom/target)
+	if(!length(rd_releasing_rects) || !target)
+		return FALSE
+	var/turf/tile = isturf(target) ? target : get_turf(target)
+	if(!tile)
+		return FALSE
+	var/tz = tile.z
+	var/tx = tile.x
+	var/ty = tile.y
+	for(var/list/rect as anything in rd_releasing_rects)
+		if(tz != rect[1])
+			continue
+		if(rect[2] <= 1 && rect[3] <= 1 && rect[4] >= world.maxx && rect[5] >= world.maxy)
+			return TRUE
+		if(tx > rect[2] && tx < rect[4] && ty > rect[3] && ty < rect[5])
+			return TRUE
+	return FALSE
 // VOIDCREW EDIT END
 
 

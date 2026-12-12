@@ -193,11 +193,13 @@
 		return
 
 	gone.item_flags &= ~IN_STORAGE
-	remove_and_refresh(gone)
+	if(!QDELETED(parent) || !rd_feature_enabled("fast_teardown_qdel")) // VOIDCREW EDIT: skip UI/appearance redraws on a deleting container.
+		remove_and_refresh(gone)
 	gone.on_exit_storage(src)
 	UnregisterSignal(gone, COMSIG_MOUSEDROPPED_ONTO)
 	SEND_SIGNAL(gone, COMSIG_ITEM_UNSTORED, src)
-	parent.update_appearance()
+	if(!QDELETED(parent) || !rd_feature_enabled("fast_teardown_qdel")) // VOIDCREW EDIT
+		parent.update_appearance()
 
 /// Set the passed atom as the parent
 /datum/storage/proc/set_parent(atom/new_parent)

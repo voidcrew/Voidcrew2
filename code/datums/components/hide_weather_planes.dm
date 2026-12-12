@@ -8,6 +8,7 @@
 	dupe_mode = COMPONENT_DUPE_UNIQUE_PASSARGS
 	var/list/datum/weather/active_weather = list()
 	var/list/atom/movable/screen/plane_master/plane_masters = list()
+	var/rd_planes_hidden = FALSE // VOIDCREW EDIT: skip redundant z_changed work when no weather is active.
 
 /datum/component/hide_weather_planes/Initialize(atom/movable/screen/plane_master/care_about)
 	if(!istype(parent, /datum/plane_master_group))
@@ -74,6 +75,7 @@
  * Also updates the alpha of the planes so enabled planes are either fully opaque or fully transparent
  */
 /datum/component/hide_weather_planes/proc/display_planes()
+	rd_planes_hidden = FALSE // VOIDCREW EDIT
 	var/datum/plane_master_group/home = parent
 	var/mob/our_lad = home.our_hud?.mymob
 	var/our_offset = GET_TURF_PLANE_OFFSET(our_lad)
@@ -90,16 +92,23 @@
 
 ///Hides the planes from the mob when no weather is occuring
 /datum/component/hide_weather_planes/proc/hide_planes()
+	rd_planes_hidden = TRUE // VOIDCREW EDIT
 	var/datum/plane_master_group/home = parent
 	var/mob/our_lad = home.our_hud?.mymob
 	for(var/atom/movable/screen/plane_master/weather_conscious as anything in plane_masters)
-		weather_conscious.hide_plane(our_lad)
+		if(!weather_conscious.force_hidden || !rd_feature_enabled("fast_z_layer_move")) // VOIDCREW EDIT: skip redundant screen removals when already hidden.
+			weather_conscious.hide_plane(our_lad)
 
 /datum/component/hide_weather_planes/proc/z_changed(datum/source, new_z)
 	SIGNAL_HANDLER
-	active_weather = list()
 	if(!SSmapping.initialized)
+		active_weather = list()
 		return
+	// VOIDCREW EDIT START: skip connected-level lookup and list allocation when no weather is active.
+	if(rd_feature_enabled("fast_z_layer_move") && rd_planes_hidden && !length(SSweather.processing) && !length(active_weather))
+		return
+	// VOIDCREW EDIT END
+	active_weather = list()
 
 	var/list/connected_levels = SSmapping.get_connected_levels(new_z)
 	for(var/datum/weather/active as anything in SSweather.processing)

@@ -469,3 +469,44 @@
 	TEST_ASSERT(!tracker.populated, "Protected carriers prevented the planet's cleanup from completing")
 	legion.death()
 	TEST_ASSERT(!QDELETED(consumed) && isturf(consumed.loc), "Defeating the protected Legion did not release its player's corpse")
+
+// VOIDCREW EDIT ADDITION START: wipe_turfs must detach atmos adjacency before draining and yielding so SSair cannot pull neighbouring mobs into the wiped slot.
+/datum/unit_test/voidcrew_planet_cleanup_wipe_atmos
+	var/list/original_turfs = list()
+
+/datum/unit_test/voidcrew_planet_cleanup_wipe_atmos/Destroy()
+	for(var/turf/tile as anything in original_turfs)
+		var/list/original = original_turfs[tile]
+		tile = tile.ChangeTurf(original[1], original[2])
+		tile.change_area(get_area(tile), original[3])
+	return ..()
+
+/datum/unit_test/voidcrew_planet_cleanup_wipe_atmos/Run()
+	var/turf/open/cleanup_turf = get_step(run_loc_floor_bottom_left, NORTHEAST)
+	var/turf/open/neighbour_turf = get_step(cleanup_turf, EAST)
+	TEST_ASSERT(isopenturf(cleanup_turf) && isopenturf(neighbour_turf), "Cleanup atmos fixture requires adjacent open floors")
+	original_turfs[cleanup_turf] = list(cleanup_turf.type, islist(cleanup_turf.baseturfs) ? cleanup_turf.baseturfs.Copy() : cleanup_turf.baseturfs, get_area(cleanup_turf))
+	cleanup_turf.immediate_calculate_adjacent_turfs()
+	neighbour_turf.immediate_calculate_adjacent_turfs()
+	TEST_ASSERT(neighbour_turf.atmos_adjacent_turfs?[cleanup_turf], "Fixture neighbours must start atmos-adjacent")
+
+	var/mob/living/basic/neighbour_mob = allocate(/mob/living/basic, neighbour_turf)
+	var/datum/space_level/level = SSmapping.get_level(cleanup_turf.z)
+	TEST_ASSERT_NOTNULL(level, "Fixture turf missing space level")
+	SSair.remove_from_active(neighbour_turf)
+	TEST_ASSERT(!(neighbour_turf in SSair.active_turfs), "Fixture neighbour turf must start inactive")
+	level.wipe_turfs(
+		list(cleanup_turf),
+		list(cleanup_turf),
+		GLOB.areas_by_type[/area/space],
+		list(cleanup_turf.x, cleanup_turf.y, cleanup_turf.x, cleanup_turf.y),
+		throttled = FALSE,
+	)
+	TEST_ASSERT(!neighbour_turf.atmos_adjacent_turfs?[cleanup_turf], "wipe_turfs left neighbour linked to wiped turf")
+	TEST_ASSERT(!(neighbour_turf in SSair.active_turfs), "wipe_turfs activated neighbour turf against drained space")
+	// Even if SSair immediately processes neighbour_turf, no air rush moves neighbour_mob across the boundary.
+	SSair.add_to_active(neighbour_turf)
+	SSair.process_active_turfs()
+	TEST_ASSERT(!QDELETED(neighbour_mob), "Atmos processing deleted neighbour mob")
+	TEST_ASSERT_EQUAL(neighbour_mob.loc, neighbour_turf, "wipe_turfs allowed decompression to pull neighbour mob into wiped turf")
+// VOIDCREW EDIT ADDITION END

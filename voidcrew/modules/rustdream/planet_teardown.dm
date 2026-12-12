@@ -587,23 +587,33 @@
 				dropped = TRUE
 			else
 				kept_rebuild[rebuild_tile] = old_rebuild[rebuild_tile]
-		if(dropped)
+			if(!(++steps % 256) && budget)
+				budget.check_budget()
+				if(SSair.adjacent_rebuild != old_rebuild)
+					break
+		if(dropped && SSair.adjacent_rebuild == old_rebuild)
 			SSair.adjacent_rebuild = kept_rebuild
 	for(var/turf/open/hp_tile as anything in SSair.high_pressure_delta.Copy())
 		if(hp_tile && hp_tile.z == z_value && ISINRANGE(hp_tile.x, x1, rect[3]) && ISINRANGE(hp_tile.y, y1, rect[4]))
 			SSair.high_pressure_delta -= hp_tile
 			if(SSair.currentpart == SSAIR_HIGHPRESSURE)
 				SSair.currentrun -= hp_tile
+		if(!(++steps % 256) && budget)
+			budget.check_budget()
 	for(var/turf/sc_tile as anything in SSair.active_super_conductivity.Copy())
 		if(sc_tile && sc_tile.z == z_value && ISINRANGE(sc_tile.x, x1, rect[3]) && ISINRANGE(sc_tile.y, y1, rect[4]))
 			SSair.active_super_conductivity -= sc_tile
 			if(SSair.currentpart == SSAIR_SUPERCONDUCTIVITY)
 				SSair.currentrun -= sc_tile
+		if(!(++steps % 256) && budget)
+			budget.check_budget()
 	for(var/obj/machinery/atmospherics/remake as anything in SSair.rebuild_queue.Copy())
 		var/turf/where = remake ? get_turf(remake) : null
 		if(where && where.z == z_value && ISINRANGE(where.x, x1, rect[3]) && ISINRANGE(where.y, y1, rect[4]))
 			remake.rebuilding = FALSE
 			SSair.rebuild_queue -= remake
+		if(!(++steps % 256) && budget)
+			budget.check_budget()
 
 /// The v2 bridge unlinks horizontal boundary air. Until the next depth is released,
 /// the floor below each shaft still exists and must forget its former upstairs neighbour.

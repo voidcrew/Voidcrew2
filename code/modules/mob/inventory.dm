@@ -419,7 +419,8 @@
 	var/hand_index = get_held_index_of_item(item_dropping)
 	if(hand_index)
 		held_items[hand_index] = null
-		update_held_items()
+		if(!QDELETED(src) || !rd_feature_enabled("fast_human_destroy")) // VOIDCREW EDIT: skip held overlay rebuild while mob is deleting.
+			update_held_items()
 
 	if(!item_dropping)
 		return FALSE
@@ -432,9 +433,10 @@
 			if(observe.client)
 				observe.client.screen -= item_dropping
 
-	item_dropping.layer = initial(item_dropping.layer)
-	SET_PLANE_EXPLICIT(item_dropping, initial(item_dropping.plane), newloc)
-	item_dropping.appearance_flags &= ~NO_CLIENT_COLOR
+	if(!QDELETED(item_dropping) || !rd_feature_enabled("fast_human_destroy")) // VOIDCREW EDIT: skip visual reset on an item being destroyed.
+		item_dropping.layer = initial(item_dropping.layer)
+		SET_PLANE_EXPLICIT(item_dropping, initial(item_dropping.plane), newloc)
+		item_dropping.appearance_flags &= ~NO_CLIENT_COLOR
 	if(!no_move && !(item_dropping.item_flags & DROPDEL)) //item may be moved/qdel'd immedietely, don't bother moving it
 		if (isnull(newloc))
 			item_dropping.moveToNullspace()
