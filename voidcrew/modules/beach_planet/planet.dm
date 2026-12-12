@@ -32,7 +32,12 @@
 	ambient_lighting = TRUE
 
 /datum/planet/multiz/beach
+#if defined(PLANET_TEST) && defined(PLANET_TEST_LARGE)
+	whole_level = TRUE
+	planet_size = PLANET_LARGE_SIZE
+#else
 	planet_size = PLANET_MIN_SIZE
+#endif
 	environment = /datum/planet_environment/tidal
 	ruin_settings = null
 	river_settings = null
