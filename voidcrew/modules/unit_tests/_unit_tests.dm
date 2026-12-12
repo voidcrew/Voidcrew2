@@ -29,6 +29,7 @@
 #include "rustdream_cancelled_stamp.dm"
 #include "rustdream_controller_share.dm"
 #include "rustdream_install_hints.dm"
+#include "rustdream_light_link_turfs.dm"
 #include "rustdream_map_warning.dm"
 #include "rustdream_ruin_scan.dm"
 #include "shuttle_cling_lifecycle.dm"

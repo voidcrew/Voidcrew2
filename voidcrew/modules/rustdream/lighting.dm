@@ -272,6 +272,20 @@
 	if(previous && previous != topology && SSlighting.initialized)
 		addtimer(CALLBACK(src, PROC_REF(rd_refresh_level_links), z), 0, TIMER_UNIQUE)
 
+/// Rows of a level asked about at once, one engine chunk high.
+#define RD_LINK_BAND 16
+
+/// Every turf in some whole rows of a level that rd_light_links() may act on without being forced: its own links,
+/// a reservation, or transparency by trait or by type. Having any trait at all counts, and the turf checks itself.
+/proc/rd_turfs_with_links(z, low_y, height)
+	var/static/list/signs = list(
+		"rd_explicit_light_links" = 0,
+		"rd_see_through" = 0,
+		"_status_traits" = 0,
+		"turf_flags" = RESERVATION_TURF,
+	)
+	return RD_CALL("rd_region_turfs_with")(z, 1, low_y, world.maxx, height, signs)
+
 /// Overrides include both destinations, so they also follow changes to ordinary neighbors.
 /datum/controller/subsystem/mapping/proc/rd_refresh_level_links(z)
 	var/datum/rd_planet_plan/recipe_budget = SSovermap?.worldgen_recipe_budget
@@ -279,22 +293,31 @@
 	// A virgin basic-space row has no explicit link, reservation or transparency
 	// trait. Those cells inherit the level links published by rd_light_stack.
 	var/skip_virgin = recipe_budget && default_area && rd_has("level_pristine")
-	// A planet refreshes each of its levels, and the controller still runs a whole tick
-	// after this. A few ms a tick per level is done within half a second.
-	var/static/sliced = rd_feature_enabled("level_links_slice")
-	var/turn_start = TICK_USAGE_REAL
+	// On a landed planet almost no turf has anything to refresh, and asking each of them in
+	// turn took a third of a second a level. The engine lists the few that can.
+	var/static/listed = rd_has("region_turfs_with") && rd_feature_enabled("level_links_list")
+	if(listed)
+		for(var/low_y in 1 to world.maxy step RD_LINK_BAND)
+			if(recipe_budget && TICK_USAGE_REAL >= 60)
+				sleep(world.tick_lag)
+			CHECK_TICK
+			for(var/turf/tile as anything in rd_turfs_with_links(z, low_y, min(RD_LINK_BAND, world.maxy - low_y + 1)))
+				tile.rd_light_links()
+				CHECK_TICK
+		return
 	for(var/y in 1 to world.maxy)
 		// This timer can run before the authored planner resumes. Bound its own
 		// turn without borrowing the planner's ticket or its ownership checks.
-		if(recipe_budget && (TICK_USAGE_REAL >= 60 || (sliced && TICK_USAGE_REAL - turn_start >= 8)))
+		if(recipe_budget && TICK_USAGE_REAL >= 60)
 			sleep(world.tick_lag)
-			turn_start = TICK_USAGE_REAL
 		if(skip_virgin && RD_CALL("rd_region_pristine")(z, 1, y, world.maxx, 1, /turf/open/space/basic, default_area))
 			continue
 		for(var/x in 1 to world.maxx)
 			var/turf/tile = locate(x, y, z)
 			tile.rd_light_links()
 			CHECK_TICK
+
+#undef RD_LINK_BAND
 
 /turf/open/space/proc/rd_starlight_target_near()
 	if(SSlighting?.rd_fast_light_neighbors)
