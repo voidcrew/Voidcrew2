@@ -191,6 +191,8 @@ def exec_single_run(spec_path: Path) -> int:
     dest_raw_dir = Path(spec["dest_raw_dir"])
     job_config = spec["job_config"]
     max_rss_mib = min(int(spec["max_rss_mib"]), int(job_config.get("max_rss_mib", spec["max_rss_mib"])))
+    if job_config.get("external_client"):
+        max_rss_mib = min(max_rss_mib, 6144)
     timeout_sec = int(spec["timeout_sec"])
     extra_env = spec.get("extra_env", {})
     # Keep the server comparison inside the same leased loopback course. The
