@@ -9,6 +9,15 @@
 	TEST_ASSERT_EQUAL(Master.rd_planet_spare_end_ms(50, 0, 98, FALSE), 45, "An empty world lost its fast build.")
 	TEST_ASSERT_EQUAL(Master.rd_planet_spare_end_ms(50, 0, 75, FALSE), 37.5, "An empty world ignored its plan ceiling.")
 
+	// Simulate a suspended maintenance pass whose clients have disconnected.
+	// A resumed pass must consume its snapshot even on a headless server.
+	var/list/old_run = SSserver_maint.currentrun
+	var/list/disconnected = list(null, null)
+	SSserver_maint.currentrun = disconnected
+	SSserver_maint.fire(TRUE)
+	SSserver_maint.currentrun = old_run
+	TEST_ASSERT_EQUAL(length(disconnected), 0, "Server maintenance replayed its pending client list.")
+
 	var/datum/rd_planet_plan/waiter = allocate(/datum/rd_planet_plan)
 	var/list/old_waiters = Master.rd_budget_waiters
 	var/list/old_queue = Master.rd_playing_queue
