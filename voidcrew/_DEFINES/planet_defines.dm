@@ -1,3 +1,6 @@
+/// Sent by a beach planet with the new tide stage and number of submerged strips (0-3).
+#define COMSIG_BEACH_TIDE_CHANGED "beach_tide_changed"
+
 #define COMSIG_VOIDCREW_PLANET_LOADED "voidcrew_planet_loaded"
 
 /// Sent on a space ruin as its interior is torn down, BEFORE the reservation is
