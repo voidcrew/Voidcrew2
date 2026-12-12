@@ -82,6 +82,16 @@
 	ready.smooth_icon()
 	TEST_ASSERT(!(ready.smoothing_junction & WEST), "A table joined a neighbour that never initialized.")
 
+/// Inspect the receipt from inside Initialize while the private drain pacer is active.
+/obj/effect/rd_test_stamp_observer
+	var/datum/rd_planet_plan/expected_plan
+	var/saw_cancelled_yard = FALSE
+
+/obj/effect/rd_test_stamp_observer/Initialize(mapload)
+	. = ..()
+	var/datum/rd_template_load/receipt = SSatoms.rd_init_batches[SSatoms.get_initialized_source()]
+	saw_cancelled_yard = receipt?.budget == expected_plan && expected_plan?.active_ruin && !expected_plan.check_budget()
+
 /// Cancelling a ruin stamp after atoms have been constructed under INITIALIZATION_INSSATOMS
 /// must still initialize every placed atom before teardown can qdel them (matching stock's
 /// mapload invariant), without running LateInitialize on the cancelled stamp.
@@ -96,15 +106,18 @@
 	SSatoms.map_loader_begin(loader)
 	var/obj/machinery/atmospherics/components/unary/vent_pump/vent = new(corner)
 	var/obj/machinery/jukebox/jukebox = new(corner)
+	var/obj/effect/rd_test_stamp_observer/observer = new(corner)
 	var/mob/living/basic/mouse/critter = new(next_tile)
 	SSatoms.map_loader_stop(loader)
-	allocated += list(vent, jukebox, critter)
+	allocated += list(vent, jukebox, critter, observer)
 	TEST_ASSERT(!(vent.flags_1 & INITIALIZED_1), "Fixture vent was initialized prematurely")
 	TEST_ASSERT(!(jukebox.flags_1 & INITIALIZED_1), "Fixture jukebox was initialized prematurely")
 	TEST_ASSERT(!(critter.flags_1 & INITIALIZED_1) && ispath(critter.ai_controller), "Fixture mob did not start with uninitialized ai_controller path")
 
 	var/datum/rd_planet_plan/plan = allocate(/datum/rd_planet_plan)
 	plan.cancel_ruins = TRUE
+	plan.active_ruin = allocate(/datum/rd_ruin_site/test_urgent_failure, null, corner, list(), 1)
+	observer.expected_plan = plan
 	var/datum/map_template/tmpl = allocate(/datum/map_template)
 	var/datum/rd_template_load/receipt = allocate(/datum/rd_template_load, null)
 	var/list/bounds = list(
@@ -118,6 +131,8 @@
 
 	// Path 1: pre-CreateAtoms cancellation drain initializes all placed atoms cleanly.
 	tmpl.rd_finish_cancelled_stamp_init(bounds, plan, receipt)
+	TEST_ASSERT(observer.saw_cancelled_yard, "A drain initializer lost its original receipt or resumed normal work on the cancelled yard")
+	TEST_ASSERT(!receipt.init_pacer, "A completed drain kept its scheduler")
 	TEST_ASSERT(vent.flags_1 & INITIALIZED_1, "Cancelled stamp left vent uninitialized")
 	TEST_ASSERT(jukebox.flags_1 & INITIALIZED_1, "Cancelled stamp left jukebox uninitialized")
 	TEST_ASSERT((critter.flags_1 & INITIALIZED_1) && istype(critter.ai_controller, /datum/ai_controller), "Cancelled stamp left mob ai_controller uninitialized")

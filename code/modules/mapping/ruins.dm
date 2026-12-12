@@ -39,6 +39,8 @@
 		// planet build can burn thousands of rejected samples back to back; with no
 		// yield that runs whole seconds outside MC accounting and freezes the world.
 		SSovermap.worldgen_yield(rd_budget || TRUE)
+		if(rd_budget && !rd_budget.build_owner_valid()) // VOIDCREW EDIT: the slot was cancelled while asleep.
+			return
 		var/width_border = TRANSITIONEDGE + SPACERUIN_MAP_EDGE_PAD + round(width / 2)
 		var/height_border = TRANSITIONEDGE + SPACERUIN_MAP_EDGE_PAD + round(height / 2)
 		// VOIDCREW EDIT: sample from the placement rect when one was given, from the whole z otherwise
@@ -56,7 +58,8 @@
 		var/list/affected_areas = list()
 
 		for(var/turf/check in affected_turfs)
-			rd_budget?.check_budget() // VOIDCREW EDIT: include rejected ruin sizes in the eager budget.
+			if(rd_budget && !rd_budget.check_budget()) // VOIDCREW EDIT: include rejected ruin sizes in the eager budget.
+				return
 			// Use assoc lists to move this out, it's easier that way
 			if(check.turf_flags & NO_RUINS)
 				valid = FALSE // set to false before we check
@@ -87,13 +90,21 @@
 			clear_ruin_footprint(affected_turfs, rd_budget) // VOIDCREW EDIT: share successful placement cleanup.
 
 		// VOIDCREW EDIT START - try background ruin builder hand-over before DM load.
-		if(!rd_try_builder_place(central_turf, TRUE, rd_budget))
-			load(central_turf,centered = TRUE)
+		if(rd_budget)
+			var/list/install_state = list()
+			if(!rd_try_builder_place(central_turf, TRUE, rd_budget, install_state))
+				if(install_state["started"] || !rd_budget.build_owner_valid() || !load(central_turf, centered = TRUE))
+					return
+			if(!rd_budget.build_owner_valid())
+				return
+		else
+			load(central_turf, centered = TRUE)
 		// VOIDCREW EDIT END
 		loaded++
 
 		for(var/turf/T in affected_turfs)
-			rd_budget?.check_budget() // VOIDCREW EDIT: budget the final yard reservation.
+			if(rd_budget && !rd_budget.check_budget()) // VOIDCREW EDIT: budget the final yard reservation.
+				return
 			T.turf_flags |= NO_RUINS
 
 		new /obj/effect/landmark/ruin(central_turf, src)

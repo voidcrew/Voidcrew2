@@ -75,6 +75,8 @@ SUBSYSTEM_DEF(atoms)
 	SSrustdream_bench?.wp244_ruin_step_end("init_atoms")
 #endif
 	clear_tracked_initalize(source)
+	if(rd_receipt?.init_pacer) // VOIDCREW EDIT: release this batch\'s private cancellation pacer.
+		QDEL_NULL(rd_receipt.init_pacer)
 	SSicon_smooth.free_deferred(source)
 
 	// VOIDCREW EDIT START: Give nested live template loads separate late-initialization queues.
@@ -163,25 +165,25 @@ SUBSYSTEM_DEF(atoms)
 		count = atoms.len
 		#endif
 
-		var/rd_prev_drain = rd_budget?.draining_cancelled_init // VOIDCREW EDIT: keep cancelled-init drain active across yields until CreateAtoms exits.
-		var/rd_draining = rd_prev_drain
+		// VOIDCREW EDIT START - park the mapload source across every budget wait.
+		var/datum/rd_template_load/receipt = rd_init_batches[mapload_source]
+		var/datum/rd_planet_plan/pacer = receipt?.init_pacer || rd_budget
 		for(var/I in 1 to atoms.len)
 			var/atom/A = atoms[I]
 			// VOIDCREW EDIT: count already-initialized turfs too. Drop the mapload
 			// source while asleep and re-read the atom afterwards.
 			var/reserve_ms = rd_budget && isliving(A) && !(A.flags_1 & INITIALIZED_1) ? rd_budget.mob_reserve_ms : 0 // VOIDCREW EDIT: leave room for cold mob initializers.
-			if(rd_budget && (reserve_ms ? rd_budget.budget_due(reserve_ms) : RD_BUDGET_DUE(rd_budget)))
+			if(pacer && (!pacer.build_owner_valid() || (reserve_ms ? pacer.budget_due(reserve_ms) : RD_BUDGET_DUE(pacer))))
 				clear_tracked_initalize(mapload_source)
-				var/can_continue = rd_draining ? rd_budget.yield_init_drain(reserve_ms) : rd_budget.yield_budget(reserve_ms)
-				if(!can_continue && !rd_draining && rd_budget.can_drain_init())
-					rd_draining = TRUE
-					rd_budget.draining_cancelled_init = TRUE
-					can_continue = rd_budget.yield_init_drain(reserve_ms)
-				if(!can_continue) // VOIDCREW EDIT: the caller releases the receipt on cancellation.
-					rd_budget.draining_cancelled_init = rd_prev_drain
+				var/can_continue = pacer.yield_budget(reserve_ms)
+				if(!can_continue && pacer == rd_budget && receipt && rd_budget.can_drain_init())
+					pacer = receipt.drain_pacer(rd_budget)
+					can_continue = pacer.yield_budget(reserve_ms)
+				if(!can_continue)
 					return
 				set_tracked_initalized(INITIALIZATION_INNEW_MAPLOAD, mapload_source)
 				A = atoms[I]
+			// VOIDCREW EDIT END
 			if((!rd_budget || !QDELETED(A)) && !(A.flags_1 & INITIALIZED_1))
 				// Unrolled CHECK_TICK setup to let us enable/disable mapload based off source
 				if(!rd_budget && TICK_CHECK)
@@ -199,8 +201,6 @@ SUBSYSTEM_DEF(atoms)
 				rd_budget?.profile_eager_step("Initialize", A?.type, rd_start_tick, rd_start_usage)
 #endif
 				PROFILE_INIT_ATOM_END(A)
-		if(rd_budget) // VOIDCREW EDIT: restore draining_cancelled_init on normal exit.
-			rd_budget.draining_cancelled_init = rd_prev_drain
 	else
 		#ifdef TESTING
 		count = 0

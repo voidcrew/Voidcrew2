@@ -1281,6 +1281,17 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		load = rd_begin_ruins(owned_areas)
 	else
 		planet_ruin_area_instancing_begin(surface_level.z_value)
+	load?.begin_stamp()
+	var/success = rd_seed_with_budget(surface_level, planet_type, surface_area_type, owned_areas)
+	load?.end_stamp()
+	if(load)
+		if(rd_ruin_budget == load)
+			rd_end_ruins()
+	else
+		planet_ruin_area_instancing_end(surface_level.z_value)
+	return success
+
+/obj/structure/overmap/planet/proc/rd_seed_with_budget(datum/space_level/surface_level, planet_type, area/surface_area_type, list/owned_areas)
 	var/success = TRUE
 	if(rd_build?.info?["ruins"])
 		success = rd_build.stamp_ruins(src)
@@ -1288,11 +1299,6 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		if(isnull(owned_areas))
 			owned_areas = get_owned_planet_areas(surface_level)
 		generate_planet_ruins(planet_type, list(surface_level.z_value), list(surface_area_type, /area/overmap_encounter/planetoid/cave), get_terrain_bounds(surface_level), owned_areas)
-	if(load)
-		if(rd_ruin_budget == load)
-			rd_end_ruins()
-	else
-		planet_ruin_area_instancing_end(surface_level.z_value)
 	return success
 
 /**
@@ -2005,9 +2011,9 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	if(!loading)
 		return TRUE
 	rd_build_cancelled = TRUE
-	if(rd_build)
-		rd_build.cancel_ruins = TRUE
-		rd_build.discard_pending_ruins()
+	var/datum/rd_planet_plan/plan = rd_ruin_budget || rd_build
+	if(plan)
+		plan.cancel_ruins = TRUE
 	WRITE_LOG(GLOB.worldgen_log, "RD_BUILD_CANCELLED planet=[type] name=\"[display_name || name]\" reason=[reason]")
 	INVOKE_ASYNC(src, PROC_REF(rd_reclaim_aborted_build), rd_build_generation, reason)
 	return TRUE
@@ -2021,16 +2027,14 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		return
 	rd_reclaiming = TRUE
 	var/datum/rd_planet_plan/plan = rd_build
+	rd_stop_pending_ruins()
+	if(QDELETED(src))
+		rd_reclaiming = FALSE
+		return
 	if(plan)
-		plan.cancel_ruins = TRUE
 		plan.discard_pending_ruins()
-		var/drain_waits = 0
-		while(!QDELETED(src) && !QDELETED(plan) && (plan.late_running || plan.rd_active_stamps > 0) && drain_waits++ < 400)
-			sleep(world.tick_lag)
-		if(QDELETED(src))
-			rd_reclaiming = FALSE
-			return
-		rd_end_ruins()
+	rd_end_ruins()
+	if(plan)
 		plan.finish_terrain_smoothing()
 		if(Master.rd_service_owner == plan)
 			Master.rd_end_service()
@@ -2061,9 +2065,6 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		if(!loading && !unloading && !mapzone && !footprint && !rd_build)
 			return
 		sleep(world.tick_lag)
-	var/drain_waits = 0
-	while(!QDELETED(src) && rd_build_generation == expected_gen && rd_build && !QDELETED(rd_build) && (rd_build.late_running || rd_build.rd_active_stamps > 0) && drain_waits++ < 400)
-		sleep(world.tick_lag)
 	if(QDELETED(src) || rd_build_generation != expected_gen || rd_reclaiming)
 		return
 	if(!loading && !unloading && !mapzone && !footprint && !rd_build)
@@ -2089,13 +2090,9 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 	rd_courses = null
 	rd_approach_release_at = null
 	rd_drop_prewarm()
-	if(rd_build)
-		rd_build.cancel_ruins = TRUE
-		rd_build.discard_pending_ruins()
-		rd_end_ruins()
-		rd_build.finish_terrain_smoothing()
-		if(Master.rd_service_owner == rd_build)
-			Master.rd_end_service()
+	var/datum/rd_planet_plan/plan = rd_ruin_budget || rd_build
+	if(plan)
+		plan.cancel_ruins = TRUE
 	if(!mapzone && !footprint && !rd_build)
 		rd_clear_build_tracking()
 		loading = FALSE

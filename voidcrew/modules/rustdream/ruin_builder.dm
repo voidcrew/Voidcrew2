@@ -872,7 +872,26 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 /// Try installing this ruin from the in-memory builder pool in tick-respecting detached slices.
 /// Returns `bounds` on success, or `null` on empty pool / refusal / cancellation (never leaving
 /// partial state on the live map).
-/datum/map_template/ruin/proc/rd_install_from_builder(turf/corner, obj/structure/overmap/planet/owner, datum/rd_planet_plan/budget)
+/datum/map_template/ruin/proc/rd_install_from_builder(turf/corner, obj/structure/overmap/planet/owner, datum/rd_planet_plan/budget, list/install_state)
+	if(!budget || !budget.build_owner_valid() || owner != budget.site?.owner)
+		return null
+	if(!install_state)
+		install_state = list()
+	budget.begin_stamp()
+	. = rd_builder_install_inner(corner, owner, budget, install_state)
+	rd_finish_builder_session(budget, install_state)
+	budget.end_stamp()
+
+/datum/map_template/ruin/proc/rd_finish_builder_session(datum/rd_planet_plan/budget, list/install_state)
+	if(budget.rd_ho_in_commit == install_state)
+		budget.rd_ho_unregister_air_box(install_state["air_box"])
+		budget.rd_ho_in_commit = FALSE
+	var/handle = install_state["handle"]
+	if(handle && (handle in budget.rd_ho_active_sessions))
+		LAZYREMOVE(budget.rd_ho_active_sessions, handle)
+		RD_CALL("rd_ho_session_abort")(handle, TRUE)
+
+/datum/map_template/ruin/proc/rd_builder_install_inner(turf/corner, obj/structure/overmap/planet/owner, datum/rd_planet_plan/budget, list/install_state)
 	if(!rd_can_use_builder(corner))
 		return null
 	if(budget && (!budget.build_owner_valid() || budget.cancel_ruins))
@@ -959,6 +978,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		return null
 
 	var/handle = bres["handle"]
+	install_state["handle"] = handle
 	if(budget)
 		LAZYADD(budget.rd_ho_active_sessions, handle)
 	var/list/noop_offsets = bres["noop_offsets"] || list()
@@ -1147,7 +1167,9 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 			SSair.rd_releasing_rects += list(air_box)
 
 	if(budget)
-		budget.rd_ho_in_commit = TRUE
+		install_state["started"] = TRUE
+		install_state["air_box"] = air_box
+		budget.rd_ho_in_commit = install_state
 
 	var/native_light = !!SSlighting.rd_native
 	var/renderer_owned = native_light && !!SSlighting.rd_renderer_owned
@@ -1427,8 +1449,8 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 	return bounds
 
 /// Secondary DM placement path hook for seedRuins() -> try_to_place() on DM-seeded planets.
-/datum/map_template/ruin/proc/rd_try_builder_place(turf/origin, centered = TRUE, datum/rd_planet_plan/budget)
-	if(!rd_ruin_builder_enabled())
+/datum/map_template/ruin/proc/rd_try_builder_place(turf/origin, centered = TRUE, datum/rd_planet_plan/budget, list/install_state)
+	if(!budget || !budget.build_owner_valid() || !rd_ruin_builder_enabled())
 		return null
 	var/datum/map_footprint/site = map_footprint_containing_turf(origin)
 	var/obj/structure/overmap/planet/owner = site?.owner
@@ -1439,7 +1461,7 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 		corner = locate(origin.x - round(width / 2), origin.y - round(height / 2), origin.z)
 	if(!corner)
 		return null
-	var/list/bounds = rd_install_from_builder(corner, owner, budget)
+	var/list/bounds = rd_install_from_builder(corner, owner, budget, install_state)
 	if(bounds && budget)
 		LAZYINITLIST(budget.builder_ruin_turfs)
 		var/turf/bl = locate(bounds[MAP_MINX], bounds[MAP_MINY], bounds[MAP_MINZ])
