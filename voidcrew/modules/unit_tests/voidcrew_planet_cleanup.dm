@@ -494,6 +494,8 @@
 	var/datum/space_level/level = SSmapping.get_level(cleanup_turf.z)
 	TEST_ASSERT_NOTNULL(level, "Fixture turf missing space level")
 	SSair.remove_from_active(neighbour_turf)
+	// A queued rebuild from a previous fixture would reconnect the test edge mid-wipe.
+	SSair.adjacent_rebuild -= neighbour_turf
 	TEST_ASSERT(!(neighbour_turf in SSair.active_turfs), "Fixture neighbour turf must start inactive")
 	level.wipe_turfs(
 		list(cleanup_turf),
