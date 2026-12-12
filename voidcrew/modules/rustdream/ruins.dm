@@ -500,6 +500,8 @@
 	var/datum/rd_ruin_site/active_ruin
 	var/datum/rd_ruin_site/urgent_ruin
 	var/ruin_guard_tick
+	/// The tick that last measured every waiting yard against the players' views.
+	var/urgent_scan_tick
 	var/late_running = FALSE
 	var/cancel_ruins = FALSE
 
@@ -711,6 +713,27 @@
 #endif
 	return TRUE
 
+/// The waiting yard that should go first: one a player tried to enter, or else the one nearest a view.
+/// A plan asks several times a tick, with dozens of yards waiting. Views move a tile a tick at most and the
+/// radius is many tiles, so the distances are measured once a tick. An attempt to enter counts at once.
+/datum/rd_planet_plan/proc/find_urgent_ruin(list/views)
+	var/static/once_a_tick = rd_feature_enabled("ruin_scan_once_a_tick")
+	var/measure = !once_a_tick || urgent_scan_tick != world.time
+	urgent_scan_tick = world.time
+	var/best_distance = RD_RUIN_GUARD_RADIUS + 1
+	for(var/datum/rd_ruin_site/candidate as anything in pending_ruins)
+		if(!measure && !candidate.ingress_requested)
+			continue
+		var/distance = candidate.ingress_requested ? 0 : candidate.nearest_guard_view(views)
+#ifdef RUSTDREAM_RUIN_SHADOW
+		GLOB.rd_guard_comparisons++
+		if(distance != candidate.guard_distance())
+			GLOB.rd_guard_disagreements++
+#endif
+		if(distance < best_distance)
+			best_distance = distance
+			. = candidate
+
 /// No reader/preloader or SSatoms source is owned across this wait. An approached yard
 /// can interrupt a distant stamp between slices, each keeping its own bounds and receipts.
 /datum/rd_planet_plan/proc/check_ruin_turn()
@@ -719,17 +742,7 @@
 			return FALSE
 		var/list/views = active_ruin.collect_guard_views()
 		if(late_running && !urgent_ruin && !rd_ho_in_commit && length(GLOB.clients))
-			var/best_distance = RD_RUIN_GUARD_RADIUS + 1
-			for(var/datum/rd_ruin_site/candidate as anything in pending_ruins)
-				var/distance = candidate.ingress_requested ? 0 : candidate.nearest_guard_view(views)
-#ifdef RUSTDREAM_RUIN_SHADOW
-				GLOB.rd_guard_comparisons++
-				if(distance != candidate.guard_distance())
-					GLOB.rd_guard_disagreements++
-#endif
-				if(distance < best_distance)
-					best_distance = distance
-					urgent_ruin = candidate
+			urgent_ruin = find_urgent_ruin(views)
 		if(urgent_ruin && urgent_ruin != active_ruin && !rd_ho_in_commit)
 			var/datum/rd_ruin_site/priority = urgent_ruin
 			var/stamped = stamp_guarded_ruin(priority)
