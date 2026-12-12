@@ -193,3 +193,58 @@
 	SEND_SIGNAL(buyer, "voidcrew_ship_docked")
 	TEST_ASSERT_EQUAL(length(anomalies_on(natural_sites + list(chart_site))), 4, "A spent chart surfaced twice")
 	buyer.docked = null
+
+/// Site-bound anomalies stay dormant while their planet builds or has no visitors,
+/// wake when a living client is on the footprint, and never blast across the landing strip.
+/datum/unit_test/voidcrew_planet_anomalies/site_dormancy/Run()
+	var/datum/space_level/level = SSmapping.z_list[run_loc_floor_bottom_left.z]
+	var/obj/structure/overmap/planet/planet = allocate(/obj/structure/overmap/planet)
+	planets += planet
+	var/datum/map_footprint/footprint = allocate(/datum/map_footprint, null, "planet", 1, planet)
+	footprint.attach_level(level)
+	footprint.set_rect(40, 40, 5, 60)
+	planet.footprint = footprint
+	var/strip_top = planet.get_dock_strip_top_y(level)
+	for(var/turf/target as anything in footprint.get_block())
+		remember_turf(target)
+
+	var/turf/strip = ground(footprint.low_x + 2, strip_top)
+	var/turf/site_tile = ground(footprint.low_x + 2, strip_top + 1)
+	var/turf/visitor_tile = ground(footprint.low_x + 3, strip_top + 2)
+	var/turf/outside_tile = ground(footprint.high_x + 5, strip_top + 2)
+
+	planet.loading = TRUE
+	planet.loaded = FALSE
+	var/obj/effect/anomaly/bhole/planetary/vortex = allocate(/obj/effect/anomaly/bhole/planetary, site_tile)
+	TEST_ASSERT(!vortex.can_process_on_site(), "Anomaly processed while its planet was still building with no visitors")
+
+	var/mob/living/carbon/human/visitor = allocate(/mob/living/carbon/human/consistent, visitor_tile)
+	SSmobs.clients_by_zlevel[level.z_value] += visitor
+	var/can_while_building_with_visitor = vortex.can_process_on_site()
+
+	planet.loading = FALSE
+	planet.loaded = TRUE
+	var/can_loaded_inside = vortex.can_process_on_site()
+
+	visitor.forceMove(outside_tile)
+	var/can_loaded_outside = vortex.can_process_on_site()
+
+	SSmobs.clients_by_zlevel[level.z_value] -= visitor
+	var/can_empty = vortex.can_process_on_site()
+
+	TEST_ASSERT(!can_while_building_with_visitor, "Anomaly processed while its planet was still building even with a visitor")
+	TEST_ASSERT(can_loaded_inside, "Anomaly stayed dormant on a loaded planet with a visitor inside its footprint")
+	TEST_ASSERT(!can_loaded_outside, "Anomaly processed when the only client on the z-level stood outside its footprint")
+	TEST_ASSERT(!can_empty, "Anomaly processed on an empty planet")
+
+	var/before_strip = (strip in SSexplosions.highturf)
+	vortex.affect_coord(strip.x, strip.y, EXPLODE_DEVASTATE, 0, 100)
+	var/after_strip = (strip in SSexplosions.highturf)
+	if(!before_strip && after_strip)
+		SSexplosions.highturf -= strip
+	TEST_ASSERT_EQUAL(after_strip, before_strip, "Vortex anomaly queued an explosion onto its planet's landing strip")
+
+	vortex.affect_coord(visitor_tile.x, visitor_tile.y, EXPLODE_DEVASTATE, 0, 100)
+	var/queued_inside = (visitor_tile in SSexplosions.highturf)
+	SSexplosions.highturf -= visitor_tile
+	TEST_ASSERT(queued_inside, "Vortex anomaly refused to affect a legal turf inside its own site")
