@@ -39,8 +39,10 @@
 		// planet build can burn thousands of rejected samples back to back; with no
 		// yield that runs whole seconds outside MC accounting and freezes the world.
 		SSovermap.worldgen_yield(rd_budget || TRUE)
-		if(rd_budget && !rd_budget.build_owner_valid()) // VOIDCREW EDIT: the slot was cancelled while asleep.
+		// VOIDCREW EDIT START - the slot may have been cancelled while asleep.
+		if(rd_budget && !rd_budget.build_owner_valid())
 			return
+		// VOIDCREW EDIT END
 		var/width_border = TRANSITIONEDGE + SPACERUIN_MAP_EDGE_PAD + round(width / 2)
 		var/height_border = TRANSITIONEDGE + SPACERUIN_MAP_EDGE_PAD + round(height / 2)
 		// VOIDCREW EDIT: sample from the placement rect when one was given, from the whole z otherwise
@@ -58,8 +60,10 @@
 		var/list/affected_areas = list()
 
 		for(var/turf/check in affected_turfs)
-			if(rd_budget && !rd_budget.check_budget()) // VOIDCREW EDIT: include rejected ruin sizes in the eager budget.
+			// VOIDCREW EDIT START - budget rejected ruin sizes and honor cancellation.
+			if(rd_budget && !rd_budget.check_budget())
 				return
+			// VOIDCREW EDIT END
 			// Use assoc lists to move this out, it's easier that way
 			if(check.turf_flags & NO_RUINS)
 				valid = FALSE // set to false before we check
@@ -89,22 +93,17 @@
 		if(clear_below)
 			clear_ruin_footprint(affected_turfs, rd_budget) // VOIDCREW EDIT: share successful placement cleanup.
 
-		// VOIDCREW EDIT START - try background ruin builder hand-over before DM load.
-		if(rd_budget)
-			var/list/install_state = list()
-			if(!rd_try_builder_place(central_turf, TRUE, rd_budget, install_state))
-				if(install_state["started"] || !rd_budget.build_owner_valid() || !load(central_turf, centered = TRUE))
-					return
-			if(!rd_budget.build_owner_valid())
-				return
-		else
-			load(central_turf, centered = TRUE)
+		// VOIDCREW EDIT START - a refused or abandoned planetary placement cannot claim the yard.
+		if(!rd_load_seeded_ruin(central_turf, rd_budget))
+			return
 		// VOIDCREW EDIT END
 		loaded++
 
 		for(var/turf/T in affected_turfs)
-			if(rd_budget && !rd_budget.check_budget()) // VOIDCREW EDIT: budget the final yard reservation.
+			// VOIDCREW EDIT START - stop marking the yard when the owner cancels.
+			if(rd_budget && !rd_budget.check_budget())
 				return
+			// VOIDCREW EDIT END
 			T.turf_flags |= NO_RUINS
 
 		new /obj/effect/landmark/ruin(central_turf, src)

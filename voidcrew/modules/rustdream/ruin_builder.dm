@@ -1448,6 +1448,18 @@ SUBSYSTEM_DEF(rd_ruin_builder)
 #endif
 	return bounds
 
+/// Stock placement accepts template overrides that return no bounds. A planet writer requires
+/// a completed installation and must never start another load after touching the live ground.
+/datum/map_template/ruin/proc/rd_load_seeded_ruin(turf/center, datum/rd_planet_plan/budget)
+	if(!budget)
+		load(center, centered = TRUE)
+		return TRUE
+	var/list/install_state = list()
+	if(!rd_try_builder_place(center, TRUE, budget, install_state))
+		if(install_state["started"] || !budget.build_owner_valid() || !load(center, centered = TRUE))
+			return FALSE
+	return budget.build_owner_valid()
+
 /// Secondary DM placement path hook for seedRuins() -> try_to_place() on DM-seeded planets.
 /datum/map_template/ruin/proc/rd_try_builder_place(turf/origin, centered = TRUE, datum/rd_planet_plan/budget, list/install_state)
 	if(!budget || !budget.build_owner_valid() || !rd_ruin_builder_enabled())

@@ -220,8 +220,8 @@
 	var/rd_active_stamps = 0
 	/// The first writer pins the owner until the last writer leaves, including through qdel(force).
 	var/obj/structure/overmap/planet/stamp_planet
-	var/stamp_delete_requested = FALSE
-	var/stamp_delete_force = FALSE
+	var/list/stamp_delete_requests
+	var/close_stamps_when_idle = FALSE
 	/// Null during terrain initialization. During worker ruins each active stamp owns its halo.
 	var/list/ruin_smoothing
 	/// Ordinary DM ruin loading keeps its original 35% slice and MC yield check.
@@ -1172,27 +1172,34 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 /datum/rd_planet_plan/proc/begin_stamp()
 	if(!rd_active_stamps)
 		stamp_planet = site?.owner || owner_planet
+		RegisterSignal(src, COMSIG_PREQDELETED, PROC_REF(defer_stamp_deletion))
 		if(stamp_planet)
-			RegisterSignal(stamp_planet, COMSIG_PREQDELETED, PROC_REF(defer_stamp_owner_deletion))
+			RegisterSignal(stamp_planet, COMSIG_PREQDELETED, PROC_REF(defer_stamp_deletion))
 	rd_active_stamps++
 
-/datum/rd_planet_plan/proc/defer_stamp_owner_deletion(obj/structure/overmap/planet/source, force)
+/datum/rd_planet_plan/proc/defer_stamp_deletion(datum/source, force)
 	SIGNAL_HANDLER
-	source.rd_build_cancelled = TRUE
 	cancel_ruins = TRUE
-	stamp_delete_requested = TRUE
-	stamp_delete_force ||= force
+	if(source == stamp_planet)
+		stamp_planet.rd_build_cancelled = TRUE
+	LAZYINITLIST(stamp_delete_requests)
+	stamp_delete_requests[source] = force || stamp_delete_requests[source] || FALSE
 	return TRUE
 
 /datum/rd_planet_plan/proc/end_stamp()
-	if(--rd_active_stamps || !stamp_planet)
+	if(--rd_active_stamps)
 		return
-	UnregisterSignal(stamp_planet, COMSIG_PREQDELETED)
-	if(stamp_delete_requested)
-		addtimer(CALLBACK(GLOBAL_PROC, GLOBAL_PROC_REF(qdel), stamp_planet, stamp_delete_force), 0)
-		stamp_delete_requested = FALSE
-		stamp_delete_force = FALSE
+	var/obj/structure/overmap/planet/planet = stamp_planet
+	if(planet)
+		UnregisterSignal(planet, COMSIG_PREQDELETED)
+	UnregisterSignal(src, COMSIG_PREQDELETED)
 	stamp_planet = null
+	for(var/datum/request as anything in stamp_delete_requests)
+		addtimer(CALLBACK(GLOBAL_PROC, GLOBAL_PROC_REF(qdel), request, stamp_delete_requests[request]), 0)
+	stamp_delete_requests = null
+	if(close_stamps_when_idle && planet?.rd_ruin_budget == src)
+		close_stamps_when_idle = FALSE
+		planet.rd_end_ruins()
 
 /// This initializer's scheduler may drain constructed atoms after cancellation. Other users of
 /// the owning plan keep the original cancellation, yard, deferred callbacks and service state.

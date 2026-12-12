@@ -359,6 +359,7 @@
 
 /obj/structure/overmap/planet/proc/rd_end_ruins()
 	if(rd_ruin_budget?.rd_active_stamps)
+		rd_ruin_budget.close_stamps_when_idle = TRUE
 		return
 #ifdef RUSTDREAM_BENCH
 	SSrustdream_bench?.landing_ruins_end(src)
@@ -598,7 +599,8 @@
 			log_mapping("Invalid worker ruin count after [consumed]/[count] on [owner].")
 			return FALSE
 		for(var/list/row as anything in rows)
-			check_budget()
+			if(!check_budget())
+				return FALSE
 			consumed++
 			var/datum/map_template/ruin/ruin = length(row) == 4 ? templates[row[4]] : null
 			if(!ruin || !ruin.rd_corner_fits(row, site, strip_top))
@@ -691,8 +693,8 @@
 	var/no_ruins_stride = 0
 	for(var/turf/tile as anything in block(placed_corner, far_corner))
 		tile.turf_flags |= NO_RUINS
-		if(!(++no_ruins_stride & 63))
-			RD_CHECK_BUDGET(src)
+		if(!(++no_ruins_stride & 63) && !check_budget())
+			return FALSE
 	var/turf/center = locate(placed_corner.x + round(ruin.width / 2), placed_corner.y + round(ruin.height / 2), placed_corner.z)
 	new /obj/effect/landmark/ruin(center, ruin)
 	owner.rd_stamped_ruins++
@@ -752,7 +754,8 @@
 #endif
 	if(!SSlighting.rd_native)
 		for(var/turf/tile as anything in ruin_turfs)
-			check_budget()
+			if(!check_budget())
+				return FALSE
 			if(tile.lighting_object?.needs_update)
 				tile.lighting_object.update()
 	if(!build_owner_valid())

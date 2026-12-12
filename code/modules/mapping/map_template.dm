@@ -89,8 +89,10 @@
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_ruin_step_end("collect_atoms")
 #endif
+			// VOIDCREW EDIT START - initialize already constructed atoms before releasing this footprint.
 			rd_finish_cancelled_stamp_init(bounds, rd_budget, rd_receipt)
 			return
+			// VOIDCREW EDIT END
 	// VOIDCREW EDIT ADDITION END
 	var/rd_collect_stride = 0
 	for(var/turf/current_turf as anything in turfs_to_scan) // VOIDCREW EDIT: legacy discovery.
@@ -98,8 +100,10 @@
 #ifdef RUSTDREAM_BENCH
 			SSrustdream_bench?.wp244_ruin_step_end("collect_atoms")
 #endif
+			// VOIDCREW EDIT START - initialize already constructed atoms before releasing this footprint.
 			rd_finish_cancelled_stamp_init(bounds, rd_budget, rd_receipt)
 			return
+			// VOIDCREW EDIT END
 		var/area/current_turfs_area = current_turf.loc
 		areas |= current_turfs_area
 		if(!SSatoms.initialized)
@@ -331,18 +335,22 @@
 	))
 		// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).
 		worldgen_end(probe, "parse-failed")
+		// VOIDCREW EDIT START - drain the partial rectangle before releasing its smoothers.
 		if(rd_budget)
 			rd_finish_cancelled_stamp_init(rd_stamp_bounds, rd_budget, receipt)
-		rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
+		rd_budget?.release_stamp_smoothing(receipt)
+		// VOIDCREW EDIT END
 		return
 
 	var/list/bounds = parsed.bounds
 	if(!bounds)
 		// VOIDCREW EDIT: Retain self-lit planetary tiles and instrument live template loading (voidcrew/modules/worldgen_logging/worldgen.dm).
 		worldgen_end(probe, "no-bounds")
+		// VOIDCREW EDIT START - drain the partial rectangle before releasing its smoothers.
 		if(rd_budget)
 			rd_finish_cancelled_stamp_init(rd_stamp_bounds, rd_budget, receipt)
-		rd_budget?.release_stamp_smoothing(receipt) // VOIDCREW EDIT
+		rd_budget?.release_stamp_smoothing(receipt)
+		// VOIDCREW EDIT END
 		return
 
 	// VOIDCREW EDIT START: retain completed model dictionaries for later stamps from the same definition.

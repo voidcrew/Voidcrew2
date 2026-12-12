@@ -75,8 +75,10 @@ SUBSYSTEM_DEF(atoms)
 	SSrustdream_bench?.wp244_ruin_step_end("init_atoms")
 #endif
 	clear_tracked_initalize(source)
-	if(rd_receipt?.init_pacer) // VOIDCREW EDIT: release this batch\'s private cancellation pacer.
+	// VOIDCREW EDIT START - return the private scheduler after dropping the mapload source.
+	if(rd_receipt?.init_pacer)
 		QDEL_NULL(rd_receipt.init_pacer)
+	// VOIDCREW EDIT END
 	SSicon_smooth.free_deferred(source)
 
 	// VOIDCREW EDIT START: Give nested live template loads separate late-initialization queues.
