@@ -108,6 +108,13 @@
 
 	if(!length(remove_from))
 		return
+	// VOIDCREW EDIT ADDITION START: one engine call for the whole range (voidcrew/modules/rustdream/signals.dm)
+	var/done = RD_SIGNAL_UNREGISTER(parent, remove_from, connections)
+	if(done >= length(remove_from))
+		return
+	if(done)
+		remove_from = remove_from.Copy(done + 1)
+	// VOIDCREW EDIT ADDITION END
 	for(var/turf/target_turf as anything in remove_from)
 		parent.UnregisterSignal(target_turf, connections)
 

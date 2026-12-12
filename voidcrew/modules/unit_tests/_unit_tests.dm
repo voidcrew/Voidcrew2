@@ -32,6 +32,7 @@
 #include "rustdream_light_link_turfs.dm"
 #include "rustdream_map_warning.dm"
 #include "rustdream_ruin_scan.dm"
+#include "rustdream_signals.dm"
 #include "shuttle_cling_lifecycle.dm"
 #include "shuttle_cling_rethrow.dm"
 #include "shuttle_load_ownership.dm"
