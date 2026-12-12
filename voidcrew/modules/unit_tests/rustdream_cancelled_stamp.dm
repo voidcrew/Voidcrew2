@@ -223,3 +223,34 @@
 	TEST_ASSERT(urgent_site.released, "Failed urgent ruin kept its yard closed")
 	TEST_ASSERT(!(urgent_site in plan.pending_ruins), "Failed urgent ruin remained in pending_ruins")
 	TEST_ASSERT(outer_site in plan.pending_ruins, "Outer pending ruin was dropped when only the urgent ruin failed")
+
+/// A cancelled build answers FALSE at once, but generators that ignore the answer keep working.
+/// What they have left must still spread over ticks instead of running as one freeze.
+/datum/unit_test/rd_cancelled_build_keeps_yielding
+
+/datum/unit_test/rd_cancelled_build_keeps_yielding/Run()
+	var/datum/rd_planet_plan/plan = allocate(/datum/rd_planet_plan)
+	plan.cancel_ruins = TRUE
+	sleep(world.tick_lag)
+	var/tick = world.time
+	TEST_ASSERT(!plan.check_budget() && !plan.yield_budget(), "A cancelled build was told to carry on")
+	TEST_ASSERT_EQUAL(world.time, tick, "A cancelled build with time left in the tick could not stop at once")
+
+	// Six ticks' worth of steps, each a fifth of a tick, from a caller that never looks at the answer.
+	var/ticks = 1
+	var/run = 0
+	var/longest_run = 0
+	for(var/step in 1 to 30)
+		var/busy_until = TICK_USAGE_REAL + 20
+		while(TICK_USAGE_REAL < busy_until)
+			continue
+		run++
+		longest_run = max(longest_run, run)
+		SSovermap.worldgen_yield(plan)
+		if(world.time != tick)
+			tick = world.time
+			ticks++
+			run = 0
+	TEST_ASSERT(ticks >= 6, "A cancelled build spread six ticks of leftover work over [ticks]")
+	TEST_ASSERT(longest_run <= 5, "A cancelled build ran [longest_run] steps in a row without giving up the tick")
+	TEST_ASSERT(!(plan in Master.rd_playing_queue) && !(plan in Master.rd_budget_waiters), "A cancelled build kept a place in the build queue")

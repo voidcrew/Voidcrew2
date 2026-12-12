@@ -245,6 +245,9 @@
 	var/fast_epoch = -1
 	var/fast_end_pct = 0
 	var/playing_wait_tick = -1
+	/// Tick and end of the slice a cancelled build may still use. See yield_cancelled.
+	var/cancelled_tick = -1
+	var/cancelled_end_ms = 0
 	var/waiting_since
 	var/waiting_reserve_ms
 
@@ -754,14 +757,6 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 
 /datum/rd_planet_plan/proc/yield_recipe_tick(reserve_ms, next_tick)
 	fast_tick = -1
-	if(!build_owner_valid())
-		if(Master.rd_service_owner == src)
-			Master.rd_end_service()
-		Master.rd_playing_queue -= src
-		Master.rd_budget_epoch++
-		waiting_since = null
-		waiting_reserve_ms = null
-		return FALSE
 	var/headroom_waits = 0
 	var/start_tick = world.time
 	var/last_wait_tick = start_tick
@@ -933,11 +928,6 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 
 /datum/rd_planet_plan/proc/yield_playing_tick(reserve_ms, next_tick = FALSE)
 	fast_tick = -1
-	if(!build_owner_valid())
-		if(Master.rd_service_owner == src)
-			Master.rd_end_service()
-		Master.rd_playing_queue -= src
-		return FALSE
 	var/headroom_waits = 0
 	if(!next_tick && RD_BEFORE_MASTER)
 		if(Master.rd_service_owner == src)
@@ -1037,27 +1027,48 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 
 /datum/rd_planet_plan/proc/check_budget(reserve_ms = 0)
 	if(!build_owner_valid())
-		fast_tick = -1
-		return FALSE
+		return yield_cancelled()
 	if(!reserve_ms && fast_tick == world.time && fast_epoch == Master.rd_budget_epoch && TICK_USAGE_REAL < fast_end_pct)
 		return TRUE
 	if(budget_due(reserve_ms) || (legacy_ruin_budget && Master.map_loading))
 		return yield_budget(reserve_ms)
 	return TRUE
 
-/// Parsed readers and atom initializers have returned their globals before entering.
-/// sleep(0) puts this continuation behind the VM's other due tasks in the same tick.
-/datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, next_tick = FALSE)
+/// Always FALSE, and at once while the tick has room, so a caller that checks can unwind.
+/// Generators that ignore the answer finish what they started. They must still hand the tick back.
+/datum/rd_planet_plan/proc/yield_cancelled()
 	fast_tick = -1
-	if(!build_owner_valid())
-		if(Master.rd_service_owner == src)
-			Master.rd_end_service()
+	if(Master.rd_service_owner == src)
+		Master.rd_end_service()
+	if((src in Master.rd_playing_queue) || (src in Master.rd_budget_waiters))
 		Master.rd_playing_queue -= src
 		Master.rd_budget_waiters -= src
 		Master.rd_budget_epoch++
-		waiting_since = null
-		waiting_reserve_ms = null
-		return FALSE
+	waiting_since = null
+	waiting_reserve_ms = null
+	var/now_ms = TICK_USAGE_REAL * world.tick_lag
+	if(cancelled_tick == world.time && now_ms >= cancelled_end_ms)
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.on_worldgen_slice_yield()
+#endif
+		sleep(world.tick_lag)
+		Master.rd_after_master()
+#ifdef RUSTDREAM_BENCH
+		SSrustdream_bench?.on_worldgen_slice_start()
+#endif
+		now_ms = TICK_USAGE_REAL * world.tick_lag
+	if(cancelled_tick != world.time)
+		cancelled_tick = world.time
+		// Half a quiet tick, the shared floor on a busy one, a token step on an overrun one.
+		cancelled_end_ms = now_ms >= RD_PLANET_WALL_CEILING_MS ? now_ms + 4 : max(now_ms + Master.rd_busy_floor_ms(), world.tick_lag * 50)
+	return FALSE
+
+/// Parsed readers and atom initializers have returned their globals before entering.
+/// sleep(0) puts this continuation behind the VM's other due tasks in the same tick.
+/datum/rd_planet_plan/proc/yield_budget(reserve_ms = 0, next_tick = FALSE)
+	if(!build_owner_valid())
+		return yield_cancelled()
+	fast_tick = -1
 	if(use_playing_budget())
 		return yield_playing_tick(reserve_ms, next_tick)
 	if(recipe_headroom && reserve_ms < min(RD_PLANET_FULL_INSTALL_RESERVE_MS, world.tick_lag * 70))
