@@ -244,15 +244,18 @@
 /atom/movable/screen/plane_master/beach_sun/proc/prepare_ground_edge()
 	var/atom/movable/render_plane_relay/foot = sample(BEACH_RIDGE_PLANE, BEACH_FOOT_PLANE, 0)
 	foot.filters = list(
-		gauss_blur_filter(48),
-		color_matrix_filter(list(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,32, 0,0,0,-0.5)),
+		gauss_blur_filter(112),
+		color_matrix_filter(list(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,128, 0,0,0,-0.5)),
 	)
 	var/atom/movable/render_plane_relay/edge = sample(BEACH_SUN_PLANE, BEACH_EDGE_PLANE, 0)
 	edge.filters = list(
-		gauss_blur_filter(9),
+		// Start with the missing area so the viewport border itself does
+		// not get mistaken for occlusion.
+		color_matrix_filter(list(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,-1, 0,0,0,1)),
+		gauss_blur_filter(11),
 		wave_filter(37, 13, 2, 0, WAVE_SIDEWAYS),
 		wave_filter(-7, 19, 1.5, 0, WAVE_SIDEWAYS),
-		color_matrix_filter(list(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,-32, 0,0,0,22)),
+		color_matrix_filter(list(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,32, 0,0,0,-10)),
 		alpha_mask_filter(render_source = render_target),
 		alpha_mask_filter(render_source = OFFSET_RENDER_TARGET("*beach_foot", 0)),
 	)

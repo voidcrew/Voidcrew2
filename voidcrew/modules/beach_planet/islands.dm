@@ -100,7 +100,7 @@
 	sleep(world.tick_lag)
 	return sheet
 
-// At most 36 slices per group. An exposed turf needs at most 4 by 4 groups
+// At most 36 slices per group. An exposed turf needs at most 8 by 6 groups
 // for a 19 by 15 view, leaving space for its own ground and decorations.
 #define RIDGE_GROUP_SIZE 6
 
@@ -172,12 +172,15 @@
 		if(throttled)
 			SSovermap.worldgen_yield(TRUE, min_iterations = 16)
 
+	// The carrier can be at the opposite edge of the view, including the
+	// extra row or column sent while gliding. Half a view leaves a straight
+	// cut across the shoulder when only its tip is in sight.
 	for(var/turf/rim as anything in border)
 		var/list/visible_groups = list()
 		for(var/turf/origin as anything in groups)
 			var/dx = origin.x - rim.x
 			var/dy = origin.y - rim.y
-			if(dx > 9 || dy > 7 || dx + RIDGE_GROUP_SIZE <= -9 || dy + RIDGE_GROUP_SIZE <= -7)
+			if(dx > 19 || dy > 15 || dx + RIDGE_GROUP_SIZE <= -19 || dy + RIDGE_GROUP_SIZE <= -15)
 				continue
 			var/mutable_appearance/group = groups[origin]
 			group.pixel_x = dx * world.icon_size

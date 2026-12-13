@@ -73,6 +73,10 @@
 	name = "mountainside"
 	desc = "A sheer face of solid rock."
 	baseturfs = /turf/closed/massif
+	// The opaque fallback belongs under the painted slabs. On WALL_PLANE
+	// it covers the irregular foot of the cliff with a rectangular shadow.
+	plane = FLOOR_PLANE
+	layer = LOW_FLOOR_LAYER
 	icon = 'voidcrew/icons/misc/beach.dmi'
 	icon_state = "sand"
 	color = "#433D39"
