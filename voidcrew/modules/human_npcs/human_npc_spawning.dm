@@ -550,6 +550,8 @@ SUBSYSTEM_DEF(human_npcs)
 	var/next_leaver_sweep = 0
 	/// NPCs that walked out this round
 	var/left_total = 0
+	/// Coloured clothes NPCs may wear whose sprites aren't made yet, each list(greyscale config, colours). Null until listed.
+	var/list/clothes_to_colour
 
 /datum/controller/subsystem/human_npcs/stat_entry(msg)
 	msg = "Q:[length(queue)]|Made:[spawned_total]|Bodies:[length(corpses)]|Faded:[faded_total]|Leaving:[length(leavers)]|Left:[left_total]"
@@ -558,6 +560,10 @@ SUBSYSTEM_DEF(human_npcs)
 /datum/controller/subsystem/human_npcs/fire(resumed = FALSE)
 	if(length(queue))
 		process_spawns(HUMAN_NPC_SPAWNS_PER_FIRE, sliced = TRUE)
+		if(MC_TICK_CHECK)
+			return
+	else
+		colour_clothes_ahead()
 		if(MC_TICK_CHECK)
 			return
 	if(length(leavers) && world.time >= next_leaver_sweep)

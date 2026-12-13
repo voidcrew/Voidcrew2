@@ -7326,6 +7326,7 @@
 #include "voidcrew\modules\human_npcs\human_npc_admin.dm"
 #include "voidcrew\modules\human_npcs\human_npc_ai.dm"
 #include "voidcrew\modules\human_npcs\human_npc_barks.dm"
+#include "voidcrew\modules\human_npcs\human_npc_colours.dm"
 #include "voidcrew\modules\human_npcs\human_npc_combat_sense.dm"
 #include "voidcrew\modules\human_npcs\human_npc_gear.dm"
 #include "voidcrew\modules\human_npcs\human_npc_limp.dm"
