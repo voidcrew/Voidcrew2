@@ -249,6 +249,9 @@
 	)
 	var/atom/movable/render_plane_relay/edge = sample(BEACH_SUN_PLANE, BEACH_EDGE_PLANE, 0)
 	edge.filters = list(
+		// Where the cliff meets visible ground, the far rim can be out of
+		// sight. Count its painted pixels too or we cut a slit at the join.
+		layering_filter(render_source = foot.render_source),
 		// Start with the missing area so the viewport border itself does
 		// not get mistaken for occlusion.
 		color_matrix_filter(list(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,-1, 0,0,0,1)),
