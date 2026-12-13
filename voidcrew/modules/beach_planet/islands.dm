@@ -100,8 +100,12 @@
 	sleep(world.tick_lag)
 	return sheet
 
-/// The collision mask is the surface turf itself. Only the solid cells have art.
-/// Keep each slice on its own turf so the client can cull them independently.
+// At most 36 slices per group. An exposed turf needs at most 4 by 4 groups
+// for a 19 by 15 view, leaving space for its own ground and decorations.
+#define RIDGE_GROUP_SIZE 6
+
+/// Leave the collision, visibility and lighting of every cell intact. The original
+/// face casts the cliff shadow. Only the fitted art can extend past the first wall.
 /datum/island_plan/proc/draw_ranges(datum/map_footprint/site, z, throttled)
 	for(var/list/ridge as anything in mountains)
 		var/list/slices = list()
@@ -126,63 +130,85 @@
 				if(throttled)
 					SSovermap.worldgen_yield(TRUE, min_iterations = 8)
 
-		// Sight stops at the first wall. Carry the static face up to the far
-		// edge of a 19x15 view from each exposed rim, like the cave stream.
-		// Never project across a pass or copy contents, light or interactions.
-		for(var/turf/closed/massif/rim as anything in slices)
-			if(throttled)
-				SSovermap.worldgen_yield(TRUE, min_iterations = 1)
-			for(var/outward in GLOB.alldirs)
-				if(slices[get_step(rim, outward)])
-					continue
-				var/inward = turn(outward, 180)
-				// At a convex corner both adjacent walls can be out of sight.
-				// Fill the wedge between their rays, still stopping at open air.
-				var/horizontal = outward & (EAST|WEST)
-				var/vertical = outward & (NORTH|SOUTH)
-				var/corner = horizontal && vertical && !slices[get_step(rim, horizontal)] && !slices[get_step(rim, vertical)]
-				// Each corner owns at most 2 * (8 + ... + 1) extra slices.
-				// Keep them off the turf, which also carries the face and shading.
-				var/obj/effect/overlay/tidal_scenery/wing = null
-				var/turf/behind = rim
-				for(var/distance in 1 to 9)
-					behind = get_step(behind, inward)
-					if(!project_slice(ridge, rim, behind, slices, accents))
-						break
-					if(!corner || distance == 9)
-						continue
-					for(var/side in list(turn(inward, 45), turn(inward, -45)))
-						var/turf/along = behind
-						for(var/extra in 1 to 9 - distance)
-							along = get_step(along, side)
-							if(!slices[along])
-								break
-							if(!wing)
-								wing = new(rim)
-								wing.icon = null
-							project_slice(ridge, wing, along, slices)
-					if(throttled)
-						SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+		var/list/visited = list()
+		for(var/turf/start as anything in slices)
+			if(!visited[start])
+				draw_shoulder(start, ridge, slices, accents, visited, throttled)
 	return TRUE
 
-/datum/island_plan/proc/project_slice(list/ridge, atom/rim, turf/behind, list/slices, list/accents)
-	var/state = slices[behind]
-	if(!state)
-		return FALSE
-	var/mutable_appearance/extension = mutable_appearance(ridge["sheet"], state, ridge["layer"], rim, BEACH_RIDGE_PLANE, 255, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
-	extension.pixel_x = (behind.x - rim.x) * world.icon_size
-	extension.pixel_y = (behind.y - rim.y) * world.icon_size
-	extension.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
-	rim.add_overlay(extension)
-	if(!accents)
-		return TRUE
-	for(var/obj/effect/overlay/tidal_scenery/accent as anything in accents[behind])
-		var/mutable_appearance/detail = mutable_appearance(accent.icon, accent.icon_state, accent.layer, rim, BEACH_RIDGE_PLANE, accent.alpha, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
-		detail.pixel_x = extension.pixel_x + accent.pixel_x
-		detail.pixel_y = extension.pixel_y + accent.pixel_y
-		detail.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
-		rim.add_overlay(detail)
-	return TRUE
+/// The atlas packs several separate shoulders into one sheet. Follow cardinal
+/// neighbours just as the painter does. A pass, even one tile wide, splits the
+/// picture. Grouping by coordinates alone could show the opposite wall.
+/datum/island_plan/proc/draw_shoulder(turf/start, list/ridge, list/slices, list/accents, list/visited, throttled)
+	var/list/queue = list(start)
+	visited[start] = TRUE
+	var/list/groups = list()
+	var/list/border = list()
+	var/index = 1
+	while(index <= length(queue))
+		var/turf/rock = queue[index++]
+		for(var/direction in GLOB.cardinals)
+			var/turf/neighbor = get_step(rock, direction)
+			if(!slices[neighbor])
+				border |= rock
+			else if(!visited[neighbor])
+				visited[neighbor] = TRUE
+				queue += neighbor
+
+		var/dx = (rock.x - 1) % RIDGE_GROUP_SIZE
+		var/dy = (rock.y - 1) % RIDGE_GROUP_SIZE
+		var/turf/origin = locate(rock.x - dx, rock.y - dy, rock.z)
+		var/mutable_appearance/group = groups[origin]
+		if(!group)
+			// A transparent parent positions the same set of states on each carrier.
+			group = mutable_appearance('voidcrew/icons/beach_planet/sea.dmi', "none", ridge["layer"], rock, BEACH_RIDGE_PLANE, 255, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
+			group.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+			groups[origin] = group
+		var/mutable_appearance/piece = mutable_appearance(ridge["sheet"], slices[rock], ridge["layer"])
+		piece.pixel_x = dx * world.icon_size
+		piece.pixel_y = dy * world.icon_size
+		piece.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+		group.overlays += piece
+		if(throttled)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 16)
+
+	for(var/turf/rim as anything in border)
+		var/list/visible_groups = list()
+		for(var/turf/origin as anything in groups)
+			var/dx = origin.x - rim.x
+			var/dy = origin.y - rim.y
+			if(dx > 9 || dy > 7 || dx + RIDGE_GROUP_SIZE <= -9 || dy + RIDGE_GROUP_SIZE <= -7)
+				continue
+			var/mutable_appearance/group = groups[origin]
+			group.pixel_x = dx * world.icon_size
+			group.pixel_y = dy * world.icon_size
+			visible_groups += group.appearance
+		rim.add_overlay(visible_groups)
+		if(throttled)
+			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
+
+	// A translucent wind strip would become solid if every nearby carrier
+	// repeated it. Only the first exposed rock along each axis carries it.
+	for(var/turf/source as anything in accents)
+		if(!(source in queue))
+			continue
+		for(var/direction in GLOB.cardinals)
+			var/turf/rim = source
+			for(var/distance in 1 to 9)
+				rim = get_step(rim, direction)
+				if(!slices[rim])
+					break
+				if(slices[get_step(rim, direction)])
+					continue
+				for(var/obj/effect/overlay/tidal_scenery/accent as anything in accents[source])
+					var/mutable_appearance/detail = mutable_appearance(accent.icon, accent.icon_state, accent.layer, rim, BEACH_RIDGE_PLANE, accent.alpha, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
+					detail.pixel_x = (source.x - rim.x) * world.icon_size + accent.pixel_x
+					detail.pixel_y = (source.y - rim.y) * world.icon_size + accent.pixel_y
+					detail.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+					rim.add_overlay(detail)
+				break
+
+#undef RIDGE_GROUP_SIZE
 
 /datum/island_plan/proc/part(name)
 	return json_decode(call_ext(ISLANDS_LIBRARY, "planet_part")(id, name))

@@ -1,3 +1,5 @@
+#define BEACH_FOOT_PLANE 43
+#define BEACH_EDGE_PLANE 44
 #define BEACH_FLAT_PLANE 32
 #define BEACH_LOW_PLANE 38
 #define BEACH_HIGH_PLANE 39
@@ -21,6 +23,20 @@
 	. = ..()
 	if(. != INITIALIZE_HINT_QDEL)
 		add_relay_to(RENDER_PLANE_GAME, relay_layer = BEACH_LAYER + ABOVE_LIGHTING_PLANE - 0.1)
+
+// Neither mask draws into the world. The first limits the second to the
+// neighbourhood of actual mountain art, including the far end of a pass.
+/atom/movable/screen/plane_master/beach_height/foot
+	name = "Mountain foot"
+	documentation = "Limit ground clipping to the vicinity of a visible mountain."
+	plane = BEACH_FOOT_PLANE
+	render_target = "*beach_foot"
+
+/atom/movable/screen/plane_master/beach_height/edge
+	name = "Mountain ground edge"
+	documentation = "Trim the exposed ends of the floor at the sight boundary."
+	plane = BEACH_EDGE_PLANE
+	render_target = "*beach_edge"
 
 // Isolate the alpha channels before any drop shadows are applied. Flat
 // scenery and unprojected trees only need to mask the moving-object cast.
@@ -209,6 +225,7 @@
 			if(!shade)
 				prepare_beach()
 				sunlight_only = list(glow, spill)
+				prepare_ground_edge()
 			viewer.screen |= (effects ? relays : sunlight_only)
 		else if(shade)
 			var/atom/movable/screen/plane_master/ridge = home.our_hud.get_plane_master(BEACH_RIDGE_PLANE)
@@ -220,6 +237,28 @@
 	current_sky = null
 	sunlight_only = null
 	return ..()
+
+/// Only subtract from the visible floor. Round off the corners of the area
+/// mask, vary the outline a few pixels and threshold it back to a hard edge.
+/// Leave sprites, the ridge itself, and the actual sight mask alone.
+/atom/movable/screen/plane_master/beach_sun/proc/prepare_ground_edge()
+	var/atom/movable/render_plane_relay/foot = sample(BEACH_RIDGE_PLANE, BEACH_FOOT_PLANE, 0)
+	foot.filters = list(
+		gauss_blur_filter(48),
+		color_matrix_filter(list(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,32, 0,0,0,-0.5)),
+	)
+	var/atom/movable/render_plane_relay/edge = sample(BEACH_SUN_PLANE, BEACH_EDGE_PLANE, 0)
+	edge.filters = list(
+		gauss_blur_filter(9),
+		wave_filter(37, 13, 2, 0, WAVE_SIDEWAYS),
+		wave_filter(-7, 19, 1.5, 0, WAVE_SIDEWAYS),
+		color_matrix_filter(list(0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,-32, 0,0,0,22)),
+		alpha_mask_filter(render_source = render_target),
+		alpha_mask_filter(render_source = OFFSET_RENDER_TARGET("*beach_foot", 0)),
+	)
+	sunlight_only += list(foot, edge)
+	var/atom/movable/screen/plane_master/ground = home.our_hud.get_plane_master(FLOOR_PLANE)
+	ground.add_filter("mountain edge", 1, alpha_mask_filter(render_source = OFFSET_RENDER_TARGET("*beach_edge", 0), flags = MASK_INVERSE))
 
 /atom/movable/screen/plane_master/beach_sun/proc/prepare_beach()
 	// Cloud forest soil has more blue than red too. Require a stronger
@@ -577,6 +616,8 @@ ADMIN_VERB(beach_time, R_DEBUG, "Set Beach Time", "Set a beach planet's local mi
 #undef BEACH_TIDE
 #undef BEACH_STEP
 
+#undef BEACH_EDGE_PLANE
+#undef BEACH_FOOT_PLANE
 #undef BEACH_FLAT_PLANE
 #undef BEACH_LOW_PLANE
 #undef BEACH_HIGH_PLANE

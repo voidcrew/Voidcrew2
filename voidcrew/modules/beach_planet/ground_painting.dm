@@ -267,6 +267,10 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 
 /// A look, shared between every turf that has it.
 /datum/ground_painting/proc/look(sheet, state, px, py, layer, turf/spot, color, alpha = 255)
+	// Each 96px contact shadow overlaps up to eight neighbours. Preserve the
+	// lighter saddle, but let the slabs show through even in the narrow cut.
+	if(sheet == "mountain_shade")
+		alpha = min(alpha, 58)
 	var/static/list/looks = list()
 	// A color matrix must be keyed by its coefficients.
 	var/tint_key = islist(color) ? json_encode(color) : color
