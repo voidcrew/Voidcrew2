@@ -13,7 +13,7 @@
 /obj/item/melee/baseball_bat{
 	pixel_y = -13
 	},
-/turf/template_noop,
+/turf/open/misc/wasteland,
 /area/overmap_encounter/planetoid/wasteland)
 "ab" = (
 /obj/structure/closet/cabinet,
@@ -40,7 +40,7 @@
 /obj/item/melee/baseball_bat{
 	pixel_y = -14
 	},
-/turf/template_noop,
+/turf/open/misc/wasteland,
 /area/overmap_encounter/planetoid/wasteland)
 "ad" = (
 /obj/structure/closet/cabinet,
