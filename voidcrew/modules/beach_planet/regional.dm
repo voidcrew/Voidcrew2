@@ -23,13 +23,16 @@
 	desc = "A narrow current runs between the mud banks."
 	baseturfs = /turf/open/water/beach/tidal_channel
 	color = "#5F8F7F"
-	immerse_overlay_color = "#5F8F7F"
+	tidal_wading_look = "white"
+	immerse_overlay_color = "#405F50"
 
 /turf/open/water/beach/tidal_flat
 	parent_type = /turf/open/water/beach/tidal_shallows
 	name = "tidal flat"
 	desc = "Ankle-deep water over fine silt."
 	baseturfs = /turf/open/water/beach/tidal_flat
+	tidal_wading_look = "white"
+	immerse_overlay_color = "#747C5B"
 
 /turf/open/misc/saltpan
 	parent_type = /turf/open/misc/asteroid/sand/beach
@@ -62,6 +65,7 @@
 	icon_state = "sand"
 	base_icon_state = "sand"
 	color = null
+	tidal_wading_look = "white"
 	immerse_overlay_color = "#EE9A95"
 
 /turf/closed/massif

@@ -227,14 +227,27 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 		return 0
 	return (y - 1) * size + x
 
-/datum/ground_painting/proc/note_sea_color(turf/spot, tint)
-	water_tints["[place_of(spot)]"] = tint
-
-/datum/ground_painting/proc/note_bank(place, list/bank)
-	if(bank[1] == "dune_pool")
-		dune_banks["[place]"] = copytext(bank[2], 1, 3)
+/// Record the palette once, whether it arrived on a whole sea tile or a bank quarter.
+/datum/ground_painting/proc/note_water(turf/spot, place, tint, dune_prefix)
+	if(dune_prefix)
+		if(dune_banks["[place]"])
+			return
+		dune_banks["[place]"] = dune_prefix
 	else
-		water_tints["[place]"] = bank[6]
+		if(water_tints["[place]"])
+			return
+		water_tints["[place]"] = tint
+	paint_wader(spot, place)
+
+/datum/ground_painting/proc/paint_wader(turf/spot, place)
+	if(!istype(spot, /turf/open/water/beach))
+		return
+	var/turf/open/water/beach/water = spot
+	if(dune_banks["[place]"])
+		// The three dune_pool phases share a turquoise centre.
+		water.set_wading_tint("#199AA5", "white")
+	else if(water_tints["[place]"])
+		water.set_wading_tint(water_tints["[place]"])
 
 /// A look, shared between every turf that has it.
 /datum/ground_painting/proc/look(sheet, state, px, py, layer, turf/spot, color, alpha = 255)
@@ -318,6 +331,8 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 		spot.add_overlay(looks)
 	worn[place] = length(looks) ? looks : null
 	var/same = spot.type == native[place]
+	if(same && (water_tints["[place]"] || dune_banks["[place]"]))
+		paint_wader(spot, place)
 	if(same && sea_state[place])
 		spot.icon = ground_sheet("sea")
 		spot.icon_state = sea_state[place]

@@ -7,10 +7,29 @@
 /// Water a living thing swims in rather than stands in.
 /turf/open/var/tidal_swim = FALSE
 
-/// The planet paints every water tile with a sprite of its own, so whoever wades in it is drawn
-/// in the look of that kind of water instead: one look, and one immerse element, for a whole
-/// river or sea. A state of sea.dmi.
+/// Share one immerse element per water look. Painted pools use a neutral mask
+/// with their own palette. Sea and river tints use the same blue base as the ground.
 /turf/open/water/beach/var/tidal_wading_look
+
+/turf/open/water/beach/proc/wading_icon()
+	return tidal_wading_look == "white" ? 'icons/effects/alphacolors.dmi' : 'voidcrew/icons/beach_planet/sea.dmi'
+
+/// A bank can be painted after scenery has already triggered immersion.
+/turf/open/water/beach/proc/set_wading_tint(tint, state = "1-00")
+	if(islist(tint))
+		// Bespoke elements key lists by reference. Share equal cloud forest matrices.
+		var/static/list/matrices = list()
+		var/key = json_encode(tint)
+		matrices[key] ||= tint
+		tint = matrices[key]
+	if(tidal_wading_look == state && immerse_overlay_color == tint)
+		return
+	if(immerse_added)
+		RemoveElement(/datum/element/immerse, wading_icon(), tidal_wading_look, immerse_overlay, immerse_overlay_color, alpha = immerse_overlay_alpha)
+	tidal_wading_look = state
+	immerse_overlay_color = tint
+	if(immerse_added)
+		AddElement(/datum/element/immerse, wading_icon(), tidal_wading_look, immerse_overlay, immerse_overlay_color, alpha = immerse_overlay_alpha)
 
 /turf/open/water/beach/make_immersed(atom/movable/triggering_atom)
 	if(!tidal_wading_look)
@@ -19,7 +38,7 @@
 		return FALSE
 	if(lazy_water_init)
 		AddElement(/datum/element/watery_tile)
-	AddElement(/datum/element/immerse, 'voidcrew/icons/beach_planet/sea.dmi', tidal_wading_look, immerse_overlay, immerse_overlay_color, alpha = immerse_overlay_alpha)
+	AddElement(/datum/element/immerse, wading_icon(), tidal_wading_look, immerse_overlay, immerse_overlay_color, alpha = immerse_overlay_alpha)
 	immerse_added = TRUE
 	if(is_swimming_tile)
 		AddElement(/datum/element/swimming_tile, stamina_entry_cost, ticking_stamina_cost, ticking_oxy_damage, exhaust_swimmer_prob)
@@ -92,21 +111,27 @@
 /turf/open/water/beach/tidal_pond/crater
 	name = "crater lake"
 	baseturfs = /turf/open/water/beach/tidal_pond/crater
+	tidal_wading_look = "white"
+	immerse_overlay_color = "#137F98"
 
-/// A hot spring.
+/// Match the painted pools.dmi centres. The turf colour only shows through at the rim.
 /turf/open/water/beach/tidal_pond/spring
 	name = "hot spring"
 	desc = "Steaming water, stained by whatever is dissolved in it."
 	color = "#37C8E8"
 	baseturfs = /turf/open/water/beach/tidal_pond/spring
+	tidal_wading_look = "white"
+	immerse_overlay_color = "#2678A8"
 
 /turf/open/water/beach/tidal_pond/spring/teal
 	color = "#4FE0C4"
 	baseturfs = /turf/open/water/beach/tidal_pond/spring/teal
+	immerse_overlay_color = "#1A8076"
 
 /turf/open/water/beach/tidal_pond/spring/amber
 	color = "#F2B24A"
 	baseturfs = /turf/open/water/beach/tidal_pond/spring/amber
+	immerse_overlay_color = "#965C14"
 
 /// Open sea. Deep enough to swim and to dive down to the reef.
 /turf/open/water/beach/deep/tidal_open_sea
