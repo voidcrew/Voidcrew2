@@ -74,7 +74,7 @@
 	var/list/target_procs = _signal_procs?[target]
 	if(!target_procs)
 		return
-	if(RD_SIGNAL_UNREGISTER(src, target, sig_type_or_types)) // the same removal, done by the engine (voidcrew/modules/rustdream/signals.dm)
+	if(RD_SIGNAL_UNREGISTER(src, target, sig_type_or_types)) // VOIDCREW EDIT ADDITION: the same removal, done by the engine (voidcrew/modules/rustdream/signals.dm)
 		return
 	if(istext(sig_type_or_types) && lookup?[sig_type_or_types] == src && target_procs[sig_type_or_types])
 		lookup -= sig_type_or_types
