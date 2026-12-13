@@ -39,6 +39,7 @@
 #include "voidcrew\_DEFINES\modular_hooks.dm" // VOIDCREW EDIT: shared hooks must precede upstream macro use.
 #include "voidcrew\_DEFINES\plasma_weapons.dm" // VOIDCREW EDIT: the plasma_weapons unit tests read these defines, and tests compile before voidcrew\_DEFINES.
 #include "voidcrew\_DEFINES\rustdream_install.dm" // VOIDCREW EDIT: upstream turf Initialize reads these install hints (voidcrew/modules/rustdream).
+#include "voidcrew\_DEFINES\rustdream_signals.dm" // VOIDCREW EDIT: the signal procs in code/datums call the engine through these (voidcrew/modules/rustdream).
 #include "voidcrew\modules\mycelial_abyss\_defines.dm" // VOIDCREW EDIT: mycelial_abyss unit tests read these defines, and tests compile before voidcrew\modules.
 #include "code\__DEFINES\access.dm"
 #include "code\__DEFINES\achievements.dm"
@@ -7832,6 +7833,7 @@
 #include "voidcrew\modules\rustdream\bindings.dm"
 #include "voidcrew\modules\rustdream\bridge.dm"
 #include "voidcrew\modules\rustdream\certified_classes.dm"
+#include "voidcrew\modules\rustdream\empty_level.dm"
 #include "voidcrew\modules\rustdream\grid_helpers.dm"
 #include "voidcrew\modules\rustdream\handover.dm"
 #include "voidcrew\modules\rustdream\hull_transfer.dm"
@@ -7859,6 +7861,7 @@
 #include "voidcrew\modules\rustdream\ruin_access.dm"
 #include "voidcrew\modules\rustdream\ruin_builder.dm"
 #include "voidcrew\modules\rustdream\ruins.dm"
+#include "voidcrew\modules\rustdream\signals.dm"
 #include "voidcrew\modules\rustdream\template_dump.dm"
 #include "voidcrew\modules\rustdream\vertical.dm"
 #include "voidcrew\modules\rustdream_bench\air.dm"

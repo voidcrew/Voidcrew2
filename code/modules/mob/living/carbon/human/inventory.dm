@@ -287,7 +287,8 @@
 		return
 
 	update_equipment_speed_mods()
-	update_obscured_slots(item_dropping.flags_inv)
+	if(!QDELETED(src) || !rd_feature_enabled("skip_deleted_redraw")) // VOIDCREW EDIT CHANGE: like the updates above, not for a mob being deleted (voidcrew/modules/rustdream) - ORIGINAL: no check
+		update_obscured_slots(item_dropping.flags_inv)
 	hud_used?.update_locked_slots()
 
 /mob/living/carbon/human/toggle_internals(obj/item/tank, is_external = FALSE)
