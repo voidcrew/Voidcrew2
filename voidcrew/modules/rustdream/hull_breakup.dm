@@ -66,6 +66,10 @@
 				return TRUE
 	return FALSE
 
+/// TRUE if no living player is aboard this ship or near enough to see what happens aboard it.
+/obj/structure/overmap/ship/proc/rd_hull_unseen()
+	return shuttle && !rd_player_near(shuttle.return_ordered_turfs(shuttle.x, shuttle.y, shuttle.z, shuttle.dir))
+
 /// TRUE while a living player stands on the hull.
 /proc/rd_player_on_hull(obj/docking_port/mobile/port)
 	for(var/mob/living/player in GLOB.player_list)

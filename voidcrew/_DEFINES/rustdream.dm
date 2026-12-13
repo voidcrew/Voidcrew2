@@ -51,6 +51,8 @@
 /// Moving an empty hull to another dock, in milliseconds per tick, and the tiles handed over at a time.
 #define RD_HULL_MOVE_MS 25
 #define RD_HULL_MOVE_ROWS 4
+/// Throwing what is loose aboard an empty hull that crashed, in milliseconds per tick.
+#define RD_HULL_THROW_MS 15
 /// How far past a hull's edge a player counts as near it, in tiles. Wider than a screen, and more than a run while the hull goes.
 #define RD_HULL_SIGHT_RANGE 20
 /// Deleting one dressed person while a planet unloads.
