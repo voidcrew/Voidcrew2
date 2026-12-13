@@ -32,3 +32,38 @@
 		count += length(run[4])
 	TEST_ASSERT_EQUAL(length(states), count, "Every solid cell needs a state.")
 	TEST_ASSERT(("0" in states) && ("[count - 1]" in states), "The first or last slice is missing.")
+
+/// Exercise both loaders' shared object and painting hooks even without the 64-bit island library.
+/datum/unit_test/beach_cave_arch/Run()
+	var/turf/start = run_loc_floor_bottom_left
+	var/datum/map_footprint/footprint = allocate(/datum/map_footprint)
+	var/datum/ground_painting/painting = allocate(/datum/ground_painting, footprint, start.z, start.x - 1, start.y - 1, 7)
+	var/datum/worldgen_v2/tidal/generator = allocate(/datum/worldgen_v2/tidal)
+	// Two pairs in reverse order, a gap, a single and a surface mouth.
+	for(var/x in list(4, 3, 6, 2, 1, 7))
+		var/turf/spot = locate(start.x + x - 1, start.y, start.z)
+		var/list/entry = list(x, x == 7 ? "in" : "out")
+		var/obj/built = generator.build_entry(entry, spot)
+		generator.note_entry(entry, spot, built, x == 7 ? 1 : 2, painting)
+	painting.watch()
+
+	var/list/expected = list("west", "east", "west", "east", null, "single", null)
+	var/sheet = 'voidcrew/icons/beach_planet/cave_arch.dmi'
+	var/list/states = icon_states(sheet)
+	for(var/x in 1 to 7)
+		for(var/y in 0 to 1)
+			var/turf/spot = locate(start.x + x - 1, start.y + y, start.z)
+			var/side = y ? null : expected[x]
+			var/list/missing = side ? list("floor_[side]", "shoulder_[side]", "crown_[side]") : list()
+			var/obj/effect/tidal_cave_exit/exit = locate() in spot
+			TEST_ASSERT_EQUAL(!!exit, !!side, "Wrong exit placement at [x],[y].")
+			for(var/atom/anchor as anything in spot.contents + list(spot))
+				for(var/mutable_appearance/piece as anything in anchor.overlays)
+					if(piece.icon != sheet)
+						continue
+					TEST_ASSERT(exit && anchor == exit, "Arch off its exit at [x],[y].")
+					TEST_ASSERT((piece.icon_state in states) && (piece.icon_state in missing), "Unexpected arch piece [piece.icon_state] at [x],[y].")
+					TEST_ASSERT_EQUAL(piece.mouse_opacity, MOUSE_OPACITY_TRANSPARENT, "Arch intercepts clicks.")
+					TEST_ASSERT(piece.appearance_flags & RESET_ALPHA, "Arch inherits the invisible exit's alpha.")
+					missing -= piece.icon_state
+			TEST_ASSERT(!length(missing), "Missing arch pieces at [x],[y]: [jointext(missing, ", ")].")

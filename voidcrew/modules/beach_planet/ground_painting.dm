@@ -173,6 +173,8 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	var/list/scenery
 	/// By piece of scenery: the places it covers.
 	var/list/scenery_places = list()
+	/// Exit turf to daylight effect, only until both lanes have been painted.
+	var/list/obj/effect/tidal_cave_exit/cave_exits
 	/// By place: whether banks treat it as water, and whether it is fresh water.
 	var/list/wet
 	var/list/fresh
@@ -216,6 +218,20 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 
 /// Everything so far was the planet being made. From here on, keep up with it.
 /datum/ground_painting/proc/watch()
+	// Work east from the start of each run, regardless of the order the library sent the exits.
+	for(var/turf/start as anything in cave_exits)
+		if(cave_exits[get_step(start, WEST)])
+			continue
+		var/turf/lane = start
+		while(cave_exits[lane])
+			var/turf/beside = get_step(lane, EAST)
+			var/obj/effect/tidal_cave_exit/other = cave_exits[beside]
+			cave_exits[lane].draw_arch(other ? "west" : "single")
+			if(!other)
+				break
+			other.draw_arch("east")
+			lane = get_step(beside, EAST)
+	cave_exits = null
 	if(length(GLOB.ground_paintings) < z)
 		GLOB.ground_paintings.len = z
 	LAZYADD(GLOB.ground_paintings[z], src)

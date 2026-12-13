@@ -270,6 +270,8 @@
 			painting.note_sea_color(spot, entry[9])
 	else if(!built)
 		return
+	else if(entry[2] == "out")
+		LAZYSET(painting.cave_exits, spot, built)
 	else if(findtext(entry[3], "fall_") == 1)
 		// The ceiling fall depends on its two landing tiles. Surface falls also need their rock face.
 		var/static/list/rock_height = list("fall_cliff3" = 3, "fall_cliff2" = 2, "fall_gorge" = 2)
@@ -369,8 +371,7 @@
 			new /obj/structure/tidal_cave_mouth(spot)
 			return
 		if("out")
-			new /obj/effect/tidal_cave_exit(spot)
-			return
+			return new /obj/effect/tidal_cave_exit(spot)
 		if("d")
 			var/path = text2path(entry[3])
 			new path(spot)
