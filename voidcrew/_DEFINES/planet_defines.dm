@@ -96,7 +96,11 @@
 /// The one opt-in classic planet that occupies an entire expanded plane.
 #define MAP_TENANT_CLASS_LARGE_PLANET "large_planet"
 #define PLANET_FULL_SIZE 255
+#if defined(PLANET_TEST) && defined(PLANET_TEST_LARGE)
+#define PLANET_LARGE_SIZE 512
+#else
 #define PLANET_LARGE_SIZE 510
+#endif
 /// Fallback concurrent large-planet lease limit when config is unavailable.
 /// Live admission uses SSovermap.large_planet_lease_limit() derived from z-level and memory capacity.
 #define PLANET_LARGE_LEASE_LIMIT_DEFAULT 3

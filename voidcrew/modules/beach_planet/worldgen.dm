@@ -51,7 +51,7 @@
 
 /datum/worldgen_v2/tidal/plan(seed, size = 123, throttled = FALSE)
 	..()
-	if(plan_islands(seed, size)) // islands.dm
+	if(plan_islands(seed, size, throttled)) // islands.dm
 		return TRUE
 	var/count = size * size
 	var/scale = size / 123

@@ -66,8 +66,14 @@ SUBSYSTEM_DEF(server_maint)
 	var/afk_period
 	if(kick_inactive)
 		afk_period = CONFIG_GET(number/afk_period)
-	for(var/I in currentrun)
-		var/client/C = I
+	// VOIDCREW EDIT START - Planet loads can pause this pass after any client.
+	// Consume the entry before yielding so resumed passes cannot flood input with duplicate pings.
+	while(length(currentrun))
+		var/client/C = currentrun[length(currentrun)]
+		currentrun.len--
+		if(!C)
+			continue
+		// VOIDCREW EDIT END
 		//handle kicking inactive players
 		if(round_started && kick_inactive && !C.holder && C.is_afk(afk_period))
 			var/cmob = C.mob

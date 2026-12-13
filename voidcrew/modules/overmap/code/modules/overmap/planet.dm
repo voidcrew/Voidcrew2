@@ -1585,6 +1585,11 @@ GLOBAL_LIST_EMPTY(planet_ruin_area_instancing)
 		reserve_dock_secondary.mark_reserve_home()
 
 /obj/structure/overmap/planet/attack_ghost(mob/user)
+	// The zone exists before the ground does. A terrain commit parks observers
+	// off-level and cannot restore one who has kept moving in the meantime.
+	if(loading)
+		to_chat(user, span_notice("The orbital survey is still underway. Click again when it finishes."))
+		return TRUE
 	if(reserve_dock)
 		user.forceMove(get_turf(reserve_dock))
 		return TRUE

@@ -369,6 +369,10 @@
 		"levels" = level_reqs,
 		"ore" = ore,
 	)
+	// The bridge copies all three grids before returning the worker handle.
+	// Keep this indivisible transfer off the last prediction slice.
+	if(size > PLANET_FULL_SIZE && length(GLOB.clients) && !yield_budget(next_tick = TRUE))
+		return decline_build("Terrain table submission cancelled")
 	var/result = RD_CALL("rd_planet_table_submit")(request)
 	gen.rd_clear_table_buffers()
 #ifdef RUSTDREAM_BENCH

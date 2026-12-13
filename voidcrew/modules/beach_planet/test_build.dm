@@ -3,6 +3,17 @@
 
 #ifdef PLANET_TEST
 
+#ifdef PLANET_TEST_LARGE
+// The test chart skips normal large-planet registration. Reserve the original
+// bounds for other sites and expand before mapping initializes any levels.
+/datum/controller/master/OnConfigLoad()
+	CONFIG_SET(flag/enable_stacked_planets, TRUE)
+	if(SSmapping.rd_enable_large_planet())
+		world.maxx = PLANET_LARGE_SIZE
+		world.maxy = PLANET_LARGE_SIZE
+	return ..()
+#endif
+
 /datum/controller/subsystem/overmap/proc/setup_test_planet()
 	var/obj/structure/overmap/planet/planet = spawn_dynamic_planet(/obj/structure/overmap/planet/beach, 1, ZONE_GREEN)
 	if(!planet)
