@@ -222,10 +222,11 @@
 	return ..()
 
 /atom/movable/screen/plane_master/beach_sun/proc/prepare_beach()
-	// Sea has more blue than red. Sample the floor before it gets lit or covered.
+	// Cloud forest soil has more blue than red too. Require a stronger
+	// difference before a floor pixel can reflect the sun (40/255).
 	var/atom/movable/render_plane_relay/water = sample(FLOOR_PLANE, BEACH_WATER_PLANE, 0)
 	water.color = list(
-		0,0,0,-7, 0,0,0,0, 0,0,0,7, 0,0,0,0, 0,0,0,-0.12,
+		0,0,0,-8, 0,0,0,0, 0,0,0,8, 0,0,0,0, 0,0,0,-1.25,
 	)
 	var/sea = OFFSET_RENDER_TARGET("*beach_water", 0)
 	cast = sample(RENDER_PLANE_GAME_WORLD, BEACH_SHADE_PLANE, 0)
@@ -290,6 +291,10 @@
 		glints.transform = matrix().Scale(side, 1)
 		rim.remove_filter("lit")
 		rim.add_filter("lit", 2, alpha_mask_filter(x = -2 * side, y = -2, render_source = rim.render_source, flags = MASK_INVERSE))
+		// The visible rock ends at the sight boundary, but the face continues
+		// on the ridge plane. That join is not a sunward edge.
+		rim.remove_filter("ridge")
+		rim.add_filter("ridge", 3, alpha_mask_filter(x = -2 * side, y = -2, render_source = OFFSET_RENDER_TARGET("*beach_ridge", 0), flags = MASK_INVERSE))
 		low.alpha = high.alpha = angle ? 255 : 0
 		if(angle)
 			trees.render_source = OFFSET_RENDER_TARGET((side > 0 ? "*beach_east" : "*beach_west"), 0)
