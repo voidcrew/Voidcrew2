@@ -1,5 +1,7 @@
 /// Static mountain projections that extend beyond the visible lighting mask.
 #define BEACH_RIDGE_PLANE 29
+/// Painted quarters of a solid wall touching visible ground.
+#define BEACH_RIDGE_BASE_PLANE 45
 
 /// Sent by a beach planet with the new tide stage and number of submerged strips (0-3).
 #define COMSIG_BEACH_TIDE_CHANGED "beach_tide_changed"

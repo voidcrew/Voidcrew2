@@ -24,6 +24,12 @@
 	if(. != INITIALIZE_HINT_QDEL)
 		add_relay_to(RENDER_PLANE_GAME, relay_layer = BEACH_LAYER + ABOVE_LIGHTING_PLANE - 0.1)
 
+/atom/movable/screen/plane_master/beach_height/ridge_base
+	name = "Mountain base"
+	documentation = "Slabs under the near lip of a cliff seen at a grazing angle."
+	plane = BEACH_RIDGE_BASE_PLANE
+	render_target = "*beach_ridge_base"
+
 // Neither mask draws into the world. The first limits the second to the
 // neighbourhood of actual mountain art, including the far end of a pass.
 /atom/movable/screen/plane_master/beach_height/foot
@@ -242,6 +248,11 @@
 /// mask, vary the outline a few pixels and threshold it back to a hard edge.
 /// Leave sprites, the ridge itself, and the actual sight mask alone.
 /atom/movable/screen/plane_master/beach_sun/proc/prepare_ground_edge()
+	// When the rock itself is visible, its own floor painting already
+	// has the right light and shadows. Only carry the missing quarters.
+	var/atom/movable/render_plane_relay/base = sample(BEACH_RIDGE_BASE_PLANE, BEACH_RIDGE_PLANE, 0)
+	base.layer = LOW_FLOOR_LAYER
+	base.filters = list(alpha_mask_filter(render_source = render_target, flags = MASK_INVERSE))
 	var/atom/movable/render_plane_relay/foot = sample(BEACH_RIDGE_PLANE, BEACH_FOOT_PLANE, 0)
 	foot.filters = list(
 		gauss_blur_filter(112),
@@ -262,7 +273,7 @@
 		alpha_mask_filter(render_source = render_target),
 		alpha_mask_filter(render_source = OFFSET_RENDER_TARGET("*beach_foot", 0)),
 	)
-	sunlight_only += list(foot, edge)
+	sunlight_only += list(base, foot, edge)
 	var/atom/movable/screen/plane_master/ground = home.our_hud.get_plane_master(FLOOR_PLANE)
 	ground.add_filter("mountain edge", 1, alpha_mask_filter(render_source = OFFSET_RENDER_TARGET("*beach_edge", 0), flags = MASK_INVERSE))
 

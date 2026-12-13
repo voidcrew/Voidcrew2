@@ -187,6 +187,7 @@
 			group.pixel_y = dy * world.icon_size
 			visible_groups += group.appearance
 		rim.add_overlay(visible_groups)
+		draw_rock_base(rim)
 		if(throttled)
 			SSovermap.worldgen_yield(TRUE, min_iterations = 1)
 
@@ -210,6 +211,29 @@
 					detail.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
 					rim.add_overlay(detail)
 				break
+
+/// At grazing angles you can see the ground right up to a hidden wall.
+/// The painted lip is inset a few pixels from the tile boundary. Carry the
+/// two actual 16px slab quarters under that lip from the adjoining ground.
+/// Nothing from an open cell or the opposite half of the wall is projected.
+/datum/island_plan/proc/draw_rock_base(turf/closed/massif/rock)
+	for(var/direction in GLOB.cardinals)
+		var/turf/ground = get_step(rock, direction)
+		if(!isopenturf(ground))
+			continue
+		for(var/image/slab as anything in rock.overlays)
+			if(slab.icon != 'voidcrew/icons/beach_planet/slabs.dmi')
+				continue
+			if((direction == NORTH && !slab.pixel_y) || (direction == SOUTH && slab.pixel_y))
+				continue
+			if((direction == EAST && !slab.pixel_x) || (direction == WEST && slab.pixel_x))
+				continue
+			var/mutable_appearance/piece = new(slab)
+			piece.plane = BEACH_RIDGE_BASE_PLANE
+			piece.pixel_x += (rock.x - ground.x) * world.icon_size
+			piece.pixel_y += (rock.y - ground.y) * world.icon_size
+			piece.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+			ground.add_overlay(piece)
 
 #undef RIDGE_GROUP_SIZE
 
