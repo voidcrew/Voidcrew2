@@ -57,6 +57,21 @@
 	)
 	AddElement(/datum/element/connect_loc, loc_connections)
 
+/// The exit itself is nearly transparent. Its scenery takes the cave's light at full alpha.
+/obj/effect/tidal_cave_exit/proc/draw_arch(side)
+	var/sheet = 'voidcrew/icons/beach_planet/cave_arch.dmi'
+	var/list/pieces = list(
+		mutable_appearance(sheet, "floor_[side]", ABOVE_OPEN_TURF_LAYER, src, FLOOR_PLANE, appearance_flags = RESET_ALPHA),
+		mutable_appearance(sheet, "shoulder_[side]", BELOW_MOB_LAYER, src, GAME_PLANE, appearance_flags = RESET_ALPHA),
+		mutable_appearance(sheet, "crown_[side]", ABOVE_MOB_LAYER, src, GAME_PLANE, appearance_flags = RESET_ALPHA),
+	)
+	for(var/mutable_appearance/piece as anything in pieces)
+		// Centre the 64px slice without changing its sorting row.
+		piece.pixel_w = -16
+		piece.pixel_z = -9
+		piece.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+	add_overlay(pieces)
+
 /obj/effect/tidal_cave_exit/proc/on_entered(datum/source, atom/movable/arrived, atom/old_loc)
 	SIGNAL_HANDLER
 	// Only someone walking out, not someone being dragged or thrown about.
