@@ -46,6 +46,10 @@
 #define RD_PLANET_FULL_INSTALL_RESERVE_MS 68
 /// NPC controllers switched off per tick on a level its last player left, in milliseconds.
 #define RD_IDLE_CONTROLLERS_MS 2
+/// Removing a derelict's hull, in milliseconds per tick.
+#define RD_HULL_BREAKUP_MS 8
+/// How far past a hull's edge a player counts as near it, in tiles. Wider than a screen, and more than a run while the hull goes.
+#define RD_HULL_SIGHT_RANGE 20
 /// Deleting one dressed person while a planet unloads.
 #define RD_TEARDOWN_PERSON_MS 16
 /// A synchronous ruin mob constructor has taken 70 ms. Start it before 25 ms of tick use.

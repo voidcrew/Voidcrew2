@@ -7836,6 +7836,7 @@
 #include "voidcrew\modules\rustdream\empty_level.dm"
 #include "voidcrew\modules\rustdream\grid_helpers.dm"
 #include "voidcrew\modules\rustdream\handover.dm"
+#include "voidcrew\modules\rustdream\hull_breakup.dm"
 #include "voidcrew\modules\rustdream\hull_transfer.dm"
 #include "voidcrew\modules\rustdream\image_probe.dm"
 #include "voidcrew\modules\rustdream\images.dm"

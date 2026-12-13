@@ -1126,7 +1126,11 @@
 	// the hull reads sound while sitting in a crash site and the next real hit is swallowed by
 	// on_ship_destroyed()'s re-entry guard.
 	if(crash && (state in list(OVERMAP_SHIP_FLYING, OVERMAP_SHIP_UNDOCKING, OVERMAP_SHIP_ACTING)))
-		enter_integrity_failure()
+		// Clearing a big roster is work enough for one tick
+		if(length(former_members) && rd_feature_enabled("hull_breakup"))
+			sleep(world.tick_lag)
+		if(!QDELETED(src) && abandoned)
+			enter_integrity_failure()
 
 	// Crash docking finishes asynchronously. Follow the shuttle itself so this link
 	// still reaches the hull after it leaves the coordinates where it was abandoned.
@@ -1519,8 +1523,11 @@
  *
  * Called only by SSovermap.sweep_derelicts() once the claim window is over. Anyone
  * physically aboard aborts the teardown; the sweep simply tries again a minute later.
+ *
+ * * over_ticks - Remove the hull over a few seconds when nobody is near it, see
+ *   rd_break_up_hull(). Everyone else gets the ship gone when this returns.
  */
-/obj/structure/overmap/ship/proc/despawn_derelict()
+/obj/structure/overmap/ship/proc/despawn_derelict(over_ticks = FALSE)
 	if(QDELETED(src))
 		return FALSE
 	// Any connected player physically aboard holds the teardown - dead ones too,
@@ -1538,37 +1545,10 @@
 	log_shuttle("[name]: derelict despawned (abandoned [(world.time - abandoned_at) / 600] minutes ago).")
 	message_admins("\[SHUTTLE]: Derelict [name] has despawned. [ADMIN_COORDJMP(shuttle?.loc)]")
 
-	// Hand our berth back before the hull goes - the subset of complete_dock()'s
-	// undocking branch that releases the site. can_release_interior() reads these
-	// flags, and a deleted ship never runs the undock path that clears them.
-	var/obj/structure/overmap/site = docked
-	if(site)
-		if(istype(site, /obj/structure/overmap/ship))
-			var/obj/structure/overmap/ship/host = site
-			if(host.shuttle && shuttle && host.shuttle != shuttle)
-				host.shuttle.shuttle_areas -= shuttle.shuttle_areas
-				SSshuttle.invalidate_port_areas()
-			SEND_SIGNAL(host, COMSIG_VOIDCREW_SHIP_UNDOCKED_BY, src)
-		release_berth_flags(site)
-		site.on_ship_undock_complete(src) // frees hangar berths at outposts; no-op elsewhere
-		if(istype(site, /obj/structure/overmap/space_ruin))
-			addtimer(CALLBACK(site, TYPE_PROC_REF(/obj/structure/overmap/space_ruin, check_start_despawn)), 5 SECONDS)
-		else if(istype(site, /obj/structure/overmap/event/meteor))
-			addtimer(CALLBACK(site, TYPE_PROC_REF(/obj/structure/overmap/event/meteor, unload_level)), 5 SECONDS)
-		// Planets and empty-space placeholders (crash sites included) registered
-		// on_ship_undocked() on us when we entered; this is what schedules their own
-		// unload once the hull is gone.
-		SEND_SIGNAL(src, COMSIG_VOIDCREW_SHIP_UNDOCKED)
-		docked = null
-
-	// Drop the hard refs other ships hold on us. A stale entry keeps the datum from
-	// garbage collecting and hands SSgarbage an expensive hard delete instead.
-	for(var/obj/structure/overmap/ship/other as anything in SSovermap.simulated_ships)
-		if(other == src)
-			continue
-		LAZYREMOVE(other.close_overmap_objects, src)
-		if(other.pending_dock_target == src)
-			other.pending_dock_target = null
+	if(over_ticks && rd_break_up_hull())
+		return TRUE
+	hand_back_berth()
+	forget_derelict()
 
 	// intoTheSunset() rather than a bare jumpToNullSpace(): it ghostizes every mob aboard
 	// first, corpses included. A mind-holding corpse left on the site's turfs would fail
@@ -1596,6 +1576,42 @@
 		owned_shuttle.intoTheSunset()
 	qdel(src)
 	return TRUE
+
+/// Releases the site a deleted ship was docked to.
+/obj/structure/overmap/ship/proc/hand_back_berth()
+	// Hand our berth back before the hull goes - the subset of complete_dock()'s
+	// undocking branch that releases the site. can_release_interior() reads these
+	// flags, and a deleted ship never runs the undock path that clears them.
+	var/obj/structure/overmap/site = docked
+	if(site)
+		if(istype(site, /obj/structure/overmap/ship))
+			var/obj/structure/overmap/ship/host = site
+			if(host.shuttle && shuttle && host.shuttle != shuttle)
+				host.shuttle.shuttle_areas -= shuttle.shuttle_areas
+				SSshuttle.invalidate_port_areas()
+			SEND_SIGNAL(host, COMSIG_VOIDCREW_SHIP_UNDOCKED_BY, src)
+		release_berth_flags(site)
+		site.on_ship_undock_complete(src) // frees hangar berths at outposts; no-op elsewhere
+		if(istype(site, /obj/structure/overmap/space_ruin))
+			addtimer(CALLBACK(site, TYPE_PROC_REF(/obj/structure/overmap/space_ruin, check_start_despawn)), 5 SECONDS)
+		else if(istype(site, /obj/structure/overmap/event/meteor))
+			addtimer(CALLBACK(site, TYPE_PROC_REF(/obj/structure/overmap/event/meteor, unload_level)), 5 SECONDS)
+		// Planets and empty-space placeholders (crash sites included) registered
+		// on_ship_undocked() on us when we entered; this is what schedules their own
+		// unload once the hull is gone.
+		SEND_SIGNAL(src, COMSIG_VOIDCREW_SHIP_UNDOCKED)
+		docked = null
+
+/// Makes every other ship forget this one before it is deleted.
+/obj/structure/overmap/ship/proc/forget_derelict()
+	// Drop the hard refs other ships hold on us. A stale entry keeps the datum from
+	// garbage collecting and hands SSgarbage an expensive hard delete instead.
+	for(var/obj/structure/overmap/ship/other as anything in SSovermap.simulated_ships)
+		if(other == src)
+			continue
+		LAZYREMOVE(other.close_overmap_objects, src)
+		if(other.pending_dock_target == src)
+			other.pending_dock_target = null
 
 /// Planned hull removal must release both ownership links before the port's Destroy().
 /// Otherwise its unexpected-deletion stack trace aborts callers inside try/catch,

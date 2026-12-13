@@ -569,7 +569,7 @@
 	return TRUE
 
 /// Called by the derelict sweep, which limits expensive hull teardown to one per pass.
-/obj/structure/overmap/ship/npc/proc/despawn_disarmed()
+/obj/structure/overmap/ship/npc/proc/despawn_disarmed(over_ticks = FALSE)
 	if(player_controlled || isnull(disarmed_despawn_at) || world.time < disarmed_despawn_at)
 		return FALSE
 	// A moving shuttle's footprint is transient, so occupancy checks must wait until
@@ -578,7 +578,7 @@
 		return FALSE
 	// Reuse the teardown that protects players aboard and docked guest ships, and
 	// releases the interior, crew and berth. A refused cleanup is retried next sweep.
-	return despawn_derelict()
+	return despawn_derelict(over_ticks)
 
 /**
  * How many of this hull's own tracked crew are still fighting and actually aboard.

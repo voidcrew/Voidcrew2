@@ -437,27 +437,31 @@
 		var/turf/oldT = old_turfs[i]
 		if(!oldT || !istype(oldT.loc, area_type))
 			continue
-		oldT.change_area(oldT.loc, underlying_area)
-		// VOIDCREW EDIT ADDITION START - empty() keeps landmarks, so a deleted hull left its crew
-		// spawns wherever it stood: bay pads, berths, reservations handed to the next user.
-		// Only the kinds a ship brings go; the site's own markers stay.
-		for(var/obj/effect/landmark/mark in oldT)
-			if(is_type_in_typecache(mark, GLOB.ship_brought_landmarks))
-				qdel(mark)
-		// VOIDCREW EDIT ADDITION END
-		oldT.empty(FALSE)
-
-		// Here we locate the bottommost shuttle boundary and remove all turfs above it
-		var/shuttle_tile_depth = oldT.depth_to_find_baseturf(/turf/baseturf_skipover/shuttle)
-		if (!isnull(shuttle_tile_depth))
-			oldT.ScrapeAway(shuttle_tile_depth)
-		// VOIDCREW EDIT ADDITION: same cleanup as afterShuttleMove()'s departure path - a
-		// deleted hull's rect on open space otherwise stays initialized and starlit for
-		// the rest of the round. See /turf/proc/return_to_uninitialized_space().
-		if(isspaceturf(oldT) && !istype(oldT, /turf/open/space/basic) && isnull(map_region_for_turf(oldT)))
-			oldT.return_to_uninitialized_space() // VOIDCREW EDIT: shuttle measures only its own hull ground and cleans departure resources.
+		remove_hull_turf(oldT, underlying_area) // VOIDCREW EDIT CHANGE - the loop body is a proc so a derelict can go a few tiles per tick (voidcrew/modules/rustdream/hull_breakup.dm)
 
 	qdel(src, force=TRUE)
+
+/// Deletes one tile of this shuttle and gives its turf back to `underlying_area`.
+/obj/docking_port/mobile/proc/remove_hull_turf(turf/oldT, area/underlying_area) // VOIDCREW EDIT ADDITION - was the body of jumpToNullSpace()'s loop
+	oldT.change_area(oldT.loc, underlying_area)
+	// VOIDCREW EDIT ADDITION START - empty() keeps landmarks, so a deleted hull left its crew
+	// spawns wherever it stood: bay pads, berths, reservations handed to the next user.
+	// Only the kinds a ship brings go; the site's own markers stay.
+	for(var/obj/effect/landmark/mark in oldT)
+		if(is_type_in_typecache(mark, GLOB.ship_brought_landmarks))
+			qdel(mark)
+	// VOIDCREW EDIT ADDITION END
+	oldT.empty(FALSE)
+
+	// Here we locate the bottommost shuttle boundary and remove all turfs above it
+	var/shuttle_tile_depth = oldT.depth_to_find_baseturf(/turf/baseturf_skipover/shuttle)
+	if (!isnull(shuttle_tile_depth))
+		oldT.ScrapeAway(shuttle_tile_depth)
+	// VOIDCREW EDIT ADDITION: same cleanup as afterShuttleMove()'s departure path - a
+	// deleted hull's rect on open space otherwise stays initialized and starlit for
+	// the rest of the round. See /turf/proc/return_to_uninitialized_space().
+	if(isspaceturf(oldT) && !istype(oldT, /turf/open/space/basic) && isnull(map_region_for_turf(oldT)))
+		oldT.return_to_uninitialized_space() // VOIDCREW EDIT: shuttle measures only its own hull ground and cleans departure resources.
 
 /**
  * Ghosts and marks as escaped (for greentext purposes) all mobs, then deletes the shuttle.
