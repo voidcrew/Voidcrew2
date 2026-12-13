@@ -116,6 +116,7 @@
 					return FALSE
 				var/mutable_appearance/face = mutable_appearance(ridge["sheet"], "[run[3] + i]", ridge["layer"], rock, ridge["plane"], 255, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
 				face.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
+				beach_mark_cliff(face)
 				rock.add_overlay(face)
 				slices[rock] = face.icon_state
 				// Only the baked wind and stream belong to the hidden face.
@@ -168,7 +169,7 @@
 	var/state = slices[behind]
 	if(!state)
 		return FALSE
-	var/mutable_appearance/extension = mutable_appearance(ridge["sheet"], state, ridge["layer"], rim, ABOVE_LIGHTING_PLANE, 255, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
+	var/mutable_appearance/extension = mutable_appearance(ridge["sheet"], state, ridge["layer"], rim, BEACH_RIDGE_PLANE, 255, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
 	extension.pixel_x = (behind.x - rim.x) * world.icon_size
 	extension.pixel_y = (behind.y - rim.y) * world.icon_size
 	extension.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
@@ -176,7 +177,7 @@
 	if(!accents)
 		return TRUE
 	for(var/obj/effect/overlay/tidal_scenery/accent as anything in accents[behind])
-		var/mutable_appearance/detail = mutable_appearance(accent.icon, accent.icon_state, accent.layer, rim, ABOVE_LIGHTING_PLANE, accent.alpha, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
+		var/mutable_appearance/detail = mutable_appearance(accent.icon, accent.icon_state, accent.layer, rim, BEACH_RIDGE_PLANE, accent.alpha, RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM)
 		detail.pixel_x = extension.pixel_x + accent.pixel_x
 		detail.pixel_y = extension.pixel_y + accent.pixel_y
 		detail.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
@@ -379,7 +380,9 @@
 		if("t")
 			var/path = text2path(entry[3])
 			if(path)
-				new path(spot)
+				built = new path(spot)
+				if(istype(built, /obj/structure/flora) && !GET_Z_PLANE_OFFSET(spot.z))
+					beach_mark_height(built, entry)
 			return
 		if("in")
 			new /obj/structure/tidal_cave_mouth(spot)
@@ -428,7 +431,7 @@
 	else if(istype(spot, /turf/closed/massif) && istype(built, /obj/effect/overlay/tidal_scenery))
 		// Adjacent rim slices can overlap the two-cell entrance. Keep the
 		// visible cave arch and cliff details above those projected slices.
-		SET_PLANE_EXPLICIT(built, ABOVE_LIGHTING_PLANE, spot)
+		SET_PLANE_EXPLICIT(built, BEACH_RIDGE_PLANE, spot)
 	else if(istype(built, /obj/structure/flora/tree))
 		// Tree parents normally sit above the game plane. Mist must cross the crowns.
 		SET_PLANE_EXPLICIT(built, GAME_PLANE, spot)
@@ -451,6 +454,8 @@
 		if(built.icon_state in tall) // people walk in front of its foot and behind its top
 			built.add_overlay(mutable_appearance('voidcrew/icons/beach_planet/rocktops.dmi', built.icon_state, ABOVE_MOB_LAYER))
 			built.AddComponent(/datum/component/seethrough, SEE_THROUGH_MAP_THREE_X_TWO)
+	if(!GET_Z_PLANE_OFFSET(spot.z))
+		beach_mark_height(built, entry)
 	return built
 
 /// Attach the surf to its stack so the foam disappears when the rock is mined.

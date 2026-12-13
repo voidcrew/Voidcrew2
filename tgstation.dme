@@ -7129,11 +7129,15 @@
 #include "voidcrew\modules\autotranslate\translated_speech.dm"
 #include "voidcrew\modules\beach_planet\break_test.dm"
 #include "voidcrew\modules\beach_planet\cliffs.dm"
+// VOIDCREW EDIT ADDITION START: beach daylight
+#include "voidcrew\modules\beach_planet\daylight.dm"
+// VOIDCREW EDIT ADDITION END
 #include "voidcrew\modules\beach_planet\ground_painting.dm"
 #include "voidcrew\modules\beach_planet\islands.dm"
 #include "voidcrew\modules\beach_planet\planet.dm"
 #include "voidcrew\modules\beach_planet\regional.dm"
 #include "voidcrew\modules\beach_planet\rocks.dm"
+#include "voidcrew\modules\beach_planet\sunset_test.dm"
 #include "voidcrew\modules\beach_planet\swimming.dm"
 #include "voidcrew\modules\beach_planet\turfs.dm"
 #include "voidcrew\modules\beach_planet\test_build.dm"

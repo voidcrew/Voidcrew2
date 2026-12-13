@@ -114,6 +114,9 @@
 	our_area ||= ambient_bleed_area()
 	if(!our_area)
 		return
+	if(istype(our_area, /area/overmap_encounter/planetoid/tidal_isles))
+		var/area/overmap_encounter/planetoid/tidal_isles/beach = our_area
+		beach.sun_edges[src] = TRUE
 	var/bleed_power = (our_area.base_lighting_alpha / 255) / AMBIENT_BLEED_OVERLAP_FACTOR
 	var/bleed_color = our_area.base_lighting_color
 	// Same sentinel /area/proc/add_base_lighting() honours: an area painted in
@@ -130,6 +133,9 @@
 
 /// Turns our bleed light back off, leaving any light the turf provides itself alone.
 /turf/proc/disable_ambient_bleed()
+	var/area/overmap_encounter/planetoid/tidal_isles/beach = loc
+	if(istype(beach))
+		beach.sun_edges -= src
 	if(light_on && light_range == AMBIENT_BLEED_RANGE)
 		set_light(l_on = FALSE)
 

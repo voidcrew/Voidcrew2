@@ -9,6 +9,9 @@
 		return
 	// "<what> <x off> <y off> <w> <h>", counted from where the player stands
 	var/list/words = splittext(step, " ")
+	if(words[1] == "sun" && length(words) == 2)
+		SSrustdream_bench.beach_sun(words[2])
+		return
 	var/turf/here = get_turf(mob)
 	var/x = here.x + (length(words) > 1 ? text2num(words[2]) : 0)
 	var/y = here.y + (length(words) > 2 ? text2num(words[3]) : 0)

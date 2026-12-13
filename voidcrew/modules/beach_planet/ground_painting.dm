@@ -278,6 +278,8 @@ GLOBAL_LIST_EMPTY(ground_paintings)
 	made.pixel_x = px
 	made.pixel_y = py
 	made.color = color
+	if((sheet == "walls" || sheet == "blacksand_tube" || sheet == "blacksand_pits") && !GET_Z_PLANE_OFFSET(spot.z))
+		beach_mark_cliff(made)
 	return looks[key] = made.appearance
 
 /turf/proc/ground_changed()

@@ -49,9 +49,17 @@
 	light_range = 4
 	light_power = 1.2
 	light_color = "#FFF1D0"
+	var/area/overmap_encounter/planetoid/tidal_isles/sky
 
 /obj/effect/tidal_cave_exit/Initialize(mapload)
 	. = ..()
+	var/turf/here = get_turf(src)
+	var/turf/above = GET_TURF_ABOVE(here)
+	var/area/overmap_encounter/planetoid/tidal_isles/beach = above?.loc
+	if(istype(beach))
+		sky = beach
+		sky.sun_exits += src
+		RegisterSignal(above, COMSIG_TURF_AREA_CHANGED, PROC_REF(cover_changed))
 	var/static/list/loc_connections = list(
 		COMSIG_ATOM_ENTERED = PROC_REF(on_entered),
 	)
@@ -71,6 +79,22 @@
 		piece.pixel_z = -9
 		piece.mouse_opacity = MOUSE_OPACITY_TRANSPARENT
 	add_overlay(pieces)
+
+/obj/effect/tidal_cave_exit/Destroy()
+	if(sky)
+		sky.sun_exits -= src
+		sky = null
+	return ..()
+
+/obj/effect/tidal_cave_exit/proc/cover_changed(turf/above)
+	SIGNAL_HANDLER
+	update_daylight(above)
+
+/obj/effect/tidal_cave_exit/proc/update_daylight(turf/above, list/sources)
+	if(!sky || QDELETED(sky))
+		return
+	var/tint = sky.base_lighting_color
+	set_light(l_on = (above?.loc == sky), l_color = tint == initial(sky.base_lighting_color) ? initial(light_color) : tint, rd_source_rows = sources)
 
 /obj/effect/tidal_cave_exit/proc/on_entered(datum/source, atom/movable/arrived, atom/old_loc)
 	SIGNAL_HANDLER

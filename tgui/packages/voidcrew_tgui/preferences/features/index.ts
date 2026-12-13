@@ -3,5 +3,6 @@
 
 export * from './autotranslate';
 export * from './bark_voice';
+export * from './beach';
 export * from './intents';
 export * from './tutorials';
