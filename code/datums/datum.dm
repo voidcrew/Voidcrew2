@@ -156,6 +156,10 @@
 ///This is a threat
 /datum/proc/_clear_signal_refs()
 	var/list/lookup = _listen_lookup
+	// VOIDCREW EDIT ADDITION START: the same removals, done by the engine (voidcrew/modules/rustdream/signals.dm)
+	if((lookup || _signal_procs) && RD_SIGNAL_CLEAR(src))
+		return
+	// VOIDCREW EDIT ADDITION END
 	if(lookup)
 		for(var/sig in lookup)
 			var/list/comps = lookup[sig]

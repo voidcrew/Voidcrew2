@@ -479,7 +479,24 @@ SUBSYSTEM_DEF(rd_cleanup)
 		var/is_bounded = budget.bounded_cleanup()
 		var/is_recipe = budget.recipe_headroom && !budget.use_playing_budget()
 		var/fast_teardown = rd_feature_enabled("fast_teardown_qdel")
-		for(var/atom/movable/member in members)
+		// One person costs about as much as a tick can spare, so each waits for a fresh tick. Offer every
+		// fresh tick to one of them first and spend the rest of it on the small members.
+		var/list/people = null
+		var/list/small = members
+		if(budget.recipe_headroom && rd_feature_enabled("teardown_fill"))
+			people = list()
+			small = list()
+			for(var/atom/movable/member in members)
+				if(ishuman(member))
+					people += member
+				else
+					small += member
+		var/person_ms = people ? RD_TEARDOWN_PERSON_MS : 26
+		var/next_person = 1
+		var/next_small = 1
+		while(next_small <= length(small) || next_person <= length(people))
+			var/person_turn = next_small > length(small)
+			var/atom/movable/member = person_turn ? people[next_person] : small[next_small]
 			// Humans synchronously retire anatomy and equipped items. Full containers
 			// can recursively destroy their contents. Reserve their measured cost before
 			// rechecking the member's current location and evacuating any new occupants.
@@ -491,14 +508,28 @@ SUBSYSTEM_DEF(rd_cleanup)
 					reserve_ms = min(1, 24 * world.tick_lag)
 			if(is_bounded)
 				if(ishuman(member))
-					reserve_ms = 26
+					reserve_ms = person_ms
 				else if(istype(member, /obj/structure/closet))
 					reserve_ms = fast_teardown ? (length(member.contents) > 10 ? 12 : 4) : 16
-			if(reserve_ms ? !budget.check_budget(reserve_ms) : !RD_CHECK_BUDGET(budget))
+			if(!person_turn && next_person <= length(people))
+				budget.offered_reserve_ms = person_ms
+			var/has_budget = reserve_ms ? budget.check_budget(reserve_ms) : RD_CHECK_BUDGET(budget)
+			budget.offered_reserve_ms = 0
+			if(!has_budget)
 #ifdef RUSTDREAM_BENCH
 				SSrustdream_bench?.wp244_phase_end("td_clear_qdel")
 #endif
 				return budget.decline_release("Lost release claim")
+			if(budget.offer_taken)
+				budget.offer_taken = FALSE
+				person_turn = TRUE
+				member = people[next_person]
+			if(person_turn)
+				next_person++
+			else
+				next_small++
+			if(!member)
+				continue
 			var/turf/tile = member.loc
 			if(QDELETED(member) || !isturf(tile) || tile.z != z_value || !ISINRANGE(tile.x, rect[1], rect[3]) || !ISINRANGE(tile.y, rect[2], rect[4]))
 				continue

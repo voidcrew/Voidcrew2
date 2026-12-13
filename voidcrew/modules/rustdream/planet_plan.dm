@@ -766,6 +766,14 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 		fast_tick = -1
 	return FALSE
 
+/// A caller with one large step and many small ones sets this to the large step's cost before it checks
+/// the budget for a small one. A wait then ends with offer_taken set when the new tick has room for the large one.
+/datum/rd_planet_plan/var/offered_reserve_ms = 0
+/datum/rd_planet_plan/var/offer_taken = FALSE
+/// Ticks the large step has been offered and refused.
+/datum/rd_planet_plan/var/offer_waits = 0
+/datum/rd_planet_plan/var/offer_wait_tick = -1
+
 /datum/rd_planet_plan/proc/yield_recipe_tick(reserve_ms, next_tick)
 	fast_tick = -1
 	var/headroom_waits = 0
@@ -834,7 +842,15 @@ GLOBAL_VAR_INIT(rd_planet_pacing, FALSE)
 			headroom_waits = 0
 			sleep(world.tick_lag)
 			continue
-		if((!next_tick || world.time != start_tick) && !recipe_due(reserve_ms, headroom_waits))
+		var/may_run = !next_tick || world.time != start_tick
+		if(may_run && offered_reserve_ms)
+			if(offer_wait_tick != world.time)
+				offer_wait_tick = world.time
+				offer_waits++
+			if(!recipe_due(offered_reserve_ms, offer_waits - 1))
+				offer_taken = TRUE
+				offer_waits = 0
+		if(may_run && (offer_taken || !recipe_due(reserve_ms, headroom_waits)))
 			Master.rd_playing_queue -= src
 			Master.rd_budget_epoch++
 			waiting_since = null
