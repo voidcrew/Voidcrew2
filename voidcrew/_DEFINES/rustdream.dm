@@ -48,6 +48,9 @@
 #define RD_IDLE_CONTROLLERS_MS 2
 /// Removing a derelict's hull, in milliseconds per tick.
 #define RD_HULL_BREAKUP_MS 8
+/// Moving an empty hull to another dock, in milliseconds per tick, and the tiles handed over at a time.
+#define RD_HULL_MOVE_MS 25
+#define RD_HULL_MOVE_ROWS 4
 /// How far past a hull's edge a player counts as near it, in tiles. Wider than a screen, and more than a run while the hull goes.
 #define RD_HULL_SIGHT_RANGE 20
 /// Deleting one dressed person while a planet unloads.

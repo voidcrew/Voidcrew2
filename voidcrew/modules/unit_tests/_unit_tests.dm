@@ -29,6 +29,7 @@
 #include "rustdream_cancelled_stamp.dm"
 #include "rustdream_controller_share.dm"
 #include "rustdream_empty_level.dm"
+#include "rustdream_hull_breakup.dm"
 #include "rustdream_install_hints.dm"
 #include "rustdream_light_link_turfs.dm"
 #include "rustdream_map_warning.dm"
