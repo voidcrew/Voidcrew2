@@ -205,6 +205,7 @@
 #include "voidcrew_nanite_sync.dm"
 #include "voidcrew_nova_guns.dm"
 #include "voidcrew_npc_boarding_docking.dm"
+#include "voidcrew_npc_direct_species.dm"
 #include "voidcrew_npc_disarm.dm"
 #include "voidcrew_npc_fire_over_allies.dm"
 #include "voidcrew_npc_zone_profiles.dm"
