@@ -17,6 +17,36 @@
 	var/turf/open/slope = /turf/open/misc/asteroid/sand/beach/dense/slip
 	TEST_ASSERT(initial(slope.slowdown) > initial(sand.slowdown), "The slip face must slow walkers.")
 
+	// A bent shoulder and an unrelated rock touching it only diagonally.
+	// Use a five-state sheet so this runs on the stock daemon too.
+	var/datum/island_plan/plan = allocate(/datum/island_plan)
+	var/datum/map_footprint/site = allocate(/datum/map_footprint)
+	site.low_x = start.x
+	site.low_y = start.y
+	var/sheet = 'voidcrew/icons/beach_planet/base.dmi'
+	var/list/runs = list(list(1, 1, 0, "1"), list(1, 4, 1, "1"), list(2, 1, 2, "111"))
+	plan.mountains = list(list("sheet" = sheet, "plane" = GAME_PLANE, "layer" = 2.35, "runs" = runs))
+	var/list/rocks = list()
+	for(var/list/run as anything in runs)
+		for(var/i in 0 to length(run[4]) - 1)
+			var/turf/cell = locate(site.low_x + run[2] - 1 + i, site.low_y + run[1] - 1, start.z)
+			rocks += cell.ChangeTurf(/turf/closed/massif)
+	TEST_ASSERT(plan.draw_ranges(site, start.z, FALSE), "Could not paint the test range.")
+	var/turf/rim = rocks[1]
+	var/list/expected = list("2", "3", "4")
+	for(var/image/group as anything in rim.overlays)
+		for(var/image/piece as anything in group.overlays)
+			if(piece.icon != sheet || piece.icon_state == "0")
+				continue
+			TEST_ASSERT(piece.icon_state in expected, "Unexpected slice [piece.icon_state] across the pass.")
+			TEST_ASSERT_EQUAL(group.pixel_x + piece.pixel_x, (text2num(piece.icon_state) - 2) * world.icon_size, "Misaligned rock column.")
+			TEST_ASSERT_EQUAL(group.pixel_y + piece.pixel_y, world.icon_size, "Misaligned rock row.")
+			TEST_ASSERT_EQUAL(piece.mouse_opacity, MOUSE_OPACITY_TRANSPARENT, "Projected rock intercepts clicks.")
+			expected -= piece.icon_state
+	TEST_ASSERT_EQUAL(length(expected), 0, "Missing rock around the bend.")
+	for(var/turf/cell as anything in rocks)
+		cell.ChangeTurf(/turf/open/floor/iron)
+
 /// Exercise the actual atlas transfer when the optional native library is installed.
 /datum/unit_test/beach_atlas/Run()
 	if(!rd_api() || !fexists("planetgen64.dll"))
