@@ -38,6 +38,9 @@ SERVE = ENGINE / "tools" / "scripts" / "serve.py"
 DMB = GAME / "tgstation.dmb"
 RUST_G = GAME / "rust_g64.dll"
 CONFIG = GAME / "config" / "config.txt"
+GAME_CONFIG = GAME / "config" / "voidcrew" / "voidcrew_config.txt"
+# The settings the benchmark rounds ran with. Without them planets are built by the slower DM code.
+FAST_PATHS = ("RUSTDREAM_RECIPE_PLANETS", "RUSTDREAM_CHECKED_UNLOAD", "RUSTDREAM_NATIVE_LIGHTING 1")
 SERVE_STATE = Path(tempfile.gettempdir()) / "rustyond-serve"
 BYOND_BIN = Path(os.environ.get("BYOND_BIN") or r"C:\Program Files (x86)\BYOND\bin")
 DEFAULT_PORT = 25567
@@ -140,6 +143,12 @@ def setup_config() -> None:
     if count:
         CONFIG.write_text(fixed, encoding="utf-8")
         say("Commented out GUEST_BAN in config/config.txt: players arrive as guests on this engine.")
+    text = GAME_CONFIG.read_text(encoding="utf-8", errors="replace")
+    missing = [line for line in FAST_PATHS if not re.search(rf"(?m)^\s*{line.split()[0]}\b", text)]
+    if missing:
+        block = "\n## Engine fast paths for planets, added by tools/voidcrew2/vc2.py setup.\n" + "\n".join(missing) + "\n"
+        GAME_CONFIG.write_text(text.rstrip("\n") + "\n" + block, encoding="utf-8")
+        say("Turned on the engine's planet paths in config/voidcrew/voidcrew_config.txt: " + ", ".join(missing))
 
 
 def setup_game(args) -> None:
