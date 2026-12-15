@@ -75,6 +75,10 @@ Don't put it on the open internet: see "What is not done" in the
 - **Everyone is a guest.** The engine cannot check BYOND accounts, so names look like `Guest-1234567890`.
   The name stays the same for the same PC. To make yourself an admin, add that name to `config/admins.txt`
   as on any /tg/ server.
+- **Large planets are off by default.** Add `RUSTDREAM_BIG_PLANET ice` (or `lava`, `ice_pair`, `lava_pair`) to
+  `config/voidcrew/voidcrew_config.txt` and the overmap charts a 510x510 planet of that kind.
+- **The new generated planet is on the `planets` branch**, not on `main`. Check that branch out and run the same
+  two commands. As an admin, the Overmap Management panel can add an Oceanic Planet to the overmap.
 - **Engine logs** are in `%TEMP%\rustyond-serve\<port>.out` and `.err`. Game logs are in `data/logs` as usual.
 - **If you change game code**, run `python tools/voidcrew2/vc2.py setup --rebuild` and start again.
 - **If you want your own engine build**, put your checkout in the `Voidcrew2-engine` folder beside this
