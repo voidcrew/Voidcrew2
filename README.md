@@ -103,7 +103,7 @@ Then open `byond://127.0.0.1:25567` in the BYOND client.
 
 - This is a test build: the beach planet is the only planet on the chart, and the server starts building it as
   soon as it is up. In the last check it was ready about 20 seconds later.
-- You arrive in the lobby as a guest. Observe and jump to the planet, or take a ship there.
+- You arrive in the lobby as a guest. Observe, then jump to the planet.
 - To go back to a normal round, delete `tgstation.dmb` and run `python tools/voidcrew2/vc2.py setup --rebuild`.
 - `-DPLANET_TEST` alone gives the same test build with the small planet.
 
