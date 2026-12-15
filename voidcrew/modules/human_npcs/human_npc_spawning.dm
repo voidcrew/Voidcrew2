@@ -83,6 +83,11 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 		preparing_spawn_look = ishumannpc(src) || anatomy.defer_spawn_look
 		GLOB.human_spawn_anatomy = null
 	. = ..()
+	if(spawn_anatomy?.final_species)
+		stack_trace("[type] was prepared as [spawn_anatomy.final_species], but its look never made it one")
+		spawn_anatomy.final_species = null
+		dna.species.replace_body(src)
+		set_species(dna.species.type)
 	if(!spawn_anatomy?.defer_spawn_look)
 		finish_spawn_look()
 	spawn_anatomy = null
@@ -92,6 +97,55 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 	if(spawn_anatomy?.initial_species)
 		QDEL_NULL(dna.species)
 		dna.species = new spawn_anatomy.initial_species
+	else if(spawn_anatomy?.final_species)
+		spawn_anatomy.human_species = dna.species
+		dna.species = new spawn_anatomy.final_species
+
+/mob/living/carbon/human/setup_human_dna()
+	// The limbs are on. Until the look sets the species, it is a human like any other fresh body.
+	if(spawn_anatomy?.human_species)
+		qdel(dna.species)
+		dna.species = spawn_anatomy.human_species
+		spawn_anatomy.human_species = null
+	return ..()
+
+/mob/living/carbon/human/set_species(datum/species/mrace, icon_update = TRUE, pref_load = FALSE, replace_missing = TRUE)
+	if(!spawn_anatomy?.final_species)
+		return ..()
+	if(!spawn_anatomy.human_passed)
+		// Initialize() makes it a whole human here. All that would be left of that is the blood on some organs.
+		spawn_anatomy.human_passed = TRUE
+		dna.species.properly_gained = TRUE
+		return
+	spawn_anatomy.human_blood = get_blood_dna_list()
+	spawn_anatomy.body = src
+	. = ..()
+	for(var/obj/item/organ/organ as anything in spawn_anatomy.shared_organs)
+		if(!QDELETED(organ))
+			organ.stain_from_limb(spawn_anatomy.shared_organs[organ])
+	spawn_anatomy.shared_organs = null
+	spawn_anatomy.body = null
+	spawn_anatomy.final_species = null
+
+/mob/living/carbon/update_cached_blood_dna_info()
+	. = ..()
+	if(spawn_anatomy?.body)
+		spawn_anatomy.blood_changed = TRUE
+
+/datum/species/replace_body(mob/living/carbon/target, datum/species/new_species)
+	if(!target.spawn_anatomy?.body)
+		return ..()
+	new_species ||= target.dna.species
+	if(new_species.digitigrade_customization == DIGITIGRADE_FORCED || target.dna.features[FEATURE_LEGS] == DIGITIGRADE_LEGS)
+		return ..()
+	for(var/obj/item/bodypart/limb as anything in target.bodyparts)
+		if(limb.type != new_species.bodypart_overrides[limb.body_zone])
+			return ..()
+	// Prepared as this species, so these are the limbs it would get.
+	for(var/obj/item/bodypart/limb as anything in target.bodyparts)
+		limb.update_limb(is_creating = TRUE)
+	for(var/obj/item/organ/organ as anything in target.organs)
+		organ.stain_from_limb(organ.blood_dna_info)
 
 /// The ordinary fresh human body starts with these limbs and organs before any species change.
 /// Stage only the detached parts. There is no mob, AI or destination-turf content between steps.
@@ -104,6 +158,21 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 	var/next_part = 1
 	var/constructing_type
 	var/initial_species
+	/// The species an NPC's look will give it. Its body gets these limbs at once and never has a human's, and its organs
+	/// go in with the species.
+	var/final_species
+	/// The fresh body's own species, set aside while the limbs of final_species go on
+	var/datum/species/human_species
+	/// TRUE once the body has skipped becoming a whole human
+	var/human_passed = FALSE
+	/// The body while it gets final_species, and the blood it had as a human. Organs both species share would have been
+	/// in it already and been taken out of one set of limbs and into the other.
+	var/mob/living/carbon/human/body
+	var/list/human_blood
+	/// TRUE once the species has given the body a blood of its own
+	var/blood_changed = FALSE
+	/// Those organs, and the blood each would have had when it was taken out
+	var/list/obj/item/organ/shared_organs
 	var/defer_spawn_look = FALSE
 
 /datum/human_spawn_anatomy/New(replacement_species, direct_species, defer_look = FALSE)
@@ -121,17 +190,12 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 				organ_types += organ_type
 		return
 	var/static/list/fresh_limbs
-	var/static/list/fresh_organs
 	if(isnull(fresh_limbs))
 		var/datum/species/human/species = GLOB.species_prototypes[/datum/species/human]
 		fresh_limbs = list()
 		for(var/zone in species.bodypart_overrides)
 			fresh_limbs += species.bodypart_overrides[zone]
-		fresh_organs = list()
-		for(var/slot in get_all_slots())
-			var/organ_type = species.get_mutant_organ_type_for_slot(slot)
-			if(organ_type)
-				fresh_organs += organ_type
+	var/list/fresh_organs = fresh_organ_types()
 	limb_types = fresh_limbs
 	organ_types = fresh_organs
 	// These two ruin crews switch whole species during npc_dress. The other recipes
@@ -152,7 +216,22 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 		if(organ_type)
 			organ_types |= organ_type
 
+/// The organs of a fresh human.
+/datum/human_spawn_anatomy/proc/fresh_organ_types()
+	var/static/list/fresh_organs
+	if(isnull(fresh_organs))
+		var/datum/species/human/species = GLOB.species_prototypes[/datum/species/human]
+		fresh_organs = list()
+		for(var/slot in get_all_slots())
+			var/organ_type = species.get_mutant_organ_type_for_slot(slot)
+			if(organ_type)
+				fresh_organs += organ_type
+	return fresh_organs
+
 /datum/human_spawn_anatomy/Destroy()
+	QDEL_NULL(human_species)
+	body = null
+	shared_organs = null
 	QDEL_LIST_ASSOC_VAL(limbs)
 	QDEL_LIST_ASSOC_VAL(organs)
 	return ..()
@@ -181,10 +260,27 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 	var/obj/item/organ/organ = organs[path]
 	if(organ)
 		organs -= path
+		if(body && (path in fresh_organ_types()))
+			if(!IS_ROBOTIC_ORGAN(organ) && (organ.organ_flags & ORGAN_VIRGIN))
+				// As in mob_insert()
+				organ.blood_dna_info = human_blood
+				organ.wash(CLEAN_TYPE_BLOOD)
+				organ.organ_flags &= ~ORGAN_VIRGIN
+			LAZYSET(shared_organs, organ, organ.blood_dna_info)
+			if(blood_changed)
+				organ.blood_dna_info = body.get_blood_dna_list()
 		if(resume_organs[path])
 			START_PROCESSING(SSobj, organ)
 			resume_organs -= path
 	return organ
+
+/// The blood left on an organ when the limb it was in is swapped for another (on_bodypart_remove()).
+/obj/item/organ/proc/stain_from_limb(list/blood)
+	if(IS_ROBOTIC_ORGAN(src) || (item_flags & NO_BLOOD_ON_ITEM))
+		return
+	var/blood_color = get_color_from_blood_list(blood)
+	if(blood_color)
+		AddElement(/datum/element/decal/blood, _color = blood_color)
 
 /// Reenter the original constructor at the real destination, including its nested zone hooks.
 /datum/human_spawn_anatomy/proc/construct(mob_type, atom/where, list/constructor_args, datum/npc_spawn_context/context)
@@ -378,9 +474,7 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 	if(anatomy_ready)
 		return fulfil()
 	if(!anatomy)
-		var/mob/living/carbon/human/npc/path = npc_type
-		var/obj/effect/mob_spawn/spawner = look || initial(path.npc_look)
-		anatomy = new(ispath(spawner, /obj/effect/mob_spawn) ? initial(spawner.mob_species) : null)
+		anatomy = new_anatomy()
 	var/started = TICK_USAGE_REAL
 	while(!anatomy.prepare_step())
 		if(SShuman_npcs.spawn_budget_due(started))
@@ -388,6 +482,46 @@ GLOBAL_DATUM(human_spawn_anatomy, /datum/human_spawn_anatomy)
 	// Start the final constructor with a fresh dispatch budget.
 	anatomy_ready = TRUE
 	return null
+
+/**
+ * The body parts to prepare. Species in the list below get their own limbs and organs at once. Making a whole human
+ * first, throwing its limbs and organs away and putting in others is about half of what such an NPC costs.
+ * A species may be listed if its on_species_gain() doesn't look at the organs the body had before; the unit test
+ * voidcrew_npc_direct_species compares both ways of building each one. "npc_direct_species" in RUSTDREAM_DISABLE or
+ * rustdream_disable turns it off.
+ */
+/datum/human_npc_order/proc/new_anatomy()
+	var/static/list/direct_species = list(
+		/datum/species/ethereal = TRUE,
+		/datum/species/ethereal/lustrous = TRUE,
+		/datum/species/fly = TRUE,
+		/datum/species/human/felinid = TRUE,
+		/datum/species/jelly = TRUE,
+		/datum/species/lizard = TRUE,
+		/datum/species/lizard/silverscale = TRUE,
+		/datum/species/moth = TRUE,
+		/datum/species/plasmaman = TRUE,
+		/datum/species/pod = TRUE,
+		/datum/species/skeleton = TRUE,
+		/datum/species/zombie = TRUE,
+	)
+	var/mob/living/carbon/human/npc/path = npc_type
+	var/wanted = look || initial(path.npc_look)
+	var/species
+	var/datum/bounty_look/face
+	if(ispath(wanted, /obj/effect/mob_spawn))
+		var/obj/effect/mob_spawn/spawner = wanted
+		species = initial(spawner.mob_species)
+	else if(istype(wanted, /datum/bounty_record))
+		face = bounty_ensure_look(wanted)
+	else if(istype(wanted, /datum/bounty_look))
+		face = wanted
+	if(!direct_species[face?.species || species] || face?.features?[FEATURE_LEGS] == DIGITIGRADE_LEGS || !rd_feature_enabled("npc_direct_species"))
+		return new /datum/human_spawn_anatomy(species)
+	var/datum/human_spawn_anatomy/parts = new(null, face?.species || species)
+	parts.final_species = parts.initial_species
+	parts.initial_species = null
+	return parts
 
 /// Marks a human NPC as admin-spawned (spawn_human_npcs verb).
 /proc/human_npc_mark_admin_spawned(mob/living/carbon/human/npc/npc)
@@ -416,6 +550,8 @@ SUBSYSTEM_DEF(human_npcs)
 	var/next_leaver_sweep = 0
 	/// NPCs that walked out this round
 	var/left_total = 0
+	/// Coloured clothes NPCs may wear whose sprites aren't made yet, each list(greyscale config, colours). Null until listed.
+	var/list/clothes_to_colour
 
 /datum/controller/subsystem/human_npcs/stat_entry(msg)
 	msg = "Q:[length(queue)]|Made:[spawned_total]|Bodies:[length(corpses)]|Faded:[faded_total]|Leaving:[length(leavers)]|Left:[left_total]"
@@ -424,6 +560,10 @@ SUBSYSTEM_DEF(human_npcs)
 /datum/controller/subsystem/human_npcs/fire(resumed = FALSE)
 	if(length(queue))
 		process_spawns(HUMAN_NPC_SPAWNS_PER_FIRE, sliced = TRUE)
+		if(MC_TICK_CHECK)
+			return
+	else
+		colour_clothes_ahead()
 		if(MC_TICK_CHECK)
 			return
 	if(length(leavers) && world.time >= next_leaver_sweep)

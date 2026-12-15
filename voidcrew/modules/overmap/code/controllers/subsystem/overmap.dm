@@ -286,7 +286,7 @@ SUBSYSTEM_DEF(overmap)
 		// The teardown itself still protects players physically aboard the wreck.
 		if(ship.retired_by_checkpoint)
 			if(!despawned_one)
-				despawned_one = ship.despawn_derelict()
+				despawned_one = ship.despawn_derelict(over_ticks = TRUE)
 			continue
 		if(ship.has_active_crew())
 			ship.crewless_since = 0
@@ -311,7 +311,7 @@ SUBSYSTEM_DEF(overmap)
 		// must not exempt the retired hull from cleanup for the rest of the round.
 		if(npc_ship && !npc_ship.player_controlled && !isnull(npc_ship.disarmed_despawn_at))
 			if(!despawned_one)
-				despawned_one = npc_ship.despawn_disarmed()
+				despawned_one = npc_ship.despawn_disarmed(over_ticks = TRUE)
 			continue
 		// Clock 0, and the only one that runs on a hull nobody has given up on yet: a
 		// crewless hull berthed at a dynamic encounter with nothing alive on the site
@@ -329,7 +329,7 @@ SUBSYSTEM_DEF(overmap)
 				continue
 			if(despawned_one || world.time - ship.abandoned_at < SHIP_DERELICT_DESPAWN_TIME)
 				continue
-			despawned_one = ship.despawn_derelict()
+			despawned_one = ship.despawn_derelict(over_ticks = TRUE)
 			continue
 		// A live NPC hull is exempt from the crewless clock: its crew are NPCs, so player
 		// occupancy says nothing about it, and its own crew-death tracking drives
@@ -351,7 +351,7 @@ SUBSYSTEM_DEF(overmap)
 			// Never crewed: straight to despawn, no derelict window
 			if(!despawned_one)
 				log_shuttle("[ship.name]: never crewed and empty for [(world.time - ship.crewless_since) / 600] minutes - despawning without a derelict window.")
-				despawned_one = ship.despawn_derelict()
+				despawned_one = ship.despawn_derelict(over_ticks = TRUE)
 			continue
 		log_shuttle("[ship.name]: no crew aboard for [(world.time - ship.crewless_since) / 600] minutes - abandoning.")
 		ship.abandon_ship(crash = TRUE) // only actually crashes a hull that is in flight

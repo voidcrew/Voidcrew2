@@ -83,6 +83,10 @@
 	if(isnull(parent) || isnull(attached_circuit))
 		return
 
+	if(world.time < GLOB.rd_hull_split_until) // see rd_transfer_hull_unseen()
+		queue_usb_link_recheck()
+		return
+
 	if(!IN_GIVEN_RANGE(attached_circuit, parent, USB_CABLE_MAX_RANGE))
 		detach()
 		return
@@ -137,6 +141,10 @@
 	range_recheck_queued = FALSE
 
 	if(isnull(attached_circuit))
+		return
+
+	if(world.time < GLOB.rd_hull_split_until) // see rd_transfer_hull_unseen()
+		queue_usb_cable_recheck()
 		return
 
 	if(IN_GIVEN_RANGE(attached_circuit, src, USB_CABLE_MAX_RANGE))

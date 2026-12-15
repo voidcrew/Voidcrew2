@@ -151,12 +151,11 @@
 
 	// Cascade failures - fires, explosions, EMPs throughout the ship
 	var/failure_count = rand(1, 7)
+	var/list/ship_turfs = get_ship_turfs()
 	for(var/i in 1 to failure_count)
-		var/turf/target = get_random_ship_turf()
-		if(!target)
-			continue
-
-		do_sparks(5, FALSE, target)
+		if(!length(ship_turfs))
+			break
+		do_sparks(5, FALSE, pick(ship_turfs))
 
 	// Dock into a "crashed ship" location so others can find and help/raid
 	crash_land()
@@ -448,14 +447,23 @@
 /**
  * Throws all unanchored objects and mobs on the ship during a crash landing
  * Similar to lateShuttleMove but for crash impacts
+ * With no living player near enough to see it, the throws are spread over a few ticks
  */
 /obj/structure/overmap/ship/proc/crash_throw_contents(throwing_force = 20, throw_dir = WEST, message = "The ship crashes violently, throwing you across the room!")
+	set waitfor = FALSE
 	if(!shuttle?.shuttle_areas)
 		return
 
+	var/unseen = rd_feature_enabled("hull_unseen_throw") && rd_hull_unseen()
+	var/end_usage = TICK_USAGE_REAL + RD_HULL_THROW_MS / world.tick_lag
 	for(var/area/ship_area as anything in shuttle.shuttle_areas)
 		for(var/atom/movable/AM in ship_area)
+			if(unseen && TICK_USAGE_REAL >= end_usage)
+				sleep(world.tick_lag)
+				end_usage = TICK_USAGE_REAL + RD_HULL_THROW_MS / world.tick_lag
 			if(QDELETED(AM))
+				continue
+			if(unseen && !(get_area(AM) in shuttle?.shuttle_areas))
 				continue
 			if(AM.anchored)
 				continue
@@ -883,20 +891,19 @@ GLOBAL_VAR_INIT(ion_storm_pulse_active, FALSE)
  * returning turfs from other ships with the same area types
  */
 /obj/structure/overmap/ship/proc/get_random_ship_turf()
-	if(!shuttle?.shuttle_areas?.len)
-		return null
+	var/list/all_turfs = get_ship_turfs()
+	return length(all_turfs) ? pick(all_turfs) : null
 
-	// Collect all turfs from this ship's areas only
-	// We iterate through the area contents directly, not by area type
+/// Every turf of this ship's own areas. Slow: fetch it once when picking several.
+/obj/structure/overmap/ship/proc/get_ship_turfs()
 	var/list/all_turfs = list()
+	if(!shuttle?.shuttle_areas?.len)
+		return all_turfs
+	// We iterate through the area contents directly, not by area type
 	for(var/area/ship_area as anything in shuttle.shuttle_areas)
 		for(var/turf/T in ship_area)
 			all_turfs += T
-
-	if(!length(all_turfs))
-		return null
-
-	return pick(all_turfs)
+	return all_turfs
 
 /**
  * Gets all living mobs currently on the ship
