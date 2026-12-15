@@ -77,13 +77,35 @@ Don't put it on the open internet: see "What is not done" in the
   as on any /tg/ server.
 - **Large planets are off by default.** Add `RUSTDREAM_BIG_PLANET ice` (or `lava`, `ice_pair`, `lava_pair`) to
   `config/voidcrew/voidcrew_config.txt` and the overmap charts a 510x510 planet of that kind.
-- **The new generated planet is on the `planets` branch**, not on `main`. Check that branch out and run the same
-  two commands. As an admin, the Overmap Management panel can add an Oceanic Planet to the overmap.
+- **The new generated planet is on the `planets` branch**, not on `main`. See the next section.
 - **Engine logs** are in `%TEMP%\rustyond-serve\<port>.out` and `.err`. Game logs are in `data/logs` as usual.
 - **If you change game code**, run `python tools/voidcrew2/vc2.py setup --rebuild` and start again.
 - **If you want your own engine build**, put your checkout in the `Voidcrew2-engine` folder beside this
   one, or point `VC2_ENGINE_DIR` at it. `setup` leaves a checkout with local changes alone.
 - **Dream Daemon is not the target.** The checks ran on the engine. Whether everything still works under Dream Daemon is unknown.
+
+### Try the big beach planet (512x512x3)
+
+The generated beach planet in the pictures is on the [`planets`](https://github.com/voidcrew/Voidcrew2/tree/planets)
+branch. Built the normal way, that branch gives a small one (123x123, three levels) in an ordinary round. The big
+one is a build switch:
+
+```
+git clone -b planets https://github.com/voidcrew/Voidcrew2.git
+cd Voidcrew2
+python tools/voidcrew2/vc2.py setup
+del tgstation.dmb
+tools\build\build.bat dm -DPLANET_TEST -DPLANET_TEST_LARGE
+python tools/voidcrew2/vc2.py start
+```
+
+Then open `byond://127.0.0.1:25567` in the BYOND client.
+
+- This is a test build: the beach planet is the only planet on the chart, and the server starts building it as
+  soon as it is up. In the last check it was ready about 20 seconds later.
+- You arrive in the lobby as a guest. Observe and jump to the planet, or take a ship there.
+- To go back to a normal round, delete `tgstation.dmb` and run `python tools/voidcrew2/vc2.py setup --rebuild`.
+- `-DPLANET_TEST` alone gives the same test build with the small planet.
 
 ## What is where
 
