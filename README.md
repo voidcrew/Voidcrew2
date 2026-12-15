@@ -13,7 +13,13 @@ ship asks for it, several can load at once, and the round keeps running while th
 **Development stopped in December 2026.** Both repositories are archives. Fork them and do what you
 like; nobody is answering issues.
 
-<!-- pictures -->
+<p align="center"><img src=".github/readme/daynight-cycle.gif" alt="A full day on the beach, from night through noon to sunset and back." width="49%"> <img src=".github/readme/waterfall-cliff.gif" alt="A waterfall in the rain." width="49%"></p>
+
+<table>
+<tr><td width="33%" valign="top"><img src=".github/readme/biome-cloud-forest.png" alt="The cloud forest."><br><sub>The cloud forest.</sub></td><td width="33%" valign="top"><img src=".github/readme/daynight-sunset-glitter.png" alt="Sunset on the sea."><br><sub>Sunset on the sea.</sub></td><td width="33%" valign="top"><img src=".github/readme/mountain-range-map.png" alt="A mountain range from above."><br><sub>A mountain range from above.</sub></td></tr>
+</table>
+
+These show the generated planet on the [`planets`](https://github.com/voidcrew/Voidcrew2/tree/planets) branch. [More pictures](#pictures) are further down.
 
 ## Run it
 
@@ -39,7 +45,10 @@ python tools/voidcrew2/vc2.py start
 1. fetches the engine into a `Voidcrew2-engine` folder beside this one, at the commit this version of
    the game was tested with (named in `tools/voidcrew2/engine.json`), and builds it;
 2. downloads the 64-bit rust-g library the game calls (`rust_g64.dll`);
-3. comments out `GUEST_BAN` in `config/config.txt`, because players arrive as guests on this engine;
+3. changes two config files in your checkout: it comments out `GUEST_BAN` in `config/config.txt`, because players
+   arrive as guests on this engine, and adds the three lines that turn on the engine's fast planet paths to
+   `config/voidcrew/voidcrew_config.txt` (`RUSTDREAM_RECIPE_PLANETS`, `RUSTDREAM_CHECKED_UNLOAD`,
+   `RUSTDREAM_NATIVE_LIGHTING 1`);
 4. builds the game with `tools/build/build.bat`.
 
 `start` starts the server on port 25567 and waits until the round has set itself up, which takes a
@@ -96,6 +105,50 @@ config. Search the code for `RUSTDREAM_DISABLE` to see the names.
 | `planets-mountain-edges` | `planets` plus five unfinished commits. |
 | `measurement` | `main` plus the benchmark harness used for the numbers in the engine README. |
 | `master` | The last version that ran on BYOND's Dream Daemon, before the move. |
+
+## Pictures
+
+The new generated planet from the [`planets`](https://github.com/voidcrew/Voidcrew2/tree/planets) branch. Everything in the first four groups is a screenshot or recording from the game.
+
+### Biomes
+
+<table>
+<tr><td width="33%" valign="top"><img src=".github/readme/biome-cloud-forest.png" alt="The cloud forest, with tree ferns, mushrooms and mist."><br><sub>The cloud forest, with tree ferns, mushrooms and mist.</sub></td><td width="33%" valign="top"><img src=".github/readme/biome-mangrove.png" alt="A mangrove swamp at the river mouth."><br><sub>A mangrove swamp at the river mouth.</sub></td><td width="33%" valign="top"><img src=".github/readme/biome-dune-sea.png" alt="The dune sea."><br><sub>The dune sea.</sub></td></tr>
+<tr><td width="33%" valign="top"><img src=".github/readme/biome-salt-pan.png" alt="A salt pan with pink brine pools."><br><sub>A salt pan with pink brine pools.</sub></td><td width="33%" valign="top"><img src=".github/readme/biome-black-sand.png" alt="A black sand shore with basalt columns."><br><sub>A black sand shore with basalt columns.</sub></td><td width="33%" valign="top"><img src=".github/readme/biome-coral-shallows.png" alt="Coral and kelp in the shallows."><br><sub>Coral and kelp in the shallows.</sub></td></tr>
+<tr><td width="33%" valign="top"><img src=".github/readme/biome-coast-waterfall.png" alt="A waterfall dropping from a cliff into a pool."><br><sub>A waterfall dropping from a cliff into a pool.</sub></td><td width="33%" valign="top"><img src=".github/readme/biome-hot-springs.png" alt="Amber hot spring terraces."><br><sub>Amber hot spring terraces.</sub></td><td width="33%" valign="top"><img src=".github/readme/coast-waterfall-golden-hour.png" alt="A waterfall on the coast late in the day."><br><sub>A waterfall on the coast late in the day.</sub></td></tr>
+</table>
+
+### Day and night
+
+<table>
+<tr><td width="33%" valign="top"><img src=".github/readme/daynight-cycle.gif" alt="A full day on the beach, sped up. A day in the game lasts 48 minutes."><br><sub>A full day on the beach, sped up. A day in the game lasts 48 minutes.</sub></td><td width="33%" valign="top"><img src=".github/readme/daynight-four-times.png" alt="The same beach at dawn, midday, sunset and night."><br><sub>The same beach at dawn, midday, sunset and night.</sub></td><td width="33%" valign="top"><img src=".github/readme/daynight-sunset-glitter.png" alt="Sunset, with the light glittering on the sea."><br><sub>Sunset, with the light glittering on the sea.</sub></td></tr>
+<tr><td width="33%" valign="top"><img src=".github/readme/daynight-golden-hour-beach.png" alt="Long palm shadows on the beach late in the day."><br><sub>Long palm shadows on the beach late in the day.</sub></td><td width="33%" valign="top"><img src=".github/readme/daynight-sunset-cliff-falls.png" alt="A cliff and river mouth at sunset."><br><sub>A cliff and river mouth at sunset.</sub></td><td width="33%" valign="top"><img src=".github/readme/daynight-forest-golden-hour.png" alt="The cloud forest late in the day."><br><sub>The cloud forest late in the day.</sub></td></tr>
+</table>
+
+### Water and caves
+
+<table>
+<tr><td width="33%" valign="top"><img src=".github/readme/waterfall-cliff.gif" alt="A waterfall in the rain."><br><sub>A waterfall in the rain.</sub></td><td width="33%" valign="top"><img src=".github/readme/surf-sea-stacks.gif" alt="Surf breaking on the shore and around sea stacks."><br><sub>Surf breaking on the shore and around sea stacks.</sub></td><td width="33%" valign="top"><img src=".github/readme/cave-waterfall.gif" alt="A waterfall falling into an underground lake."><br><sub>A waterfall falling into an underground lake.</sub></td></tr>
+<tr><td width="33%" valign="top"><img src=".github/readme/cave-exit-arch.png" alt="A lit stone arch marks the way out of a cave."><br><sub>A lit stone arch marks the way out of a cave.</sub></td><td width="33%" valign="top"><img src=".github/readme/cave-pool-daylight.png" alt="Daylight reaching a pool inside a cave."><br><sub>Daylight reaching a pool inside a cave.</sub></td><td width="33%" valign="top"><img src=".github/readme/mountain-pool.png" alt="Swimming in a mountain pool under a waterfall."><br><sub>Swimming in a mountain pool under a waterfall.</sub></td></tr>
+</table>
+
+### Mountains
+
+<table>
+<tr><td width="33%" valign="top"><img src=".github/readme/mountain-pass.png" alt="Walking a pass between two peaks."><br><sub>Walking a pass between two peaks.</sub></td><td width="33%" valign="top"><img src=".github/readme/mountain-range-wide.png" alt="A snow-capped range with a pass, pools and a waterfall, seen with a wider camera that was tried and not kept."><br><sub>A snow-capped range with a pass, pools and a waterfall, seen with a wider camera that was tried and not kept.</sub></td><td width="33%" valign="top"><img src=".github/readme/coast-wide-view.png" alt="A stretch of coast with the same wider camera."><br><sub>A stretch of coast with the same wider camera.</sub></td></tr>
+</table>
+
+### Design renders
+
+These were drawn by the offline tool used to design the planet before it was built in the game, with the same sprites. The tool is not in this repository.
+
+<table>
+<tr><td width="33%" valign="top"><img src=".github/readme/planet-overview-small.png" alt="A small planet: beaches, jungle, a mountain and reefs."><br><sub>A small planet: beaches, jungle, a mountain and reefs.</sub></td><td width="33%" valign="top"><img src=".github/readme/planet-overview-large.png" alt="A large planet, with island chains and several mountain ranges."><br><sub>A large planet, with island chains and several mountain ranges.</sub></td><td width="33%" valign="top"><img src=".github/readme/mountain-range-map.png" alt="A mountain range."><br><sub>A mountain range.</sub></td></tr>
+<tr><td width="33%" valign="top"><img src=".github/readme/mountain-summit.png" alt="Snow and cloud on a summit."><br><sub>Snow and cloud on a summit.</sub></td><td width="33%" valign="top"><img src=".github/readme/mountain-shore-waterfall.png" alt="A thin waterfall at the foot of the mountains."><br><sub>A thin waterfall at the foot of the mountains.</sub></td><td width="33%" valign="top"><img src=".github/readme/blacksand-gorge.png" alt="A river falling into a gorge on the black sand coast."><br><sub>A river falling into a gorge on the black sand coast.</sub></td></tr>
+<tr><td width="33%" valign="top"><img src=".github/readme/blacksand-glass-beach.png" alt="Basalt columns, obsidian and small caves on a black sand beach."><br><sub>Basalt columns, obsidian and small caves on a black sand beach.</sub></td><td width="33%" valign="top"><img src=".github/readme/mangrove-river-mouth.png" alt="Mangrove channels running out to sea."><br><sub>Mangrove channels running out to sea.</sub></td><td width="33%" valign="top"><img src=".github/readme/cloudforest-tarn.png" alt="A dark pool in the cloud forest, with a cave and a waterfall behind it."><br><sub>A dark pool in the cloud forest, with a cave and a waterfall behind it.</sub></td></tr>
+<tr><td width="33%" valign="top"><img src=".github/readme/saltpan-coast.png" alt="A salt pan beside the sea."><br><sub>A salt pan beside the sea.</sub></td><td width="33%" valign="top"><img src=".github/readme/dunesea-oasis.png" alt="An oasis among the dunes."><br><sub>An oasis among the dunes.</sub></td><td width="33%" valign="top"><img src=".github/readme/shallows-kelp-and-coral.png" alt="Kelp beds on the left, a coral reef on the right."><br><sub>Kelp beds on the left, a coral reef on the right.</sub></td></tr>
+<tr><td width="33%" valign="top"><img src=".github/readme/art-flora-sprites.png" alt="Some of the plants and rocks drawn for the planet."><br><sub>Some of the plants and rocks drawn for the planet.</sub></td><td width="33%"></td><td width="33%"></td></tr>
+</table>
 
 ## The original guides
 
