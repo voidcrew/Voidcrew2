@@ -252,7 +252,8 @@ def cmd_start(args) -> int:
     logs = f"{SERVE_STATE / (str(args.port) + '.out')} and .err"
     if args.no_wait or wait_ready(args.port, since, args.ready_timeout):
         say(f"\nReady. In the BYOND client choose Open Location and enter:\n  byond://{address}:{args.port}")
-        say(f"Engine logs: {logs}\nStop it with: python tools/voidcrew2/vc2.py stop")
+        port_word = "" if args.port == DEFAULT_PORT else f" --port {args.port}"
+        say(f"Engine logs: {logs}\nStop it with: python tools/voidcrew2/vc2.py stop{port_word}")
         return 0
     say(f"Engine logs: {logs}")
     return 1
